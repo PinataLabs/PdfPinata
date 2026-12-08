@@ -15,10 +15,10 @@ repository that package could replace. It covers PinataLabs/PdfPinata#379 and #3
 | 6 | The embedded TrueType source on `FontProgram` too, once its rasterized pages match today's | optional, not started |
 | 7 | Typography publishes its Unicode algorithms as a package with no font code, PinataLabs/Typography#151 to #154 | requested |
 | 8 | `src/PdfPinata/Text` replaced by that package, at the Unicode version it reports | waits on 7 |
-| 9 | CFF subsetting, then TrueType, from Typography, keeping glyph IDs, PinataLabs/Typography#155 | requested |
+| 9 | CFF subsetting, then TrueType, from Typography, keeping glyph IDs, PinataLabs/Typography#155 | CFF done (#453); TrueType not started |
 | 10 | A managed `ITextShaper` over a shaping API that returns clusters, PinataLabs/Typography#156 | requested |
 | 11 | Font descriptor metrics and `fsType`, and the standard encodings and Adobe Glyph List, from Typography, PinataLabs/Typography#157 and #158 | requested |
-| — | A dependency on `PinataLabs.Typography` from the core `PdfPinata` assembly | deliberately not done |
+| — | A dependency on `PinataLabs.Typography` from the core `PdfPinata` assembly | done for #453, reversing the decision below (2026-12-09) |
 
 ## Context
 
@@ -90,6 +90,11 @@ side: the code-to-glyph mapping from `/Encoding`, `/Differences`, the CID system
 which no font library knows about. It stops owning outline decoding for those two formats. #379
 becomes an adapter from `FontProgram` to `PageGlyphSource`, a couple of hundred lines by estimate,
 where it was a parser and an interpreter.
+
+**Superseded on 2026-12-09.** When Typography shipped 1.0.0, the core took `PinataLabs.Typography`
+directly for CFF subsetting (#453), rather than reach `FontSubsetter` through a seam. A seam would
+have left every consumer who registered nothing embedding CFF faces whole, and a stable 1.0.0
+removed the pre-release cost below. The paragraphs that follow record the decision as first made.
 
 **The core assembly does not take the dependency.** The core package carries no imaging or font
 dependency by design, so Unity and every backend start from nothing (see `CLAUDE.md`). It does not
@@ -195,12 +200,12 @@ PinataLabs implementations of one standard, and every Unicode bump is done twice
 
 | request | what it gives | what it saves or fixes here |
 |---|---|---|
-| Typography#155 | Subsetting, CFF first, then TrueType, keeping glyph IDs, with composite, `seac` and subroutine closure | **Fixes a gap:** a CFF font is embedded whole today (`font-embedding-gaps.md`). TrueType could follow, retiring the subsetting half of `Fonts.OpenType` (about 4,700 lines with the reading code). Glyph IDs have to stay put, because `/CIDToGIDMap /Identity` is written and PDF/A checks it. |
+| Typography#155 | Subsetting, CFF first, then TrueType, keeping glyph IDs, with composite, `seac` and subroutine closure | **Fixes a gap, done in #453:** a CFF font was embedded whole (`font-embedding-gaps.md`). TrueType could follow, retiring the subsetting half of `Fonts.OpenType` (about 4,700 lines with the reading code). Glyph IDs have to stay put, because `/CIDToGIDMap /Identity` is written and PDF/A checks it. |
 | Typography#156 | Shaping that returns each glyph's cluster, advance and offset in design units | A managed `ITextShaper` with no native code, for Blazor WebAssembly and Unity, beside or instead of `PdfPinata.HarfBuzz`. Clusters are what `/ToUnicode` is written from. Whether it matches HarfBuzz needs a side-by-side comparison. |
 | Typography#157 | Font descriptor metrics and `OS/2` `fsType` | Parts of `OpenTypeDescriptor`, and the embedding permissions `font-embedding-restrictions.md` enforces. |
 | Typography#158 | The standard encodings and the Adobe Glyph List | The 1,324 lines of `Fonts/GlyphNames`. Type 1 support in Typography needs Standard Encoding anyway. |
 
-Where the core needs one of these, such as `fsType` when writing a font, it is reached through a
+The core now references `PinataLabs.Typography` (see above), so #155 needed no seam. Where the core needs one of the others, such as `fsType` when writing a font, it was to be reached through a
 seam, as the glyph sources are, or the item waits for a decision of its own.
 
 **Already possible, with no change to Typography:**

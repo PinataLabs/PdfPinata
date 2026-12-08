@@ -92,9 +92,9 @@ loud**, because PDF/A and PDF/UA require what ISO 32000-1 leaves to a default. A
 written for PDF/A-1 alone**, the one profile that asks for it. `StreamLengthTests` and
 `CidFontConformanceTests` pin all three.
 
-One document sets a page in a face with **PostScript outlines**, which is the one path where a
-CID font is embedded whole rather than subsetted — so it carries no `/CIDToGIDMap` and is not named
-as a subset, both the opposite of every other document.
+One document sets a page in a face with **PostScript outlines**: a `/CIDFontType0` whose
+`/FontFile3 /OpenType` program is a CFF subset cut by `PinataLabs.Typography`'s `FontSubsetter`, so
+it carries no `/CIDToGIDMap`, the opposite of every other document.
 
 `docs/specs/verapdf-validation.md` has the rest. The entry worth carrying is that **the corpus sets
 no output intent at all**: `src/assets/icc/sRGB-v2-micro.icc` is embedded by the *core* package and an
@@ -150,8 +150,8 @@ not waited out.
 
 ```
 PdfPinata ─────────────┬── PdfPinata.Skia        (SkiaSharp; the default backend)
-   (no imaging or font    ├── PdfPinata.ImageSharp   (ImageSharp 2.1.x, Fonts 1.0.1; for Unity, Apache-2.0)
-    dependency of its own)├── PdfPinata.ImageSharp4  (ImageSharp 4.x, Fonts 3.x; net8.0;net10.0;net11.0 only)
+   (no imaging dependency;├── PdfPinata.ImageSharp   (ImageSharp 2.1.x, Fonts 1.0.1; for Unity, Apache-2.0)
+    PinataLabs.Typography)├── PdfPinata.ImageSharp4  (ImageSharp 4.x, Fonts 3.x; net8.0;net10.0;net11.0 only)
                           │      ▲    (both compile src/ImageSharpBackend; 4 defines IMAGESHARP4)
                           │      └── PdfPinata.ImageSharp4.Tests  (links its tests out of PdfPinata.Test)
                           ├── PdfPinata.HarfBuzz     (HarfBuzzSharp; shaping, any backend)
@@ -272,7 +272,11 @@ SampleApp and Ghostscript to put every demo's PDF and first page in the gallery,
 front matter. The old `docs/PdfPinata` and `docs/PinataLayout` pages now live on the site;
 `docs/specs` stays where it is.
 
-The core package deliberately carries no imaging or font dependency. All five seams are static, and
+The core package deliberately carries no imaging dependency. Its one font dependency is
+`PinataLabs.Typography` (PinataLabs' own; managed, Apache-2.0, `netstandard2.1` up), taken to
+subset CFF fonts (#453). It reads font programs and resolves none, so a consumer still picks the
+font stack through the seams below. Its `FontEmbeddingPermissions` shares a simple name with the
+core's own, so take its types by alias rather than by `using` the namespace. All five seams are static, and
 the first three throw a descriptive `InvalidOperationException` when read unset:
 
 - `GlobalFontSettings.FontResolver` — an `IFontResolver`; backends supply `SkiaFontResolver` /
@@ -668,8 +672,8 @@ would override the built-in one, and ZapfDingbats is how a check box draws its t
 through the same surface, so a layout fix lands in `PinataLayout.Rendering` and a drawing fix in
 `Drawing.Pdf`.
 
-Fonts are always embedded, with no setting to disable it. TrueType outlines are subsetted;
-PostScript (CFF) outlines cannot be and embed whole. A weight or slant with no font file is
+Fonts are always embedded, with no setting to disable it. Both are subsetted, keeping
+every glyph ID: TrueType by `Fonts.OpenType`, PostScript (CFF) outlines by `PinataLabs.Typography`. A weight or slant with no font file is
 simulated by stroking or skewing.
 
 **An image's two masks are alternatives, never a pair.** `PdfImage.InitializeNonJpeg` writes the

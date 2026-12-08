@@ -1,5 +1,7 @@
+using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using AwesomeAssertions;
 using ImageMagick;
 using PdfPinata.Drawing;
@@ -8,6 +10,7 @@ using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Test.Helpers;
 using PdfPinata.Utils;
+using PinataLabs.Typography;
 using TUnit.Core;
 
 namespace PdfPinata.Test.Fonts;
@@ -17,7 +20,8 @@ namespace PdfPinata.Test.Fonts;
 /// subsetted. The simple-font path used to walk into that and throw NullReferenceException; the
 /// CID path survived by embedding the whole OTTO file as '/FontFile2' under a '/CIDFontType2'
 /// descendant, which describes a TrueType program and is therefore a lie about what is in the
-/// stream. Such a font is now embedded whole, as '/FontFile3' with a subtype of '/OpenType'.
+/// stream. Such a font is now subsetted by PinataLabs.Typography and embedded as '/FontFile3'
+/// with a subtype of '/OpenType'.
 /// </summary>
 [Rasterizing]
 public class PostscriptOutlineEmbeddingTest
@@ -42,20 +46,101 @@ public class PostscriptOutlineEmbeddingTest
     }
 
     /// <summary>
-    /// PostScript outlines are not subsetted - that would mean rebuilding the charstrings and
-    /// the subroutine sets - so the stream has to be the font, whole and unaltered. Checking
-    /// the bytes is what says so; the dictionary keys only say what was intended.
+    /// The program embedded holds the glyphs the page draws and nothing else, at the glyph IDs they
+    /// had in the face. The IDs have to stay put: they are the character codes the content stream
+    /// shows, read through no mapping, because a CIDFontType0's CIDs are the program's own.
     /// </summary>
     [Test]
-    public void TheEmbeddedProgramIsTheFontFileItself()
+    public void TheEmbeddedProgramIsASubsetKeepingEveryGlyphId()
     {
         var saved = DrawAndReopen(PdfFontEncoding.Unicode);
 
-        var program = Resolve(FontDescriptorOf(saved).Elements["/FontFile3"]);
-        var expected = File.ReadAllBytes(
+        var embedded = Resolve(FontDescriptorOf(saved).Elements["/FontFile3"]).Stream.UnfilteredValue;
+        var whole = File.ReadAllBytes(
             PathHelper.GetInstance().GetAssetPath("Fonts", "SourceCodePro-Regular.otf"));
 
-        program.Stream.UnfilteredValue.Should().Equal(expected);
+        embedded.Length.Should().BeLessThan(whole.Length / 2);
+
+        var subset = FontProgram.Load(embedded);
+        var face = FontProgram.Load(whole);
+        subset.GlyphCount.Should().Be(face.GlyphCount, "a dropped glyph keeps its place");
+
+        HasOutline(subset, GlyphOf(face, 'E')).Should().BeTrue("'E' is drawn on the page");
+        HasOutline(subset, GlyphOf(face, 'Z')).Should().BeFalse("'Z' is not");
+    }
+
+    /// <summary>
+    /// The subset tag is a statement that the program holds only some of the face's glyphs
+    /// (ISO 32000-1 9.6.4), which is now true of a CFF font as it is of a TrueType one.
+    /// </summary>
+    [Test]
+    public void ASubsettedCffFontIsNamedAsOne()
+    {
+        var saved = DrawAndReopen(PdfFontEncoding.Unicode);
+
+        var name = FontDescriptorOf(saved).Elements.GetName("/FontName");
+
+        name.Should().MatchRegex(@"^/[A-Z]{6}\+Source Code Pro$");
+        DescendantFontsOf(saved).Single().Elements.GetName("/BaseFont").Should().Be(name);
+    }
+
+    /// <summary>
+    /// This library reads none of a CFF table, so a face it opens can still be one the subsetter
+    /// calls malformed. Such a face goes in whole and untagged, as every CFF face did before #453,
+    /// rather than failing the save.
+    /// </summary>
+    [Test]
+    public void ACffFontTheSubsetterRefusesIsEmbeddedWholeAndNotNamedAsASubset()
+    {
+        var damaged = File.ReadAllBytes(
+            PathHelper.GetInstance().GetAssetPath("Fonts", "SourceCodePro-Regular.otf"));
+        ZeroTable(damaged, "CFF ");
+        PinnedFontResolver.Register(RefusedCffFamily, damaged);
+
+        var saved = DrawAndReopen(PdfFontEncoding.Unicode, RefusedCffFamily);
+
+        var descriptor = FontDescriptorOf(saved);
+        Resolve(descriptor.Elements["/FontFile3"]).Stream.UnfilteredValue.Should().Equal(damaged);
+
+        var name = descriptor.Elements.GetName("/FontName");
+        name.Should().NotContain("+", "nothing was left out, so there is no subset to tag");
+        DescendantFontsOf(saved).Single().Elements.GetName("/BaseFont").Should().Be(name);
+    }
+
+    private const string RefusedCffFamily = "Refused CFF";
+
+    private static void ZeroTable(byte[] font, string tag)
+    {
+        var tables = (font[4] << 8) | font[5];
+        for (var record = 12; record < 12 + tables * 16; record += 16)
+        {
+            if (System.Text.Encoding.ASCII.GetString(font, record, 4) != tag)
+                continue;
+
+            var offset = ReadUInt32(font, record + 8);
+            var length = ReadUInt32(font, record + 12);
+            Array.Clear(font, offset, length);
+            return;
+        }
+
+        throw new InvalidOperationException("The font has no '" + tag + "' table.");
+    }
+
+    private static int ReadUInt32(byte[] data, int at)
+        => (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3];
+
+    [Test]
+    public void ASimpleFontWithPostscriptOutlinesIsSubsettedAndNamedAsOne()
+    {
+        var saved = DrawAndReopen(PdfFontEncoding.WinAnsi);
+
+        var descriptor = FontDescriptorOf(saved);
+        descriptor.Elements.GetName("/FontName").Should().MatchRegex(@"^/[A-Z]{6}\+");
+
+        var embedded = Resolve(descriptor.Elements["/FontFile3"]).Stream.UnfilteredValue;
+        var whole = new FileInfo(
+            PathHelper.GetInstance().GetAssetPath("Fonts", "SourceCodePro-Regular.otf")).Length;
+        embedded.Length.Should().BeLessThan((int)(whole / 2));
     }
 
     [Test]
@@ -82,32 +167,6 @@ public class PostscriptOutlineEmbeddingTest
         var saved = DrawAndReopen(PdfFontEncoding.WinAnsi);
 
         FontDescriptorOf(saved).Elements.ContainsKey("/FontFile3").Should().BeTrue();
-    }
-
-    /// <summary>
-    /// A font embedded whole does not wear the tag that says it was cut down.
-    /// </summary>
-    /// <remarks>
-    /// ISO 32000-1 9.6.4 makes the six-letter 'ABCDEF+' prefix a statement of fact: it marks a
-    /// program holding only some of the face's glyphs, and exists so that two subsets of one face -
-    /// same name, different glyphs - cannot be mistaken for each other. This font is embedded
-    /// entire, because CFF outlines cannot be subsetted, so it has nothing to be distinguished from
-    /// and the tag claims something untrue of it. No validator objects, which is why this went
-    /// unnoticed; a tool merging two documents is nonetheless entitled to believe two
-    /// differently-tagged programs differ, and to keep both.
-    /// </remarks>
-    [Test]
-    public void AFontEmbeddedWholeIsNotNamedAsASubset()
-    {
-        var saved = DrawAndReopen(PdfFontEncoding.Unicode);
-
-        var name = FontDescriptorOf(saved).Elements.GetName("/FontName");
-
-        name.Should().NotBeEmpty();
-        name.Should().NotContain("+", "nothing was left out, so there is no subset to tag");
-
-        // The descendant and the descriptor have to agree; they are the same name written twice.
-        DescendantFontsOf(saved).Single().Elements.GetName("/BaseFont").Should().Be(name);
     }
 
     /// <summary>
@@ -252,6 +311,30 @@ public class PostscriptOutlineEmbeddingTest
         // The returned document reads lazily through its lexer, so it is opened over a stream
         // that outlives this method rather than one disposed on the way out.
         return Pdf.IO.PdfReader.Open(new MemoryStream(saved), PdfDocumentOpenMode.Modify);
+    }
+
+    private static ushort GlyphOf(FontProgram face, char character)
+    {
+        face.TryGetGlyphIdFromCmap(3, 1, character, out var glyph).Should().BeTrue();
+        return glyph;
+    }
+
+    private static bool HasOutline(FontProgram program, ushort glyph)
+    {
+        var sink = new SegmentCount();
+        program.TryWriteOutline(glyph, ref sink).Should().BeTrue();
+        return sink.Segments > 0;
+    }
+
+    private struct SegmentCount : IGlyphOutlineSink
+    {
+        public int Segments;
+
+        public void MoveTo(Vector2 point) { }
+        public void LineTo(Vector2 point) => Segments++;
+        public void QuadraticBezierTo(Vector2 control, Vector2 point) => Segments++;
+        public void CubicBezierTo(Vector2 control1, Vector2 control2, Vector2 point) => Segments++;
+        public void ClosePath() { }
     }
 
     private static PdfDictionary FontDescriptorOf(PdfDocument document)

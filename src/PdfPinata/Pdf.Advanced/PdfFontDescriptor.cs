@@ -28,7 +28,10 @@
 #endregion
 
 using System;
+using PdfPinata.Fonts;
 using PdfPinata.Fonts.OpenType;
+using FontSubsetter = PinataLabs.Typography.FontSubsetter;
+using InvalidFontFileException = PinataLabs.Typography.InvalidFontFileException;
 
 namespace PdfPinata.Pdf.Advanced;
 
@@ -121,6 +124,45 @@ public sealed class PdfFontDescriptor : PdfDictionary
 
     //HACK OpenTypeDescriptor descriptor
     internal OpenTypeDescriptor Descriptor;
+
+    private byte[] _cffSubset;
+    private int _cffSubsetGlyphCount = -1;
+
+    /// <summary>
+    /// The face's PostScript (CFF) program cut down to the glyphs <paramref name="cmap"/> holds, or
+    /// null when PinataLabs.Typography refuses the face.
+    /// </summary>
+    /// <remarks>
+    /// This library reads none of a CFF table itself, so a face it opened happily can still be one
+    /// the subsetter calls malformed. Such a face goes in whole, as it did before #453, rather than
+    /// failing the save. The answer is kept here because two fonts ask: a Type 0 font names the
+    /// program, as a subset or not, and its descendant embeds it, and both hold this descriptor and
+    /// the same <see cref="CMapInfo"/>. A CMapInfo only gains glyphs, so a different count is a
+    /// different set.
+    /// </remarks>
+    internal byte[] CffSubset(CMapInfo cmap)
+    {
+        var glyphs = cmap.GlyphIndices;
+        if (_cffSubsetGlyphCount == glyphs.Count)
+            return _cffSubset;
+
+        var ids = new ushort[glyphs.Count];
+        var index = 0;
+        foreach (var glyph in glyphs.Keys)
+            ids[index++] = checked((ushort)glyph);
+
+        try
+        {
+            _cffSubset = FontSubsetter.Subset(Descriptor.FontFace.FontSource.Bytes, ids);
+        }
+        catch (InvalidFontFileException)
+        {
+            _cffSubset = null;
+        }
+
+        _cffSubsetGlyphCount = glyphs.Count;
+        return _cffSubset;
+    }
 
     /// <summary>
     /// Gets or sets the name of the font.

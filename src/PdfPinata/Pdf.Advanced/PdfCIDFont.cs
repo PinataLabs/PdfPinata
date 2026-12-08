@@ -116,9 +116,8 @@ internal class PdfCIDFont : PdfFont
             Elements.SetName(Keys.CIDToGIDMap, "/Identity");
         }
 
-        // CID fonts must always be embedded. A font with CFF outlines is embedded whole,
-        // because it cannot be subsetted, and so is a TrueType face whose licence forbids
-        // subsetting when the document honours it; other TrueType outlines are subsetted first.
+        // CID fonts must always be embedded, subsetted first unless the face's licence forbids it
+        // and the document honours that.
         EmbedFontProgram(true);
 
         // PDF/A-1 asks a /CIDSet of a subset alone, and one listing only the glyphs drawn would

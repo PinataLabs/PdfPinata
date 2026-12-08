@@ -12,7 +12,8 @@ can then be embedded at all, and what happens when the requested style does not 
 
 Decisions taken before implementation, recorded here so the reasoning below is read against them:
 
-* **CFF is embedded whole, not subsetted** — `/FontFile3` with `/Subtype /OpenType`. See G2.
+* **CFF is embedded as `/FontFile3` with `/Subtype /OpenType`.** See G2. It was embedded whole
+  until #453 subset it through `PinataLabs.Typography`'s `FontSubsetter`.
 * **All six gaps are in scope**, built in dependency order: G5, G4, G2, G3, G6, G1.
 * **`PlatformFontResolver` and `PlatformFontResolverInfo` are deleted**, not obsoleted. `IFontResolver`
   is untouched; `FontResolverBase` face names gain the `file.ttc#1` form.
@@ -96,6 +97,9 @@ charstrings, and the local and global subroutine sets, tracing subroutine calls 
 rebuilding all of it with renumbered indices — a self-contained project several times the size of
 everything else in this spec, and the part most likely to produce silently corrupt output. The full
 font gets embedded instead.
+
+*Since #453 this is done, but not here:* `PinataLabs.Typography`'s `FontSubsetter`, a library
+PinataLabs owns, does the CFF work, and `PdfFont.EmbedFontProgram` hands it the glyph IDs.
 
 The cost is honest and should be documented: an `.otf` embeds whole. For a CJK OpenType face that
 is megabytes where a TrueType subset would have been kilobytes. TrueType subsetting is unaffected.

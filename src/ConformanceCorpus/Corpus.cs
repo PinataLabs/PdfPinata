@@ -109,9 +109,9 @@ internal static class Corpus
     /// <remarks>
     /// <para>
     /// CFF outlines take a different path through the writer from every other document here: the
-    /// font is embedded whole because it cannot be subsetted, the descendant is a Type 0 CIDFont
-    /// rather than a Type 2, and so it must carry <em>no</em> <c>/CIDToGIDMap</c> where the others
-    /// must carry one. That branch had nothing exercising it.
+    /// font is subsetted by PinataLabs.Typography rather than by this library, the descendant is a
+    /// Type 0 CIDFont rather than a Type 2, and so it must carry <em>no</em> <c>/CIDToGIDMap</c>
+    /// where the others must carry one. That branch had nothing exercising it.
     /// </para>
     /// <para>
     /// PDF/A-2b rather than 1b, and not by choice: embedding CFF writes a <c>/FontFile3</c> with
@@ -135,7 +135,7 @@ internal static class Corpus
             var font = new XFont(CffFontResolver.Family, 14, XFontStyle.Regular,
                 new XPdfFontOptions(PdfFontEncoding.Unicode));
 
-            gfx.DrawString("PostScript outlines, embedded whole", font, XBrushes.Black, 50, 70);
+            gfx.DrawString("PostScript outlines, subsetted", font, XBrushes.Black, 50, 70);
             gfx.DrawString("static void Main(string[] args)", font, XBrushes.Black, 50, 100);
         }
 

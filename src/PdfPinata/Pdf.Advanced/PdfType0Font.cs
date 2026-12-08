@@ -46,34 +46,6 @@ internal sealed class PdfType0Font : PdfFont
     { }
 
     /// <summary>
-    /// Whether the font program about to be embedded will be a subset of the face it came from.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The six-letter <c>ABCDEF+</c> tag on a base font name is a statement of fact, not decoration:
-    /// ISO 32000-1 9.6.4 says it marks a font program holding only some of the face's glyphs, and the
-    /// tag exists so that two subsets of one face, with the same name and different glyphs, cannot be
-    /// mistaken for each other. A font embedded whole has nothing to distinguish it from, and wearing
-    /// the tag claims something untrue of it — a tool merging documents is entitled to believe two
-    /// differently-tagged programs differ, and to keep both.
-    /// </para>
-    /// <para>
-    /// Only TrueType outlines are subsetted here. CFF outlines are embedded entire because this
-    /// library cannot cut them down, which is what <see cref="PdfFont.EmbedFontProgram"/> decides on
-    /// the same question — so the two have to agree, and both ask the face.
-    /// </para>
-    /// <para>
-    /// A TrueType face can still be embedded whole, when
-    /// <see cref="PdfDocumentOptions.RespectFontEmbeddingRestrictions"/> honours its No Subsetting
-    /// bit. The option may be set after the font is created, so that is not asked here:
-    /// <see cref="PdfFont.EmbedsSubset"/> settles it at save time, and
-    /// <see cref="PdfFont.RestoreWholeFontName"/> takes back the tag this gave.
-    /// </para>
-    /// </remarks>
-    private static bool IsSubsetted(OpenTypeDescriptor descriptor)
-        => !descriptor.FontFace.IsPostscriptOutlines;
-
-    /// <summary>
     /// Whether a base font name already carries a subset tag: six upper-case letters and a plus,
     /// at the front, after any leading solidus.
     /// </summary>
@@ -123,12 +95,10 @@ internal sealed class PdfType0Font : PdfFont
 
         BaseFont = font.GlyphTypeface.GetBaseName();
 
-        // CID fonts are always embedded, but not always subsetted, and the tag says which. Only
-        // TrueType outlines are cut down; CFF ones go in whole because they cannot be subsetted.
-        // A TrueType face may still go in whole, when the document honours its No Subsetting bit;
+        // CID fonts are always embedded, but not always subsetted, and the tag says which (ISO
+        // 32000-1 9.6.4). A face goes in whole when the document honours its No Subsetting bit;
         // that is settled at save time, where RestoreWholeFontName takes the tag off again.
-        if (IsSubsetted(ttDescriptor))
-            BaseFont = TagAsSubset(BaseFont);
+        BaseFont = TagAsSubset(BaseFont);
 
         FontDescriptor.FontName = BaseFont;
         DescendantFont.BaseFont = BaseFont;
@@ -162,7 +132,7 @@ internal sealed class PdfType0Font : PdfFont
         // As above, and this constructor asks a second question: it is handed both the bytes and the
         // name by a caller, and a name that already carries a tag came from a font that was already
         // a subset when it arrived. Tagging it twice would say it had been cut down twice.
-        if (IsSubsetted(ttDescriptor) && !HasSubsetPrefix(BaseFont))
+        if (!HasSubsetPrefix(BaseFont))
             BaseFont = TagAsSubset(BaseFont);
 
         FontDescriptor.FontName = BaseFont;
