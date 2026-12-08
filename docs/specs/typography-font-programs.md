@@ -16,7 +16,7 @@ repository that package could replace. It covers PinataLabs/PdfPinata#379 and #3
 | 7 | Typography publishes its Unicode algorithms as a package with no font code, PinataLabs/Typography#151 to #154 | requested |
 | 8 | `src/PdfPinata/Text` replaced by that package, at the Unicode version it reports | waits on 7 |
 | 9 | CFF subsetting, then TrueType, from Typography, keeping glyph IDs, PinataLabs/Typography#155 | CFF done (#453); TrueType not started |
-| 10 | A managed `ITextShaper` over a shaping API that returns clusters, PinataLabs/Typography#156 | requested |
+| 10 | A managed `ITextShaper` over a shaping API that returns clusters, PinataLabs/Typography#156 | done (#454, below); opt-in |
 | 11 | Font descriptor metrics and `fsType`, and the standard encodings and Adobe Glyph List, from Typography, PinataLabs/Typography#157 and #158 | requested |
 | — | A dependency on `PinataLabs.Typography` from the core `PdfPinata` assembly | done for #453, reversing the decision below (2026-12-09) |
 
@@ -253,3 +253,43 @@ and would take the Six Labors licence off the 4.x package's font side. Nothing h
 - **Process-ending input stays this repository's problem.** The smoke test above found nothing, but
   a font that overflows the stack ends the process wherever the parser lives. The interpreter's
   tests for malformed input should cover the adapter as they cover the TrueType source.
+
+## A managed shaper, compared with HarfBuzz (#454, item 10)
+
+`TypographyTextShaper` (`src/PdfPinata/Fonts`, public, sealed) implements `ITextShaper` over
+`TextShaper.Shape` from Typography 1.0.0. It lives in the core because the core already references
+the package, so a Blazor WebAssembly or Unity consumer sets
+`GlobalFontSettings.TextShaper = new TypographyTextShaper()` and loads no native code.
+
+**It is opt-in and never the default.** A registered shaper changes the glyphs of documents that
+already render. Two Typography defects are open: nested lookups have no operation budget, so a
+hostile font can make shaping run for as long as it likes (Typography#209), and a context lookup
+steps wrongly (Typography#206). The seam stays null until a caller sets it.
+
+**What it maps.** Typography's cluster is a UTF-16 index, the unit `ShapedGlyph.Cluster` is read in,
+so glyphs, clusters, advances and offsets pass through unchanged. `XTextDirection` becomes
+Typography's direction. The lowercase ISO 15924 script is looked up by `GetIso15924Code` over
+`ScriptClass`, and an unknown or null script is left to Typography. **The language is not passed.**
+Typography takes an OpenType language-system tag and offers no map from BCP 47.
+
+**What it declines.** A face Typography cannot load, and a font cut short, return null, once, and
+are remembered as such. Typography throws `InvalidFontFileException` for the first. A truncated file
+throws `EndOfStreamException` from the stream reader beneath it instead, and that is caught too.
+
+**The comparison.** `ShaperParityTests` shapes 52 runs through both shapers and compares every
+glyph's id, cluster, advance and offsets: every run the HarfBuzz, Devanagari and Arabic shaping
+tests use, plus Latin text, the joining controls and the Indic and Arabic marks. It then compares 1,800 seeded
+random runs of Arabic, Devanagari and Latin characters.
+
+| input | result | cause |
+|---|---|---|
+| All 52 listed runs, Latin in Liberation Sans, Arabic in Noto Sans Arabic, Devanagari in Noto Sans Devanagari | identical | |
+| 1,799 of 1,800 random runs | identical | |
+| Five vowel signs after a letter or alone, such as U+0947 U+094E U+0963 U+0947 U+0946 | differs | Typography draws a second dotted circle (glyph 789) before the fifth sign and offsets it 6 units. HarfBuzz draws one. No Typography issue covers it. |
+| Marathi (`mr`) Devanagari | differs | HarfBuzz maps `mr` to the `MAR ` language system and the face's `locl` feature swaps the forms of U+0932 and U+0936 (glyphs 83 and 85 become 478 and 482). The shaper passes no language. |
+| Turkish, Arabic, Persian, Urdu, Hindi, Nepali, Sanskrit, with the language passed to both | identical | These faces have no language-specific forms to ask for. |
+
+Not compared: a face with a Latin `liga`, because the one Latin face in the assets has none
+(Liberation Sans composes e and U+0301 into one glyph, which the runs do cover), and any face other
+than those three. Thread safety is taken from Typography's note that a loaded font holds no state
+that changes. The test shapes one face from 64 tasks, and that is all that was checked.
