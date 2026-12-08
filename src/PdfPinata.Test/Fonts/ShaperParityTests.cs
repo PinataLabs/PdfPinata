@@ -56,6 +56,9 @@ public class ShaperParityTests
         Ltr("Latin precomposed accents", "lib", "caf\u00E9 na\u00EFve", "latn"),
         Ltr("Latin decomposed accents", "lib", "cafe\u0301 nai\u0308ve", "latn"),
         Ltr("Latin spaces only", "lib", "   ", "latn"),
+        Ltr("Latin bold face", "lib-b", "Waffle AVATAR fi ffl Tj", "latn"),
+        Ltr("Latin italic face", "lib-i", "Waffle AVATAR fi ffl Tj", "latn"),
+        Ltr("Latin bold italic face", "lib-bi", "Waffle AVATAR fi ffl Tj", "latn"),
         Ltr("Latin long", "lib", string.Concat(Enumerable.Repeat("Waverley To AV ", 12)), "latn"),
         Ltr("e and combining acute", "lib", "\u0065\u0301", "latn"),
         Ltr("surrogate pair", "lib", "\U0001F600", null),
@@ -101,16 +104,21 @@ public class ShaperParityTests
 
     private static ShapingFont Face(string kind)
     {
-        var (file, unitsPerEm) = kind switch
+        // A styled file is a family with no regular face, which TypographyTextShaper loads
+        // without naming a style.
+        var (file, unitsPerEm, bold, italic) = kind switch
         {
-            "lib" => ("LiberationSans-Regular.ttf", 2048),
-            "arab" => ("NotoSansArabic-Regular.ttf", 1000),
-            _ => ("NotoSansDevanagari-Regular.ttf", 1000),
+            "lib" => ("LiberationSans-Regular.ttf", 2048, false, false),
+            "lib-b" => ("LiberationSans-Bold.ttf", 2048, true, false),
+            "lib-i" => ("LiberationSans-Italic.ttf", 2048, false, true),
+            "lib-bi" => ("LiberationSans-BoldItalic.ttf", 2048, true, true),
+            "arab" => ("NotoSansArabic-Regular.ttf", 1000, false, false),
+            _ => ("NotoSansDevanagari-Regular.ttf", 1000, false, false),
         };
 
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", file));
         return new ShapingFont(file, file, "ShaperParityTests/" + file,
-            isBold: false, isItalic: false, 20, unitsPerEm, bytes);
+            isBold: bold, isItalic: italic, 20, unitsPerEm, bytes);
     }
 
     private static (ShapedRun HarfBuzz, ShapedRun Typography) Both(

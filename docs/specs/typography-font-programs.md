@@ -276,14 +276,14 @@ Typography takes an OpenType language-system tag and offers no map from BCP 47.
 are remembered as such. Typography throws `InvalidFontFileException` for the first. A truncated file
 throws `EndOfStreamException` from the stream reader beneath it instead, and that is caught too.
 
-**The comparison.** `ShaperParityTests` shapes 52 runs through both shapers and compares every
+**The comparison.** `ShaperParityTests` shapes 55 runs through both shapers and compares every
 glyph's id, cluster, advance and offsets: every run the HarfBuzz, Devanagari and Arabic shaping
 tests use, plus Latin text, the joining controls and the Indic and Arabic marks. It then compares 1,800 seeded
 random runs of Arabic, Devanagari and Latin characters.
 
 | input | result | cause |
 |---|---|---|
-| All 52 listed runs, Latin in Liberation Sans, Arabic in Noto Sans Arabic, Devanagari in Noto Sans Devanagari | identical | |
+| All 55 listed runs, Latin in Liberation Sans (regular, bold, italic and bold italic), Arabic in Noto Sans Arabic, Devanagari in Noto Sans Devanagari | identical | |
 | 1,799 of 1,800 random runs | identical | |
 | Five vowel signs after a letter or alone, such as U+0947 U+094E U+0963 U+0947 U+0946 | differs | Typography inserts a dotted circle (glyph 789) before the fifth sign after any base, a consonant included. HarfBuzz inserts none there. PinataLabs/Typography#231. |
 | Marathi (`mr`) Devanagari | differs | HarfBuzz maps `mr` to the `MAR ` language system and the face's `locl` feature swaps the forms of U+0932 and U+0936 (glyphs 83 and 85 become 478 and 482). The shaper passes no language. |
