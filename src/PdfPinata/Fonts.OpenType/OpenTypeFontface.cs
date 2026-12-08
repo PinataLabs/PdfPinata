@@ -128,8 +128,8 @@ internal sealed class OpenTypeFontface
     /// </summary>
     /// <remarks>
     /// Such a font has no 'glyf' and no 'loca' table, so it cannot be subsetted by
-    /// <see cref="CreateFontSubSet"/> and cannot be embedded as '/FontFile2'. It goes into a
-    /// PDF whole, as '/FontFile3' with a subtype of '/OpenType'.
+    /// <see cref="CreateFontSubSet"/> and cannot be embedded as '/FontFile2'. PinataLabs.Typography
+    /// subsets it instead, and it goes into a PDF as '/FontFile3' with a subtype of '/OpenType'.
     /// </remarks>
     public bool IsPostscriptOutlines => FontTechnology == FontTechnology.PostscriptOutlines;
 

@@ -125,22 +125,24 @@ public class PdfFont : PdfDictionary
     /// Whether the font program this font embeds is a subset of its face rather than the whole of it.
     /// </summary>
     /// <remarks>
-    /// Two things embed a face whole. PostScript (CFF) outlines cannot be subsetted here at all, and
-    /// a face whose <c>fsType</c> says No Subsetting may not be once the document has been asked,
-    /// through <see cref="PdfDocumentOptions.RespectFontEmbeddingRestrictions"/>, to honour what its
-    /// fonts say. Everything that depends on the answer — the program written, the subset tag on the
-    /// name, PDF/A-1's <c>/CIDSet</c> — asks here, so none of them can disagree.
+    /// Two things embed a face whole. A face whose <c>fsType</c> says No Subsetting may not be
+    /// subsetted once the document has been asked, through
+    /// <see cref="PdfDocumentOptions.RespectFontEmbeddingRestrictions"/>, to honour what its fonts say.
+    /// And a face with PostScript (CFF) outlines that PinataLabs.Typography cannot subset goes in
+    /// whole (<see cref="PdfFontDescriptor.CffSubset"/>). Everything that depends on the answer — the
+    /// program written, the subset tag on the name, PDF/A-1's <c>/CIDSet</c> — asks here, so none of
+    /// them can disagree.
     /// </remarks>
     internal bool EmbedsSubset
     {
         get
         {
             var fontFace = FontDescriptor.Descriptor.FontFace;
-            if (fontFace.IsPostscriptOutlines)
+            if (Owner.Options.RespectFontEmbeddingRestrictions
+                && FontEmbeddingPermissions.Of(fontFace).ForbidsSubsetting)
                 return false;
 
-            return !(Owner.Options.RespectFontEmbeddingRestrictions
-                     && FontEmbeddingPermissions.Of(fontFace).ForbidsSubsetting);
+            return !fontFace.IsPostscriptOutlines || FontDescriptor.CffSubset(CmapInfo) != null;
         }
     }
 
@@ -177,21 +179,21 @@ public class PdfFont : PdfDictionary
     /// <param name="cidFont">Whether the program is being embedded for a CID font.</param>
     /// <remarks>
     /// A TrueType font is subsetted down to the glyphs the document draws and embedded as
-    /// '/FontFile2'. A font with PostScript (CFF) outlines cannot be subsetted - that would
-    /// mean rebuilding its charstrings and subroutines - so it is embedded whole as
-    /// '/FontFile3' with a subtype of '/OpenType'. '/FontFile2' would be a misdescription:
-    /// the key is defined as a TrueType font program, and a viewer is entitled to read it
-    /// as one. A TrueType face that may not be subsetted, as <see cref="EmbedsSubset"/> decides,
-    /// goes into '/FontFile2' whole: its glyph indices are the ones the document already uses.
+    /// '/FontFile2'. A font with PostScript (CFF) outlines is subsetted by PinataLabs.Typography
+    /// (<see cref="PdfFontDescriptor.CffSubset"/>) and embedded as '/FontFile3' with a subtype of '/OpenType'.
+    /// '/FontFile2' would be a misdescription: the key is defined as a TrueType font program, and a
+    /// viewer is entitled to read it as one. Both subsetters leave every glyph at the index it had,
+    /// because the character codes written are those indices. A face that may not be subsetted, as
+    /// <see cref="EmbedsSubset"/> decides, goes in whole, for the same reason.
     /// </remarks>
     internal void EmbedFontProgram(bool cidFont)
     {
         var fontFace = FontDescriptor.Descriptor.FontFace;
         var postscriptOutlines = fontFace.IsPostscriptOutlines;
 
-        var fontData = EmbedsSubset
-            ? fontFace.CreateFontSubSet(CmapInfo.GlyphIndices, cidFont).FontSource.Bytes
-            : fontFace.FontSource.Bytes;
+        var fontData = !EmbedsSubset ? fontFace.FontSource.Bytes
+            : postscriptOutlines ? FontDescriptor.CffSubset(CmapInfo)
+            : fontFace.CreateFontSubSet(CmapInfo.GlyphIndices, cidFont).FontSource.Bytes;
 
         var fontStream = new PdfDictionary(Owner);
         Owner.Internals.AddObject(fontStream);
