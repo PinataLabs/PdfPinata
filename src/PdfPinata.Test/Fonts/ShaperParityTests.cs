@@ -188,9 +188,8 @@ public class ShaperParityTests
     public void ManyVowelSignsWithNoBaseGetASecondDottedCircleFromTypography()
     {
         // Five vowel signs and no consonant. Both shapers put the dotted circle, glyph 789, in
-        // front of the broken cluster. HarfBuzz draws it once. Typography draws a second one
-        // before the fifth sign and moves that sign 6 units right. No Typography issue covers it;
-        // the closed ones about dotted circles are #113, #178 and #196.
+        // front of the broken cluster. HarfBuzz draws it once. Typography inserts a second one
+        // before the fifth sign after any base, consonant or circle: PinataLabs/Typography#231.
         const string orphans = "\u0947\u094E\u0963\u0947\u0946";
 
         var (harfBuzz, typography) = Both(orphans, "deva", XTextDirection.LeftToRight, "deva");

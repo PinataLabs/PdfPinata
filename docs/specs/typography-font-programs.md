@@ -285,7 +285,7 @@ random runs of Arabic, Devanagari and Latin characters.
 |---|---|---|
 | All 52 listed runs, Latin in Liberation Sans, Arabic in Noto Sans Arabic, Devanagari in Noto Sans Devanagari | identical | |
 | 1,799 of 1,800 random runs | identical | |
-| Five vowel signs after a letter or alone, such as U+0947 U+094E U+0963 U+0947 U+0946 | differs | Typography draws a second dotted circle (glyph 789) before the fifth sign and offsets it 6 units. HarfBuzz draws one. No Typography issue covers it. |
+| Five vowel signs after a letter or alone, such as U+0947 U+094E U+0963 U+0947 U+0946 | differs | Typography inserts a dotted circle (glyph 789) before the fifth sign after any base, a consonant included. HarfBuzz inserts none there. PinataLabs/Typography#231. |
 | Marathi (`mr`) Devanagari | differs | HarfBuzz maps `mr` to the `MAR ` language system and the face's `locl` feature swaps the forms of U+0932 and U+0936 (glyphs 83 and 85 become 478 and 482). The shaper passes no language. |
 | Turkish, Arabic, Persian, Urdu, Hindi, Nepali, Sanskrit, with the language passed to both | identical | These faces have no language-specific forms to ask for. |
 
