@@ -114,10 +114,11 @@ in step.
   that defines or uses all four identifiers cannot be copied, and is declined and reported as an
   unsupported image.
 - **The Skia device reads a JPEG's markers before the codec does** (#425). On Windows x64,
-  SkiaSharp 4.156.0 to 4.156.3 end the process with an access violation whenever libjpeg-turbo
-  raises a fatal error, and nothing catches it. 3.119 does not, nor do 4.156.4, which the
-  package references since #445, and 4.159.0, which fixed it as mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1
-  (#445), and Linux x64 never crashed on the files `CorruptJpeg` makes. So `JpegStructure.IsWellFormed` repeats
+  SkiaSharp 4.x ends the process with an access violation whenever libjpeg-turbo raises a fatal
+  error, and nothing catches it. mono/SkiaSharp#5854 fixed this in 4.156.4, 4.157.2, 4.158.1 and
+  4.159.0. 4.156.0, 4.156.2, 4.157.0 and 4.159.0-rc.1 were checked and are affected, and 3.119
+  never was. The package references 4.156.4 (#445). Linux x64 never crashed on
+  the files `CorruptJpeg` makes. So `JpegStructure.IsWellFormed` repeats
   libjpeg-turbo 3.1's fatal checks, and the three in Skia's `SkJpegCodec` (a skipped segment
   longer than the file, a hundredth scan, and whatever libjpeg-turbo raises), and a file that
   fails one is never handed over. Each check is named by its `JERR_` code in the source. It is
