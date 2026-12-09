@@ -120,6 +120,50 @@ public class EmbeddedCffTests
     }
 
     [Test]
+    public void ANameThatIsNeitherTheProgramsNorTheGlyphListsPreferredOneFindsTheUniName()
+    {
+        // Source Code Pro calls U+015E uni015E, where the glyph list prefers Scedilla.
+        var drawn = Drawn.Page("BT /F1 10 Tf (B) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", SimpleCff(document, BareSourceCodePro(), "/Type1C",
+                Differences(document, "/WinAnsiEncoding", 66, "/Scedilla"))));
+
+        var expected = Drawn.Page("BT /F1 10 Tf (B) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", SimpleCff(document, BareSourceCodePro(), "/Type1C",
+                Differences(document, "/WinAnsiEncoding", 66, "/uni015E"))));
+        Outlines(drawn).Should().Equal(Outlines(expected));
+        drawn.Device.Fills.Should().ContainSingle();
+    }
+
+    [Test]
+    public void MacRomanEncodingNamesTheGlyphOfACode()
+    {
+        // Aacute is 0xE7 in MacRomanEncoding and 0xC1 in WinAnsiEncoding.
+        var drawn = Bare("BT /F1 10 Tf (ç) Tj ET", new PdfName("/MacRomanEncoding"));
+
+        Outlines(drawn).Should().Equal(Outlines(Bare("BT /F1 10 Tf (Á) Tj ET", new PdfName("/WinAnsiEncoding"))));
+        drawn.Device.Fills.Should().ContainSingle();
+    }
+
+    [Test]
+    public void StandardEncodingNamesTheGlyphOfACode()
+    {
+        // AE is 0xE1 in StandardEncoding and 0xC6 in WinAnsiEncoding.
+        var drawn = Bare("BT /F1 10 Tf (á) Tj ET", new PdfName("/StandardEncoding"));
+
+        Outlines(drawn).Should().Equal(Outlines(Bare("BT /F1 10 Tf (Æ) Tj ET", new PdfName("/WinAnsiEncoding"))));
+        drawn.Device.Fills.Should().ContainSingle();
+    }
+
+    [Test]
+    public void AnEncodingNameThatIsNotAStandardOneIsReadAsNoEncoding()
+    {
+        var drawn = Bare("BT /F1 10 Tf (AÁ) Tj ET", new PdfName("/NoSuchEncoding"));
+
+        Outlines(drawn).Should().Equal(Outlines(Bare("BT /F1 10 Tf (AÁ) Tj ET", encoding: null)));
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
     public void ACodeNamedNotdefOrByANameTheProgramLacksIsReportedAndTheTextAdvancesPastIt()
     {
         var drawn = Drawn.Page("BT /F1 10 Tf 10 20 Td (ABH) Tj ET", (document, resources) =>
