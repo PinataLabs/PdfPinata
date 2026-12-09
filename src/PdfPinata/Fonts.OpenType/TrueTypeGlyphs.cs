@@ -303,11 +303,12 @@ internal sealed class TrueTypeGlyphs
     /// </summary>
     internal static int CharacterOf(string glyphName)
     {
-        if (string.IsNullOrEmpty(glyphName) || !AdobeGlyphList.TryGetUnicode(glyphName.AsSpan(), out var text) || text.Length == 0)
+        if (string.IsNullOrEmpty(glyphName) || !AdobeGlyphList.TryGetUnicode(glyphName.AsSpan(), out var text))
             return -1;
 
-        var character = char.ConvertToUtf32(text, 0);
-        return text.Length == (character > 0xFFFF ? 2 : 1) ? character : -1;
+        if (text.Length == 1 && !char.IsSurrogate(text[0]))
+            return text[0];
+        return text.Length == 2 && char.IsSurrogatePair(text[0], text[1]) ? char.ConvertToUtf32(text[0], text[1]) : -1;
     }
 
     private PostNames ReadPostNames()

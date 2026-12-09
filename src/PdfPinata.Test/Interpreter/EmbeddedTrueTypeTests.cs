@@ -515,6 +515,20 @@ public class EmbeddedTrueTypeTests
     }
 
     [Test]
+    public void TheEuroOfWinAnsiEncodingIsFoundByItsPostName()
+    {
+        var builder = new TrueTypeFontBuilder();
+        builder.AddBar(100);
+        var euro = builder.AddBar(200);
+        builder.Name(null, "B", "Euro");
+
+        var drawn = Drawn.Page("BT /F1 10 Tf <80> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", Simple(document, builder.Build(), 32, new PdfName("/WinAnsiEncoding"))));
+
+        Widths(drawn).Should().Equal(new[] { 0.2 }, "glyph {0} is the 200 bar", euro);
+    }
+
+    [Test]
     public void AVariantGlyphIsNotTakenForTheCharacterOfTheBaseEncoding()
     {
         var builder = new TrueTypeFontBuilder();
