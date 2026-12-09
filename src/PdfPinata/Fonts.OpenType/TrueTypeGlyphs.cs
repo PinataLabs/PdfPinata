@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using PdfPinata.Fonts;
+using PinataLabs.Typography.Unicode;
 
 namespace PdfPinata.Fonts.OpenType;
 
@@ -27,9 +27,9 @@ namespace PdfPinata.Fonts.OpenType;
 /// </para>
 /// <para>
 /// <b>What an instance keeps is the font program and what <see cref="HeldBytes"/> counts</b>: the
-/// table directory, the <c>post</c> names once they are asked for, and one small object for each
-/// <c>cmap</c> subtable asked for. Whoever holds many of these bounds them by that number.
-/// Nothing else is built from the font program and kept.
+/// table directory, the <c>post</c> names and the characters they stand for once they are asked
+/// for, and one small object for each <c>cmap</c> subtable asked for. Whoever holds many of these
+/// bounds them by that number. Nothing else is built from the font program and kept.
 /// </para>
 /// </remarks>
 internal sealed class TrueTypeGlyphs
@@ -56,16 +56,51 @@ internal sealed class TrueTypeGlyphs
     private readonly TableRange _loca;
     private readonly bool _longOffsets;
     private readonly Dictionary<int, TrueTypeCharacterMap> _characterMaps = new();
-    private Dictionary<string, int> _postNames;
+    private PostNames _postNames;
 
     /// <summary>What one entry of the table directory or of the <c>post</c> names is taken to cost, with its string.</summary>
     private const int EntryBytes = 96;
+
+    /// <summary>What one entry of the characters the <c>post</c> names stand for is taken to cost.</summary>
+    private const int CharacterEntryBytes = 24;
 
     /// <summary>
     /// How many names a <c>post</c> table can use past the standard 258: a glyph's name is a
     /// 16-bit index. A table may list any number more, which no glyph can be given.
     /// </summary>
     private const int MaximumExtraNames = 0x10000 - 258;
+
+    /// <summary>The names of Apple's 258 standard glyphs, which a <c>post</c> table numbers rather than spells.</summary>
+    private static readonly string[] MacStandardNames =
+    [
+        ".notdef", ".null", "nonmarkingreturn", "space", "exclam", "quotedbl", "numbersign", "dollar",
+        "percent", "ampersand", "quotesingle", "parenleft", "parenright", "asterisk", "plus", "comma",
+        "hyphen", "period", "slash", "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+        "nine", "colon", "semicolon", "less", "equal", "greater", "question", "at", "A", "B", "C", "D", "E",
+        "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y",
+        "Z", "bracketleft", "backslash", "bracketright", "asciicircum", "underscore", "grave", "a", "b", "c",
+        "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",
+        "x", "y", "z", "braceleft", "bar", "braceright", "asciitilde", "Adieresis", "Aring", "Ccedilla",
+        "Eacute", "Ntilde", "Odieresis", "Udieresis", "aacute", "agrave", "acircumflex", "adieresis",
+        "atilde", "aring", "ccedilla", "eacute", "egrave", "ecircumflex", "edieresis", "iacute", "igrave",
+        "icircumflex", "idieresis", "ntilde", "oacute", "ograve", "ocircumflex", "odieresis", "otilde",
+        "uacute", "ugrave", "ucircumflex", "udieresis", "dagger", "degree", "cent", "sterling", "section",
+        "bullet", "paragraph", "germandbls", "registered", "copyright", "trademark", "acute", "dieresis",
+        "notequal", "AE", "Oslash", "infinity", "plusminus", "lessequal", "greaterequal", "yen", "mu",
+        "partialdiff", "summation", "product", "pi", "integral", "ordfeminine", "ordmasculine", "Omega", "ae",
+        "oslash", "questiondown", "exclamdown", "logicalnot", "radical", "florin", "approxequal", "Delta",
+        "guillemotleft", "guillemotright", "ellipsis", "nonbreakingspace", "Agrave", "Atilde", "Otilde", "OE",
+        "oe", "endash", "emdash", "quotedblleft", "quotedblright", "quoteleft", "quoteright", "divide",
+        "lozenge", "ydieresis", "Ydieresis", "fraction", "currency", "guilsinglleft", "guilsinglright", "fi",
+        "fl", "daggerdbl", "periodcentered", "quotesinglbase", "quotedblbase", "perthousand", "Acircumflex",
+        "Ecircumflex", "Aacute", "Edieresis", "Egrave", "Iacute", "Icircumflex", "Idieresis", "Igrave",
+        "Oacute", "Ocircumflex", "apple", "Ograve", "Uacute", "Ucircumflex", "Ugrave", "dotlessi",
+        "circumflex", "tilde", "macron", "breve", "dotaccent", "ring", "cedilla", "hungarumlaut", "ogonek",
+        "caron", "Lslash", "lslash", "Scaron", "scaron", "Zcaron", "zcaron", "brokenbar", "Eth", "eth",
+        "Yacute", "yacute", "Thorn", "thorn", "minus", "multiply", "onesuperior", "twosuperior",
+        "threesuperior", "onehalf", "onequarter", "threequarters", "franc", "Gbreve", "gbreve", "Idotaccent",
+        "Scedilla", "scedilla", "Cacute", "cacute", "Ccaron", "ccaron", "dcroat"
+    ];
 
     private TrueTypeGlyphs(byte[] data, Dictionary<string, TableRange> tables, int unitsPerEm, bool longOffsets, int glyphCount)
     {
@@ -82,7 +117,7 @@ internal sealed class TrueTypeGlyphs
         long postNames = 0;
         if (tables.TryGetValue(TableTagNames.Post, out var post))
         {
-            postNames = (long)EntryBytes * Math.Min(glyphCount, Math.Max(258, post.Length / 2))
+            postNames = (long)(EntryBytes + CharacterEntryBytes) * Math.Min(glyphCount, Math.Max(258, post.Length / 2))
                         + 2L * Math.Min(post.Length, MaximumExtraNames * 255);
         }
 
@@ -247,12 +282,37 @@ internal sealed class TrueTypeGlyphs
     public int GlyphNamed(string name)
     {
         _postNames ??= ReadPostNames();
-        return name != null && _postNames.TryGetValue(name, out var glyph) ? glyph : -1;
+        return name != null && _postNames.ByName.TryGetValue(name, out var glyph) ? glyph : -1;
     }
 
-    private Dictionary<string, int> ReadPostNames()
+    /// <summary>
+    /// The glyph whose <c>post</c> name stands for a character by the Adobe Glyph List, or -1.
+    /// A name with a suffix, such as <c>a.sc</c>, is a variant and stands for nothing here, and
+    /// where several glyphs stand for one character the first is the one meant.
+    /// </summary>
+    public int GlyphNamedFor(int character)
     {
-        var names = new Dictionary<string, int>(StringComparer.Ordinal);
+        _postNames ??= ReadPostNames();
+        return _postNames.ByCharacter.TryGetValue(character, out var glyph) ? glyph : -1;
+    }
+
+    /// <summary>
+    /// The character a glyph name stands for by the Adobe Glyph List and its <c>uniXXXX</c> and
+    /// <c>uXXXX</c> forms, or -1. A suffix after a period is ignored, so <c>A.swash</c> is <c>A</c>;
+    /// a name that stands for several characters, such as <c>f_i</c>, stands for no one character.
+    /// </summary>
+    internal static int CharacterOf(string glyphName)
+    {
+        if (string.IsNullOrEmpty(glyphName) || !AdobeGlyphList.TryGetUnicode(glyphName.AsSpan(), out var text) || text.Length == 0)
+            return -1;
+
+        var character = char.ConvertToUtf32(text, 0);
+        return text.Length == (character > 0xFFFF ? 2 : 1) ? character : -1;
+    }
+
+    private PostNames ReadPostNames()
+    {
+        var names = new PostNames();
         if (!_tables.TryGetValue(TableTagNames.Post, out var post))
             return names;
 
@@ -263,7 +323,7 @@ internal sealed class TrueTypeGlyphs
         if (format == 0x00010000)
         {
             for (var glyph = 0; glyph < Math.Min(258, GlyphCount); glyph++)
-                names.TryAdd(GlyphNames.MacStandardName(glyph), glyph);
+                names.Add(MacStandardNames[glyph], glyph);
             return names;
         }
 
@@ -291,13 +351,31 @@ internal sealed class TrueTypeGlyphs
         for (var glyph = 0; glyph < Math.Min(count, GlyphCount); glyph++)
         {
             var index = indices[glyph];
-            var glyphName = index < 258 ? GlyphNames.MacStandardName(index)
+            var glyphName = index < 258 ? MacStandardNames[index]
                 : index - 258 < extra.Count ? extra[index - 258] : null;
             if (glyphName != null)
-                names.TryAdd(glyphName, glyph);
+                names.Add(glyphName, glyph);
         }
 
         return names;
+    }
+
+    /// <summary>The glyphs' <c>post</c> names, by name and by the character each name stands for.</summary>
+    private sealed class PostNames
+    {
+        public Dictionary<string, int> ByName { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<int, int> ByCharacter { get; } = new();
+
+        public void Add(string name, int glyph)
+        {
+            if (!ByName.TryAdd(name, glyph) || name.IndexOf('.') >= 0)
+                return;
+
+            var character = CharacterOf(name);
+            if (character > 0)
+                ByCharacter.TryAdd(character, glyph);
+        }
     }
 
     private void AppendGlyph(OutlineBuilder builder, int glyph, Transform transform, int depth, ref Budget budget)

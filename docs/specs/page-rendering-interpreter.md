@@ -732,7 +732,7 @@ None of these edits `ContentInterpreter`.
 |---|---|---|
 | #372 colour | Classes derived from `RenderColorSpace`: `ComponentCount`, `ToRgb`, and `InitialColor` where it is not all zeros | `ColorSpaces.Resolve`, the branch on an array's family |
 | #373 TrueType | `EmbeddedTrueTypeGlyphSource`, for `/FontFile2`. Built: see the next section | The first branch of `BuiltInGlyphSources.Select` |
-| #374 standard 14 | A class derived from `PageGlyphSource` that reads `RequiredSeams.FontResolver` in `GetOutline` and nowhere else, and answers AFM widths from `TryGetAdvance`, which is asked for invisible text too and so reads no seam. Its outlines come from the resolved face's `OpenTypeFontface.Glyphs`, through `TrueTypeOutlinePaths.ToPagePath`, and a code's glyph through `GlyphNames` and `TrueTypeGlyphs.CharacterMap`, all as the next section sets out | The last branch of `BuiltInGlyphSources.Select` |
+| #374 standard 14 | A class derived from `PageGlyphSource` that reads `RequiredSeams.FontResolver` in `GetOutline` and nowhere else, and answers AFM widths from `TryGetAdvance`, which is asked for invisible text too and so reads no seam. Its outlines come from the resolved face's `OpenTypeFontface.Glyphs`, through `TrueTypeOutlinePaths.ToPagePath`, and a code's glyph through `GlyphNameEncodings`, `AdobeGlyphList` and `TrueTypeGlyphs.CharacterMap`, all as the next section sets out | The last branch of `BuiltInGlyphSources.Select` |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
 | #383 groups | A form recorded apart and laid down once | `ContentInterpreter.Record`, which a tiling cell already uses, and a `virtual` member for the composition |
@@ -849,10 +849,11 @@ read is reported as `MissingGlyph` against each glyph shown in it, with the reas
   names `.notdef` has no glyph, and is not looked up another way.
   - *By name*: the code's glyph name from `/Differences`, or else its character from the base
     encoding, which is `/StandardEncoding` where a nonsymbolic font's `/Encoding` names none. A name
-    becomes a character through `GlyphNames` (the Adobe Glyph List, `uniXXXX` and `uXXXX`). Then the
+    becomes a character through `PinataLabs.Typography.Unicode`'s `AdobeGlyphList` (the Adobe Glyph
+    List, `uniXXXX` and `uXXXX`), and a code of the base encoding through its `GlyphNameEncodings`. Then the
     (3,1) `cmap`, or (3,10), (0,3) or (0,4); then the character's MacRomanEncoding code in the (1,0)
     `cmap`; and only then the `post` table's names, the name `/Differences` gives, or for a code of
-    the base encoding each name its character goes by. That is 9.6.6.4's order, and MuPDF's: `post`
+    the base encoding any name without a suffix that stands for its character. That is 9.6.6.4's order, and MuPDF's: `post`
     is for a name the `cmap` cannot map.
   - *By code*: the code as it is, in each `cmap`. For a symbolic font, the (3,0) `cmap` at the code,
     then at the code plus 0xF000, 0xF100 and 0xF200, then the (1,0) `cmap`, then the Unicode one. For
@@ -878,8 +879,10 @@ judge a rendering against those viewers, so this follows them. An `/Encoding` di
 where glyph 0 has contours. pdf.js does both, because some files keep a real glyph there (its issue
 17333 is a check box). Any other code that comes to no glyph draws nothing and is reported.
 
-`GlyphNames` reads `Fonts/GlyphNameTables.g.cs`, which `tools/GlyphNameTableGenerator` writes from
-the checked-in Adobe Glyph List. It is the core's one map from glyph names to characters.
+Glyph names and the standard encodings come from `PinataLabs.Typography.Unicode` (#456), which
+the core already takes through `PinataLabs.Typography`; `TrueTypeGlyphs.CharacterOf` is the core's
+one map from a glyph name to a character. Only Apple's 258 standard `post` names, which the glyph
+list does not hold, are kept here, in `TrueTypeGlyphs`.
 
 ### What is kept, and the bound on it
 

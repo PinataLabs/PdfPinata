@@ -4,6 +4,7 @@ using PdfPinata.Fonts;
 using PdfPinata.Fonts.OpenType;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Filters;
+using PinataLabs.Typography.Unicode;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -345,6 +346,35 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
         private const int SymbolicFlag = 1 << 2;
         private const int NonsymbolicFlag = 1 << 5;
 
+        /// <summary>The character each MacRomanEncoding code stands for, or -1.</summary>
+        private static readonly int[] MacRomanCharacters = ReadMacRomanCharacters();
+
+        private static int[] ReadMacRomanCharacters()
+        {
+            var characters = new int[256];
+            for (var code = 0; code < 256; code++)
+                characters[code] = TrueTypeGlyphs.CharacterOf(GlyphNameEncodings.GetGlyphName(SimpleFontEncoding.MacRoman, (byte)code));
+            return characters;
+        }
+
+        /// <summary>
+        /// The character a code of a simple encoding stands for, or -1 where it stands for none or
+        /// the encoding is not <c>/WinAnsiEncoding</c>, <c>/MacRomanEncoding</c> or <c>/StandardEncoding</c>.
+        /// </summary>
+        private static int CharacterOf(string encoding, int code)
+        {
+            SimpleFontEncoding? known = encoding switch
+            {
+                "/WinAnsiEncoding" => SimpleFontEncoding.WinAnsi,
+                "/MacRomanEncoding" => SimpleFontEncoding.MacRoman,
+                "/StandardEncoding" => SimpleFontEncoding.Standard,
+                _ => null
+            };
+            return known is { } simple && (uint)code <= 255
+                ? TrueTypeGlyphs.CharacterOf(GlyphNameEncodings.GetGlyphName(simple, (byte)code))
+                : -1;
+        }
+
         /// <summary>The choosing of one code's glyph from one font program: its <c>cmap</c> subtables, for as long as that takes.</summary>
         private struct Choice
         {
@@ -413,7 +443,7 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
             private int ByName(int code, out bool named)
             {
                 var name = _font._differences[code];
-                var character = name != null ? GlyphNames.CharacterOf(name) : GlyphNames.CharacterOf(_font._baseEncoding, code);
+                var character = name != null ? TrueTypeGlyphs.CharacterOf(name) : CharacterOf(_font._baseEncoding, code);
                 named = character > 0;
 
                 var glyph = named ? Look(_unicode, character) : 0;
@@ -421,21 +451,14 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
                     glyph = Look(_fullUnicode, character);
                 if (glyph == 0 && named && _macintosh != null)
                 {
-                    var macCode = GlyphNames.MacRomanCodeOf(character);
+                    var macCode = Array.IndexOf(MacRomanCharacters, character);
                     if (macCode >= 0)
                         glyph = Look(_macintosh, macCode);
                 }
                 if (glyph == 0 && name != null)
                     glyph = Math.Max(0, _glyphs.GlyphNamed(name));
-                if (glyph == 0 && name == null)
-                {
-                    foreach (var alias in GlyphNames.NamesOf(character))
-                    {
-                        glyph = Math.Max(0, _glyphs.GlyphNamed(alias));
-                        if (glyph != 0)
-                            break;
-                    }
-                }
+                if (glyph == 0 && name == null && named)
+                    glyph = Math.Max(0, _glyphs.GlyphNamedFor(character));
 
                 return glyph;
             }

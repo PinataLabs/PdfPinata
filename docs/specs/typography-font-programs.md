@@ -17,7 +17,7 @@ repository that package could replace. It covers PinataLabs/PdfPinata#379 and #3
 | 8 | `src/PdfPinata/Text` replaced by that package, at the Unicode version it reports | waits on 7 |
 | 9 | CFF subsetting, then TrueType, from Typography, keeping glyph IDs, PinataLabs/Typography#155 | CFF done (#453); TrueType not started |
 | 10 | A managed `ITextShaper` over a shaping API that returns clusters, PinataLabs/Typography#156 | done (#454, below); opt-in |
-| 11 | Font descriptor metrics and `fsType`, and the standard encodings and Adobe Glyph List, from Typography, PinataLabs/Typography#157 and #158 | metrics done (#455, #460); `fsType` deliberately left; encodings and glyph list not started |
+| 11 | Font descriptor metrics and `fsType`, and the standard encodings and Adobe Glyph List, from Typography, PinataLabs/Typography#157 and #158 | metrics done (#455, #460); `fsType` deliberately left; encodings and glyph list done (#456) |
 | — | A dependency on `PinataLabs.Typography` from the core `PdfPinata` assembly | done for #453, reversing the decision below (2026-12-09) |
 
 ## Context
@@ -203,7 +203,7 @@ PinataLabs implementations of one standard, and every Unicode bump is done twice
 | Typography#155 | Subsetting, CFF first, then TrueType, keeping glyph IDs, with composite, `seac` and subroutine closure | **Fixes a gap, done in #453:** a CFF font was embedded whole (`font-embedding-gaps.md`). TrueType could follow, retiring the subsetting half of `Fonts.OpenType` (about 4,700 lines with the reading code). Glyph IDs have to stay put, because `/CIDToGIDMap /Identity` is written and PDF/A checks it. |
 | Typography#156 | Shaping that returns each glyph's cluster, advance and offset in design units | A managed `ITextShaper` with no native code, for Blazor WebAssembly and Unity, beside or instead of `PdfPinata.HarfBuzz`. Clusters are what `/ToUnicode` is written from. Whether it matches HarfBuzz needs a side-by-side comparison. |
 | Typography#157 | Font descriptor metrics and `OS/2` `fsType` | **Metrics done (#455, #460):** `PdfFontDescriptor` writes `/Ascent`, `/Descent`, `/CapHeight`, `/XHeight`, `/ItalicAngle`, `/FontBBox` and every flag but Symbolic and Nonsymbolic from `FontMetrics.DescriptorMetrics`, parsed once per face. That fixed a positive `/Descent` and the missing Italic, FixedPitch and Serif flags. Symbolic and Nonsymbolic stay with the `cmap` this library reads, because they decide whether `/Encoding` is written and PDF/A checks the two agree. A face Typography refuses keeps its old values with `/Descent` negated. `OpenTypeDescriptor`'s own ascender, descender and cap height stay, because layout reads them. **`fsType` left on purpose:** the core already reads that one field, and `FontEmbeddingPermissions` holds the PDF-specific refusal messages, so Typography's type would add a parse and delete nothing. |
-| Typography#158 | The standard encodings and the Adobe Glyph List | The 1,324 lines of `Fonts/GlyphNames`. Type 1 support in Typography needs Standard Encoding anyway. |
+| Typography#158 | The standard encodings and the Adobe Glyph List | Done (#456): `Fonts/GlyphNames` and its generated tables are deleted. Apple's 258 standard `post` names stay in `TrueTypeGlyphs`, because the glyph list does not hold them. |
 
 The core now references `PinataLabs.Typography` (see above), so #155 needed no seam. Where the core needs one of the others, such as `fsType` when writing a font, it was to be reached through a
 seam, as the glyph sources are, or the item waits for a decision of its own.
@@ -225,7 +225,7 @@ seam, as the glyph sources are, or the item waits for a decision of its own.
 | #379 CFF font programs | most of it | The parser, the charstring interpreter and CID-keyed support come from the package. |
 | #380 Type 1 font programs | most of it, unverified | eexec, the charstring engine and the built-in encoding come from the package. |
 | #370 page rendering | indirectly | The umbrella over #379 and #380. |
-| #388 text extraction on the interpreter | a little | Built-in encodings and glyph names help map a code with no `/ToUnicode`. `Fonts/GlyphNames` already holds the Adobe Glyph List. |
+| #388 text extraction on the interpreter | a little | Built-in encodings and glyph names help map a code with no `/ToUnicode`. `PinataLabs.Typography.Unicode` holds the Adobe Glyph List and the encodings. |
 | #374 standard 14 through the resolver | a little | Its TrueType prerequisite is done. `FontProgram` would also let a resolver serve an OpenType CFF face. |
 
 **No benefit:** #368, #381, #383, #384, #385, #389, #423, #445 and #350, which are not about font
