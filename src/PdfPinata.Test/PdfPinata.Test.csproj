@@ -19,9 +19,9 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.macOS" Version="14.2.1.201" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" Version="14.2.1.201" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.17.1" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.156.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.156.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.156.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.156.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.156.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.156.4" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 

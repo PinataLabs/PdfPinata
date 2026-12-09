@@ -114,9 +114,9 @@ in step.
   that defines or uses all four identifiers cannot be copied, and is declined and reported as an
   unsupported image.
 - **The Skia device reads a JPEG's markers before the codec does** (#425). On Windows x64,
-  SkiaSharp 4.156.0, which the package references, ends the process with an access violation
-  whenever libjpeg-turbo raises a fatal error, and nothing catches it. 3.119 does not, nor do
-  4.156.4 and 4.159.0, which fixed it as mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1
+  SkiaSharp 4.156.0 to 4.156.3 end the process with an access violation whenever libjpeg-turbo
+  raises a fatal error, and nothing catches it. 3.119 does not, nor do 4.156.4, which the
+  package references since #445, and 4.159.0, which fixed it as mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1
   (#445), and Linux x64 never crashed on the files `CorruptJpeg` makes. So `JpegStructure.IsWellFormed` repeats
   libjpeg-turbo 3.1's fatal checks, and the three in Skia's `SkJpegCodec` (a skipped segment
   longer than the file, a hundredth scan, and whatever libjpeg-turbo raises), and a file that
@@ -137,9 +137,10 @@ in step.
   GiB, the size of the largest buffer the device decodes into, is refused. That lowers the peak
   and does not remove the crash: any allocation can fail, and no SkiaSharp release helps on
   Linux. The checks came from reading the sources and were confirmed by decoding mutated files
-  in child processes, never in the test host: the marker checks can go once the package
-  references a SkiaSharp that answers `InvalidInput` for the files `CorruptJpeg` makes, and the
-  coefficient cap cannot.
+  in child processes, never in the test host: the package now references a SkiaSharp
+  that answers `InvalidInput` for the files `CorruptJpeg` makes, so the marker checks could go,
+  with the wider refusals they bring; that is left for its own change. The coefficient cap
+  cannot go, because Linux kills the process whatever SkiaSharp does.
 
 ## The interpreter
 

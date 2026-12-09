@@ -7,12 +7,14 @@ namespace PdfPinata.Rendering.Skia;
 /// libjpeg-turbo raising a fatal error.
 /// </summary>
 /// <remarks>
-/// On Windows x64, SkiaSharp 4.156.0, which this package references, ends the process with an
-/// access violation whenever libjpeg-turbo raises a fatal error, in <c>SKCodec.Create</c> as much
+/// On Windows x64, SkiaSharp 4.156.0 to 4.156.3 end the process with an access violation
+/// whenever libjpeg-turbo raises a fatal error, in <c>SKCodec.Create</c> as much
 /// as in <c>SKCodec.GetPixels</c>: a table that is malformed or never defined, a scan naming a
 /// component the frame lacks, a marker libjpeg-turbo does not know. SkiaSharp 3.119 answers null or
-/// <c>InvalidInput</c> for the same files, and so do 4.156.4 and 4.159.0, which fixed it as
-/// mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1. Linux x64 never crashed on them. No
+/// <c>InvalidInput</c> for the same files, and so do 4.156.4, which this package references, and
+/// 4.159.0, which fixed it as mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1. Linux x64 never
+/// crashed on them. The checks stay until they are removed on their own, as a consumer may load an
+/// older SkiaSharp than the package asks for. No
 /// exception handler can catch an access violation, so this reads the file first and refuses what
 /// would be fatal there. A file whose data is merely corrupt or cut short draws only a warning,
 /// and is not refused here.
