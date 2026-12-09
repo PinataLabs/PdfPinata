@@ -39,8 +39,11 @@ Under `Moderate`, an eager open that fails to read an indirect object:
   record. The property answers a `ReadOnlyDictionary` over the document's own record, so a caller
   that casts it to `IDictionary` cannot change it.
 - **Reads on.** The objects after it are read as before. The parser gives back every nesting level
-  it counted when a read fails (`document-nesting-limit.md`), and the shift stack is read relative
-  to where each read began, so a failed read leaves nothing that affects the next one.
+  it counted when a read fails (`document-nesting-limit.md`), and `Parser.ReadObject` cuts the shift
+  stack back to its depth on entry, failed or not. An array or a dictionary takes its items off the
+  stack only once it is closed, so a failed read left them there, and `ReduceReference` takes the
+  two items below an `R` from wherever they are: after `<</A 7 ]>>` failed, a following `[0 R]` took
+  the stale `7` as its object number and read as an empty array where, read alone, it is unreadable.
 
 `PdfReader.IsSetAside` decides which failures are set aside, for both kinds of object. It takes any
 exception that says the bytes of this object are bad, and which exception the parser happened to
@@ -72,7 +75,10 @@ compaction and is written as `4 0 obj null endobj`.
 
 `PdfReader.EnsureCatalogAndPageTreeWereRead` refuses the document with a `PdfReaderException` when
 the catalog was set aside, or when the object the catalog's `/Pages` names was. The message names
-the object, and the parse failure is both in the message and the inner exception. Without it every
+the object, and the parse failure is both in the message and the inner exception. The catalog is
+looked up in the cross-reference table by its number rather than through the trailer's `/Root`: a
+cross-reference stream's `/Root` is read while the table is still being built, so it is a temporary
+reference with no value until `PdfTrailer.Finish` replaces it, and the `/Pages` check was skipped. Without it every
 eager mode opened a document with no pages and no error. The catalog accessor reads a `/Root`
 holding the null object as absent and makes a new, empty catalog, and the page tree reads a
 `/Pages` holding the null object as no pages. Nothing would have said why except

@@ -34,6 +34,17 @@ public class UnparseableObjectTests
         TooDeep
     }
 
+    /// <summary>
+    ///   How the file says where its objects are. A cross-reference stream's /Root is read before
+    ///   the table it is in is finished, so it is a temporary reference with no value until
+    ///   <c>PdfTrailer.Finish</c> replaces it.
+    /// </summary>
+    public enum Indexing
+    {
+        Table,
+        Stream
+    }
+
     public enum EagerMode
     {
         Modify = PdfDocumentOpenMode.Modify,
@@ -106,6 +117,28 @@ public class UnparseableObjectTests
     }
 
     [Test, Timeout(10_000)]
+    public async Task AnObjectThatFailedPartWayLeavesNothingBehindForTheNextOne()
+    {
+        // "[0 R]" has no object number for its reference. Read alone it is unreadable; read after
+        // "<</A 7 ]>>" failed, it took as its number the 7 that object left on the parser's stack.
+        const string ReferenceWithNoNumber = "[0 R]";
+        var alone = RawPdf.Build(Objects("<</Type/Catalog/Pages 2 0 R/Next 5 0 R>>", "(fine)", ReferenceWithNoNumber));
+        var after = RawPdf.Build(Objects("<</Type/Catalog/Pages 2 0 R/Next 5 0 R>>", "<</A 7 ]>>", ReferenceWithNoNumber));
+
+        var read = await Interruptibly.Run(() => (Alone: ObjectFive(alone), After: ObjectFive(after)));
+
+        read.After.Should().Be(read.Alone, "object 5 reads the same whatever failed before it");
+        read.Alone.Unreadable.Should().BeTrue();
+
+        static (bool Unreadable, string Value) ObjectFive(byte[] pdf)
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import, PdfReadAccuracy.Moderate);
+            return (document.Internals.UnreadableObjects.ContainsKey(new PdfObjectID(5)),
+                document.Internals.Catalog.Elements.GetObject("/Next")?.ToString());
+        }
+    }
+
+    [Test, Timeout(10_000)]
     [Arguments(PdfReadAccuracy.Strict)]
     [Arguments(PdfReadAccuracy.Moderate)]
     public async Task ALazyDocumentStillThrowsOnTheReadThatReachesTheObject(PdfReadAccuracy accuracy)
@@ -141,9 +174,10 @@ public class UnparseableObjectTests
     }
 
     [Test, Timeout(10_000), MatrixDataSource]
-    public async Task ACatalogThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode)
+    public async Task ACatalogThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode, Indexing index)
     {
-        var pdf = RawPdf.Build(Objects(Garbled));
+        var pdf = IndexedBy(index, Garbled, "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>");
 
         var opening = () => Interruptibly.Run(() =>
         {
@@ -204,9 +238,10 @@ public class UnparseableObjectTests
     }
 
     [Test, Timeout(10_000), MatrixDataSource]
-    public async Task APageTreeRootThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode)
+    public async Task APageTreeRootThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode, Indexing index)
     {
-        var pdf = RawPdf.Build(["<</Type/Catalog/Pages 2 0 R>>", Garbled, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>"]);
+        var pdf = IndexedBy(index, "<</Type/Catalog/Pages 2 0 R>>", Garbled,
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>");
 
         var opening = () => Interruptibly.Run(() =>
         {
@@ -236,16 +271,42 @@ public class UnparseableObjectTests
         opened.Unreadable.Should().Equal(bad);
     }
 
-    [Test]
-    public void TheRecordCannotBeChangedByTheCaller()
+    [Test, Timeout(10_000)]
+    public async Task TheRecordCannotBeChangedByTheCaller()
     {
         var pdf = RawPdf.Build(Objects("<</Type/Catalog/Pages 2 0 R>>", Garbled));
-        using var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import, PdfReadAccuracy.Moderate);
 
-        var clearing = () => ((IDictionary<PdfObjectID, Exception>)document.Internals.UnreadableObjects).Clear();
+        var (clearing, count) = await Interruptibly.Run(() =>
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import, PdfReadAccuracy.Moderate);
+            var record = document.Internals.UnreadableObjects;
+            try
+            {
+                ((IDictionary<PdfObjectID, Exception>)record).Clear();
+                return (null, record.Count);
+            }
+            catch (NotSupportedException refused)
+            {
+                return (refused, record.Count);
+            }
+        });
 
-        clearing.Should().Throw<NotSupportedException>();
-        document.Internals.UnreadableObjects.Should().ContainSingle();
+        clearing.Should().NotBeNull("clearing the record is refused");
+        count.Should().Be(1);
+    }
+
+    /// <summary><paramref name="bodies" /> as objects 1 onwards, with /Root naming object 1.</summary>
+    private static byte[] IndexedBy(Indexing index, params string[] bodies)
+    {
+        var pdf = new SplicedPdf();
+        for (var number = 1; number <= bodies.Length; number++)
+            pdf.Object(number, bodies[number - 1]);
+
+        if (index == Indexing.Table)
+            pdf.ClassicTable(0, bodies.Length + 1, "/Size " + (bodies.Length + 1) + " /Root 1 0 R");
+        else
+            pdf.CrossReferenceStream(bodies.Length + 1);
+        return pdf.ToBytes();
     }
 
     private static string Body(Damage damage) => damage == Damage.Garbled ? Garbled : TooDeep;

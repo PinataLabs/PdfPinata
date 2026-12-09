@@ -784,8 +784,10 @@ public static class PdfReader
         if (document._trailer.Elements[PdfTrailer.Keys.Root] is not PdfReference root)
             return;
 
+        // The catalog is taken from the table: a cross-reference stream's /Root is a temporary
+        // reference with no value until PdfTrailer.Finish swaps in the table's own entry.
         EnsureWasRead(document, root, "document catalog");
-        if (root.Value is PdfDictionary catalog
+        if (document._irefTable[root.ObjectID]?.Value is PdfDictionary catalog
             && catalog.Elements[PdfCatalog.Keys.Pages] is PdfReference pages)
         {
             EnsureWasRead(document, pages, "root of the page tree");

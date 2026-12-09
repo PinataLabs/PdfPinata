@@ -163,6 +163,24 @@ internal sealed class Parser
     public PdfObject ReadObject(PdfObject pdfObject, PdfObjectID objectID, bool includeReferences,
         bool fromObjecStream)
     {
+        // An array or a dictionary leaves what it has read so far on the stack when it fails, and
+        // the next object read would find it there: ReduceReference takes the two items below an
+        // "R", and a reference with no number in front of it would take them from the object
+        // that failed.
+        var depth = _stack.SP;
+        try
+        {
+            return ReadObjectAt(pdfObject, objectID, includeReferences, fromObjecStream);
+        }
+        finally
+        {
+            _stack.Reduce(_stack.SP - depth);
+        }
+    }
+
+    private PdfObject ReadObjectAt(PdfObject pdfObject, PdfObjectID objectID, bool includeReferences,
+        bool fromObjecStream)
+    {
         if (!fromObjecStream)
             ReadObjectHeader(objectID);
 
