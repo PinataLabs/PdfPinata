@@ -10,8 +10,8 @@ repository that package could replace. It covers PinataLabs/PdfPinata#379 and #3
 | 1 | `FontProgram` checked against this library's own output and against damaged fonts | done (2026-11-27, below) |
 | 2 | Let a glyph-source factory fall back to the built-in sources, and keep the document's font cache when one is passed | not needed: the adapter is in the core (below) |
 | 3 | A `PageGlyphSource` over `FontProgram` for CFF (`/FontFile3` with `/Type1C`, `/CIDFontType0C` or `/OpenType`), #379 | done (below) |
-| 4 | Type 1 and CID-keyed CFF sample PDFs in the test assets | CID-keyed CFF done, as a font program the tests embed; Type 1 not started |
-| 5 | The same source for Type 1 (`/FontFile`), #380 | not started |
+| 4 | Type 1 and CID-keyed CFF sample PDFs in the test assets | done, as font programs the tests embed in font dictionaries they write |
+| 5 | The same source for Type 1 (`/FontFile`), #380 | done (below) |
 | 6 | The embedded TrueType source on `FontProgram` too, once its rasterized pages match today's | optional, not started |
 | 7 | Typography publishes its Unicode algorithms as a package with no font code, PinataLabs/Typography#151 to #154 | requested |
 | 8 | `src/PdfPinata/Text` replaced by that package, at the Unicode version it reports | waits on 7 |
@@ -124,8 +124,8 @@ item 10's more urgent half.
 
 `EmbeddedFontProgramGlyphSource` is in the core's `Pdf.Rendering`, beside
 `EmbeddedTrueTypeGlyphSource`. `BuiltInGlyphSources.Select` answers it for a font whose descriptor
-has a `/FontFile3`. Nothing outside the core changed: a page that sets text in an embedded CFF font
-draws it with no glyph-source factory passed.
+has a `/FontFile3` or a `/FontFile`. Nothing outside the core changed: a page that sets text in an
+embedded CFF or Type 1 font draws it with no glyph-source factory passed.
 
 **It is in the core because the core already references the package.** A source outside the core
 needed item 2 first. A source inside it is one more branch of `BuiltInGlyphSources.Select`, and it
@@ -169,16 +169,23 @@ each glyph shown. Nothing is thrown where the font is selected, and nothing is r
 is not drawn.
 
 **The format comes from the bytes.** `FontProgram.Load` detects it, so the stream's `/Subtype` is
-not read.
+not read, and nor are the `/Length1`, `/Length2` and `/Length3` of a Type 1 stream. A PFB file
+embedded with its segment headers loads too.
 
-**Tests.** `src/PdfPinata.Test/Interpreter/EmbeddedCffTests.cs` covers the mapping rules, and draws
-300 damaged copies of each of two fonts under a timeout. `WrittenDocumentTests` draws text that
+**Type 1 needed no code of its own.** #380 is the second half of one condition in
+`BuiltInGlyphSources.Select`. The simple-font rules above are the rules for a Type 1 font, and
+`FontProgram` decrypts the `eexec` part and follows `seac`. This was the half the decision could
+not check, because no Type 1 font was to hand. Bitstream Charter is now in the test assets, and 56
+of its glyphs are `seac` composites.
+
+**Tests.** `src/PdfPinata.Test/Interpreter/EmbeddedCffTests.cs` and `EmbeddedType1Tests.cs` cover
+the mapping rules, and draw 300 damaged copies of each of three fonts under a timeout. `WrittenDocumentTests` draws text that
 `XGraphics` wrote in Source Code Pro. `src/PdfPinata.Rendering.Skia.Tests/FontProgramFidelityTests.cs`
-compares three pages with Ghostscript: a simple font over a bare CFF program, a composite font
-over a CID-keyed one, and a composite font over an OpenType file shown by glyph ID, which is what
-this library's writer produces. Their mean channel differences are 0.8 to 1.3 and their shares
-over the threshold 0.5% to 0.7%. With the source taken out the same pages measure 9 to 13 and 4%
-to 6%. `src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/README.md` says where each font
+compares four pages with Ghostscript: a simple font over a bare CFF program, a composite font
+over a CID-keyed one, a composite font over an OpenType file shown by glyph ID, which is what
+this library's writer produces, and a simple font over a Type 1 program with a line of `seac`
+composites. Their mean channel differences are 0.4 to 1.3 and their shares over the threshold
+0.0% to 0.7%. With the source taken out the same pages measure 9 to 13 and 4% to 6%. `src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/README.md` says where each font
 program came from and under what licence.
 
 **What is left, for #457.**

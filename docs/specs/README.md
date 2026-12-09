@@ -99,7 +99,7 @@ Written, argued, and not yet acted on.
 - [ ] [shared-character-scanner.md](shared-character-scanner.md) — one character scanner shared between the document lexer, the content lexer and the DDL scanner.
 - [ ] [shared-visual-order.md](shared-visual-order.md) — the leftmost-position rule written once instead of in both layout engines.
 - [ ] [structure-tagger-interface.md](structure-tagger-interface.md) — separating "my parent" from "the element I just opened" in the tagger.
-- [ ] [typography-font-programs.md](typography-font-programs.md) — **a decision note**: embedded CFF and Type 1 font programs read through `PinataLabs.Typography`'s `FontProgram` (#379, #380). CFF is built, in the core, as `EmbeddedFontProgramGlyphSource`: "What was built" has the mapping rules and what is left for #457. Type 1 is not built yet. Also records the decision to ask Typography to publish its Unicode algorithms as a package with no font code, so that `src/PdfPinata/Text` can be replaced, and seven more feature requests (PinataLabs/Typography#151 to #158).
+- [ ] [typography-font-programs.md](typography-font-programs.md) — **a decision note**: embedded CFF and Type 1 font programs read through `PinataLabs.Typography`'s `FontProgram` (#379, #380). Both are built, in the core, as `EmbeddedFontProgramGlyphSource`: "What was built" has the mapping rules and what is left for #457. Also records the decision to ask Typography to publish its Unicode algorithms as a package with no font code, so that `src/PdfPinata/Text` can be replaced, and seven more feature requests (PinataLabs/Typography#151 to #158).
 
 ---
 

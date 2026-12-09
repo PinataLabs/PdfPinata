@@ -45,7 +45,7 @@ The core `PdfPinata` package has no imaging or font-rendering dependency of its 
 
 ### Rendering existing pages (pre-release)
 
-`PdfPinata.Rendering.Skia` draws a page of an existing PDF with SkiaSharp. It needs no backend registered and the API is experimental (`PPEXP001`). It does not yet draw Type 1 or Type 3 fonts, unembedded standard 14 fonts, transparency groups, Separation, DeviceN or Lab colour, or JBIG2 and JPX images. Skipped content is listed in the returned `PageRenderResult`.
+`PdfPinata.Rendering.Skia` draws a page of an existing PDF with SkiaSharp. It needs no backend registered and the API is experimental (`PPEXP001`). It does not yet draw Type 3 fonts, unembedded standard 14 fonts, transparency groups, Separation, DeviceN or Lab colour, or JBIG2 and JPX images. Skipped content is listed in the returned `PageRenderResult`.
 
 ```csharp
 using PdfPinata.Pdf.IO;

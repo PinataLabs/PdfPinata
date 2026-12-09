@@ -14,15 +14,17 @@ using TypographyFontProgramOptions = PinataLabs.Typography.FontProgramOptions;
 namespace PdfPinata.Pdf.Rendering;
 
 /// <summary>
-/// The glyphs of a CFF font program embedded in the file as <c>/FontFile3</c>, chosen by the
-/// PDF's rules for a simple Type 1 font or a <c>CIDFontType0</c> font.
+/// The glyphs of a CFF font program embedded in the file as <c>/FontFile3</c>, or of a Type 1
+/// font program embedded as <c>/FontFile</c>, chosen by the PDF's rules for a simple Type 1 font
+/// or a <c>CIDFontType0</c> font.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>PinataLabs.Typography reads the font program and this chooses the glyph.</b> Its
 /// <c>FontProgram</c> decodes the outlines: CFF bare or in an OpenType file, name-keyed or
-/// CID-keyed. What a code means is the PDF's to say, through <c>/Encoding</c>,
-/// <c>/Differences</c> and the CID, and no font library knows of those.
+/// CID-keyed, and Type 1 with its <c>eexec</c> part and <c>seac</c> composites. What a code
+/// means is the PDF's to say, through <c>/Encoding</c>, <c>/Differences</c> and the CID, and no
+/// font library knows of those.
 /// </para>
 /// <para>
 /// Nothing is read until the first outline is asked for, and a font program that cannot be read
@@ -55,7 +57,7 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// <summary>Reads nothing: the font program is read when the first outline is asked for.</summary>
     /// <param name="font">The font dictionary a <c>Tf</c> names.</param>
     /// <param name="descendant">The descendant of a composite font, or null for a simple one.</param>
-    /// <param name="fontFile">The <c>/FontFile3</c> stream.</param>
+    /// <param name="fontFile">The <c>/FontFile3</c> or <c>/FontFile</c> stream.</param>
     /// <param name="cache">What keeps everything read from the font.</param>
     internal EmbeddedFontProgramGlyphSource(PdfDictionary font, PdfDictionary descendant, PdfDictionary fontFile,
         RenderFontCache cache)
@@ -128,9 +130,10 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         public long ReadBytes { get; private init; }
 
         /// <summary>
-        /// Reads a <c>/FontFile3</c> stream. The format is found from the bytes, so the stream's
-        /// <c>/Subtype</c> is not asked. One that cannot be read is kept as that, so font
-        /// dictionaries that name it do not each decode it to find out.
+        /// Reads a <c>/FontFile3</c> or <c>/FontFile</c> stream. The format is found from the
+        /// bytes, so the stream's <c>/Subtype</c> and its three lengths are not asked. One that
+        /// cannot be read is kept as that, so font dictionaries that name it do not each decode
+        /// it to find out.
         /// </summary>
         public static OutlineProgram Read(PdfDictionary fontFile)
         {
