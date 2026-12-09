@@ -88,21 +88,10 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
         return program.Glyphs ?? throw new InvalidDataException(program.Unreadable);
     }
 
-    /// <summary>
-    /// The glyph of a CID, through <c>/CIDToGIDMap</c>: <c>/Identity</c>, which is what an absent
-    /// entry means, or a stream of two bytes for each CID. A CID past the end of the stream, or
-    /// mapped to a glyph the font has not, has none. A CID mapped to glyph 0 draws glyph 0, as
-    /// viewers do: some files keep a real glyph there, such as a check box's tick.
-    /// </summary>
+    /// <summary>The glyph of a CID, through <c>/CIDToGIDMap</c>. One mapped to a glyph the font has not has none.</summary>
     private int GlyphOfCid(int cid, TrueTypeGlyphs glyphs)
     {
-        var glyph = cid;
-        if (PdfReference.Dereference(_descendant.Elements["/CIDToGIDMap"]) is PdfDictionary stream)
-        {
-            var map = _cache.Data(FontDataKind.CidToGidMap, stream, CidToGidMap.Read);
-            glyph = map.GlyphOf(cid);
-        }
-
+        var glyph = CidToGidMap.GlyphOf(_descendant, cid, _cache);
         return glyph < glyphs.GlyphCount ? glyph : -1;
     }
 
@@ -174,34 +163,6 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
             {
                 return new FontProgram { ReadBytes = decoded, Unreadable = ex.Message };
             }
-        }
-    }
-
-    /// <summary>A <c>/CIDToGIDMap</c> stream as the document keeps it: two bytes for each CID.</summary>
-    private sealed class CidToGidMap : IFontData
-    {
-        private byte[] _map;
-
-        public long HeldBytes => 64 + (_map?.Length ?? 0);
-
-        public long ReadBytes { get; private init; }
-
-        /// <summary>Reads the stream as far as the last CID there can be. One that cannot be decoded is kept as that.</summary>
-        public static CidToGidMap Read(PdfDictionary stream)
-        {
-            TryRead(stream, 2 * (FontWidths.MaximumCid + 1), out var map, out _, out var decoded);
-            return new CidToGidMap { _map = map, ReadBytes = decoded };
-        }
-
-        /// <summary>The glyph the stream maps a CID to, or -1 for a CID past its end.</summary>
-        /// <exception cref="InvalidDataException">The stream cannot be decoded.</exception>
-        public int GlyphOf(int cid)
-        {
-            if (_map == null)
-                throw new InvalidDataException("The font's /CIDToGIDMap stream cannot be decoded.");
-
-            var at = 2 * cid;
-            return at + 1 < _map.Length ? _map[at] << 8 | _map[at + 1] : -1;
         }
     }
 

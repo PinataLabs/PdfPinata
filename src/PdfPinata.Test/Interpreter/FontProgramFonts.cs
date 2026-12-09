@@ -76,7 +76,24 @@ internal static class FontProgramFonts
     {
         var file = Stream(document, program);
         file.Elements.SetName("/Subtype", subtype);
-        return Simple(document, Descriptor(document, "/FontFile3", file, flags), encoding, width);
+        return Simple(document, "/Type1", Descriptor(document, "/FontFile3", file, flags), encoding, width);
+    }
+
+    /// <summary>
+    /// A simple TrueType font over an OpenType font program with TrueType outlines, embedded as a
+    /// <c>/FontFile3</c> of subtype <c>/OpenType</c>, with every code one width.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="program">The font program.</param>
+    /// <param name="encoding">The <c>/Encoding</c>, or null for none.</param>
+    /// <param name="width">How wide every code is, in thousandths.</param>
+    /// <param name="flags">The descriptor's <c>/Flags</c>: 32 nonsymbolic, 4 symbolic.</param>
+    public static PdfDictionary SimpleOpenTypeTrueType(PdfDocument document, byte[] program, PdfItem encoding,
+        int width = 600, int flags = 32)
+    {
+        var file = Stream(document, program);
+        file.Elements.SetName("/Subtype", "/OpenType");
+        return Simple(document, "/TrueType", Descriptor(document, "/FontFile3", file, flags), encoding, width);
     }
 
     /// <summary>A simple Type 1 font over a Type 1 font program, with every code one width.</summary>
@@ -92,7 +109,7 @@ internal static class FontProgramFonts
         file.Elements.SetInteger("/Length1", fontFile.Length1);
         file.Elements.SetInteger("/Length2", fontFile.Length2);
         file.Elements.SetInteger("/Length3", fontFile.Length3);
-        return Simple(document, Descriptor(document, "/FontFile", file, flags), encoding, width);
+        return Simple(document, "/Type1", Descriptor(document, "/FontFile", file, flags), encoding, width);
     }
 
     /// <summary>
@@ -103,14 +120,28 @@ internal static class FontProgramFonts
     /// <param name="program">The font program.</param>
     /// <param name="subtype">The stream's <c>/Subtype</c>: <c>/CIDFontType0C</c> for a bare CFF font, <c>/OpenType</c> for one in an OpenType file.</param>
     /// <param name="width">How wide every CID is, in thousandths.</param>
-    public static PdfDictionary CompositeCff(PdfDocument document, byte[] program, string subtype, int width = 600)
+    /// <param name="cidToGidMap">
+    /// The glyph of each CID, or null for none. Given, the descendant is a <c>CIDFontType2</c>
+    /// with that <c>/CIDToGIDMap</c>, a font that ISO 32000-1 gives a TrueType program and that
+    /// files give a CFF one too.
+    /// </param>
+    public static PdfDictionary CompositeCff(PdfDocument document, byte[] program, string subtype, int width = 600,
+        ushort[] cidToGidMap = null)
     {
         var file = Stream(document, program);
         file.Elements.SetName("/Subtype", subtype);
 
         var descendant = new PdfDictionary(document);
         descendant.Elements.SetName("/Type", "/Font");
-        descendant.Elements.SetName("/Subtype", "/CIDFontType0");
+        descendant.Elements.SetName("/Subtype", cidToGidMap == null ? "/CIDFontType0" : "/CIDFontType2");
+        if (cidToGidMap != null)
+        {
+            var map = new byte[2 * cidToGidMap.Length];
+            for (var cid = 0; cid < cidToGidMap.Length; cid++)
+                BinaryPrimitives.WriteUInt16BigEndian(map.AsSpan(2 * cid), cidToGidMap[cid]);
+            descendant.Elements["/CIDToGIDMap"] = Stream(document, map).Reference;
+        }
+
         descendant.Elements.SetName("/BaseFont", "/Embedded");
         descendant.Elements["/CIDSystemInfo"] = new PdfLiteral("<< /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>");
         descendant.Elements.SetInteger("/DW", width);
@@ -130,11 +161,11 @@ internal static class FontProgramFonts
     public static string Hex(string text) =>
         string.Concat(text.Select(character => ((int)character).ToString("X4")));
 
-    private static PdfDictionary Simple(PdfDocument document, PdfDictionary descriptor, PdfItem encoding, int width)
+    private static PdfDictionary Simple(PdfDocument document, string subtype, PdfDictionary descriptor, PdfItem encoding, int width)
     {
         var font = new PdfDictionary(document);
         font.Elements.SetName("/Type", "/Font");
-        font.Elements.SetName("/Subtype", "/Type1");
+        font.Elements.SetName("/Subtype", subtype);
         font.Elements.SetName("/BaseFont", "/Embedded");
         font.Elements.SetInteger("/FirstChar", 0);
         font.Elements.SetInteger("/LastChar", 255);

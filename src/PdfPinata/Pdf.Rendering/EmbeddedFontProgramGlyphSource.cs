@@ -77,13 +77,20 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// <summary>
     /// The glyph of a simple font's code by its name, and of a composite font's CID by
     /// ISO 32000-1 9.7.4.2: through the charset of a CID-keyed program, and as the glyph of the
-    /// same number in any other.
+    /// same number in any other. A <c>CIDFontType2</c> font's CID goes through its
+    /// <c>/CIDToGIDMap</c> first, whatever the program, and what that gives is looked up the
+    /// same way, as Ghostscript reads it.
     /// </summary>
     internal override int GlyphOf(int code)
     {
         var program = Program();
         if (_descendant != null)
-            return program.TryGetGlyphIdForCid(code, out var ofCid) ? ofCid : -1;
+        {
+            var cid = _descendant.Elements.GetNameOrEmpty("/Subtype") == "/CIDFontType2"
+                ? CidToGidMap.GlyphOf(_descendant, code, _cache)
+                : code;
+            return cid >= 0 && program.TryGetGlyphIdForCid(cid, out var ofCid) ? ofCid : -1;
+        }
 
         var codes = _cache.Data(FontDataKind.SimpleGlyphs, _font, static font => new SimpleFontCodes(font));
         return codes.GlyphOf(code, program);

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using PdfPinata.Pdf;
 using PdfPinata.Rendering.Skia.Tests.Helpers;
 using PdfPinata.Test.Helpers;
@@ -65,6 +66,45 @@ public class FontProgramFidelityTests
                     new PdfName("/WinAnsiEncoding"))),
             nameof(ASimpleFontOverAType1Program), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.6, shareOverThreshold: 0.002);
+
+    // A CIDFontType2 over an OpenType CFF program. The CIDs are characters, and only the
+    // /CIDToGIDMap says which of Source Code Pro's glyphs each one is.
+    [Test]
+    public void ACidFontType2OverAnOpenTypeCffProgramMapsItsCidsThroughTheCidToGidMap() =>
+        Fidelity.Of(Page(string.Format(Lines, $"<{FontProgramFonts.Hex("Hamburgefonstiv")}>",
+                    $"<{FontProgramFonts.Hex("0123456789")}>"), document =>
+                FontProgramFonts.CompositeCff(document, Asset("SourceCodePro-Regular.otf"), "/OpenType",
+                    cidToGidMap: SourceCodeProGlyphs())),
+            nameof(ACidFontType2OverAnOpenTypeCffProgramMapsItsCidsThroughTheCidToGidMap), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 1.4, shareOverThreshold: 0.0075);
+
+    // A CIDFontType2 over a CID-keyed CFF program. The /CIDToGIDMap sends the CID of "H" to that
+    // of "v", and what it gives is a CID that the program's charset is asked about, as Ghostscript
+    // asks it, and not a glyph ID: the first letter is drawn as "v".
+    [Test]
+    public void ACidFontType2OverACidKeyedCffProgramLooksUpWhatItsCidToGidMapGivesInTheCharset() =>
+        Fidelity.Of(Page(string.Format(Lines, $"<{FontProgramFonts.Hex("Hamburgefonstiv")}>",
+                    $"<{FontProgramFonts.Hex("0123456789")}>"), document =>
+                FontProgramFonts.CompositeCff(document, Asset("cid-keyed-sample.cff"), "/CIDFontType0C",
+                    cidToGidMap: Enumerable.Range(0, 128).Select(cid => (ushort)(cid == 'H' ? 'v' : cid)).ToArray())),
+            nameof(ACidFontType2OverACidKeyedCffProgramLooksUpWhatItsCidToGidMapGivesInTheCharset),
+            new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 1.4, shareOverThreshold: 0.0075);
+
+    /// <summary>Source Code Pro's glyph of each character the tests show, by character: a <c>/CIDToGIDMap</c> whose CIDs are characters.</summary>
+    private static ushort[] SourceCodeProGlyphs()
+    {
+        var map = new ushort[128];
+        foreach (var (character, glyph) in new[]
+                 {
+                     ('H', 0x09), ('a', 0x1C), ('b', 0x1D), ('e', 0x20), ('f', 0x21), ('g', 0x22), ('i', 0x24), ('m', 0x28),
+                     ('n', 0x29), ('o', 0x2A), ('r', 0x2D), ('s', 0x2E), ('t', 0x2F), ('u', 0x30), ('v', 0x31)
+                 })
+            map[character] = (ushort)glyph;
+        for (var digit = 0; digit < 10; digit++)
+            map['0' + digit] = (ushort)(0x36D + digit);
+        return map;
+    }
 
     private static PdfDocument Page(string content, Func<PdfDocument, PdfDictionary> font) =>
         HandWritten.Page(content, 300, 120, (document, page) =>
