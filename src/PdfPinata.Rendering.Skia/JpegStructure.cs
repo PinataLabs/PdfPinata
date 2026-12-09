@@ -7,13 +7,15 @@ namespace PdfPinata.Rendering.Skia;
 /// libjpeg-turbo raising a fatal error.
 /// </summary>
 /// <remarks>
-/// On Windows x64, SkiaSharp 4.156.0 to 4.159.0-rc.1 end the process with an access violation
-/// whenever libjpeg-turbo raises a fatal error, in <c>SKCodec.Create</c> as much as in
-/// <c>SKCodec.GetPixels</c>: a table that is malformed or never defined, a scan naming a component
-/// the frame lacks, a marker libjpeg-turbo does not know. SkiaSharp 3.119 answers null or
-/// <c>InvalidInput</c> for the same files. No exception handler can catch an access violation, so
-/// this reads the file first and refuses what would be fatal there. A file whose data is merely
-/// corrupt or cut short draws only a warning, and is not refused here.
+/// On Windows x64, SkiaSharp 4.156.0, which this package references, ends the process with an
+/// access violation whenever libjpeg-turbo raises a fatal error, in <c>SKCodec.Create</c> as much
+/// as in <c>SKCodec.GetPixels</c>: a table that is malformed or never defined, a scan naming a
+/// component the frame lacks, a marker libjpeg-turbo does not know. SkiaSharp 3.119 answers null or
+/// <c>InvalidInput</c> for the same files, and so do 4.156.4 and 4.159.0, which fixed it as
+/// mono/SkiaSharp#5854 along with 4.157.2 and 4.158.1. Linux x64 never crashed on them. No
+/// exception handler can catch an access violation, so this reads the file first and refuses what
+/// would be fatal there. A file whose data is merely corrupt or cut short draws only a warning,
+/// and is not refused here.
 /// <para>
 /// Each check is one of the fatal errors of libjpeg-turbo 3.1's <c>jdmarker.c</c>,
 /// <c>jdinput.c</c>, <c>jdhuff.c</c>, <c>jdphuff.c</c> and <c>jdsample.c</c>, named by its
@@ -28,6 +30,8 @@ namespace PdfPinata.Rendering.Skia;
 /// <item>Only 8-bit Huffman frames of one, three or four components are accepted. An
 /// arithmetic-coded frame is refused although Skia decodes a whole one, because that decoder
 /// treats running out of data as fatal. A lossless frame is refused as not being DCT at all.</item>
+/// <item>A frame read in more than one scan is refused when its coefficients would take more than
+/// a gibibyte (<c>JERR_OUT_OF_MEMORY</c>), whether or not that much is free.</item>
 /// <item>A progressive scan of first DC bits is refused when its table and its size together
 /// allow the running DC value to overflow (<c>JERR_BAD_DCT_COEF</c>), whether or not the data
 /// does. With the tables encoders write that is an image above 67 million samples.</item>
@@ -47,6 +51,12 @@ internal static class JpegStructure
 
     // SkJpegDecoderMgr's progress monitor raises a fatal error at the hundredth scan.
     private const int MaximumScans = 99;
+
+    // A frame read in more than one scan keeps every coefficient until its last scan, and
+    // libjpeg-turbo calls a failed allocation of them fatal. The cap is the largest buffer the
+    // device decodes into. It lowers the peak and does not remove the crash, since any allocation
+    // can fail, and on Linux the kernel kills the process instead.
+    private const long MaximumCoefficientBytes = 1L << 30;
 
     /// <summary>Whether <paramref name="jpeg"/> is a JPEG Skia's codec decodes without a fatal error.</summary>
     internal static bool IsWellFormed(ReadOnlySpan<byte> jpeg)
@@ -365,8 +375,13 @@ internal static class JpegStructure
             if (count > 1 && blocks > MaximumBlocksInMcu)
                 return false;
 
+            // JERR_OUT_OF_MEMORY, refused before it can be raised.
             if (Scans == 0)
+            {
                 HasMoreScans = _progressive || count < _components;
+                if (HasMoreScans && CoefficientBytes() > MaximumCoefficientBytes)
+                    return false;
+            }
 
             Scans++;
             return true;
@@ -399,6 +414,21 @@ internal static class JpegStructure
 
             var largestDifference = (1L << _largestDcSymbol[table]) - 1;
             return units * inUnit * largestDifference > int.MaxValue;
+        }
+
+        // jinit_d_coef_controller: 128 bytes a block, each component's blocks rounded up to whole
+        // units of its sampling factors.
+        private long CoefficientBytes()
+        {
+            var bytes = 0L;
+            for (var c = 0; c < _components; c++)
+            {
+                var across = Ceiling(Ceiling((long)_width * _horizontal[c], 8L * _widest), _horizontal[c]) * _horizontal[c];
+                var down = Ceiling(Ceiling((long)_height * _vertical[c], 8L * _tallest), _vertical[c]) * _vertical[c];
+                bytes += across * down * 128;
+            }
+
+            return bytes;
         }
 
         private static long Ceiling(long value, long divisor) => (value + divisor - 1) / divisor;

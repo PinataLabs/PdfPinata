@@ -140,6 +140,28 @@ public class JpegDecodeTests
         Decode(file.ToArray()).Should().BeNull();
     }
 
+    // libjpeg-turbo keeps every coefficient of a progressive frame until its last scan, 128 bytes a
+    // block, so these 132 bytes ask for 1.5 GiB. Under a limit of 2 GiB, a bare SKCodec decoding
+    // them ended the process on Windows with SkiaSharp 4.156.0 and was killed by the kernel on
+    // Linux with 4.159.0.
+    [Test]
+    public void AProgressiveJpegWhoseCoefficientsWouldTakeMoreThanAGibibyteIsNotDecoded()
+    {
+        Decode(LargeProgressive(lumaSampling: 0x11)).Should().BeNull();
+    }
+
+    // The same size with its colour subsampled needs half the blocks, 768 MiB, which is under the
+    // cap. It decodes for real, into a buffer of 1 GiB, so it runs alone.
+    [Test, NotInParallel]
+    public void AProgressiveJpegWhoseCoefficientsFitIsStillDecoded()
+    {
+        var image = Decode(LargeProgressive(lumaSampling: 0x22));
+
+        image.Should().NotBeNull();
+        image.Width.Should().Be(16384);
+        image.Height.Should().Be(16384);
+    }
+
     // libjpeg-turbo's arithmetic decoder calls running out of data fatal, so a file cut short
     // would end the process, and a whole one cannot be told from it without decoding.
     [Test]
@@ -260,6 +282,22 @@ public class JpegDecodeTests
         var all = DefineTableAfterFrame(DefineTableAfterFrame(red, 2), 3);
 
         Decode(all).Should().BeNull();
+    }
+
+    // A progressive frame of 16384 by 16384, the most samples a page image may have, in three
+    // components, the first sampled as given. One scan of first DC bits holds every component, and
+    // its data is a few zero bits, which decode as a difference of nothing in every block.
+    private static byte[] LargeProgressive(byte lumaSampling)
+    {
+        var file = new System.IO.MemoryStream();
+        file.Write([0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x43, 0x00]);
+        for (var value = 0; value < 64; value++)
+            file.WriteByte(1);
+        file.Write([0xFF, 0xC2, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00, 0x03, 0x01, lumaSampling, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00]);
+        file.Write([0xFF, 0xC4, 0x00, 0x14, 0x00, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        file.Write([0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00]);
+        file.Write([0x00, 0x00, 0x00, 0x00, 0xFF, 0xD9]);
+        return file.ToArray();
     }
 
     // A table of ones, as a segment of its own, put straight after the frame header.
