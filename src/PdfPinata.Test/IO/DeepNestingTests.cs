@@ -48,9 +48,7 @@ public class DeepNestingTests
     {
         var pdf = Plain(Nested(nesting, ParserProbe.MaximumNesting + 1));
 
-        var reading = () => Interruptibly.Run(() => DepthOfDeep(pdf, mode, accuracy));
-
-        await reading.Should().ThrowAsync<PdfReaderException>().WithMessage("*nested deeper*");
+        await ShouldBeRefused(pdf, mode, accuracy);
     }
 
     [Test, Timeout(60_000), MatrixDataSource]
@@ -59,9 +57,7 @@ public class DeepNestingTests
     {
         var pdf = Plain(Nested(nesting, FarTooDeep));
 
-        var reading = () => Interruptibly.Run(() => DepthOfDeep(pdf, mode, accuracy));
-
-        await reading.Should().ThrowAsync<PdfReaderException>().WithMessage("*nested deeper*");
+        await ShouldBeRefused(pdf, mode, accuracy);
     }
 
     [Test, Timeout(10_000), MatrixDataSource]
@@ -72,10 +68,10 @@ public class DeepNestingTests
         var tooDeep = Compressed(Nested(nesting, FarTooDeep));
 
         var depth = await Interruptibly.Run(() => DepthOfDeep(deepest, mode, PdfReadAccuracy.Moderate));
-        var reading = () => Interruptibly.Run(() => DepthOfDeep(tooDeep, mode, PdfReadAccuracy.Moderate));
 
         depth.Should().Be(limit + 1);
-        await reading.Should().ThrowAsync<PdfReaderException>().WithMessage("*nested deeper*");
+        await ShouldBeRefused(tooDeep, mode, PdfReadAccuracy.Strict);
+        await ShouldBeRefused(tooDeep, mode, PdfReadAccuracy.Moderate);
     }
 
     [Test, Timeout(10_000)]
@@ -211,6 +207,32 @@ public class DeepNestingTests
         read.Arrays.Should().Be(depth);
         read.Dictionaries.Should().Be(depth);
         read.Bottom.Should().BeOfType<PdfString>().Which.Value.Should().Be("secret");
+    }
+
+    /// <summary>
+    ///   Asserts that the object the catalog names as <c>/Deep</c> is refused for its depth where it
+    ///   is read: by the open under Strict, by the read that reaches it in a lazy document, and by an
+    ///   eager open under Moderate as an object read as null, with why recorded (#423).
+    /// </summary>
+    private static async Task ShouldBeRefused(byte[] pdf, PdfDocumentOpenMode mode, PdfReadAccuracy accuracy)
+    {
+        if (accuracy == PdfReadAccuracy.Moderate && mode != PdfDocumentOpenMode.Lazy)
+        {
+            var read = await Interruptibly.Run(() =>
+            {
+                using var document = Reader.Open(new MemoryStream(pdf), mode, accuracy);
+                return (Deep: document.Internals.Catalog.Elements.GetValue("/Deep"),
+                    Reasons: document.Internals.UnreadableObjects.Values.Select(reason => reason.Message).ToArray());
+            });
+
+            read.Deep.Should().BeNull();
+            read.Reasons.Should().ContainSingle().Which.Should().Match("*nested deeper*");
+            return;
+        }
+
+        var reading = () => Interruptibly.Run(() => DepthOfDeep(pdf, mode, accuracy));
+
+        await reading.Should().ThrowAsync<PdfReaderException>().WithMessage("*nested deeper*");
     }
 
     /// <summary>

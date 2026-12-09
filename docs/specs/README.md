@@ -9,7 +9,7 @@ investigation turned up. All three are tracked the same way, because what a read
 first is the same in each case: is this the code as it stands, or the code as somebody hoped it
 would be?
 
-**51 done · 5 in progress · 12 not started · 68 total.**
+**52 done · 5 in progress · 12 not started · 69 total.**
 
 Read the relevant spec before extending that feature area.
 
@@ -70,6 +70,7 @@ decisions, not outstanding work.
 - [x] [text-markup-annotations.md](text-markup-annotations.md) — highlight, underline and strikeout annotations, ststeiger#342
 - [x] [text-normalization-seam.md](text-normalization-seam.md) — draw the characters `MeasureString` measured (T17)
 - [x] [text-shaping-and-bidi.md](text-shaping-and-bidi.md) — complex-script shaping, bidirectional text and font fallback (G3)
+- [x] [unparseable-objects.md](unparseable-objects.md) — under `Moderate`, an object that cannot be parsed read as null and recorded rather than failing the open, #423
 - [x] [verapdf-validation.md](verapdf-validation.md) — the outside opinion on every conformance claim, and it gates
 - [x] [wrong-stream-length.md](wrong-stream-length.md) — streams whose `/Length` is wrong, empira#29
 - [x] [xmp-extension-schemas.md](xmp-extension-schemas.md) — declaring an XMP property PDF/A has never heard of

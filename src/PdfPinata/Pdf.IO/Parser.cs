@@ -163,6 +163,24 @@ internal sealed class Parser
     public PdfObject ReadObject(PdfObject pdfObject, PdfObjectID objectID, bool includeReferences,
         bool fromObjecStream)
     {
+        // An array or a dictionary leaves what it has read so far on the stack when it fails, and
+        // the next object read would find it there: ReduceReference takes the two items below an
+        // "R", and a reference with no number in front of it would take them from the object
+        // that failed.
+        var depth = _stack.SP;
+        try
+        {
+            return ReadObjectAt(pdfObject, objectID, includeReferences, fromObjecStream);
+        }
+        finally
+        {
+            _stack.Reduce(_stack.SP - depth);
+        }
+    }
+
+    private PdfObject ReadObjectAt(PdfObject pdfObject, PdfObjectID objectID, bool includeReferences,
+        bool fromObjecStream)
+    {
         if (!fromObjecStream)
             ReadObjectHeader(objectID);
 
@@ -1169,15 +1187,6 @@ internal sealed class Parser
     }
 
     /// <summary>
-    /// Reads the compressed object with the specified index in the object stream
-    /// of the object with the specified object id.
-    /// </summary>
-    internal PdfReference ReadCompressedObject(PdfObjectID objectID, int index)
-    {
-        return ObjectStream(objectID).ReadCompressedObject(index);
-    }
-
-    /// <summary>
     /// The object stream with the given number, read in the first time it is asked for.
     /// </summary>
     /// <remarks>
@@ -1186,7 +1195,7 @@ internal sealed class Parser
     /// that is not a dictionary at all, is refused with a message saying so rather than with a
     /// NullReferenceException or an InvalidCastException.
     /// </remarks>
-    private PdfObjectStream ObjectStream(PdfObjectID objectID)
+    internal PdfObjectStream ObjectStream(PdfObjectID objectID)
     {
         var iref = _document._irefTable[objectID];
         if (iref == null)
