@@ -21,7 +21,7 @@ Needs no PdfPinata backend registered. SkiaSharp is a native library: consumers 
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SkiaSharp" Version="4.156.0" />
+    <PackageReference Include="SkiaSharp" Version="4.156.4" />
   </ItemGroup>
 
   <ItemGroup>
