@@ -30,6 +30,7 @@
 #endregion
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.IO;
@@ -80,6 +81,19 @@ public class PdfInternals
 
     private static Guid GuidFromBytes(byte[] id) =>
         id.Length == 16 ? new Guid(Convert.ToHexString(id)) : Guid.Empty;
+
+    /// <summary>
+    /// The indirect objects of the file that could not be parsed when the document was opened with
+    /// <see cref="PdfPinata.Pdf.IO.enums.PdfReadAccuracy.Moderate"/>, each with the exception that
+    /// reading it threw. Each is read as null, as a reference to an object the file does not hold is.
+    /// </summary>
+    /// <remarks>
+    /// Keyed by the number the file gives the object, which a document opened for
+    /// <see cref="PdfPinata.Pdf.IO.PdfDocumentOpenMode.Modify"/> renumbers afterwards. Empty for a
+    /// document opened with <see cref="PdfPinata.Pdf.IO.PdfDocumentOpenMode.Lazy"/>, which reads an
+    /// object only when it is asked for and throws then.
+    /// </remarks>
+    public IReadOnlyDictionary<PdfObjectID, Exception> UnreadableObjects => _document._unreadableObjects;
 
     /// <summary>
     /// Gets the catalog dictionary.

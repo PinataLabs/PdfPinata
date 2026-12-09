@@ -75,12 +75,14 @@ The parser refuses the object with a `PdfReaderException`, "Arrays and dictionar
 deeper than they may be here.", and does not read further into it. This is what the reader does
 with any object it cannot parse, such as an unexpected token. Tolerant parsing exists for the
 quirks of real producers, such as pdfTeX's keyless banner or XnView's early `endobj`. No producer
-writes 200 levels, so a file that does is malformed or hostile. Replacing the object with `null`
-and reading on would hide that. Reading any unparseable object as `null` under `Moderate` is #423,
-and would cover this refusal too if it is done.
+writes 200 levels, so a file that does is malformed or hostile. Since #423 an eager open under
+`Moderate` reads any object it cannot parse as the null object and records why, and this refusal
+is one of those (`unparseable-objects.md`). The recorded reason is this exception, so nothing is
+hidden; it moves from the throw to `PdfInternals.UnreadableObjects`.
 
 - In the eager modes (`Modify`, `Import`, `ReadOnly`, `Append`) the exception comes from
-  `PdfReader.Open`, under both `PdfReadAccuracy` values.
+  `PdfReader.Open` under `Strict`. Under `Moderate` the object reads as null and the exception is
+  recorded instead.
 - Under `Lazy` it comes from the read that first reaches the object. That read goes through the
   one parser the document keeps, so the parser gives back every level it counted, also when the
   read fails. `Open` refuses without counting, and each nested read gives its level back in a

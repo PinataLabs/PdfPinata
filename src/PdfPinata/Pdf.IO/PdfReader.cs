@@ -435,8 +435,9 @@ public static class PdfReader
         }
 
         ReadObjectStreamReferences(parser);
-        ReadCompressedObjects(document, parser);
+        ReadCompressedObjects(document, parser, accuracy);
         ReadIndirectObjects(document, parser, accuracy);
+        EnsureCatalogWasRead(document);
 
         // Encrypt all objects.
         if (xrefEncrypt != null)
@@ -652,7 +653,7 @@ public static class PdfReader
     /// <summary>
     /// Reads every compressed object that no newer revision defines.
     /// </summary>
-    private static void ReadCompressedObjects(PdfDocument document, Parser parser)
+    private static void ReadCompressedObjects(PdfDocument document, Parser parser, PdfReadAccuracy accuracy)
     {
         foreach (var xrefStream in parser.CrossReferenceStreams)
         {
@@ -662,7 +663,15 @@ public static class PdfReader
                 if (item.Type != 2 || IsReadAlready(document, item))
                     continue;
 
-                parser.ReadCompressedObject(new PdfObjectID((int)item.Field2), (int)item.Field3);
+                try
+                {
+                    parser.ReadCompressedObject(new PdfObjectID((int)item.Field2), (int)item.Field3);
+                }
+                catch (Exception ex) when (accuracy == PdfReadAccuracy.Moderate && !Unrecoverable.Is(ex)
+                    && document._irefTable[new PdfObjectID(item.ObjectNumber)] is { } iref)
+                {
+                    SetAside(document, iref, ex);
+                }
             }
         }
     }
@@ -694,7 +703,7 @@ public static class PdfReader
         {
             Debug.Assert(document._irefTable.Contains(iref.ObjectID));
             if (iref.Value == null)
-                ReadIndirectObject(parser, iref, accuracy);
+                ReadIndirectObject(document, parser, iref, accuracy);
 
             document._irefTable.MaxObjectNumber = Math.Max(document._irefTable.MaxObjectNumber,
                 iref.ObjectNumber);
@@ -702,10 +711,11 @@ public static class PdfReader
     }
 
     /// <summary>
-    /// Reads one indirect object. An object whose position cannot be found is skipped unless the
-    /// accuracy is strict.
+    /// Reads one indirect object. Unless the accuracy is strict, an object whose position cannot be
+    /// found is skipped, and one that cannot be parsed is set aside.
     /// </summary>
-    private static void ReadIndirectObject(Parser parser, PdfReference iref, PdfReadAccuracy accuracy)
+    private static void ReadIndirectObject(PdfDocument document, Parser parser, PdfReference iref,
+        PdfReadAccuracy accuracy)
     {
         try
         {
@@ -720,6 +730,42 @@ public static class PdfReader
 
             if (accuracy == PdfReadAccuracy.Strict)
                 throw;
+        }
+        catch (Exception ex) when (accuracy == PdfReadAccuracy.Moderate && !Unrecoverable.Is(ex))
+        {
+            SetAside(document, iref, ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads an object that could not be parsed as the null object, and records why.
+    /// </summary>
+    /// <remarks>
+    /// The null object rather than no object at all: every accessor already reads it as an absent
+    /// entry, as it does a reference to an object the file does not hold (ISO 32000-1 7.3.10), and
+    /// it is written back as one. It is filed the way the parser files an object it has read, which
+    /// gives the reference its document. A reference with no value or no document is dropped by
+    /// Modify's compaction while whatever refers to it keeps the number, and renumbering then gave
+    /// that number to another object, so a saved catalog pointed at the information dictionary.
+    /// Filing it also replaces whatever a read that failed part-way left under the reference, since
+    /// the parser files a dictionary there before it reads the dictionary's stream.
+    /// </remarks>
+    private static void SetAside(PdfDocument document, PdfReference iref, Exception reason)
+    {
+        new PdfNullObject(document).SetObjectID(iref.ObjectNumber, iref.GenerationNumber);
+        document._unreadableObjects[iref.ObjectID] = reason;
+    }
+
+    /// <summary>
+    /// Refuses a document whose catalog was set aside as unreadable, which leaves nothing to open.
+    /// </summary>
+    private static void EnsureCatalogWasRead(PdfDocument document)
+    {
+        if (document._trailer.Elements[PdfTrailer.Keys.Root] is PdfReference root
+            && document._unreadableObjects.TryGetValue(root.ObjectID, out var reason))
+        {
+            throw new PdfReaderException(
+                $"The document catalog, object {root.ObjectID.ObjectNumber}, cannot be read: {reason.Message}", reason);
         }
     }
 

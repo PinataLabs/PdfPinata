@@ -1665,6 +1665,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal LazyObjectSource _lazySource;
 
+    /// <summary>
+    /// The objects of the file that could not be read when it was opened, each with why, and each
+    /// read as null instead. See <see cref="PdfInternals.UnreadableObjects"/>.
+    /// </summary>
+    internal readonly Dictionary<PdfObjectID, Exception> _unreadableObjects = [];
+
     internal DateTime _creation;
 
     /// <summary>
