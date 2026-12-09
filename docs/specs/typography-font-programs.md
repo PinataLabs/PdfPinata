@@ -8,9 +8,9 @@ repository that package could replace. It covers PinataLabs/PdfPinata#379 and #3
 | item | what | status |
 |---|---|---|
 | 1 | `FontProgram` checked against this library's own output and against damaged fonts | done (2026-11-27, below) |
-| 2 | Let a glyph-source factory fall back to the built-in sources, and keep the document's font cache when one is passed | not started |
-| 3 | A `PageGlyphSource` over `FontProgram` for CFF (`/FontFile3` with `/Type1C`, `/CIDFontType0C` or `/OpenType`), #379 | not started |
-| 4 | Type 1 and CID-keyed CFF sample PDFs in the test assets | not started |
+| 2 | Let a glyph-source factory fall back to the built-in sources, and keep the document's font cache when one is passed | not needed: the adapter is in the core (below) |
+| 3 | A `PageGlyphSource` over `FontProgram` for CFF (`/FontFile3` with `/Type1C`, `/CIDFontType0C` or `/OpenType`), #379 | done (below) |
+| 4 | Type 1 and CID-keyed CFF sample PDFs in the test assets | CID-keyed CFF done, as a font program the tests embed; Type 1 not started |
 | 5 | The same source for Type 1 (`/FontFile`), #380 | not started |
 | 6 | The embedded TrueType source on `FontProgram` too, once its rasterized pages match today's | optional, not started |
 | 7 | Typography publishes its Unicode algorithms as a package with no font code, PinataLabs/Typography#151 to #154 | requested |
@@ -94,7 +94,9 @@ where it was a parser and an interpreter.
 **Superseded on 2026-12-09.** When Typography shipped 1.0.0, the core took `PinataLabs.Typography`
 directly for CFF subsetting (#453), rather than reach `FontSubsetter` through a seam. A seam would
 have left every consumer who registered nothing embedding CFF faces whole, and a stable 1.0.0
-removed the pre-release cost below. The paragraphs that follow record the decision as first made.
+removed the pre-release cost below. The adapter of item 3 is in the core for the same reason, so
+the two changes to the seam that item 2 lists were never needed. The paragraphs that follow record
+the decision as first made, and "What was built" records what replaced them.
 
 **The core assembly does not take the dependency.** The core package carries no imaging or font
 dependency by design, so Unity and every backend start from nothing (see `CLAUDE.md`). It does not
@@ -117,6 +119,79 @@ class. The adapter lives outside the core. In order of preference:
 
 **Start with CFF.** It is the format this library writes, it is the one verified above, and it is
 item 10's more urgent half.
+
+## What was built
+
+`EmbeddedFontProgramGlyphSource` is in the core's `Pdf.Rendering`, beside
+`EmbeddedTrueTypeGlyphSource`. `BuiltInGlyphSources.Select` answers it for a font whose descriptor
+has a `/FontFile3`. Nothing outside the core changed: a page that sets text in an embedded CFF font
+draws it with no glyph-source factory passed.
+
+**It is in the core because the core already references the package.** A source outside the core
+needed item 2 first. A source inside it is one more branch of `BuiltInGlyphSources.Select`, and it
+uses the document's `RenderFontCache` as the TrueType source does.
+
+**Typography reads the program. The source chooses the glyph.**
+
+| font dictionary | how a code finds its glyph |
+|---|---|
+| simple, a code that `/Differences` names | The name, among the program's glyph names (`TryGetGlyphId`). `.notdef` draws nothing. |
+| simple, with a base encoding | The name that StandardEncoding, WinAnsiEncoding, MacRomanEncoding or MacExpertEncoding gives the code, from `PinataLabs.Typography.Unicode`'s `GlyphNameEncodings`, then as above. |
+| simple, with no base encoding | The encoding the program carries (`TryGetBuiltInEncoding`), as ISO 32000-1 9.6.6.2 says for an embedded font. A program that carries none is read by StandardEncoding. |
+| composite | `TryGetGlyphIdForCid`: through the charset of a CID-keyed program, and as the glyph of the same number in any other (ISO 32000-1 9.7.4.2). |
+
+A name the program lacks is tried under the name `AdobeGlyphList` prefers for its character and
+under its `uniXXXX` form, so `mu` finds a glyph the program calls `uni00B5`, and the reverse. A code that still has no glyph is reported as
+`MissingGlyph` and draws nothing, and the text advances past it. Its code is not looked up in the
+program's own encoding, where it may mean another character. That is the rule the TrueType source
+keeps.
+
+**An outline arrives through the program's `FontMatrix`.** A sink receives the outline in glyph
+space and builds the `PagePath` in ems, so a font of 2048 units to the em draws at the same size as
+one of 1000. Glyphs are placed by the PDF's `/Widths` or `/W`, as for every font. Three things
+make a glyph unreadable, each reported against that glyph alone:
+
+- `TryWriteOutline` answers false, which is what a malformed charstring does.
+- The outline has more than 65,536 points, control points included. That is what a TrueType glyph
+  can have. A charstring of a few bytes can call subroutines to draw a million.
+- A point is not a finite number, which a charstring's arithmetic or the font's matrix can produce.
+
+**The program is kept and charged as the TrueType one is.** `RenderFontCache` keeps it under the
+font file's stream, as `FontDataKind.OutlineProgram`, so font dictionaries over one stream load it
+once and share one path for each glyph. It is charged `RetainedByteCount` and 1024 bytes for its
+objects, to the 144 MiB data budget. The stream is decoded under the 64 MiB limit, and `Load` is
+given the same number as `MaxRetainedBytes`. A simple font's glyph choices are kept under the font
+dictionary, as `SimpleGlyphs`.
+
+**A program that cannot be read is kept as that.** `Load` throws `InvalidFontFileException` for
+damaged data. The source keeps the message, and `RenderFont` reports it as `MissingGlyph` against
+each glyph shown. Nothing is thrown where the font is selected, and nothing is read for text that
+is not drawn.
+
+**The format comes from the bytes.** `FontProgram.Load` detects it, so the stream's `/Subtype` is
+not read.
+
+**Tests.** `src/PdfPinata.Test/Interpreter/EmbeddedCffTests.cs` covers the mapping rules, and draws
+300 damaged copies of each of two fonts under a timeout. `WrittenDocumentTests` draws text that
+`XGraphics` wrote in Source Code Pro. `src/PdfPinata.Rendering.Skia.Tests/FontProgramFidelityTests.cs`
+compares three pages with Ghostscript: a simple font over a bare CFF program, a composite font
+over a CID-keyed one, and a composite font over an OpenType file shown by glyph ID, which is what
+this library's writer produces. Their mean channel differences are 0.8 to 1.3 and their shares
+over the threshold 0.5% to 0.7%. With the source taken out the same pages measure 9 to 13 and 4%
+to 6%. `src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/README.md` says where each font
+program came from and under what licence.
+
+**What is left, for #457.**
+
+- **A font whose `PaintType` is 2 is filled.** A `PagePath` from a glyph source is filled by the
+  interpreter, and nothing carries the stroke width.
+- **`/CIDToGIDMap` is not applied** to a `CIDFontType2` descendant whose program is CFF.
+- **A `/FontFile3 /OpenType` program with TrueType outlines is read by this source**, so a simple
+  font finds its glyphs by name and not by the `cmap` rules of ISO 32000-1 9.6.6.4.
+- **A code with no glyph draws nothing.** The program's `.notdef` glyph is not drawn in its
+  place, which matches the TrueType source and has not been compared with Ghostscript.
+
+`MacExpertEncoding`, which #457 lists, is read.
 
 ## What it does not replace yet
 

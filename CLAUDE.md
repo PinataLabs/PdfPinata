@@ -259,6 +259,14 @@ and the three PNGs under `TestResults/rendering-fidelity` when one is exceeded. 
 by pixel there instead, because Ghostscript converts it through an ICC profile and page rendering
 does not. `docs/specs/page-rendering.md` is the design.
 
+**Page rendering reads an embedded TrueType font program itself, and an embedded CFF one through
+`PinataLabs.Typography`'s `FontProgram`.** `EmbeddedFontProgramGlyphSource` keeps the PDF side
+alone: which glyph a code means by `/Encoding` and `/Differences`, and which a CID means. So a CFF
+outline drawn wrong is a fix in Typography, and a wrong *choice* of glyph is a fix here. A glyph
+source holds no data of its own. What it reads is kept by `RenderFontCache` under the object it was
+read from, and `FontMemoryTests` fails a source that gains a field of any other kind.
+`docs/specs/typography-font-programs.md`, "What was built", has the rules and what #457 leaves.
+
 **The demos are also the documentation website's code.** `docs-website/` is a Docusaurus site
 (pnpm, Node 22) published to GitHub Pages by `.github/workflows/docs.yml`; `docs-website/README.md`
 has the commands. It keeps no copies of code: a block written ```` ```csharp demo=Protect snippet=encrypt ````

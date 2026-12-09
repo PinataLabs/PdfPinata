@@ -22,7 +22,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | v1 |
 | 8 | Diagnostics instead of exceptions | done |
 | 9 | `PdfPage.UserUnit` | v1 |
-| 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | deferred |
+| 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | CFF done (#379), through `PinataLabs.Typography`; Type 1 deferred |
 | 11 | Type 3 fonts | deferred; their advances are read (#371) |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | deferred; reported where they change what is drawn |
@@ -143,6 +143,15 @@ StandardEncoding.
 Parsed font programs are cached **per document**, keyed by the `/FontFile2` stream, and held with
 everything else read from a font to one budget for the document:
 `page-rendering-interpreter.md` has the rule.
+
+### Embedded CFF (item 10)
+
+**The one exception to parsing font programs here.** A CFF program is read by
+`PinataLabs.Typography`'s `FontProgram`, which the core has referenced since it began to subset
+CFF fonts (#453). It is managed code, so the reason above for not handing bytes to Skia does not
+apply: the same page draws the same on every machine. `EmbeddedFontProgramGlyphSource` adapts it,
+and keeps the PDF's side: which glyph a code or a CID means. `typography-font-programs.md` has the
+decision, the mapping rules and what is left.
 
 ## Item 5 — standard 14 fonts
 
@@ -384,8 +393,8 @@ named in the FAQ, and its API is experimental.
 Items 10 to 17, but for item 12, which has since been done, are not oversights. Each is a separate issue, and each is a large piece of work on
 its own:
 
-- **CFF and Type 1** need parsers of their own. CFF is the more urgent, because every OpenType face
-  with PostScript outlines embeds as `/FontFile3`, which this library's own writer produces.
+- **Type 1** needs a parser of its own. CFF did too, and has since been done through
+  `PinataLabs.Typography` (#379), which reads Type 1 as well.
 - **Transparency groups** are why the device seam is still experimental. Shadings and patterns
   were the other reason, and have arrived as three `virtual` members (#382).
 - **ICC colour management** means choosing a CMS. Skia has none for CMYK.

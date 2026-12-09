@@ -732,6 +732,7 @@ None of these edits `ContentInterpreter`.
 |---|---|---|
 | #372 colour | Classes derived from `RenderColorSpace`: `ComponentCount`, `ToRgb`, and `InitialColor` where it is not all zeros | `ColorSpaces.Resolve`, the branch on an array's family |
 | #373 TrueType | `EmbeddedTrueTypeGlyphSource`, for `/FontFile2`. Built: see the next section | The first branch of `BuiltInGlyphSources.Select` |
+| #379 CFF | `EmbeddedFontProgramGlyphSource`, for `/FontFile3`, over `PinataLabs.Typography`'s `FontProgram`. Built: `typography-font-programs.md` has the mapping rules | The second branch of `BuiltInGlyphSources.Select` |
 | #374 standard 14 | A class derived from `PageGlyphSource` that reads `RequiredSeams.FontResolver` in `GetOutline` and nowhere else, and answers AFM widths from `TryGetAdvance`, which is asked for invisible text too and so reads no seam. Its outlines come from the resolved face's `OpenTypeFontface.Glyphs`, through `TrueTypeOutlinePaths.ToPagePath`, and a code's glyph through `GlyphNameEncodings`, `AdobeGlyphList` and `TrueTypeGlyphs.CharacterMap`, all as the next section sets out | The last branch of `BuiltInGlyphSources.Select` |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
@@ -929,7 +930,7 @@ budget with them would leave no room to hold a font program from one glyph to th
 numbers the glyph of a code through the internal `PageGlyphSource.GlyphOf` and names what the glyph
 is a glyph of through `OutlineOwner`, which for an embedded font is its `/FontFile2` stream. So the
 CIDs a `/CIDToGIDMap` sends to one glyph share one path, and so do the font dictionaries over one
-font program. A source of the caller's own is its own owner and numbers each code as its own glyph.
+font program. A CFF program is owned the same way, by its `/FontFile3` stream. A source of the caller's own is its own owner and numbers each code as its own glyph.
 
 **A font program of more than 64 MiB is not read, and not decoded past that.** A TrueType font has at most 65,535 glyphs.
 The largest there are, CJK fonts embedded whole, run to 20 or 30 MB, and at the far end to about
@@ -977,6 +978,9 @@ charged to one of the two budgets.
 | `VerticalMetrics` | `_w2`, `_defaultY`, `_defaultAdvance` | the `/W2` array and two numbers | references, fixed |
 | `EmbeddedTrueTypeGlyphSource` | `_cache`, `_font`, `_descendant`, `_fontFile` | the cache and the document's own dictionaries | references |
 | data: `FontProgram` | `Glyphs`, `Unreadable` | the decoded program, or why it cannot be read | (b), under the `/FontFile2` stream |
+| `EmbeddedFontProgramGlyphSource` | `_cache`, `_font`, `_descendant`, `_fontFile` | the cache and the document's own dictionaries | references |
+| data: `OutlineProgram` | `Program`, `Unreadable` | a CFF program as Typography loaded it, or why it cannot be read | (b), under the `/FontFile3` stream: what the program says it retains, and 1024 bytes |
+| data: `SimpleFontCodes` | `_differences`, `_chosen`, the base encoding | 256 names, 256 glyph numbers | (b), under the font dictionary. It holds no font program |
 | data: `TrueTypeGlyphs` | `_data` | the font program's bytes | (b): `HeldBytes` |
 | | `_tables` | the table directory | (b): 96 bytes a table in `HeldBytes` |
 | | `_postNames` | the `post` names, read when a glyph is asked for by name | (b): counted in `HeldBytes` before they are read, as no more names than glyphs and no more characters than `post` has bytes |

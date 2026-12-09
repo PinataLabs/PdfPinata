@@ -85,6 +85,11 @@
     <None Update="Assets\Fonts\*.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!--
+      The CFF and Type 1 font programs the interpreter's tests embed. They live with the pages
+      that are compared with Ghostscript, and the README there says what each one is.
+    -->
+    <None Include="..\PdfPinata.Rendering.Skia.Tests\Assets\FontPrograms\*.cff;..\PdfPinata.Rendering.Skia.Tests\Assets\FontPrograms\*.pfb" Link="Assets\FontPrograms\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\Fonts\*.otf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

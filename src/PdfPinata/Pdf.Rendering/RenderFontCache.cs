@@ -24,8 +24,15 @@ internal interface IFontData
 /// <summary>What a piece of font data is, which with the object it was read from is its key.</summary>
 internal enum FontDataKind
 {
-    /// <summary>A decoded font program, read from a <c>/FontFile2</c> stream.</summary>
+    /// <summary>A decoded TrueType font program, read from a <c>/FontFile2</c> stream.</summary>
     Program,
+
+    /// <summary>
+    /// A CFF font program, read from a <c>/FontFile3</c> stream. It is a kind of its own because
+    /// it is kept as another type than a TrueType program, and a file may name one stream under
+    /// both keys.
+    /// </summary>
+    OutlineProgram,
 
     /// <summary>A decoded <c>/CIDToGIDMap</c> stream.</summary>
     CidToGidMap,
@@ -242,6 +249,7 @@ internal sealed class RenderFontCache
     private static string NameOf(FontDataKind kind) => kind switch
     {
         FontDataKind.Program => "font program",
+        FontDataKind.OutlineProgram => "font program",
         FontDataKind.CidToGidMap => "/CIDToGIDMap",
         FontDataKind.CidWidths => "/W",
         FontDataKind.VerticalMetrics => "/W2",

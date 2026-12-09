@@ -22,8 +22,8 @@ namespace PdfPinata.Rendering.Skia.Tests;
 /// management, so the two differ by design; <c>SkiaPageRenderingTests</c> checks the colours it
 /// paints instead. A CMYK JPEG is compared, with a tolerance wide enough for that difference and
 /// narrow enough that an inversion of its inks is seen.
-/// Text is not here yet, because the glyph sources it needs are other issues. Shadings in DeviceCMYK
-/// are left out for the reason fills in it are.
+/// Text is in <see cref="FontProgramFidelityTests"/>. Shadings in DeviceCMYK are left out for the
+/// reason fills in it are.
 /// </remarks>
 [Rasterizing]
 public class GhostscriptFidelityTests

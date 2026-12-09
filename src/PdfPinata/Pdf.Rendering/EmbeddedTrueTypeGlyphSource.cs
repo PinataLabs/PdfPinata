@@ -120,7 +120,7 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
     /// would inflate to gigabytes is decoded no further than that. A stream with no filter is
     /// the file's own bytes, which the document holds already, and is cut here.
     /// </remarks>
-    private static bool TryRead(PdfDictionary stream, int limit, out byte[] bytes, out bool truncated, out long decoded)
+    internal static bool TryRead(PdfDictionary stream, int limit, out byte[] bytes, out bool truncated, out long decoded)
     {
         if (!PdfContentStreams.TryGetContent(stream, limit, tolerateDamage: false, out bytes, out truncated, out _, out decoded))
             return false;
@@ -257,7 +257,7 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
             else if (encoding is PdfDictionary dictionary)
             {
                 PdfItemValues.TryGetName(dictionary.Elements["/BaseEncoding"], out _baseEncoding);
-                ReadDifferences(dictionary.Elements.GetArray("/Differences"));
+                EncodingDifferences.Read(dictionary.Elements.GetArray("/Differences"), _differences);
             }
 
             // ISO 32000-1 9.6.6.4: a font that names WinAnsiEncoding or MacRomanEncoding is read
@@ -316,26 +316,6 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
             catch (InvalidDataException)
             {
                 return false;
-            }
-        }
-
-        private void ReadDifferences(PdfArray differences)
-        {
-            if (differences == null)
-                return;
-
-            var code = -1;
-            foreach (var item in differences.Elements)
-            {
-                var value = PdfReference.Dereference(item);
-                if (PdfItemValues.TryGetNumber(value, out var number))
-                {
-                    code = number is >= 0 and <= 255 ? (int)number : -1;
-                }
-                else if (PdfItemValues.TryGetName(value, out var glyphName) && code is >= 0 and <= 255)
-                {
-                    _differences[code++] = glyphName.Substring(1);
-                }
             }
         }
 

@@ -63,10 +63,18 @@ internal static class BuiltInGlyphSources
             return new EmbeddedTrueTypeGlyphSource(font, descendant, fontFile2, cache);
         }
 
-        if (descriptor?.Elements.GetDictionary("/FontFile3") != null
-            || descriptor?.Elements.GetDictionary("/FontFile") != null)
+        // CFF, bare or in an OpenType file. Which of them the stream holds is found from its
+        // bytes when the first glyph is asked for, and not from its /Subtype.
+        var fontFile3 = descriptor?.Elements.GetDictionary("/FontFile3");
+        if (fontFile3 != null)
         {
-            why = "CFF and Type 1 font programs are not read yet.";
+            why = null;
+            return new EmbeddedFontProgramGlyphSource(font, descendant, fontFile3, cache);
+        }
+
+        if (descriptor?.Elements.GetDictionary("/FontFile") != null)
+        {
+            why = "Type 1 font programs are not read yet.";
             return null;
         }
 

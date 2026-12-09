@@ -499,9 +499,7 @@ public class TextTests
     }
 
     [Test]
-    [Arguments("/FontFile3", "CFF")]
-    [Arguments("/FontFile", "Type 1")]
-    public void AFontWithAFontProgramThatIsNotReadYetSaysWhichKindItIs(string key, string kind)
+    public void AFontWithAFontProgramThatIsNotReadYetSaysWhichKindItIs()
     {
         var drawn = Drawn.Page("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
         {
@@ -510,12 +508,12 @@ public class TextTests
             var program = new PdfDictionary(document);
             program.CreateStream([0]);
             document.Internals.AddObject(program);
-            descriptor.Elements[key] = program.Reference;
+            descriptor.Elements["/FontFile"] = program.Reference;
             font.Elements["/FontDescriptor"] = descriptor;
             Drawn.Add(document, resources, "/Font", "/F1", font);
         });
 
-        drawn.Result.Diagnostics.Single().Message.Should().Contain(kind);
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("Type 1");
     }
 
     [Test]

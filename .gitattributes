@@ -73,6 +73,11 @@
 ###############################################################################
 *.icc   binary
 
+# Font programs the page-rendering tests embed. A Type 1 font begins as text, with carriage
+# returns for its line ends, so it is said to be binary rather than left to be guessed.
+*.pfb   binary
+*.cff   binary
+
 # Shell scripts run on Linux runners and under Git Bash; a CRLF breaks the shebang line.
 *.sh text eol=lf
 
