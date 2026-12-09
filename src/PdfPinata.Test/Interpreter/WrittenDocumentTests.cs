@@ -73,6 +73,33 @@ public class WrittenDocumentTests
         result.IsComplete.Should().BeTrue();
     }
 
+    // A face with PostScript outlines is embedded as /FontFile3 /OpenType, a subset that keeps
+    // its glyph IDs: under a CIDFontType0 shown by glyph ID, or under a simple font whose codes
+    // WinAnsiEncoding names.
+    [Test]
+    [Arguments(PdfFontEncoding.Unicode)]
+    [Arguments(PdfFontEncoding.WinAnsi)]
+    public void TextXGraphicsDrewInAFaceWithPostScriptOutlinesIsDrawnFromTheCffProgramItEmbedded(PdfFontEncoding encoding)
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        using (var gfx = XGraphics.FromPdfPage(page))
+        {
+            var font = new XFont(PinnedFontResolver.CffFamilyName, 20, XFontStyle.Regular, new XPdfFontOptions(encoding));
+            gfx.DrawString("AH", font, XBrushes.Black, 10, 50);
+        }
+
+        var device = new RecordingDevice();
+        var result = PageRendering.Render(document.Reopened().Pages[0], device);
+
+        // Source Code Pro's A and H, in ems: its charstrings' coordinates over 1000.
+        var fills = device.Fills.ToArray();
+        fills.Should().HaveCount(2);
+        EmbeddedCffTests.Near(EmbeddedFonts.Bounds(fills[0].Path), new Box(0.032, 0, 0.568, 0.656));
+        EmbeddedCffTests.Near(EmbeddedFonts.Bounds(fills[1].Path), new Box(0.079, 0, 0.521, 0.656));
+        result.Diagnostics.Should().BeEmpty();
+    }
+
     private static XPoint[] Corners(RecordingDevice.Call call)
     {
         var points = call.Path.Points.ToArray();

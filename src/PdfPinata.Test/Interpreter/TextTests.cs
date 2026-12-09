@@ -499,26 +499,6 @@ public class TextTests
     }
 
     [Test]
-    [Arguments("/FontFile3", "CFF")]
-    [Arguments("/FontFile", "Type 1")]
-    public void AFontWithAFontProgramThatIsNotReadYetSaysWhichKindItIs(string key, string kind)
-    {
-        var drawn = Drawn.Page("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
-        {
-            var font = TestFonts.Simple(document, 65, 600);
-            var descriptor = new PdfDictionary(document);
-            var program = new PdfDictionary(document);
-            program.CreateStream([0]);
-            document.Internals.AddObject(program);
-            descriptor.Elements[key] = program.Reference;
-            font.Elements["/FontDescriptor"] = descriptor;
-            Drawn.Add(document, resources, "/Font", "/F1", font);
-        });
-
-        drawn.Result.Diagnostics.Single().Message.Should().Contain(kind);
-    }
-
-    [Test]
     public void AFontTheResourcesDoNotHoldIsReportedWhereItIsSelected()
     {
         var drawn = Text("BT /F9 10 Tf (AB) Tj ET");
