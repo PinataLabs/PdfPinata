@@ -9,6 +9,7 @@
 | 5 | `Strict` unchanged: the open throws | done |
 | 6 | `Lazy` unchanged: the read that reaches the object throws, under either accuracy | deliberately not done |
 | 7 | An object stream whose own dictionary or index cannot be read | deliberately not done |
+| 8 | An object whose position cannot be found is set aside the same way (#463) | done |
 
 ## The problem
 
@@ -71,6 +72,17 @@ through `SetObjectID` gives the reference both a value and its document. The obj
 compaction and is written as `4 0 obj null endobj`.
 `ADocumentWithAnObjectReadAsNullSavesAndReadsBack` pins this.
 
+### An object whose position cannot be found (#463)
+
+A `PositionNotFoundException` is an entry the cross-reference data names whose position is never
+learned: a compressed entry whose object stream's header names another object at that index, so
+the object is never read from the stream. Under `Moderate` it used to be skipped and not recorded,
+which left the reference with no value. That is the save hazard above, and it happened: after
+`Modify` the saved catalog's `/Bad 5 0 R` named the information dictionary. It is now set aside
+like an object that cannot be parsed. It reads as null, it is recorded with the
+`PositionNotFoundException` as the reason, and a catalog or `/Pages` root with no position fails
+the open as one that cannot be parsed does. `Strict` still throws the `PositionNotFoundException`.
+
 ### A catalog or a `/Pages` root that cannot be parsed
 
 `PdfReader.EnsureCatalogAndPageTreeWereRead` refuses the document with a `PdfReaderException` when
@@ -109,9 +121,6 @@ propagates from `PdfReader.Open` exactly as before. `UnreadableObjects` is alway
   are usually most of the document. That is a separate decision from losing one object.
 - **The trailer and the cross-reference sections.** These are read before any object, and their
   tolerance is `Parser.ReadTrailer`'s own (`hybrid-reference-files.md`, `large-file-trailer-scan.md`).
-- **`PositionNotFoundException`.** It is skipped under `Moderate` as before and not recorded, because
-  it describes an entry with no position, not an object that failed to parse. It still leaves the
-  reference with no value, so the save hazard above may apply to it. That is untested here.
 - **The encryption dictionary.** It is read through `ReadEncryptDictionary` before the objects, and
   a document whose `/Encrypt` cannot be parsed cannot be decrypted, so that failure still propagates.
 
@@ -134,7 +143,10 @@ garbled dictionary and an object nested past the limit):
   under `Moderate`;
 - an encrypted document, written by the library with an appended revision that adds a garbled
   object, opens under `Moderate` and records the object;
-- the record is read-only: a caller casting it to `IDictionary` cannot change it.
+- the record is read-only: a caller casting it to `IDictionary` cannot change it;
+- an object with no position saves after `Modify` and reads back null rather than as the
+  information dictionary, is recorded under `Moderate` in every eager mode, and still fails the
+  open under `Strict`.
 
 `DeepNestingTests` was changed where it asserted that `Moderate` eager opens throw. Its
 `ShouldBeRefused` now expects a refusal under `Strict` and under `Lazy`, and under `Moderate` eager

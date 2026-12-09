@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using PdfPinata.Exceptions;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.IO.enums;
@@ -176,10 +177,7 @@ public class UnparseableObjectTests
     [Test, Timeout(10_000)]
     public async Task AnObjectWithNoPositionSavesAsNullRatherThanAsAnotherObject()
     {
-        // The cross-reference stream puts object 5 first in object stream 4, and the stream's own
-        // header says the object there is 8, so object 5 is never found anywhere (#463).
-        var pdf = Compressed(SplicedPdf.Stream("8 0 6 7 (lost)\n(fine)\n", "/Type /ObjStm /N 2 /First 8"),
-            (5, "(unused)"), (6, "(unused)"));
+        var pdf = WithObjectFiveNowhere();
 
         var reread = await Interruptibly.Run(() =>
         {
@@ -196,6 +194,45 @@ public class UnparseableObjectTests
         reread.Bad.Should().BeNull("a reference to an object the file does not hold reads as null");
         reread.Good.Should().Be("fine");
     }
+
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task AnObjectWithNoPositionIsRecordedUnderModerate(EagerMode mode)
+    {
+        var pdf = WithObjectFiveNowhere();
+
+        var unreadable = await Interruptibly.Run(() =>
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate);
+            return document.Internals.UnreadableObjects.ToArray();
+        });
+
+        unreadable.Should().ContainSingle();
+        unreadable[0].Key.Should().Be(new PdfObjectID(5));
+        unreadable[0].Value.Should().BeOfType<PositionNotFoundException>();
+    }
+
+    [Test, Timeout(10_000)]
+    public async Task AnObjectWithNoPositionStillFailsTheOpenUnderStrict()
+    {
+        var pdf = WithObjectFiveNowhere();
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Modify, PdfReadAccuracy.Strict).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PositionNotFoundException>();
+    }
+
+    /// <summary>
+    ///   <see cref="Compressed(string, (int, string)[])" /> with object 5 found nowhere: the
+    ///   cross-reference stream puts it first in object stream 4, and the stream's own header says
+    ///   the object there is 8.
+    /// </summary>
+    private static byte[] WithObjectFiveNowhere() =>
+        Compressed(SplicedPdf.Stream("8 0 6 7 (lost)\n(fine)\n", "/Type /ObjStm /N 2 /First 8"),
+            (5, "(unused)"), (6, "(unused)"));
 
     [Test, Timeout(10_000), MatrixDataSource]
     public async Task ACatalogThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode, Indexing index)

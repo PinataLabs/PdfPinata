@@ -715,7 +715,7 @@ public static class PdfReader
 
     /// <summary>
     /// Reads one indirect object. Unless the accuracy is strict, an object whose position cannot be
-    /// found is skipped, and one that cannot be parsed is set aside.
+    /// found, or that cannot be parsed, is set aside.
     /// </summary>
     private static void ReadIndirectObject(PdfDocument document, Parser parser, PdfReference iref,
         PdfReadAccuracy accuracy)
@@ -726,13 +726,6 @@ public static class PdfReader
             Debug.Assert(pdfObject.Reference == iref);
             pdfObject.Reference = iref;
             Debug.Assert(pdfObject.Reference.Value != null, "Something went wrong.");
-        }
-        catch (PositionNotFoundException ex)
-        {
-            Debug.WriteLine(ex.Message);
-
-            if (accuracy == PdfReadAccuracy.Strict)
-                throw;
         }
         catch (Exception ex) when (IsSetAside(ex, accuracy))
         {
