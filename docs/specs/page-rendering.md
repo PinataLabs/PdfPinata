@@ -136,8 +136,9 @@ PDF's numbers are the ones its producer laid the text out with. A Type 3 font's 
 glyph space and go through its `/FontMatrix`; every other font's are thousandths of text space.
 
 The text extractor (`FontInfo`) ignores `/Encoding` today and reads a font with no `/ToUnicode` as
-Latin-1. `GlyphNames`, written here, is what item 18 gives it: glyph name to character, and the
-characters of WinAnsiEncoding, MacRomanEncoding and StandardEncoding.
+Latin-1. `PinataLabs.Typography.Unicode` is what item 18 gives it: `AdobeGlyphList` for glyph name
+to character, and `GlyphNameEncodings` for the names of WinAnsiEncoding, MacRomanEncoding and
+StandardEncoding.
 
 Parsed font programs are cached **per document**, keyed by the `/FontFile2` stream, and held with
 everything else read from a font to one budget for the document:
