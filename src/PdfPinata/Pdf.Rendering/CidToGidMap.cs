@@ -6,11 +6,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// <summary>
 /// A <c>/CIDToGIDMap</c> stream as the document keeps it: two bytes for each CID.
 /// </summary>
-/// <remarks>
-/// ISO 32000-1 gives the map to a <c>CIDFontType2</c> font, and files give that font a CFF
-/// program as well as a TrueType one. Ghostscript applies the map to either, so both sources
-/// read it here.
-/// </remarks>
 internal sealed class CidToGidMap : IFontData
 {
     private byte[] _map;

@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 using static PdfPinata.Test.Interpreter.EmbeddedCffTests;
@@ -138,6 +139,28 @@ public class EmbeddedType1Tests
         });
 
         squares.Should().Be(300);
+    }
+
+    [Test]
+    public void AProgramOfPaintType2IsStrokedWithItsStrokeWidthInTheFillColourWhereTextIsOnlyFilled()
+    {
+        const double strokeWidthInEms = 40 / 1000.0;
+        var stroked = File.ReadAllBytes(PathHelper.GetInstance().GetAssetPath("FontPrograms", "stroked-sample.pfb"));
+        var drawn = Drawn.Page("1 0 0 rg 0 0 1 RG 3 w BT /F1 10 Tf (H) Tj 4 Tr (H) Tj 2 Tr (H) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", SimpleType1(document, FontFileOf(stroked), new PdfName("/WinAnsiEncoding"))));
+
+        var red = new PagePaint(1, 0, 0);
+        var blue = new PagePaint(0, 0, 1);
+        var calls = drawn.Device.Calls.Where(call => call.Kind is "fill" or "stroke").ToArray();
+        calls.Select(call => call.Kind).Should().Equal("stroke", "stroke", "fill", "stroke");
+        calls[0].Paint.Should().Be(red);
+        calls[0].Stroke.Width.Should().BeApproximately(strokeWidthInEms, 1e-6);
+        calls[1].Paint.Should().Be(red);
+        calls[1].Stroke.Width.Should().BeApproximately(strokeWidthInEms, 1e-6);
+        calls[2].Paint.Should().Be(red);
+        calls[3].Paint.Should().Be(blue);
+        calls[3].Stroke.Width.Should().BeApproximately(0.3, 1e-9);
+        drawn.Problems.Should().BeEmpty();
     }
 
     /// <summary>Bitstream Charter Roman, as a PFB file.</summary>

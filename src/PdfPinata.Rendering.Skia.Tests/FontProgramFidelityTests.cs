@@ -67,8 +67,30 @@ public class FontProgramFidelityTests
             nameof(ASimpleFontOverAType1Program), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.6, shareOverThreshold: 0.002);
 
-    // A CIDFontType2 over an OpenType CFF program. The CIDs are characters, and only the
-    // /CIDToGIDMap says which of Source Code Pro's glyphs each one is.
+    // A Type 1 font program of PaintType 2, whose outlines are lines to stroke 40 units wide
+    // rather than shapes to fill. The first line is shown in fill mode, which strokes each outline
+    // with that width in the fill colour. The second fills and strokes, and Ghostscript then fills
+    // the outline and strokes it with the graphics state's pen, as it does any glyph's. What
+    // remains is how the two draw a thin stroke: Ghostscript puts about 15% more ink in one,
+    // whether its pen is the font's or the graphics state's. Filling the first line is 4.5 times
+    // as far.
+    [Test]
+    public void ASimpleFontOverAStrokedType1Program() =>
+        Fidelity.Of(Page("0 0 1 RG BT /F1 24 Tf 12 80 Td (Hamburgefonstiv) Tj 0 -40 Td 2 Tr (0123456789) Tj ET", document =>
+                FontProgramFonts.SimpleType1(document, FontProgramFonts.FontFileOf(Asset("stroked-sample.pfb")),
+                    new PdfName("/WinAnsiEncoding"))),
+            nameof(ASimpleFontOverAStrokedType1Program), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 2, shareOverThreshold: 0.0095);
+
+    // A CFF font program of PaintType 2 is filled, because Ghostscript fills it: it strokes a
+    // Type 1 program of PaintType 2 and not a CFF one.
+    [Test]
+    public void ASimpleFontOverAStrokedCffProgramIsFilled() =>
+        Fidelity.Of(Page(string.Format(Lines, "(Hamburgefonstiv)", "(0123456789)"), document =>
+                FontProgramFonts.SimpleCff(document, Asset("stroked-sample.cff"), "/Type1C", new PdfName("/WinAnsiEncoding"))),
+            nameof(ASimpleFontOverAStrokedCffProgramIsFilled), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 1.4, shareOverThreshold: 0.0075);
+
     [Test]
     public void ACidFontType2OverAnOpenTypeCffProgramMapsItsCidsThroughTheCidToGidMap() =>
         Fidelity.Of(Page(string.Format(Lines, $"<{FontProgramFonts.Hex("Hamburgefonstiv")}>",

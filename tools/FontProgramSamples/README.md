@@ -12,6 +12,8 @@ All but `make_stroked_type1.py` need fontTools.
 | script | writes | from |
 |---|---|---|
 | `make_cid_keyed_cff.py` | `cid-keyed-sample.cff` | `src/PdfPinata.Test/Assets/Fonts/SourceCodePro-Regular.otf` |
+| `make_stroked_type1.py` | `stroked-sample.pfb` | `src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/bchr8a.pfb` |
+| `make_stroked_cff.py` | `stroked-sample.cff` | `src/PdfPinata.Test/Assets/Fonts/SourceCodePro-Regular.otf` |
 | `make_truetype_opentype.py` | `truetype-outlines-sample.otf` | `src/PdfPinata.Test/Assets/Fonts/LiberationSans-Regular.ttf` |
 
 ```
@@ -31,3 +33,10 @@ matrix gives. A change to the glyph set or the scale needs the same change in th
 The script subsets Liberation Sans to the characters `FontProgramFidelityTests` shows, drops its
 hinting, and writes the glyph names of its `post` table in reverse, so that a code mapped by glyph
 name draws another letter than one mapped through the `cmap`. The test relies on that.
+
+## `make_stroked_type1.py` and `make_stroked_cff.py`
+
+Both set the font program's PaintType to 2 and its StrokeWidth to 40 units, and rename the font.
+The Type 1 script edits the clear text of Bitstream Charter and fixes the length of its first PFB
+segment. The CFF script subsets Source Code Pro to the characters `FontProgramFidelityTests` shows
+and sets both in its Top DICT.

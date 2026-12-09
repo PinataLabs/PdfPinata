@@ -30,8 +30,7 @@ internal enum FontDataKind
     /// <summary>
     /// A CFF or Type 1 font program, read from a <c>/FontFile3</c> or <c>/FontFile</c> stream. It
     /// is a kind of its own because it is kept as another type than a TrueType program, and a
-    /// file may name one stream under two keys. A <c>/FontFile3</c> whose outlines turn out to be
-    /// TrueType is kept here as only that, and its program under <see cref="Program"/>.
+    /// file may name one stream under two keys.
     /// </summary>
     OutlineProgram,
 

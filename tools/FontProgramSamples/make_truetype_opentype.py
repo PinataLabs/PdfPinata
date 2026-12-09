@@ -21,6 +21,13 @@ SOURCE = REPOSITORY / "src/PdfPinata.Test/Assets/Fonts/LiberationSans-Regular.tt
 TARGET = REPOSITORY / "src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/truetype-outlines-sample.otf"
 
 
+def name_each_glyph_after_another(font):
+    glyphs = font.getGlyphOrder()[1:]
+    font["post"].formatType = 2.0
+    font["post"].extraNames = []
+    font["post"].mapping = dict(zip(glyphs, reversed(glyphs)))
+
+
 def main(source, target):
     # The modified time in 'head' is kept as the original's, so that every run writes the same bytes.
     font = TTFont(source, recalcTimestamp=False)
@@ -36,14 +43,7 @@ def main(source, target):
     subsetter.populate(text=TEXT)
     subsetter.subset(font)
 
-    # The glyph names in 'post' are given in reverse, so that "H" names the glyph of another
-    # letter. A reader that takes a code's glyph by name draws the wrong letters, and only one
-    # that goes through the 'cmap', as ISO 32000-1 9.6.6.4 has it, draws the right ones.
-    order = font.getGlyphOrder()
-    letters = order[1:]
-    font["post"].formatType = 2.0
-    font["post"].extraNames = []
-    font["post"].mapping = dict(zip(letters, reversed(letters)))
+    name_each_glyph_after_another(font)
 
     # The OFL reserves the name "Liberation" to the original, so a changed font takes another.
     font["name"].names = []

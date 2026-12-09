@@ -122,8 +122,7 @@ internal static class FontProgramFonts
     /// <param name="width">How wide every CID is, in thousandths.</param>
     /// <param name="cidToGidMap">
     /// The glyph of each CID, or null for none. Given, the descendant is a <c>CIDFontType2</c>
-    /// with that <c>/CIDToGIDMap</c>, a font that ISO 32000-1 gives a TrueType program and that
-    /// files give a CFF one too.
+    /// with that <c>/CIDToGIDMap</c>.
     /// </param>
     public static PdfDictionary CompositeCff(PdfDocument document, byte[] program, string subtype, int width = 600,
         ushort[] cidToGidMap = null)

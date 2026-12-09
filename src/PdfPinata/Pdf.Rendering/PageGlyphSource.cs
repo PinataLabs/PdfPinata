@@ -81,4 +81,15 @@ public abstract class PageGlyphSource
     /// program draws one set of paths. This base is its own, and shares with no other source.
     /// </summary>
     internal virtual object OutlineOwner => this;
+
+    /// <summary>
+    /// Whether the font's outlines are lines to stroke rather than shapes to fill, and how wide a
+    /// pen strokes them, in the units of <see cref="GetOutline"/>. This base answers false: every
+    /// glyph is filled.
+    /// </summary>
+    internal virtual bool TryGetCentrelineWidth(out double width)
+    {
+        width = 0;
+        return false;
+    }
 }

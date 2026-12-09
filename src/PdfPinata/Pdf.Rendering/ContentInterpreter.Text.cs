@@ -318,6 +318,12 @@ internal sealed partial class ContentInterpreter
     /// Draws one glyph by the text render mode: filled, stroked, added to the clip, or any of
     /// those together.
     /// </summary>
+    /// <remarks>
+    /// A glyph whose outline is a line, of a font program of PaintType 2, is stroked where a mode
+    /// fills and does not stroke: in the fill colour, with the font's own pen and the line state's
+    /// caps and joins. A mode that fills and strokes fills its outline and strokes it with the line
+    /// state, as it does any glyph's. Both are what Ghostscript draws.
+    /// </remarks>
     /// <param name="text">The text object.</param>
     /// <param name="font">The font selected.</param>
     /// <param name="code">The code.</param>
@@ -328,9 +334,13 @@ internal sealed partial class ContentInterpreter
         var state = State;
         PagePath outline;
         string why;
+        double centrelineWidth = 0;
+        var isCentreline = false;
         try
         {
             outline = font.OutlineOf(code, out why);
+            isCentreline = outline != null && state.RenderMode is TextRenderMode.Fill or TextRenderMode.FillClip
+                && font.TryGetCentrelineWidth(out centrelineWidth);
         }
         catch (FontDataNotReadException ex)
         {
@@ -360,7 +370,15 @@ internal sealed partial class ContentInterpreter
         {
             // The outline is handed over as it is, the instance this glyph always has, so that
             // a device can keep what it builds from it.
-            _device.Fill(outline, glyphToDevice, XFillMode.Winding, state.FillPaint);
+            if (isCentreline)
+            {
+                var pen = new PageStroke(centrelineWidth, state.Stroke.LineCap, state.Stroke.LineJoin, state.Stroke.MiterLimit, [], 0);
+                _device.Stroke(outline, glyphToDevice, pen, state.FillPaint);
+            }
+            else
+            {
+                _device.Fill(outline, glyphToDevice, XFillMode.Winding, state.FillPaint);
+            }
         }
 
         if (mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip
