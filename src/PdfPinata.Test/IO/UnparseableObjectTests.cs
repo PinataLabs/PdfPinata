@@ -225,6 +225,26 @@ public class UnparseableObjectTests
         await opening.Should().ThrowAsync<PositionNotFoundException>();
     }
 
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task ACatalogWithNoPositionStillFailsTheOpenUnderModerate(EagerMode mode)
+    {
+        var pdf = new SplicedPdf();
+        pdf.Object(2, "<</Type/Pages/Kids[3 0 R]/Count 1>>");
+        pdf.Object(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>");
+        pdf.ObjectStream(4, (1, "(unused)"));
+        pdf.Object(4, SplicedPdf.Stream("8 0 <</Type/Catalog/Pages 2 0 R>>\n", "/Type /ObjStm /N 1 /First 4"));
+        pdf.CrossReferenceStream(5);
+        var bytes = pdf.ToBytes();
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(bytes), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PdfReaderException>().WithMessage("*catalog*");
+    }
+
     /// <summary>
     ///   <see cref="Compressed(string, (int, string)[])" /> with object 5 found nowhere: the
     ///   cross-reference stream puts it first in object stream 4, and the stream's own header says
