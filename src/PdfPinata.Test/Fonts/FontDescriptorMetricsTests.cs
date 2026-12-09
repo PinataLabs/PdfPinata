@@ -100,6 +100,44 @@ public class FontDescriptorMetricsTests
     }
 
     /// <summary>
+    /// An OS/2 table older than version 2 has no <c>sCapHeight</c>. This library used to write the
+    /// ascent for such a face, which is a capital as tall as the tallest accent. The height of the
+    /// face's own capital H is what the key means.
+    /// </summary>
+    [Test]
+    public void AFaceWithNoStoredCapHeightGetsTheHeightOfItsCapitalH()
+    {
+        var old = (byte[])LiberationRegular.Value.Clone();
+        var (os2, _) = TableRecord(old, "OS/2");
+        old[os2] = 0;
+        old[os2 + 1] = 1;
+        PinnedFontResolver.Register("Descriptor No Cap Height Probe", old);
+
+        var descriptor = DescriptorOf(Draw("Descriptor No Cap Height Probe", XFontStyle.Regular, PdfFontEncoding.Unicode));
+
+        var unitsPerEm = ReadUShort(Table(old, "head"), 18);
+        var capitalH = PinataLabs.Typography.FontProgram.Load(old);
+        capitalH.TryGetGlyphIdFromCmap(3, 1, 'H', out var glyph).Should().BeTrue();
+        var top = new HighestPoint();
+        capitalH.TryWriteOutline(glyph, ref top).Should().BeTrue();
+
+        descriptor.Elements.GetInteger("/CapHeight")
+            .Should().Be((int)Math.Round(top.Y * 1000.0 / unitsPerEm))
+            .And.NotBe(descriptor.Elements.GetInteger("/Ascent"));
+    }
+
+    private struct HighestPoint : PinataLabs.Typography.IGlyphOutlineSink
+    {
+        public float Y;
+
+        public void MoveTo(System.Numerics.Vector2 point) => Y = Math.Max(Y, point.Y);
+        public void LineTo(System.Numerics.Vector2 point) => Y = Math.Max(Y, point.Y);
+        public void QuadraticBezierTo(System.Numerics.Vector2 control, System.Numerics.Vector2 point) => Y = Math.Max(Y, point.Y);
+        public void CubicBezierTo(System.Numerics.Vector2 control1, System.Numerics.Vector2 control2, System.Numerics.Vector2 point) => Y = Math.Max(Y, point.Y);
+        public void ClosePath() { }
+    }
+
+    /// <summary>
     /// A Windows symbol cmap is what makes a face Symbolic here, and the font dictionary names no
     /// encoding for one, which PDF/A checks against the flag. That decision stays with the cmap this
     /// library reads, whatever the face's other tables say.
