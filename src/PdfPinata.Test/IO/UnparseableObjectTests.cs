@@ -1,5 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
@@ -150,6 +154,100 @@ public class UnparseableObjectTests
         await opening.Should().ThrowAsync<PdfReaderException>().WithMessage("*catalog*");
     }
 
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task ACompressedObjectThatCannotBeParsedIsReadAsNullUnderModerate(EagerMode mode)
+    {
+        var pdf = Compressed((5, Garbled), (6, "(fine)"));
+
+        var read = await Interruptibly.Run(() =>
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate);
+            var catalog = document.Internals.Catalog;
+            return (Bad: catalog.Elements.GetValue("/Bad"), Good: catalog.Elements.GetString("/Good"),
+                Unreadable: document.Internals.UnreadableObjects.Keys.Select(id => id.ObjectNumber).ToArray());
+        });
+
+        read.Bad.Should().BeNull();
+        read.Good.Should().Be("fine", "the other objects in the same object stream are read as before");
+        read.Unreadable.Should().Equal(5);
+    }
+
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task ACompressedObjectThatCannotBeParsedStillFailsTheOpenUnderStrict(EagerMode mode)
+    {
+        var pdf = Compressed((5, Garbled), (6, "(fine)"));
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(pdf), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Strict).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PdfReaderException>();
+    }
+
+    [Test, Timeout(10_000)]
+    [Arguments(Garbled)]
+    [Arguments("<</Type/ObjStm/N 1/First 4>>")]
+    public async Task AnObjectStreamThatCannotBeReadStillFailsTheOpenUnderModerate(string objectStream)
+    {
+        // Every object in it would be lost, which is not the same decision as losing one.
+        var pdf = Compressed(objectStream, (5, "(fine)"), (6, "(fine)"));
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import, PdfReadAccuracy.Moderate).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PdfReaderException>();
+    }
+
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task APageTreeRootThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode)
+    {
+        var pdf = RawPdf.Build(["<</Type/Catalog/Pages 2 0 R>>", Garbled, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>"]);
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(pdf), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PdfReaderException>().WithMessage("*page tree*object 2*");
+    }
+
+    [Test, Timeout(10_000)]
+    public async Task AnEncryptedDocumentWithAnObjectThatCannotBeParsedOpensUnderModerate()
+    {
+        var encrypted = new PdfDocument();
+        encrypted.AddPage();
+        encrypted.SecuritySettings.UserPassword = "user";
+        var (pdf, bad) = WithAGarbledObjectAppended(Saved.Bytes(encrypted));
+
+        var opened = await Interruptibly.Run(() =>
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), "user", PdfDocumentOpenMode.Import,
+                PdfReadAccuracy.Moderate);
+            return (document.PageCount, Unreadable: document.Internals.UnreadableObjects.Keys.Select(id => id.ObjectNumber).ToArray());
+        });
+
+        opened.PageCount.Should().Be(1);
+        opened.Unreadable.Should().Equal(bad);
+    }
+
+    [Test]
+    public void TheRecordCannotBeChangedByTheCaller()
+    {
+        var pdf = RawPdf.Build(Objects("<</Type/Catalog/Pages 2 0 R>>", Garbled));
+        using var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import, PdfReadAccuracy.Moderate);
+
+        var clearing = () => ((IDictionary<PdfObjectID, Exception>)document.Internals.UnreadableObjects).Clear();
+
+        clearing.Should().Throw<NotSupportedException>();
+        document.Internals.UnreadableObjects.Should().ContainSingle();
+    }
+
     private static string Body(Damage damage) => damage == Damage.Garbled ? Garbled : TooDeep;
 
     private static string[] Objects(string catalog, params string[] more) =>
@@ -159,4 +257,51 @@ public class UnparseableObjectTests
         "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>",
         .. more
     ];
+
+    /// <summary>
+    ///   A catalog naming objects 5 and 6 as /Bad and /Good, a page tree, and
+    ///   <paramref name="compressed" /> in object stream 4, found through cross-reference stream 7.
+    /// </summary>
+    private static byte[] Compressed(params (int Number, string Body)[] compressed) =>
+        Compressed(null, compressed);
+
+    /// <param name="objectStream">Written in place of object stream 4 after it, when not null.</param>
+    private static byte[] Compressed(string objectStream, params (int Number, string Body)[] compressed)
+    {
+        var pdf = new SplicedPdf();
+        pdf.Object(1, "<</Type/Catalog/Pages 2 0 R/Bad 5 0 R/Good 6 0 R>>");
+        pdf.Object(2, "<</Type/Pages/Kids[3 0 R]/Count 1>>");
+        pdf.Object(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>");
+        pdf.ObjectStream(4, compressed);
+        if (objectStream != null)
+            pdf.Object(4, objectStream);
+        pdf.CrossReferenceStream(7);
+        return pdf.ToBytes();
+    }
+
+    /// <summary>
+    ///   <paramref name="pdf" /> with a revision appended that adds one garbled object nothing
+    ///   refers to, and the number it was given. The trailer is copied, so /Encrypt and /ID hold.
+    /// </summary>
+    private static (byte[] Pdf, int Number) WithAGarbledObjectAppended(byte[] pdf)
+    {
+        var text = Encoding.Latin1.GetString(pdf);
+        var startxref = text.LastIndexOf("startxref", StringComparison.Ordinal);
+        var trailerAt = text.LastIndexOf("trailer", startxref, StringComparison.Ordinal);
+        trailerAt.Should().BePositive("the saved document has a classic trailer to copy");
+        var trailer = text[(trailerAt + "trailer".Length)..startxref].Trim();
+        var previous = Regex.Match(text[startxref..], @"\d+").Value;
+        var number = int.Parse(Regex.Match(trailer, @"/Size\s*(\d+)").Groups[1].Value);
+
+        var appended = new StringBuilder(text);
+        var objectAt = appended.Length;
+        appended.Append(number).Append(" 0 obj\n").Append(Garbled).Append("\nendobj\n");
+        var xrefAt = appended.Length;
+        appended.Append("xref\n").Append(number).Append(" 1\n").Append(objectAt.ToString("D10")).Append(" 00000 n \n");
+        var revised = Regex.Replace(trailer, @"/Size\s*\d+", "/Size " + (number + 1));
+        revised = revised[..revised.LastIndexOf(">>", StringComparison.Ordinal)] + "/Prev " + previous + ">>";
+        appended.Append("trailer\n").Append(revised).Append("\nstartxref\n").Append(xrefAt).Append("\n%%EOF\n");
+
+        return (Encoding.Latin1.GetBytes(appended.ToString()), number);
+    }
 }

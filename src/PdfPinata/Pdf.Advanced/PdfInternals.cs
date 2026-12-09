@@ -31,6 +31,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.IO;
@@ -93,7 +94,8 @@ public class PdfInternals
     /// document opened with <see cref="PdfPinata.Pdf.IO.PdfDocumentOpenMode.Lazy"/>, which reads an
     /// object only when it is asked for and throws then.
     /// </remarks>
-    public IReadOnlyDictionary<PdfObjectID, Exception> UnreadableObjects => _document._unreadableObjects;
+    public IReadOnlyDictionary<PdfObjectID, Exception> UnreadableObjects =>
+        new ReadOnlyDictionary<PdfObjectID, Exception>(_document._unreadableObjects);
 
     /// <summary>
     /// Gets the catalog dictionary.

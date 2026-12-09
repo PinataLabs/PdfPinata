@@ -5,7 +5,7 @@
 | 1 | An eager open under `Moderate` reads an object it cannot parse as the null object | done |
 | 2 | Why each one could not be read is recorded, in `PdfInternals.UnreadableObjects` | done |
 | 3 | The same for an object in an object stream | done |
-| 4 | A catalog that cannot be parsed still fails the open, saying so | done |
+| 4 | A catalog, or a `/Pages` root, that cannot be parsed still fails the open, saying so | done |
 | 5 | `Strict` unchanged: the open throws | done |
 | 6 | `Lazy` unchanged: the read that reaches the object throws, under either accuracy | deliberately not done |
 | 7 | An object stream whose own dictionary or index cannot be read | deliberately not done |
@@ -36,18 +36,26 @@ Under `Moderate`, an eager open that fails to read an indirect object:
 - **Records why.** `PdfInternals.UnreadableObjects` maps the object's number, as the file gives it,
   to the exception reading it threw. For an object past the nesting limit that is the same
   `PdfReaderException` `Strict` throws, so the refusal is not hidden. It moves from the throw to the
-  record.
+  record. The property answers a `ReadOnlyDictionary` over the document's own record, so a caller
+  that casts it to `IDictionary` cannot change it.
 - **Reads on.** The objects after it are read as before. The parser gives back every nesting level
   it counted when a read fails (`document-nesting-limit.md`), and the shift stack is read relative
   to where each read began, so a failed read leaves nothing that affects the next one.
 
-Any exception except an unrecoverable one (`Unrecoverable.Is`, which is out-of-memory) is caught.
-That is the same filter the parser's other tolerant catches use. The failure is in the bytes of one
-object, and which exception the parser happened to throw for those bytes says nothing more about
-whether the rest of the file can be read.
+`PdfReader.IsSetAside` decides which failures are set aside, for both kinds of object. It takes any
+exception that says the bytes of this object are bad, and which exception the parser happened to
+throw for those bytes says nothing more about whether the rest of the file can be read. It leaves
+out the exceptions that say something about the process or the stream instead, because the next
+object would fail the same way:
+
+- out-of-memory (`Unrecoverable.Is`);
+- `OperationCanceledException` and `ObjectDisposedException`;
+- an `IOException`, except `EndOfStreamException`, which a truncated object throws.
 
 An object in an object stream gets the same treatment in `PdfReader.ReadCompressedObjects`, filed
 under the compressed object's own number. `ReadIndirectObjects` then finds it read and leaves it.
+Only the parse of the one compressed object is inside the catch. The object stream is resolved
+outside it, so a stream that cannot be read is never set aside one object at a time (see below).
 
 ### Why the null object and not no object
 
@@ -60,22 +68,19 @@ through `SetObjectID` gives the reference both a value and its document. The obj
 compaction and is written as `4 0 obj null endobj`.
 `ADocumentWithAnObjectReadAsNullSavesAndReadsBack` pins this.
 
-### A catalog that cannot be parsed
+### A catalog or a `/Pages` root that cannot be parsed
 
-`PdfReader.EnsureCatalogWasRead` refuses the document with a `PdfReaderException` that names the
-catalog's object and gives the parse failure as both message and inner exception. Without it every
-eager mode opened a document with no pages, because the catalog accessor reads a `/Root` holding
-the null object as absent and makes a new, empty catalog. Nothing would have said why except
+`PdfReader.EnsureCatalogAndPageTreeWereRead` refuses the document with a `PdfReaderException` when
+the catalog was set aside, or when the object the catalog's `/Pages` names was. The message names
+the object, and the parse failure is both in the message and the inner exception. Without it every
+eager mode opened a document with no pages and no error. The catalog accessor reads a `/Root`
+holding the null object as absent and makes a new, empty catalog, and the page tree reads a
+`/Pages` holding the null object as no pages. Nothing would have said why except
 `UnreadableObjects`.
 
-The rest of the page tree needs no check of its own, and the behaviour was observed rather than
-designed:
-
-- A page that cannot be parsed fails the open with the page tree's own `PdfReaderException`
-  ("Object 3 0 stands in a page tree but is a PdfNullObject rather than a dictionary").
-- A `/Pages` root that cannot be parsed opens with no pages, as a `/Pages` naming an object the
-  file does not hold does. `Modify` then refuses to save a document with no pages. Why is in
-  `UnreadableObjects`.
+A page below the root needs no check of its own. It fails the open with the page tree's own
+`PdfReaderException` ("Object 3 0 stands in a page tree but is a PdfNullObject rather than a
+dictionary"). That behaviour was observed rather than designed.
 
 ## What `Strict` does
 
@@ -92,7 +97,9 @@ propagates from `PdfReader.Open` exactly as before. `UnreadableObjects` is alway
   grows after `Open` returns. `UnreadableObjects` is empty for a lazy document.
 - **An object stream that cannot be read.** `ReadObjectStreamReferences` reads every object
   stream's dictionary and index before any compressed object. A failure there still fails the open
-  under both accuracies. Tolerating it would lose every object the stream holds, and those objects
+  under both accuracies. `ReadCompressedObjects` resolves each stream outside its catch as well, so
+  a failure there could not be set aside either, but in the current order it is never the first
+  to see one. Tolerating it would lose every object the stream holds, and those objects
   are usually most of the document. That is a separate decision from losing one object.
 - **The trailer and the cross-reference sections.** These are read before any object, and their
   tolerance is `Parser.ReadTrailer`'s own (`hybrid-reference-files.md`, `large-file-trailer-scan.md`).
@@ -113,7 +120,15 @@ garbled dictionary and an object nested past the limit):
 - `Strict` still throws;
 - `Lazy` still throws on the read, under both accuracies;
 - a document holding a set-aside object saves after `Modify` and reads back with the entry null;
-- a catalog that cannot be parsed fails the open with a `PdfReaderException` naming the catalog.
+- a catalog that cannot be parsed fails the open with a `PdfReaderException` naming the catalog;
+- a `/Pages` root that cannot be parsed fails the open with a `PdfReaderException` naming it;
+- a garbled object in an object stream reads as null under `Moderate`, with the other objects in
+  that stream read as before, and fails the open under `Strict`;
+- an object stream that cannot be read (garbled, or a dictionary with no stream) fails the open
+  under `Moderate`;
+- an encrypted document, written by the library with an appended revision that adds a garbled
+  object, opens under `Moderate` and records the object;
+- the record is read-only: a caller casting it to `IDictionary` cannot change it.
 
 `DeepNestingTests` was changed where it asserted that `Moderate` eager opens throw. Its
 `ShouldBeRefused` now expects a refusal under `Strict` and under `Lazy`, and under `Moderate` eager

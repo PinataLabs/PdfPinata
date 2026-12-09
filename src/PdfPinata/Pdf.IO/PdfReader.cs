@@ -437,7 +437,7 @@ public static class PdfReader
         ReadObjectStreamReferences(parser);
         ReadCompressedObjects(document, parser, accuracy);
         ReadIndirectObjects(document, parser, accuracy);
-        EnsureCatalogWasRead(document);
+        EnsureCatalogAndPageTreeWereRead(document);
 
         // Encrypt all objects.
         if (xrefEncrypt != null)
@@ -663,11 +663,14 @@ public static class PdfReader
                 if (item.Type != 2 || IsReadAlready(document, item))
                     continue;
 
+                // Resolved outside the catch: an object stream that cannot be read is not one object
+                // set aside but every object in it, and still fails the open.
+                var objectStream = parser.ObjectStream(new PdfObjectID((int)item.Field2));
                 try
                 {
-                    parser.ReadCompressedObject(new PdfObjectID((int)item.Field2), (int)item.Field3);
+                    objectStream.ReadCompressedObject((int)item.Field3);
                 }
-                catch (Exception ex) when (accuracy == PdfReadAccuracy.Moderate && !Unrecoverable.Is(ex)
+                catch (Exception ex) when (IsSetAside(ex, accuracy)
                     && document._irefTable[new PdfObjectID(item.ObjectNumber)] is { } iref)
                 {
                     SetAside(document, iref, ex);
@@ -731,11 +734,26 @@ public static class PdfReader
             if (accuracy == PdfReadAccuracy.Strict)
                 throw;
         }
-        catch (Exception ex) when (accuracy == PdfReadAccuracy.Moderate && !Unrecoverable.Is(ex))
+        catch (Exception ex) when (IsSetAside(ex, accuracy))
         {
             SetAside(document, iref, ex);
         }
     }
+
+    /// <summary>
+    /// Whether a failure to read one object is set aside rather than failing the open: under
+    /// <see cref="PdfReadAccuracy.Moderate"/>, and only when it says the bytes of that object are bad.
+    /// </summary>
+    /// <remarks>
+    /// A cancelled read, a disposed stream or an I/O error says something about the stream being
+    /// read, not about the object, and the next object would fail the same way. An
+    /// <see cref="EndOfStreamException"/> is the exception: a truncated object throws it.
+    /// </remarks>
+    private static bool IsSetAside(Exception ex, PdfReadAccuracy accuracy) =>
+        accuracy == PdfReadAccuracy.Moderate
+        && !Unrecoverable.Is(ex)
+        && ex is not (OperationCanceledException or ObjectDisposedException)
+        && (ex is not IOException || ex is EndOfStreamException);
 
     /// <summary>
     /// Reads an object that could not be parsed as the null object, and records why.
@@ -757,15 +775,29 @@ public static class PdfReader
     }
 
     /// <summary>
-    /// Refuses a document whose catalog was set aside as unreadable, which leaves nothing to open.
+    /// Refuses a document whose catalog, or the root of whose page tree, was set aside as
+    /// unreadable. Either leaves nothing to open, and would otherwise open as a document with no
+    /// pages and no error.
     /// </summary>
-    private static void EnsureCatalogWasRead(PdfDocument document)
+    private static void EnsureCatalogAndPageTreeWereRead(PdfDocument document)
     {
-        if (document._trailer.Elements[PdfTrailer.Keys.Root] is PdfReference root
-            && document._unreadableObjects.TryGetValue(root.ObjectID, out var reason))
+        if (document._trailer.Elements[PdfTrailer.Keys.Root] is not PdfReference root)
+            return;
+
+        EnsureWasRead(document, root, "document catalog");
+        if (root.Value is PdfDictionary catalog
+            && catalog.Elements[PdfCatalog.Keys.Pages] is PdfReference pages)
+        {
+            EnsureWasRead(document, pages, "root of the page tree");
+        }
+    }
+
+    private static void EnsureWasRead(PdfDocument document, PdfReference iref, string what)
+    {
+        if (document._unreadableObjects.TryGetValue(iref.ObjectID, out var reason))
         {
             throw new PdfReaderException(
-                $"The document catalog, object {root.ObjectID.ObjectNumber}, cannot be read: {reason.Message}", reason);
+                $"The {what}, object {iref.ObjectID.ObjectNumber}, cannot be read: {reason.Message}", reason);
         }
     }
 

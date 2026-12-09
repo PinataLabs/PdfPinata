@@ -1169,15 +1169,6 @@ internal sealed class Parser
     }
 
     /// <summary>
-    /// Reads the compressed object with the specified index in the object stream
-    /// of the object with the specified object id.
-    /// </summary>
-    internal PdfReference ReadCompressedObject(PdfObjectID objectID, int index)
-    {
-        return ObjectStream(objectID).ReadCompressedObject(index);
-    }
-
-    /// <summary>
     /// The object stream with the given number, read in the first time it is asked for.
     /// </summary>
     /// <remarks>
@@ -1186,7 +1177,7 @@ internal sealed class Parser
     /// that is not a dictionary at all, is refused with a message saying so rather than with a
     /// NullReferenceException or an InvalidCastException.
     /// </remarks>
-    private PdfObjectStream ObjectStream(PdfObjectID objectID)
+    internal PdfObjectStream ObjectStream(PdfObjectID objectID)
     {
         var iref = _document._irefTable[objectID];
         if (iref == null)
