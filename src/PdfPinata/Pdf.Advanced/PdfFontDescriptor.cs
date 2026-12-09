@@ -1,4 +1,4 @@
-﻿﻿#region Copyright
+﻿#region Copyright
 //
 // Authors:
 //   Stefan Lange
