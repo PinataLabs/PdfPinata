@@ -59,7 +59,7 @@ public class ShapedFontEmbeddingTests
     // ----- drawing and reading back --------------------------------------------------------------
 
     /// <summary>Draws one string, saves, and reopens - so that everything written at save time is.</summary>
-    private static PdfDocument Written(string text, string familyName = "Arial")
+    internal static PdfDocument Written(string text, string familyName = "Arial")
     {
         var document = new PdfDocument();
         var page = document.AddPage();
@@ -69,7 +69,7 @@ public class ShapedFontEmbeddingTests
         return document.Reopened(PdfDocumentOpenMode.ReadOnly);
     }
 
-    private static string ContentOf(PdfDocument document) =>
+    internal static string ContentOf(PdfDocument document) =>
         Encoding.ASCII.GetString(PageContent.Of(document.Pages[0]));
 
     private static PdfItem Resolve(PdfItem item) => item is PdfReference reference ? reference.Value : item;
@@ -87,7 +87,7 @@ public class ShapedFontEmbeddingTests
     }
 
     /// <summary>The glyph identifiers the descendant font's /W array gives a width for.</summary>
-    private static IReadOnlyCollection<int> GlyphsGivenAWidth(PdfDocument document)
+    internal static IReadOnlyCollection<int> GlyphsGivenAWidth(PdfDocument document)
     {
         var font = CompositeFontOf(document);
         var descendants = Resolve(font.Elements["/DescendantFonts"]) as PdfArray;
@@ -114,7 +114,7 @@ public class ShapedFontEmbeddingTests
     ///   the bfrange entries a one-to-one mapping is written as and the bfchar entries a glyph
     ///   standing for more than one character needs.
     /// </summary>
-    private static IReadOnlyDictionary<int, string> Meanings(PdfDocument document)
+    internal static IReadOnlyDictionary<int, string> Meanings(PdfDocument document)
     {
         var meanings = new Dictionary<int, string>();
         var map = Resolve(CompositeFontOf(document).Elements["/ToUnicode"]) as PdfDictionary;

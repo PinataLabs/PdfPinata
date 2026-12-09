@@ -313,7 +313,11 @@ than as a wider resolver, and it is the answer to "why is this not just on `IFon
 `PdfPinata.HarfBuzz` is a package of its own rather than a class in a backend, because shaping
 must not oblige a consumer to pick an imaging backend — `PdfPinata.ImageSharp` is pinned to
 SixLabors.Fonts 1.0.1 for licence reasons and cannot shape for itself. It takes `HarfBuzzSharp`
-alone, not `SkiaSharp.HarfBuzz`.
+alone, not `SkiaSharp.HarfBuzz`. **The core also offers `TypographyTextShaper`**, a managed shaper over
+PinataLabs.Typography for Blazor WebAssembly and Unity, which needs no native code. It is opt-in and
+never the default: Typography#209 (a hostile font can make shaping run without end) and #206 are open,
+and it ignores the run's language, so a Marathi run is not shaped as HarfBuzz shapes it
+(`docs/specs/typography-font-programs.md` has the comparison).
 
 **There are two ImageSharp packages, and they are equals.** `PdfPinata.ImageSharp4` (ImageSharp 4.x,
 Fonts 3.x, Six Labors Split License, `net8.0;net10.0;net11.0`) is the one to recommend; `PdfPinata.ImageSharp`
