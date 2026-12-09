@@ -32,7 +32,12 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using PdfPinata.Drawing;
+using FontDescriptorMetrics = PinataLabs.Typography.FontDescriptorMetrics;
+using InvalidFontFileException = PinataLabs.Typography.InvalidFontFileException;
+using FontCollection = PinataLabs.Typography.FontCollection;
 
 using Fixed = System.Int32;
 
@@ -121,6 +126,40 @@ internal sealed class OpenTypeFontface
     private XFontSource _fontSource;
 
     internal FontTechnology FontTechnology;
+
+    /// <summary>
+    /// What PinataLabs.Typography reads of this face for a PDF font descriptor, or null when it
+    /// refuses the face.
+    /// </summary>
+    /// <remarks>
+    /// The core reads only the tables it draws from, so a face it opened can still be one Typography
+    /// calls malformed. A face is cached process-wide by <see cref="FontFactory"/>, so this parses
+    /// once per face rather than once per document.
+    /// </remarks>
+    internal FontDescriptorMetrics DescriptorMetrics =>
+        LazyInitializer.EnsureInitialized(ref _descriptorMetrics, ref _descriptorMetricsRead,
+            ref _descriptorMetricsLock, ReadDescriptorMetrics);
+
+    private FontDescriptorMetrics _descriptorMetrics;
+    private bool _descriptorMetricsRead;
+    private object _descriptorMetricsLock;
+
+    private FontDescriptorMetrics ReadDescriptorMetrics()
+    {
+        try
+        {
+            using var stream = new MemoryStream(FontSource.Bytes, false);
+            return new FontCollection().Add(stream).Faces.First().DescriptorMetrics;
+        }
+        catch (InvalidFontFileException)
+        {
+            return null;
+        }
+        catch (EndOfStreamException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether the glyphs of this font are described as PostScript

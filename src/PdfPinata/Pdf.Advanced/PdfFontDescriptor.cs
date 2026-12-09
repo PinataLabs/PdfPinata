@@ -1,4 +1,4 @@
-﻿#region Copyright
+﻿﻿#region Copyright
 //
 // Authors:
 //   Stefan Lange
@@ -108,18 +108,45 @@ public sealed class PdfFontDescriptor : PdfDictionary
         Descriptor = descriptor;
         Elements.SetName(Keys.Type, "/FontDescriptor");
 
-        Elements.SetInteger(Keys.Ascent, Descriptor.DesignUnitsToPdf(Descriptor.Ascender));
-        Elements.SetInteger(Keys.CapHeight, Descriptor.DesignUnitsToPdf(Descriptor.CapHeight));
-        Elements.SetInteger(Keys.Descent, Descriptor.DesignUnitsToPdf(Descriptor.Descender));
-        Elements.SetInteger(Keys.Flags, (int)FlagsFromDescriptor(Descriptor));
-        Elements.SetRectangle(Keys.FontBBox, new PdfRectangle(
-            Descriptor.DesignUnitsToPdf(Descriptor.XMin),
-            Descriptor.DesignUnitsToPdf(Descriptor.YMin),
-            Descriptor.DesignUnitsToPdf(Descriptor.XMax),
-            Descriptor.DesignUnitsToPdf(Descriptor.YMax)));
-        Elements.SetReal(Keys.ItalicAngle, Descriptor.ItalicAngle);
+        var flags = FlagsFromDescriptor(Descriptor);
+        var typography = Descriptor.FontFace.DescriptorMetrics;
+        if (typography != null)
+        {
+            Elements.SetInteger(Keys.Ascent, Descriptor.DesignUnitsToPdf(typography.Ascent));
+            Elements.SetInteger(Keys.CapHeight, Descriptor.DesignUnitsToPdf(typography.CapHeight));
+            Elements.SetInteger(Keys.Descent, Descriptor.DesignUnitsToPdf(typography.Descent));
+            Elements.SetInteger(Keys.XHeight, Descriptor.DesignUnitsToPdf(typography.XHeight));
+            Elements.SetReal(Keys.ItalicAngle, typography.ItalicAngle);
+            Elements.SetRectangle(Keys.FontBBox, new PdfRectangle(
+                Descriptor.DesignUnitsToPdf(typography.BoundingBox.XMin),
+                Descriptor.DesignUnitsToPdf(typography.BoundingBox.YMin),
+                Descriptor.DesignUnitsToPdf(typography.BoundingBox.XMax),
+                Descriptor.DesignUnitsToPdf(typography.BoundingBox.YMax)));
+
+            // The Symbolic bit decides whether the font dictionary names an encoding, and PDF/A
+            // checks the two agree, so it stays with the cmap this library reads.
+            const int kind = (int)(PdfFontDescriptorFlags.Symbolic | PdfFontDescriptorFlags.Nonsymbolic);
+            flags |= (PdfFontDescriptorFlags)((int)typography.Flags & ~kind);
+        }
+        else
+        {
+            // Typography refused the face, which this library opened happily. Its own values stand,
+            // but /Descent is a negative number (ISO 32000-1 Table 122) and Descriptor.Descender is
+            // kept positive for layout.
+            Elements.SetInteger(Keys.Ascent, Descriptor.DesignUnitsToPdf(Descriptor.Ascender));
+            Elements.SetInteger(Keys.CapHeight, Descriptor.DesignUnitsToPdf(Descriptor.CapHeight));
+            Elements.SetInteger(Keys.Descent, -Descriptor.DesignUnitsToPdf(Descriptor.Descender));
+            Elements.SetInteger(Keys.XHeight, Descriptor.DesignUnitsToPdf(Descriptor.XHeight));
+            Elements.SetReal(Keys.ItalicAngle, Descriptor.ItalicAngle);
+            Elements.SetRectangle(Keys.FontBBox, new PdfRectangle(
+                Descriptor.DesignUnitsToPdf(Descriptor.XMin),
+                Descriptor.DesignUnitsToPdf(Descriptor.YMin),
+                Descriptor.DesignUnitsToPdf(Descriptor.XMax),
+                Descriptor.DesignUnitsToPdf(Descriptor.YMax)));
+        }
+
+        Elements.SetInteger(Keys.Flags, (int)flags);
         Elements.SetInteger(Keys.StemV, Descriptor.StemV);
-        Elements.SetInteger(Keys.XHeight, Descriptor.DesignUnitsToPdf(Descriptor.XHeight));
     }
 
     //HACK OpenTypeDescriptor descriptor
