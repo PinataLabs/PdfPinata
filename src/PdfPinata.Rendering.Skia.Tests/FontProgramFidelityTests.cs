@@ -91,6 +91,19 @@ public class FontProgramFidelityTests
             new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 1.4, shareOverThreshold: 0.0075);
 
+    // An OpenType program with TrueType outlines whose 'post' names each glyph after another
+    // letter. The 'cmap' is what says which glyph a character is. The same program embedded as a
+    // /FontFile2 is as far from Ghostscript, to the third decimal place: what remains is how the
+    // two draw this TrueType face, and a wrong letter is seven times as far.
+    [Test]
+    public void ASimpleTrueTypeFontOverAnOpenTypeProgramWithTrueTypeOutlinesMapsItsCodesThroughTheCmap() =>
+        Fidelity.Of(Page(string.Format(Lines, "(Hamburgefonstiv)", "(0123456789)"), document =>
+                FontProgramFonts.SimpleOpenTypeTrueType(document, Asset("truetype-outlines-sample.otf"),
+                    new PdfName("/WinAnsiEncoding"))),
+            nameof(ASimpleTrueTypeFontOverAnOpenTypeProgramWithTrueTypeOutlinesMapsItsCodesThroughTheCmap),
+            new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 2.6, shareOverThreshold: 0.017);
+
     /// <summary>Source Code Pro's glyph of each character the tests show, by character: a <c>/CIDToGIDMap</c> whose CIDs are characters.</summary>
     private static ushort[] SourceCodeProGlyphs()
     {
