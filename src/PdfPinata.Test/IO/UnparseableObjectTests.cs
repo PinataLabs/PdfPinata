@@ -173,6 +173,30 @@ public class UnparseableObjectTests
         reread.Bad.Should().BeNull();
     }
 
+    [Test, Timeout(10_000)]
+    public async Task AnObjectWithNoPositionSavesAsNullRatherThanAsAnotherObject()
+    {
+        // The cross-reference stream puts object 5 first in object stream 4, and the stream's own
+        // header says the object there is 8, so object 5 is never found anywhere (#463).
+        var pdf = Compressed(SplicedPdf.Stream("8 0 6 7 (lost)\n(fine)\n", "/Type /ObjStm /N 2 /First 8"),
+            (5, "(unused)"), (6, "(unused)"));
+
+        var reread = await Interruptibly.Run(() =>
+        {
+            var saved = new MemoryStream();
+            using (var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Modify, PdfReadAccuracy.Moderate))
+                document.Save(saved);
+
+            using var again = Reader.Open(new MemoryStream(saved.ToArray()), PdfDocumentOpenMode.Import);
+            var catalog = again.Internals.Catalog;
+            return (again.PageCount, Bad: catalog.Elements.GetObject("/Bad")?.ToString(), Good: catalog.Elements.GetString("/Good"));
+        });
+
+        reread.PageCount.Should().Be(1);
+        reread.Bad.Should().BeNull("a reference to an object the file does not hold reads as null");
+        reread.Good.Should().Be("fine");
+    }
+
     [Test, Timeout(10_000), MatrixDataSource]
     public async Task ACatalogThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode, Indexing index)
     {
