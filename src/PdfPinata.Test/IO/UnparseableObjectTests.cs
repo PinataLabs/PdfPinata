@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using PdfPinata.Exceptions;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.IO.enums;
@@ -172,6 +173,86 @@ public class UnparseableObjectTests
         reread.PageCount.Should().Be(1);
         reread.Bad.Should().BeNull();
     }
+
+    [Test, Timeout(10_000)]
+    public async Task AnObjectWithNoPositionSavesAsNullRatherThanAsAnotherObject()
+    {
+        var pdf = WithObjectFiveNowhere();
+
+        var reread = await Interruptibly.Run(() =>
+        {
+            var saved = new MemoryStream();
+            using (var document = Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Modify, PdfReadAccuracy.Moderate))
+                document.Save(saved);
+
+            using var again = Reader.Open(new MemoryStream(saved.ToArray()), PdfDocumentOpenMode.Import);
+            var catalog = again.Internals.Catalog;
+            return (again.PageCount, Bad: catalog.Elements.GetObject("/Bad")?.ToString(), Good: catalog.Elements.GetString("/Good"));
+        });
+
+        reread.PageCount.Should().Be(1);
+        reread.Bad.Should().BeNull("a reference to an object the file does not hold reads as null");
+        reread.Good.Should().Be("fine");
+    }
+
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task AnObjectWithNoPositionIsRecordedUnderModerate(EagerMode mode)
+    {
+        var pdf = WithObjectFiveNowhere();
+
+        var unreadable = await Interruptibly.Run(() =>
+        {
+            using var document = Reader.Open(new MemoryStream(pdf), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate);
+            return document.Internals.UnreadableObjects.ToArray();
+        });
+
+        unreadable.Should().ContainSingle();
+        unreadable[0].Key.Should().Be(new PdfObjectID(5));
+        unreadable[0].Value.Should().BeOfType<PositionNotFoundException>();
+    }
+
+    [Test, Timeout(10_000)]
+    public async Task AnObjectWithNoPositionStillFailsTheOpenUnderStrict()
+    {
+        var pdf = WithObjectFiveNowhere();
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Modify, PdfReadAccuracy.Strict).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PositionNotFoundException>();
+    }
+
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task ACatalogWithNoPositionStillFailsTheOpenUnderModerate(EagerMode mode)
+    {
+        var pdf = new SplicedPdf();
+        pdf.Object(2, "<</Type/Pages/Kids[3 0 R]/Count 1>>");
+        pdf.Object(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>");
+        pdf.ObjectStream(4, (1, "(unused)"));
+        pdf.Object(4, SplicedPdf.Stream("8 0 <</Type/Catalog/Pages 2 0 R>>\n", "/Type /ObjStm /N 1 /First 4"));
+        pdf.CrossReferenceStream(5);
+        var bytes = pdf.ToBytes();
+
+        var opening = () => Interruptibly.Run(() =>
+        {
+            Reader.Open(new MemoryStream(bytes), (PdfDocumentOpenMode)mode, PdfReadAccuracy.Moderate).Dispose();
+            return true;
+        });
+
+        await opening.Should().ThrowAsync<PdfReaderException>().WithMessage("*catalog*");
+    }
+
+    /// <summary>
+    ///   <see cref="Compressed(string, (int, string)[])" /> with object 5 found nowhere: the
+    ///   cross-reference stream puts it first in object stream 4, and the stream's own header says
+    ///   the object there is 8.
+    /// </summary>
+    private static byte[] WithObjectFiveNowhere() =>
+        Compressed(SplicedPdf.Stream("8 0 6 7 (lost)\n(fine)\n", "/Type /ObjStm /N 2 /First 8"),
+            (5, "(unused)"), (6, "(unused)"));
 
     [Test, Timeout(10_000), MatrixDataSource]
     public async Task ACatalogThatCannotBeParsedStillFailsTheOpenUnderModerate(EagerMode mode, Indexing index)

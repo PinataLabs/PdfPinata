@@ -84,7 +84,8 @@ public class PdfInternals
         id.Length == 16 ? new Guid(Convert.ToHexString(id)) : Guid.Empty;
 
     /// <summary>
-    /// The indirect objects of the file that could not be parsed when the document was opened with
+    /// The indirect objects of the file that could not be parsed, or whose position could not be
+    /// found, when the document was opened with
     /// <see cref="PdfPinata.Pdf.IO.enums.PdfReadAccuracy.Moderate"/>, each with the exception that
     /// reading it threw. Each is read as null, as a reference to an object the file does not hold is.
     /// </summary>
