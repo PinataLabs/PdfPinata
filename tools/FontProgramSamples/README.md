@@ -6,10 +6,11 @@ page-rendering tests embed. The file is checked in at
 program is and under what licence. Like the other tools here, this one is outside
 `PdfPinata.slnx`, so the build and CI never run it.
 
-Run it only to change the sample. It needs Python and fontTools:
+Run it only to change the sample. It needs Python and fontTools, and takes no arguments: it reads
+`src/PdfPinata.Test/Assets/Fonts/SourceCodePro-Regular.otf` and writes over the checked-in sample.
 
 ```
-python make_cid_keyed_cff.py ../../src/PdfPinata.Test/Assets/Fonts/SourceCodePro-Regular.otf ../../src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/cid-keyed-sample.cff
+python tools/FontProgramSamples/make_cid_keyed_cff.py
 ```
 
 The script subsets Source Code Pro to 31 glyphs, scales it to 2048 units to the em, and makes it

@@ -1,10 +1,13 @@
 """Writes cid-keyed-sample.cff, the CID-keyed CFF font the page-rendering tests embed as /CIDFontType0C.
 
-    python make_cid_keyed_cff.py <SourceCodePro-Regular.otf> <cid-keyed-sample.cff>
+    python make_cid_keyed_cff.py
+
+It reads Source Code Pro from the test assets and writes over the checked-in sample, both found
+from where this script sits, so it takes no arguments.
 
 Needs fontTools (4.68.0 wrote the file that is checked in). See README.md for what the font is for.
 """
-import sys
+from pathlib import Path
 
 from fontTools import subset
 from fontTools.cffLib import FDArrayIndex, FDSelect, FontDict
@@ -14,6 +17,10 @@ from fontTools.ttLib.scaleUpem import scale_upem
 TEXT = "Hamburgefonstiv 0123456789 ÁÉ&@"
 UNITS_PER_EM = 2048
 FONT_NAME = "PinataCidKeyedSample"
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+SOURCE = REPOSITORY / "src/PdfPinata.Test/Assets/Fonts/SourceCodePro-Regular.otf"
+TARGET = REPOSITORY / "src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/cid-keyed-sample.cff"
 
 
 def main(source, target):
@@ -81,4 +88,4 @@ def main(source, target):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(SOURCE, TARGET)
