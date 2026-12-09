@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Numerics;
 using PdfPinata.Fonts.OpenType;
+using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
 using AdobeGlyphList = PinataLabs.Typography.Unicode.AdobeGlyphList;
 using GlyphNameEncodings = PinataLabs.Typography.Unicode.GlyphNameEncodings;
 using IGlyphOutlineSink = PinataLabs.Typography.IGlyphOutlineSink;
-using InvalidFontFileException = PinataLabs.Typography.InvalidFontFileException;
 using NamedEncoding = PinataLabs.Typography.Unicode.SimpleFontEncoding;
 using TypographyFontProgram = PinataLabs.Typography.FontProgram;
 using TypographyFontProgramOptions = PinataLabs.Typography.FontProgramOptions;
@@ -93,7 +93,17 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     {
         var program = Program();
         var sink = new PathSink(program.FontMatrix);
-        if (!program.TryWriteOutline((ushort)glyph, ref sink))
+        bool written;
+        try
+        {
+            written = (uint)glyph <= ushort.MaxValue && program.TryWriteOutline((ushort)glyph, ref sink);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            throw new InvalidDataException("The embedded font program's outline of a glyph cannot be read.", ex);
+        }
+
+        if (!written)
             throw new InvalidDataException("The embedded font program's outline of a glyph cannot be read.");
 
         return sink.ToPath();
@@ -155,7 +165,7 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
                 var program = TypographyFontProgram.Load(bytes, new TypographyFontProgramOptions { MaxRetainedBytes = limit });
                 return new OutlineProgram { ReadBytes = decoded, Program = program };
             }
-            catch (InvalidFontFileException ex)
+            catch (Exception ex) when (!Unrecoverable.Is(ex))
             {
                 return new OutlineProgram { ReadBytes = decoded, Unreadable = "The embedded font program cannot be read: " + ex.Message };
             }
@@ -239,7 +249,10 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
             if (name != null)
                 return Named(name, program);
             if (_baseEncoding is { } named)
-                return Named(GlyphNameEncodings.GetGlyphName(named, (byte)code), program);
+            {
+                var encoded = GlyphNameEncodings.GetGlyphName(named, (byte)code);
+                return encoded is null or ".notdef" ? -1 : Named(encoded, program);
+            }
 
             Span<ushort> builtIn = stackalloc ushort[256];
             if (program.TryGetBuiltInEncoding(builtIn))
