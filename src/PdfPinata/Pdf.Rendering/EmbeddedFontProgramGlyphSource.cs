@@ -195,6 +195,11 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         /// </summary>
         public static OutlineProgram Read(PdfDictionary fontFile)
         {
+            // Told from the sfnt version alone, so that a program the TrueType source draws is
+            // neither decoded twice nor held to what a PostScript program may retain.
+            if (EmbeddedTrueTypeGlyphSource.TryRead(fontFile, 4, out var head, out _, out var peeked) && HasTrueTypeVersion(head))
+                return new OutlineProgram { ReadBytes = peeked, HasTrueTypeOutlines = true };
+
             var limit = RenderFontCache.ProgramByteLimit;
             var read = EmbeddedTrueTypeGlyphSource.TryRead(fontFile, (int)limit, out var bytes, out var truncated, out var decoded);
             if (!read)
@@ -211,15 +216,17 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
             try
             {
                 var program = TypographyFontProgram.Load(bytes, new TypographyFontProgramOptions { MaxRetainedBytes = limit });
-                return program.Format == FontProgramFormat.TrueType
-                    ? new OutlineProgram { ReadBytes = decoded, HasTrueTypeOutlines = true }
-                    : new OutlineProgram { ReadBytes = decoded, Program = program };
+                return new OutlineProgram { ReadBytes = decoded, Program = program };
             }
             catch (Exception ex) when (!Unrecoverable.Is(ex))
             {
                 return new OutlineProgram { ReadBytes = decoded, Unreadable = "The embedded font program cannot be read: " + ex.Message };
             }
         }
+
+        /// <summary>Whether a font file begins with the sfnt version of TrueType outlines: 0x00010000, or <c>true</c>.</summary>
+        private static bool HasTrueTypeVersion(byte[] head) =>
+            head is [0, 1, 0, 0, ..] or [(byte)'t', (byte)'r', (byte)'u', (byte)'e', ..];
     }
 
     /// <summary>
