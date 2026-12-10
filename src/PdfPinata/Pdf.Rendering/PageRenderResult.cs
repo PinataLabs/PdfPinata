@@ -116,15 +116,21 @@ public enum PageRenderProblem
 
     /// <summary>
     /// A limit that keeps a malformed page from running away was reached: a form XObject drawing
-    /// itself, forms nested too deep, too many states saved, too many faults in one stream, or
-    /// too many points of glyph outline in one text object's clip.
+    /// itself, forms nested too deep, too many states saved, too many faults in one stream, too
+    /// many points of glyph outline in one text object's clip, or shadings and the tint
+    /// transforms of Separation and DeviceN colour that cost more to work out than one render
+    /// spends.
     /// </summary>
     LimitReached,
 
     /// <summary>A value out of range, such as a negative line width, was left as it was before.</summary>
     InvalidValue,
 
-    /// <summary>A colour space this version cannot resolve. What it colours is drawn in a fallback colour.</summary>
+    /// <summary>
+    /// A colour space of a family this version cannot resolve. What it colours is drawn in a
+    /// fallback colour. Separation, DeviceN and Lab are resolved, and an ICCBased space is drawn in
+    /// its alternate without its profile, which is not reported.
+    /// </summary>
     UnsupportedColorSpace,
 
     /// <summary>A font this version has no glyph outlines for. Its text is not drawn.</summary>

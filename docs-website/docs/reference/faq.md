@@ -175,7 +175,7 @@ API is marked experimental (`PPEXP001`) and will change. It does not draw everyt
 - Type 3 fonts.
 - The standard 14 fonts when the file does not embed them.
 - Transparency groups and blend modes.
-- Separation, DeviceN and Lab colour. ICC profiles are not applied.
+- ICC profiles, which are not applied: an ICCBased colour is drawn in its alternate space.
 - JBIG2 and JPX images.
 
 What it cannot draw is skipped and listed in the `PageRenderResult`. If you need a complete
