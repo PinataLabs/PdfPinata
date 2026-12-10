@@ -26,6 +26,24 @@ internal abstract class RenderColorSpace
     internal virtual PagePaint InitialColor => ToRgb(new double[Math.Max(ComponentCount, 0)]);
 
     /// <summary>
+    /// Whether painting in the space leaves the page as it was: a Separation of the colorant
+    /// <c>/None</c> (ISO 32000-1 8.6.6.4), or a Separation or DeviceN that cannot be read.
+    /// </summary>
+    internal virtual bool PaintsNothing => false;
+
+    /// <summary>
+    /// The space whose colours these are: this one, or the one an ICCBased space is drawn in.
+    /// What a reader of samples asks of a space's kind, it asks of this.
+    /// </summary>
+    internal virtual RenderColorSpace DrawnIn => this;
+
+    /// <summary>
+    /// The least and the most a component may be: what an image's samples and an Indexed
+    /// table's bytes are spread over when nothing says otherwise.
+    /// </summary>
+    internal virtual (double Low, double High) RangeOf(int component) => (0, 1);
+
+    /// <summary>
     /// The colour as RGB. Never throws: the components are whatever the content gave, as many as
     /// <see cref="ComponentCount"/> where that is known, and may be out of range.
     /// </summary>
@@ -118,4 +136,18 @@ internal sealed class UnsupportedColorSpace : RenderColorSpace
     internal override PagePaint InitialColor => _fallback;
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components) => _fallback;
+}
+
+/// <summary>
+/// A space whose colours leave the page as it was: a Separation of the colorant <c>/None</c>, or
+/// a Separation or DeviceN that cannot be read. It takes as many components as its family has,
+/// so that the colours set in it are read as what they are.
+/// </summary>
+internal sealed class PaintsNothingColorSpace(int componentCount) : RenderColorSpace
+{
+    internal override int ComponentCount => componentCount;
+
+    internal override bool PaintsNothing => true;
+
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => new(0, 0, 0);
 }

@@ -147,6 +147,83 @@ public class GhostscriptFidelityTests
                 HandWritten.Resource(document, page, category, name, make(document));
         });
 
+    private static Func<PdfDocument, PdfItem> Space(string definition) => _ => new PdfLiteral(definition);
+
+    [Test]
+    public void SeparationFillsThroughAnExponentialTintTransform() =>
+        Fidelity.Of(PageWith(
+                "/Spot cs 0.25 sc 10 10 55 60 re f 0.5 sc 72 10 55 60 re f /Spot CS 6 w 0.8 SC 135 15 50 50 re S " +
+                "/Ink cs 0.6 sc 10 80 85 60 re f 0.5 g 105 80 85 60 re f /Gone cs 1 sc 115 90 65 40 re f",
+                ("/ColorSpace", "/Spot", Space(
+                    "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.9 0.1 0.3] /N 2 >>]")),
+                ("/ColorSpace", "/Ink", Space(
+                    "[/Separation /Ink /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 0.5 >>]")),
+                ("/ColorSpace", "/Gone", Space(
+                    "[/Separation /None /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>]"))),
+            nameof(SeparationFillsThroughAnExponentialTintTransform), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.3, shareOverThreshold: 0.001);
+
+    [Test]
+    public void LabFills() =>
+        Fidelity.Of(PageWith(
+                "/D65 cs 50 60 -30 sc 10 10 55 60 re f 75 -40 70 sc 72 10 55 60 re f 25 20 20 sc 135 10 55 60 re f " +
+                "/D50 cs 50 60 -30 sc 10 80 85 60 re f /Narrow cs 50 60 -30 sc 105 80 85 60 re f",
+                ("/ColorSpace", "/D65", Space("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>]")),
+                ("/ColorSpace", "/D50", Space("[/Lab << /WhitePoint [0.9642 1 0.8249] >>]")),
+                ("/ColorSpace", "/Narrow", Space("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 20 -20 20] >>]"))),
+            nameof(LabFills), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
+
+    // A DeviceN image of two colorants, 4 by 2 samples, each its own pair of tints through a
+    // calculator tint transform; and beside it a Lab image whose a* and b* run from -128 to 127,
+    // the one range Ghostscript reads a Lab image's samples by (see LabColorSpaceTests). Without
+    // anti-aliasing, as Ghostscript draws an image, each sample is a block of one colour. Every Lab
+    // sample is inside sRGB, where Ghostscript 10.08 is 0.013 from this and 10.02.1, CI's, is 0.080,
+    // three levels at most. Outside sRGB the two disagree with each other by 35 (see
+    // LabColorSpaceTests.AColourOutsideSrgbIsHeldToItAChannelAtATime).
+    [Test]
+    public void ADeviceNImageAndALabImage() =>
+        Fidelity.Of(HandWritten.Page("q 120 0 0 60 10 80 cm /Duo Do Q q 120 0 0 60 10 10 cm /Lab Do Q", page: (document, page) =>
+            {
+                var tint = HandWritten.Stream(document, "{ 2 copy mul 3 1 roll 1 exch sub exch 1 exch sub }",
+                    ("/FunctionType", "4"), ("/Domain", "[0 1 0 1]"), ("/Range", "[0 1 0 1 0 1]"));
+                HandWritten.Image(document, page, "/Duo",
+                    [0, 0, 255, 0, 0, 255, 255, 255, 128, 64, 64, 128, 200, 30, 30, 200], image =>
+                    {
+                        image.Elements["/Width"] = new PdfInteger(4);
+                        image.Elements["/Height"] = new PdfInteger(2);
+                        image.Elements["/BitsPerComponent"] = new PdfInteger(8);
+                        image.Elements["/ColorSpace"] = new PdfArray(document,
+                            new PdfLiteral("/DeviceN [/Orange /Teal] /DeviceRGB"), tint.Reference);
+                    });
+                HandWritten.Image(document, page, "/Lab",
+                    [128, 204, 102, 190, 75, 190, 90, 128, 128, 190, 120, 95, 60, 160, 80, 180, 100, 160], image =>
+                    {
+                        image.Elements["/Width"] = new PdfInteger(3);
+                        image.Elements["/Height"] = new PdfInteger(2);
+                        image.Elements["/BitsPerComponent"] = new PdfInteger(8);
+                        image.Elements["/ColorSpace"] = new PdfLiteral("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-128 127 -128 127] >>]");
+                    });
+            }),
+            nameof(ADeviceNImageAndALabImage), new PageRenderOptions { Scale = 2, AntiAlias = false })
+            .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
+
+    [Test]
+    public void AShadingInASeparationSpace() =>
+        Fidelity.Of(PageWith(
+                "q 10 10 180 60 re W n /Sh0 sh Q /Pattern cs /P0 scn 10 80 180 60 re f",
+                ("/Shading", "/Sh0", Shading(("/ShadingType", "2"), ("/ColorSpace", SpotShade),
+                    ("/Coords", "[10 0 190 0]"), ("/Function", Ramp), ("/Extend", "[true true]"))),
+                ("/Pattern", "/P0", ShadingPattern("[1 0 0 1 0 0]", ("/ShadingType", "3"), ("/ColorSpace", SpotShade),
+                    ("/Coords", "[100 110 5 100 110 30]"), ("/Function", Ramp), ("/Background", "[0.2]")))),
+            nameof(AShadingInASeparationSpace), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.9, shareOverThreshold: 0.001);
+
+    private const string SpotShade =
+        "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 0.9] /C1 [0.1 0.3 0.7] /N 1.5 >>]";
+
+    private const string Ramp = "<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>";
+
     private static Func<PdfDocument, PdfDictionary> Shading(params (string Key, object Value)[] entries) =>
         document => HandWritten.Object(document, entries);
 
@@ -385,6 +462,40 @@ public class GhostscriptFidelityTests
                     .Color(255, 0, 0).Color(0, 255, 0).Color(0, 0, 255).Color(255, 255, 0), ("/Decode", Rgb16)))),
             nameof(PatchMeshes), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 1.9, shareOverThreshold: 0.013);
+
+    // A mesh with no function blends its components across a triangle and a patch, not the
+    // colours they make, which differ where the space is not a straight line in its components:
+    // a tint transform that squares the tint, and Lab.
+    [Test]
+    public void MeshesInASeparationAndALabSpace() =>
+        Fidelity.Of(PageWith(
+                "/Spot sh /Lab sh",
+                ("/Shading", "/Spot", In(SquaredSpot, Mesh(4, new MeshData()
+                    .Flag(0).Point(10, 10).Color(0)
+                    .Flag(0).Point(95, 20).Color(255)
+                    .Flag(0).Point(15, 140).Color(0)
+                    .Flag(1).Point(90, 135).Color(255), ("/Decode", "[0 65535 0 65535 0 1]")))),
+                ("/Shading", "/Lab", In("[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]", Mesh(6, new MeshData()
+                    .Flag(0)
+                    .Point(110, 10).Point(110, 55).Point(110, 100).Point(110, 140)
+                    .Point(135, 140).Point(165, 140).Point(190, 140)
+                    .Point(190, 100).Point(190, 55).Point(190, 10)
+                    .Point(165, 10).Point(135, 10)
+                    .Color(30, 228, 128).Color(90, 128, 0).Color(60, 0, 128).Color(95, 128, 255),
+                    ("/Decode", "[0 65535 0 65535 0 100 -128 127 -128 127]"))))),
+            nameof(MeshesInASeparationAndALabSpace), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 1.9, shareOverThreshold: 0.009);
+
+    private const string SquaredSpot =
+        "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.2 0.1 0.9] /N 2 >>]";
+
+    private static Func<PdfDocument, PdfDictionary> In(string space, Func<PdfDocument, PdfDictionary> mesh) =>
+        document =>
+        {
+            var shading = mesh(document);
+            shading.Elements["/ColorSpace"] = new PdfLiteral(space);
+            return shading;
+        };
 
     // What is blended across a triangle is the function's input, so its hard edges cross the
     // triangle as lines.

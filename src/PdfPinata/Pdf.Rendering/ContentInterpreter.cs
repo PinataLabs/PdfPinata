@@ -671,6 +671,9 @@ internal sealed partial class ContentInterpreter
         if (_colorsLocked)
             return;
 
+        if (space.PaintsNothing)
+            color = RenderPaint.Nothing;
+
         if (stroking)
         {
             State.StrokeSpace = space;
@@ -694,7 +697,7 @@ internal sealed partial class ContentInterpreter
         }
 
         // A name the resources do not hold has been reported, and leaves the colour as it was.
-        var space = ColorSpaces.ResolveName(name, _resources, _sink);
+        var space = ColorSpaces.ResolveName(name, _resources, _context);
         if (space != null)
             SetColor(stroking, space, space is PatternColorSpace ? RenderPaint.Nothing : space.InitialColor);
     }

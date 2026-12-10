@@ -193,6 +193,114 @@ public class MeshShadingTests
         triangles.SelectMany(ColoursIn).Distinct().Should().BeEquivalentTo("FF0000", "0000FF");
     }
 
+    /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²), so halfway is (1, 0.75, 0.75).</summary>
+    private const string SquaredSpot =
+        "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 2 >>]";
+
+    /// <summary>
+    /// The green a device draws at a point of a mesh: the colours of the triangle the point is in,
+    /// blended in a straight line across it as a device blends them.
+    /// </summary>
+    private static double GreenAt(PageMeshShading mesh, double x, double y)
+    {
+        for (var corner = 0; corner < mesh.Points.Length; corner += 3)
+        {
+            XPoint a = mesh.Points[corner], b = mesh.Points[corner + 1], c = mesh.Points[corner + 2];
+            var area = (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y);
+            if (Math.Abs(area) < 1e-12)
+                continue;
+
+            var wb = ((x - a.X) * (c.Y - a.Y) - (c.X - a.X) * (y - a.Y)) / area;
+            var wc = ((b.X - a.X) * (y - a.Y) - (x - a.X) * (b.Y - a.Y)) / area;
+            var wa = 1 - wb - wc;
+            if (wa >= -1e-9 && wb >= -1e-9 && wc >= -1e-9)
+            {
+                return (wa * mesh.Colors[3 * corner + 1] + wb * mesh.Colors[3 * corner + 4]
+                        + wc * mesh.Colors[3 * corner + 7]) / 255;
+            }
+        }
+
+        throw new InvalidOperationException($"No triangle covers {x},{y}.");
+    }
+
+    // ISO 32000-1 8.7.4.5.5: the colour is blended in the shading's colour space, so the tint
+    // runs in a straight line across the triangle and the colour is the tint transform of it.
+    [Test, Timeout(30_000)]
+    public async Task ATriangleInASeparationSpaceBlendsItsTintsAndNotTheirColours()
+    {
+        var drawn = await Mesh(4,
+            [.. Vertex(0, 0, 0, 0), .. Vertex(0, 100, 0, 255), .. Vertex(0, 0, 100, 0)],
+            ("/ColorSpace", SquaredSpot), ("/Decode", "[0 65535 0 65535 0 1]"));
+
+        var mesh = MeshOf(drawn);
+        foreach (var tint in new[] { 0.25, 0.5, 0.75 })
+            GreenAt(mesh, 100 * tint, 10).Should().BeApproximately(1 - tint * tint, 2.0 / 255, $"the tint is {tint}");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // ISO 32000-1 8.7.4.5.7: a patch's colour is blended between its corners in the shading's
+    // colour space, as a triangle's is.
+    [Test, Timeout(30_000)]
+    public async Task APatchInASeparationSpaceBlendsItsTintsAndNotTheirColours()
+    {
+        var drawn = await Mesh(6, [0, .. SquarePatch, 0, 0, 255, 255],
+            ("/ColorSpace", SquaredSpot), ("/Decode", "[0 65535 0 65535 0 1]"));
+
+        var mesh = MeshOf(drawn);
+        foreach (var tint in new[] { 0.25, 0.5, 0.75 })
+        {
+            GreenAt(mesh, 30 * tint, 13).Should().BeApproximately(1 - tint * tint, 2.0 / 255, $"the tint is {tint}");
+            GreenAt(mesh, 30 * tint, 7).Should().BeApproximately(1 - tint * tint, 2.0 / 255, $"the tint is {tint}");
+        }
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // Before splitting had a budget of its own, the first patches' splits took every triangle a
+    // mesh is drawn as, and every patch after them was left out.
+    [Test, Timeout(60_000)]
+    public async Task SplittingCurvedPatchesLeavesRoomForEveryPatchOfTheMesh()
+    {
+        // White to red, to the eighth power, which a straight line between two grid points
+        // misses by more than one part in 255.
+        const string steepSpot =
+            "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 8 >>]";
+        var data = new List<byte>();
+        for (var patch = 0; patch < 300; patch++)
+        {
+            int x = 30 * (patch % 20), y = 30 * (patch / 20);
+            data.Add(0);
+            foreach (var (column, row) in new[]
+                     {
+                         (0, 0), (0, 1), (0, 2), (0, 3), (1, 3), (2, 3), (3, 3), (3, 2), (3, 1), (3, 0), (2, 0), (1, 0)
+                     })
+            {
+                data.AddRange(Point(x + 10 * column, y + 10 * row));
+            }
+
+            data.AddRange([0, 0, 255, 255]);
+        }
+
+        var drawn = await Mesh(6, data, ("/ColorSpace", steepSpot), ("/Decode", "[0 65535 0 65535 0 1]"));
+
+        var mesh = MeshOf(drawn);
+        foreach (var tint in new[] { 0.25, 0.5, 0.75 })
+            GreenAt(mesh, 570 + 30 * tint, 435).Should().BeApproximately(1 - Math.Pow(tint, 8), 4.0 / 255, $"the tint is {tint}");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // ISO 32000-1 8.7.4.5.5 forbids a function in an Indexed space and says nothing of blending
+    // indices. Ghostscript looks each vertex's index up as it reads it and blends the colours of
+    // the base space, which over DeviceRGB is the straight line a device draws.
+    [Test, Timeout(30_000)]
+    public async Task AnIndexedMeshBlendsItsPaletteColoursWithoutSplitting()
+    {
+        var drawn = await Mesh(4, [.. Vertex(0, 0, 0, 0), .. Vertex(0, 100, 0, 1), .. Vertex(0, 0, 100, 0)],
+            ("/ColorSpace", "[/Indexed /DeviceRGB 1 <FF00000000FF>]"), ("/Decode", "[0 65535 0 65535 0 255]"));
+
+        TrianglesOf(MeshOf(drawn)).Should().Equal("0,0#FF0000 100,0#0000FF 0,100#FF0000");
+        drawn.Problems.Should().BeEmpty();
+    }
+
     private static string[] ColoursIn(string triangle) =>
         triangle.Split(' ').Select(corner => corner.Split('#')[1]).Distinct().ToArray();
 

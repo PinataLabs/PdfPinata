@@ -143,6 +143,9 @@ internal sealed partial class ContentInterpreter
         PagePaint? tint = null;
         if (paintType == 2)
         {
+            if (space.Underlying is { PaintsNothing: true })
+                return RenderPaint.Nothing;
+
             tint = TintOf(op, space);
             if (tint == null)
                 return RenderPaint.Nothing;

@@ -26,7 +26,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 11 | Type 3 fonts | deferred; their advances are read (#371) |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | deferred; reported where they change what is drawn |
-| 14 | Separation, DeviceN, Lab, and ICC colour management | deferred |
+| 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, still open |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax done (#385); JBIG2 and JPX deferred |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
@@ -110,10 +110,12 @@ Colour reaches the device as RGB:
 - ICCBased uses its `/Alternate`, or a device space chosen from `/N`. The profile is not applied.
 - Indexed looks up its base space.
 - CalGray and CalRGB are DeviceGray and DeviceRGB, with no white point, gamma or matrix applied,
-  which is what ICCBased gets too. Nothing is reported. Separation, DeviceN, Lab and Pattern are
-  reported and drawn in black until their sub-issue lands.
+  which is what ICCBased gets too. Nothing is reported.
+- Separation and DeviceN go through their tint transform into the alternate, and Lab to sRGB as
+  Ghostscript draws it, with no colour management (#384). `page-rendering-interpreter.md` has the
+  rules, and where they part from Ghostscript.
 
-Real ICC handling is item 14.
+Real ICC handling is the rest of item 14.
 
 ## Item 4 — embedded TrueType
 
