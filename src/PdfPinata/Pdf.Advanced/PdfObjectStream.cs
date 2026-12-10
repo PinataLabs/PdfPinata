@@ -57,7 +57,7 @@ public class PdfObjectStream : PdfDictionary
         // while objects inside an object-stream are not encrypted, the object-streams themself ARE !
         // 7.5.7, Page 47: In an encrypted file (i.e., entire object stream is encrypted),
         // strings occurring anywhere in an object stream shall not be separately encrypted.
-        if (_document._trailer.Elements[PdfTrailer.Keys.Encrypt] is PdfReference)
+        if (_document._trailer?.Elements[PdfTrailer.Keys.Encrypt] is PdfReference)
             _document.SecurityHandler.EncryptObject(dict);
 
         var n = Elements.GetInteger(Keys.N);
@@ -89,6 +89,9 @@ public class PdfObjectStream : PdfDictionary
                 xrefTable.Add(iref);
         }
     }
+
+    /// <summary>How many objects the stream's header lists.</summary>
+    internal int Count => _header.Length;
 
     /// <summary>
     /// The object number this stream's header gives the object at <paramref name="index"/>, or -1
