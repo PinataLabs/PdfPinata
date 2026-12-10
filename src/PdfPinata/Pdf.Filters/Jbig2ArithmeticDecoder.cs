@@ -99,6 +99,10 @@ internal sealed class Jbig2ArithmeticDecoder
         return decision;
     }
 
+    /// <summary>The value ranges of Table A.1, as the width of each one's field and its first value.</summary>
+    private static readonly (int Width, long Offset)[] IntegerRanges =
+        [(2, 0), (4, 4), (6, 20), (8, 84), (12, 340), (32, 4436)];
+
     /// <summary>
     /// Decodes an integer by A.2, or null for the out-of-band value. <paramref name="contexts"/>
     /// holds <see cref="IntegerContexts"/> contexts.
@@ -107,19 +111,12 @@ internal sealed class Jbig2ArithmeticDecoder
     {
         var previous = 1;
         var isNegative = Bit() == 1;
-        long value;
-        if (Bit() == 0)
-            value = Bits(2);
-        else if (Bit() == 0)
-            value = Bits(4) + 4;
-        else if (Bit() == 0)
-            value = Bits(6) + 20;
-        else if (Bit() == 0)
-            value = Bits(8) + 84;
-        else if (Bit() == 0)
-            value = Bits(12) + 340;
-        else
-            value = Bits(32) + 4436;
+        // Table A.1: each prefix bit of 1 moves to a longer field, and the sixth range has no stop bit.
+        var range = 0;
+        while (range < IntegerRanges.Length - 1 && Bit() == 1)
+            range++;
+        var (width, offset) = IntegerRanges[range];
+        var value = Bits(width) + offset;
 
         if (!isNegative)
             return (int)Math.Min(value, int.MaxValue);
