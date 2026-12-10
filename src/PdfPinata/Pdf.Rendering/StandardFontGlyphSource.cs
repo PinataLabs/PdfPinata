@@ -17,8 +17,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>Which of the 14.</b> A <c>/BaseFont</c> that <see cref="Core14Metrics.TryResolve"/> knows is
 /// that font, aliases such as <c>Arial,Bold</c> included. Any other font is drawn in the nearest
-/// of Helvetica, Times and Courier, as pdf.js and MuPDF draw it: Courier where its descriptor's
-/// flags say fixed pitch, Times where they say serif, and Helvetica otherwise; bold where they say
+/// of Helvetica, Times and Courier, chosen by its descriptor's flags as pdf.js and MuPDF choose
+/// one: Courier where they say fixed pitch, Times where they say serif, and Helvetica otherwise; bold where they say
 /// force bold, its <c>/FontWeight</c> is 600 or more, or its name says bold; italic where they say
 /// italic or its name says italic or oblique. A symbolic font is substituted the same way, and a
 /// code whose glyph the face lacks is reported as a missing glyph.
@@ -57,8 +57,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
 
     private readonly RenderFontCache _cache;
     private readonly PdfDictionary _font;
-    // Nullable only because a font's fields are held to a fixed set of types; it is always set.
-    private readonly Core14Font? _face;
+    private readonly Core14Font _face;
 
     private StandardFontGlyphSource(PdfDictionary font, Core14Font face, RenderFontCache cache)
     {
@@ -92,14 +91,12 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
         var program = Program;
         var sink = new EmbeddedFontProgramGlyphSource.PathSink(program.FontMatrix);
         if ((uint)glyph > ushort.MaxValue || !program.TryWriteOutline((ushort)glyph, ref sink))
-            throw new InvalidOperationException($"The font resolver's face for {Core14Metrics.NameOf(Face)} has no outline for a glyph.");
+            throw new InvalidOperationException($"The font resolver's face for {Core14Metrics.NameOf(_face)} has no outline for a glyph.");
         return sink.ToPath();
     }
 
-    private Core14Font Face => _face!.Value;
-
     /// <summary>The request the face is kept under: one for each of the 14, shared by every document.</summary>
-    internal override object OutlineOwner => FaceRequest.Of(Face);
+    internal override object OutlineOwner => FaceRequest.Of(_face);
 
     /// <summary>The face, read through the resolver where the document does not hold it.</summary>
     /// <exception cref="UnsetSeamException">No resolver is set.</exception>
@@ -108,7 +105,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
     {
         get
         {
-            var face = _cache.Data(FontDataKind.SubstituteFace, FaceRequest.Of(Face), SubstituteFace.Read);
+            var face = _cache.Data(FontDataKind.SubstituteFace, FaceRequest.Of(_face), SubstituteFace.Read);
             return face.Program ?? throw new InvalidOperationException(face.Unserved);
         }
     }
@@ -116,7 +113,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
     private int Choose(int code, TypographyFontProgram program)
     {
         var encoding = _cache.Data(FontDataKind.Encoding, _font, EncodedGlyphNames.Of);
-        var name = encoding.NameOf(code) ?? (encoding.HasBaseEncoding ? null : Core14Metrics.GlyphNameOf(Face, code));
+        var name = encoding.NameOf(code) ?? (encoding.HasBaseEncoding ? null : Core14Metrics.GlyphNameOf(_face, code));
         if (name is null or ".notdef")
             return -1;
         if (program.TryGetGlyphId(name.AsSpan(), out var glyph))
@@ -128,7 +125,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
             return glyph;
 
         // A symbol font for Windows maps the codes of its own encoding from U+F000.
-        if (Core14Metrics.IsSymbolic(Face) && (FromCmap(program, 3, 0, 0xF000 | code, out glyph) || FromCmap(program, 3, 0, code, out glyph)))
+        if (Core14Metrics.IsSymbolic(_face) && (FromCmap(program, 3, 0, 0xF000 | code, out glyph) || FromCmap(program, 3, 0, code, out glyph)))
             return glyph;
         return -1;
     }

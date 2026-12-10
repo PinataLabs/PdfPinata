@@ -190,7 +190,7 @@ What was built is `StandardFontGlyphSource`, the last branch of `BuiltInGlyphSou
 - **Nothing but outlines is read from the face.** Widths are `/Widths`, or Adobe's, so text is
   placed as its producer laid it out whichever face draws it.
 - **A simple font with no program that is not one of the 14** is drawn in the nearest of
-  Helvetica, Times and Courier, as pdf.js and MuPDF draw it: Courier where its descriptor says
+  Helvetica, Times and Courier, chosen by its descriptor's flags as pdf.js and MuPDF choose one: Courier where its descriptor says
   fixed pitch, Times where it says serif, Helvetica otherwise; bold for force bold, a
   `/FontWeight` of 600 or more, or "bold" in its name; italic for the italic flag or "italic" or
   "oblique" in its name. Its widths are its own `/Widths`. A symbolic font is substituted the

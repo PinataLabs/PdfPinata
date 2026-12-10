@@ -75,9 +75,8 @@ public class StandardFontTests
                 nameof(HelveticaBoldIsDrawnInTheResolversBoldArial), new PageRenderOptions { Scale = 2 }, withFontResolver: true)
             .ShouldBeWithin(meanChannelDifference: 4.2, shareOverThreshold: 0.027);
 
-    // An unembedded TrueType font named as Arial is Helvetica, and its WinAnsiEncoding names the accented letters.
     [Test]
-    public void ArialIsDrawnByItsEncoding() =>
+    public void AnUnembeddedArialIsDrawnAsHelveticaByItsWinAnsiEncoding() =>
         Fidelity.Of(Page(string.Format(Lines, "(Hamburgefonstiv)", "(ÁÉ Çñ àü Åê)"), document =>
                 {
                     var font = Standard("/ArialMT")(document);
@@ -85,7 +84,7 @@ public class StandardFontTests
                     font.Elements.SetName("/Encoding", "/WinAnsiEncoding");
                     return font;
                 }),
-                nameof(ArialIsDrawnByItsEncoding), new PageRenderOptions { Scale = 2 }, withFontResolver: true)
+                nameof(AnUnembeddedArialIsDrawnAsHelveticaByItsWinAnsiEncoding), new PageRenderOptions { Scale = 2 }, withFontResolver: true)
             .ShouldBeWithin(meanChannelDifference: 3.2, shareOverThreshold: 0.02);
 
     [Test]

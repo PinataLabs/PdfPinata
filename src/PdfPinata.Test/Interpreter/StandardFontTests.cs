@@ -119,7 +119,6 @@ public class StandardFontTests
     [Test]
     public void TheResolverMayServeAFaceWithPostScriptOutlines()
     {
-        // The pinned resolver answers Times New Roman with Source Code Pro, an OpenType CFF face.
         var drawn = Shown("BT /F1 10 Tf (Ab) Tj ET", Font("/Times-Roman"));
 
         drawn.Problems.Should().BeEmpty();
@@ -128,9 +127,8 @@ public class StandardFontTests
     }
 
     [Test]
-    public void SymbolsCodesAreReadByItsOwnEncodingAndFoundInTheFaceByTheirCharacter()
+    public void SymbolsCodesAreReadByItsOwnEncoding()
     {
-        // Symbol's a is alpha. Liberation Sans names no glyph alpha but maps U+03B1 in its cmap.
         var symbol = Shown("BT /F1 10 Tf (a) Tj ET", Font("/Symbol"));
         var latin = Shown("BT /F1 10 Tf (a) Tj ET", Font("/Helvetica"));
 
@@ -147,6 +145,24 @@ public class StandardFontTests
         drawn.Problems.Should().Equal("MissingGlyph /F1");
         drawn.Result.Diagnostics.Single().Message.Should().Contain("serves no face for ZapfDingbats");
         drawn.Result.Diagnostics.Single().Occurrences.Should().Be(2);
+    }
+
+    [Test]
+    public void AGlyphNameTheFaceLacksIsFoundThroughItsCharacter()
+    {
+        // No face names a glyph Aacute.pinata, and the Adobe Glyph List reads it as U+00C1.
+        var font = Font("/Helvetica", more: (document, dictionary) =>
+        {
+            var encoding = new PdfDictionary(document);
+            encoding.Elements["/Differences"] = new PdfArray(document, new PdfReal(65), new PdfName("/Aacute.pinata"));
+            dictionary.Elements["/Encoding"] = encoding;
+        });
+        var winAnsi = Font("/Helvetica", more: (_, dictionary) => dictionary.Elements.SetName("/Encoding", "/WinAnsiEncoding"));
+
+        var drawn = Shown("BT /F1 10 Tf (A) Tj /F2 10 Tf <C1> Tj ET", font, winAnsi);
+
+        drawn.Problems.Should().BeEmpty();
+        Glyphs(drawn)[0].Should().BeSameAs(Glyphs(drawn)[1]);
     }
 
     [Test]

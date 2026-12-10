@@ -220,11 +220,11 @@ internal sealed class RenderFontCache
     }
 
     /// <summary>
-    /// What was read from an object of the file, read now if it is not kept. Keeping it may let
+    /// What was read from an object of the file, or for a request that is no object, read now if it is not kept. Keeping it may let
     /// go of other data, the least recently used first, but never of what is answered here.
     /// </summary>
     /// <param name="kind">What the data is.</param>
-    /// <param name="source">The object it is read from, which with <paramref name="kind"/> is its key.</param>
+    /// <param name="source">The object it is read from, or the request it is read for, which with <paramref name="kind"/> is its key.</param>
     /// <param name="read">Reads it. What this throws is thrown on, and nothing is kept.</param>
     /// <exception cref="FontDataNotReadException">
     /// The data is not kept and the page has read all it may. Nothing is kept of that: the next page may read it.
