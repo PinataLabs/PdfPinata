@@ -31,7 +31,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
 | 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | follow-up |
-| 19 | A `RenderPage` demo in SampleApp and on the docs site | follow-up |
+| 19 | A `RenderPage` demo in SampleApp and on the docs site | done (#389): the demo's output is a PDF holding the PNG this package drew from a page it read back, so the gallery's Ghostscript thumbnail shows our own render |
 | 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JBIG2/JPX are listed as not drawn on the FAQ |
 
 ---
