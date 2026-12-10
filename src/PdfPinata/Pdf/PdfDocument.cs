@@ -30,7 +30,6 @@
 #endregion
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -124,6 +123,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     {
         if (disposing)
             _lazySource?.Dispose();
+
+        _readFontCaches?.Close();
 
         _state = DocumentState.Disposed;
     }
@@ -1364,15 +1365,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
     private Rendering.RenderFontCache _renderFontCache;
 
-    /// <summary>
-    /// The font caches text extraction and image placement read this document's pages with, each
-    /// taken by one read and put back when it is done: so reads one after another share what was
-    /// read from the fonts, and reads at the same time each have a cache of their own.
-    /// </summary>
-    internal ConcurrentBag<Rendering.RenderFontCache> ReadFontCaches =>
+    /// <summary>The font caches text extraction and image placement read this document's pages with.</summary>
+    internal Rendering.RenderFontCachePool ReadFontCaches =>
         LazyInitializer.EnsureInitialized(ref _readFontCaches);
 
-    private ConcurrentBag<Rendering.RenderFontCache> _readFontCaches;
+    private Rendering.RenderFontCachePool _readFontCaches;
 
     /// <summary>
     /// Gets the document image table that holds all images used in the current document.

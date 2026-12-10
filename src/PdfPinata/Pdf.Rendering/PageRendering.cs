@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
+using PdfPinata.Internal;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -88,21 +89,27 @@ public static class PageRendering
     /// synchronised: text extraction and image placement may read the pages of one document on
     /// several threads at once, and did before they read through this interpreter. It takes a
     /// cache from the document's <see cref="PdfDocument.ReadFontCaches"/>, which no other read
-    /// holds while it does, and puts it back after.
+    /// holds while it does, and gives it back after, unless the read ran out of memory, when what
+    /// the cache holds is let go of with it.
     /// </remarks>
     internal static void Read(PdfPage page, ContentObserver observer)
     {
-        var caches = page.Owner?.ReadFontCaches;
-        if (caches == null || !caches.TryTake(out var fonts))
-            fonts = new RenderFontCache();
-        fonts.BeginPage();
+        var pool = page.Owner?.ReadFontCaches;
+        var fonts = pool?.Take() ?? new RenderFontCache();
         try
         {
+            fonts.BeginPage();
             new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
+        }
+        catch (Exception ex) when (Unrecoverable.Is(ex))
+        {
+            fonts = null;
+            throw;
         }
         finally
         {
-            caches?.Add(fonts);
+            if (fonts != null)
+                pool?.Return(fonts);
         }
     }
 }

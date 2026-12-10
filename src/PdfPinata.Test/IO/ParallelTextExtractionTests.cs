@@ -1,5 +1,7 @@
 using System.Linq;
+using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
@@ -36,6 +38,49 @@ public class ParallelTextExtractionTests
 
         sequential.Should().OnlyContain(text => text.StartsWith("Page "));
         parallel.Should().Equal(sequential);
+    }
+
+    /// <summary>
+    /// A burst of reads at once builds a font cache for each, and each cache may come to hold
+    /// about 160 MB. The document keeps no more than a few of them once the burst is over, and
+    /// none once it is disposed.
+    /// </summary>
+    /// <remarks>
+    /// The caches are internal and this repository grants no test its internals, so the count is
+    /// read by reflection: what a caller would see instead is the memory a document goes on
+    /// holding, which tests running beside this one make too noisy to assert on.
+    /// </remarks>
+    [Test, Timeout(120_000)]
+    public async Task ADocumentKeepsAFewFontCachesHoweverManyReadsOverlapped()
+    {
+        const int threads = 16;
+        var document = Document();
+
+        await Interruptibly.Run(() =>
+        {
+            using var start = new Barrier(threads);
+            var readers = Enumerable.Range(0, threads).Select(_ => new Thread(() =>
+            {
+                start.SignalAndWait();
+                foreach (var page in document.Pages.Cast<PdfPage>())
+                    PdfTextExtractor.ExtractText(page);
+            })).ToArray();
+            foreach (var reader in readers)
+                reader.Start();
+            foreach (var reader in readers)
+                reader.Join();
+        });
+
+        KeptFontCaches(document).Should().BeInRange(1, 4);
+
+        document.Dispose();
+        KeptFontCaches(document).Should().Be(0);
+    }
+
+    private static int KeptFontCaches(PdfDocument document)
+    {
+        var pool = typeof(PdfDocument).GetProperty("ReadFontCaches", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(document)!;
+        return (int)pool.GetType().GetProperty("Count", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(pool)!;
     }
 
     /// <summary>
