@@ -107,7 +107,7 @@ reports `InvalidValue` with "data is damaged". Data with no page is reported as
 | Pixels in a page, a region or a symbol | 2^28 | 32 MiB of bitmap. Page rendering draws no image of more samples. |
 | Symbols in a dictionary or a text region | 2^20 | A symbol ID context array of 1 MiB. |
 | Global segments | 64 MiB | After their own filters. |
-| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A bitmap is charged its rows in whole bytes and 24 a pixel of its width, for the three rows of a byte a pixel the generic decoder works in, so one row of 2^28 pixels or one column of them costs what it allocates. A symbol costs 64 more and a symbol or pattern drawn 16 more. |
+| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A bitmap is charged its rows in whole bytes and 40 a pixel of its width, for the five rows of a byte a pixel the refinement decoder works in (the generic decoder uses three), so one row of 2^28 pixels or one column of them costs what it allocates. A symbol costs 64 more and a symbol or pattern drawn 16 more. |
 | Work where the output is capped below 2 MiB | 2^24 and 512 a byte of the cap | So an image a few pixels in size cannot ask for the work of a page. |
 | Rows of the page | what `DecodeLimit.MaximumLength` holds | `Truncated` is set where rows were left out. |
 

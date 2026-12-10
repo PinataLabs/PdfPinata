@@ -23,8 +23,8 @@ internal sealed record Jbig2Result(int Width, int PageWidth, int Height, byte[] 
 /// The arithmetic coder never runs out of data, so a few bytes can ask for any amount of work.
 /// Every bitmap decoded and every symbol drawn is charged to one budget, a unit a pixel, and the
 /// image is given up where it is spent. A bitmap is charged the bits it holds, whole bytes a row,
-/// and 24 a pixel of its width for the three rows of a byte a pixel the generic region decoder
-/// works in, so that a bitmap one pixel wide or one row high costs what it allocates. The budget is 2 to the 30th, four of the largest bitmaps,
+/// and 40 a pixel of its width for the five rows of a byte a pixel the refinement region decoder
+/// works in, three of which the generic region decoder uses, so that a bitmap one pixel wide or one row high costs what it allocates. The budget is 2 to the 30th, four of the largest bitmaps,
 /// and less for an image whose output is capped: 2 to the 24th and 64 for each pixel the cap
 /// lets through, so that an image of a few pixels cannot ask for the work of a page.
 /// </remarks>
@@ -69,7 +69,7 @@ internal sealed class Jbig2Budget
     {
         if (width < 0 || height < 0 || width > MaximumPixels || height > MaximumPixels || width * height > MaximumPixels)
             throw new InvalidDataException($"JBIG2 data holds a bitmap of {width} by {height} pixels, which is past the {MaximumPixels} decoded.");
-        Charge((width + 7) / 8 * 8 * height + 24 * width + SymbolCost);
+        Charge((width + 7) / 8 * 8 * height + 40 * width + SymbolCost);
         return new Jbig2Bitmap((int)width, (int)height);
     }
 }

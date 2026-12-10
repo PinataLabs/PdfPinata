@@ -64,6 +64,11 @@ internal static class Jbig2GenericRegion
         }
 
         var width = bitmap.Width;
+        var aboveAhead = template.AboveAhead;
+        var aboveShift = template.AboveShift;
+        var topAhead = template.TopAhead;
+        var topShift = template.TopShift;
+        var adaptiveShift = template.Adaptive;
         var currentMask = (1 << template.Current) - 1;
         var aboveMask = (1 << template.Above) - 1;
         var topMask = (1 << template.Top) - 1;
@@ -76,14 +81,16 @@ internal static class Jbig2GenericRegion
         for (var y = 0; y < bitmap.Height; y++)
         {
             (top, above, current) = (above, current, top);
-            current.AsSpan().Clear();
+
+            // Only the row's own pixels: nothing writes the margins, which stay white.
+            current.AsSpan(Margin, width).Clear();
 
             if (typicalPrediction)
             {
                 isSameAsAbove ^= decoder.Decode(contexts, template.SameAsAbove) == 1;
                 if (isSameAsAbove)
                 {
-                    above.CopyTo(current, 0);
+                    above.AsSpan(Margin, width).CopyTo(current.AsSpan(Margin));
                     if (y > 0)
                         bitmap.Row(y - 1).CopyTo(bitmap.Row(y));
                     continue;
@@ -93,21 +100,21 @@ internal static class Jbig2GenericRegion
             var currentWindow = 0;
             var aboveWindow = 0;
             var topWindow = 0;
-            for (var ahead = 0; ahead < template.AboveAhead; ahead++)
+            for (var ahead = 0; ahead < aboveAhead; ahead++)
                 aboveWindow = (aboveWindow << 1) | above[Margin + ahead];
-            for (var ahead = 0; ahead < template.TopAhead; ahead++)
+            for (var ahead = 0; ahead < topAhead; ahead++)
                 topWindow = (topWindow << 1) | top[Margin + ahead];
 
             var row = bitmap.Row(y);
             for (var x = 0; x < width; x++)
             {
-                aboveWindow = ((aboveWindow << 1) | above[Margin + x + template.AboveAhead]) & aboveMask;
-                topWindow = ((topWindow << 1) | top[Margin + x + template.TopAhead]) & topMask;
+                aboveWindow = ((aboveWindow << 1) | above[Margin + x + aboveAhead]) & aboveMask;
+                topWindow = ((topWindow << 1) | top[Margin + x + topAhead]) & topMask;
 
                 var pixel = 0;
                 if (skip == null || skip.GetPixel(x, y) == 0)
                 {
-                    var context = currentWindow | (aboveWindow << template.AboveShift) | (topWindow << template.TopShift);
+                    var context = currentWindow | (aboveWindow << aboveShift) | (topWindow << topShift);
                     for (var index = 0; index < count; index++)
                     {
                         var at = x + adaptiveX[index];
@@ -118,7 +125,7 @@ internal static class Jbig2GenericRegion
                             -2 => top[Margin + at],
                             var dy => bitmap.GetPixel(at, y + dy),
                         };
-                        context |= value << template.Adaptive[index];
+                        context |= value << adaptiveShift[index];
                     }
 
                     pixel = decoder.Decode(contexts, context);

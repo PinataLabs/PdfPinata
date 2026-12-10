@@ -30,69 +30,134 @@ internal static class Jbig2RefinementRegion
         var typicalContext = template == 0 ? 1 << 8 : 1 << 7;
         var isTypical = false;
 
+        var width = bitmap.Width;
+        var above = new byte[width + 2 * Margin];
+        var current = new byte[width + 2 * Margin];
+        var referenceAbove = new byte[width + 2 * Margin];
+        var referenceAt = new byte[width + 2 * Margin];
+        var referenceBelow = new byte[width + 2 * Margin];
+        Unpack(reference, -1L - offsetY, offsetX, referenceAt);
+        Unpack(reference, -offsetY, offsetX, referenceBelow);
+
         for (var y = 0; y < bitmap.Height; y++)
         {
             if (typicalPrediction)
                 isTypical ^= decoder.Decode(contexts, typicalContext) == 1;
 
-            var referenceY = y - offsetY;
-            for (var x = 0; x < bitmap.Width; x++)
-            {
-                var referenceX = x - offsetX;
-                if (isTypical && Uniform(reference, referenceX, referenceY) is { } predicted)
-                {
-                    if (predicted != 0)
-                        bitmap.SetPixel(x, y);
-                    continue;
-                }
+            (above, current) = (current, above);
+            current.AsSpan().Clear();
+            (referenceAbove, referenceAt, referenceBelow) = (referenceAt, referenceBelow, referenceAbove);
+            var referenceY = (long)y - offsetY;
+            Unpack(reference, referenceY + 1, offsetX, referenceBelow);
 
-                var context = bitmap.GetPixel(x - 1, y)
-                              | bitmap.GetPixel(x + 1, y - 1) << 1
-                              | bitmap.GetPixel(x, y - 1) << 2;
-                if (template == 0)
+            var row = bitmap.Row(y);
+            for (var x = 0; x < width; x++)
+            {
+                var at = Margin + x;
+                int pixel;
+                if (isTypical && Uniform(referenceAbove, referenceAt, referenceBelow, at) is { } predicted)
                 {
-                    context |= bitmap.GetPixel(x + adaptive[0], y + adaptive[1]) << 3
-                               | reference.GetPixel(referenceX + 1, referenceY + 1) << 4
-                               | reference.GetPixel(referenceX, referenceY + 1) << 5
-                               | reference.GetPixel(referenceX - 1, referenceY + 1) << 6
-                               | reference.GetPixel(referenceX + 1, referenceY) << 7
-                               | reference.GetPixel(referenceX, referenceY) << 8
-                               | reference.GetPixel(referenceX - 1, referenceY) << 9
-                               | reference.GetPixel(referenceX + 1, referenceY - 1) << 10
-                               | reference.GetPixel(referenceX, referenceY - 1) << 11
-                               | reference.GetPixel(referenceX + adaptive[2], referenceY + adaptive[3]) << 12;
+                    pixel = predicted;
                 }
                 else
                 {
-                    context |= bitmap.GetPixel(x - 1, y - 1) << 3
-                               | reference.GetPixel(referenceX + 1, referenceY + 1) << 4
-                               | reference.GetPixel(referenceX, referenceY + 1) << 5
-                               | reference.GetPixel(referenceX + 1, referenceY) << 6
-                               | reference.GetPixel(referenceX, referenceY) << 7
-                               | reference.GetPixel(referenceX - 1, referenceY) << 8
-                               | reference.GetPixel(referenceX, referenceY - 1) << 9;
+                    var context = current[at - 1] | above[at + 1] << 1 | above[at] << 2;
+                    if (template == 0)
+                    {
+                        context |= Pixel(bitmap, current, above, x + adaptive[0], y, adaptive[1]) << 3
+                                   | referenceBelow[at + 1] << 4
+                                   | referenceBelow[at] << 5
+                                   | referenceBelow[at - 1] << 6
+                                   | referenceAt[at + 1] << 7
+                                   | referenceAt[at] << 8
+                                   | referenceAt[at - 1] << 9
+                                   | referenceAbove[at + 1] << 10
+                                   | referenceAbove[at] << 11
+                                   | ReferencePixel(reference, referenceAbove, referenceAt, referenceBelow, x, adaptive[2], referenceY, adaptive[3], offsetX) << 12;
+                    }
+                    else
+                    {
+                        context |= above[at - 1] << 3
+                                   | referenceBelow[at + 1] << 4
+                                   | referenceBelow[at] << 5
+                                   | referenceAt[at + 1] << 6
+                                   | referenceAt[at] << 7
+                                   | referenceAt[at - 1] << 8
+                                   | referenceAbove[at] << 9;
+                    }
+
+                    pixel = decoder.Decode(contexts, context);
                 }
 
-                if (decoder.Decode(contexts, context) != 0)
-                    bitmap.SetPixel(x, y);
+                if (pixel != 0)
+                {
+                    current[at] = 1;
+                    row[x >> 3] |= (byte)(0x80 >> (x & 7));
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// How far left or right of the bitmap the rows reach: as far as every template pixel but the
+    /// adaptive ones, which are read outside the rows where they fall outside them.
+    /// </summary>
+    private const int Margin = 1;
+
+    /// <summary>
+    /// Fills <paramref name="into"/>, a row of a byte a pixel with <see cref="Margin"/> either side,
+    /// with the reference's row <paramref name="y"/> as the bitmap being decoded sees it: its pixel
+    /// x - <paramref name="offsetX"/> at <see cref="Margin"/> + x, and 0 outside the reference.
+    /// </summary>
+    private static void Unpack(Jbig2Bitmap reference, long y, int offsetX, byte[] into)
+    {
+        into.AsSpan().Clear();
+        if (y < 0 || y >= reference.Height)
+            return;
+
+        var first = (long)-Margin - offsetX;
+        var from = Math.Max(0, -first);
+        var to = Math.Min(into.Length, reference.Width - first);
+        var data = reference.Data;
+        var rowStart = (int)y * reference.Stride;
+        for (var index = from; index < to; index++)
+        {
+            var x = (int)(first + index);
+            into[index] = (byte)((data[rowStart + (x >> 3)] >> (7 - (x & 7))) & 1);
+        }
+    }
+
+    /// <summary>The adaptive pixel in the bitmap being decoded, <paramref name="dy"/> rows up, which is no lower than the row being decoded.</summary>
+    private static int Pixel(Jbig2Bitmap bitmap, byte[] current, byte[] above, int x, int y, int dy) => dy switch
+    {
+        _ when (uint)x >= (uint)bitmap.Width => 0,
+        0 => current[Margin + x],
+        -1 => above[Margin + x],
+        _ => bitmap.GetPixel(x, y + dy),
+    };
+
+    /// <summary>The adaptive pixel in the reference, which may be in any row.</summary>
+    private static int ReferencePixel(Jbig2Bitmap reference, byte[] referenceAbove, byte[] referenceAt, byte[] referenceBelow,
+        int x, int dx, long referenceY, int dy, int offsetX)
+    {
+        var index = Margin + x + dx;
+        if ((uint)index < (uint)referenceAt.Length && dy is >= -1 and <= 1)
+            return (dy < 0 ? referenceAbove : dy == 0 ? referenceAt : referenceBelow)[index];
+        return reference.GetPixel((int)Math.Clamp((long)x + dx - offsetX, -1, reference.Width),
+            (int)Math.Clamp(referenceY + dy, -1, reference.Height));
     }
 
     /// <summary>
     /// The value of the nine reference pixels around a place where they are all the same, which
     /// a typical row's pixel then takes uncoded; or null where they differ: 6.3.5.6.
     /// </summary>
-    private static int? Uniform(Jbig2Bitmap reference, int x, int y)
+    private static int? Uniform(byte[] above, byte[] at, byte[] below, int index)
     {
-        var value = reference.GetPixel(x, y);
-        for (var dy = -1; dy <= 1; dy++)
+        var value = at[index];
+        for (var dx = -1; dx <= 1; dx++)
         {
-            for (var dx = -1; dx <= 1; dx++)
-            {
-                if (reference.GetPixel(x + dx, y + dy) != value)
-                    return null;
-            }
+            if (above[index + dx] != value || at[index + dx] != value || below[index + dx] != value)
+                return null;
         }
 
         return value;
