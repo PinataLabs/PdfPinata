@@ -177,7 +177,10 @@ public class GhostscriptFidelityTests
     // A DeviceN image of two colorants, 4 by 2 samples, each its own pair of tints through a
     // calculator tint transform; and beside it a Lab image whose a* and b* run from -128 to 127,
     // the one range Ghostscript reads a Lab image's samples by (see LabColorSpaceTests). Without
-    // anti-aliasing, as Ghostscript draws an image, each sample is a block of one colour.
+    // anti-aliasing, as Ghostscript draws an image, each sample is a block of one colour. Every Lab
+    // sample is inside sRGB, where Ghostscript 10.08 is 0.013 from this and 10.02.1, CI's, is 0.080,
+    // three levels at most. Outside sRGB the two disagree with each other by 35 (see
+    // LabColorSpaceTests.AColourOutsideSrgbIsHeldToItAChannelAtATime).
     [Test]
     public void ADeviceNImageAndALabImage() =>
         Fidelity.Of(HandWritten.Page("q 120 0 0 60 10 80 cm /Duo Do Q q 120 0 0 60 10 10 cm /Lab Do Q", page: (document, page) =>
@@ -194,7 +197,7 @@ public class GhostscriptFidelityTests
                             new PdfLiteral("/DeviceN [/Orange /Teal] /DeviceRGB"), tint.Reference);
                     });
                 HandWritten.Image(document, page, "/Lab",
-                    [128, 204, 102, 200, 60, 230, 90, 128, 128, 240, 120, 40, 60, 160, 80, 180, 100, 160], image =>
+                    [128, 204, 102, 190, 75, 190, 90, 128, 128, 190, 120, 95, 60, 160, 80, 180, 100, 160], image =>
                     {
                         image.Elements["/Width"] = new PdfInteger(3);
                         image.Elements["/Height"] = new PdfInteger(2);

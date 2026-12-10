@@ -40,6 +40,17 @@ public class LabColorSpaceTests
         drawn.Result.IsComplete.Should().BeTrue();
     }
 
+    // Blue far past sRGB and red just under it: held to sRGB a channel at a time, as Ghostscript
+    // 10.08 draws it. Ghostscript 10.02.1, which CI's Ubuntu installs, draws red 35 instead, so a
+    // colour outside sRGB is pinned here rather than against Ghostscript in a fidelity test.
+    [Test]
+    public void AColourOutsideSrgbIsHeldToItAChannelAtATime()
+    {
+        var drawn = Page("/Cs1 cs 94.1176 -8 -88 sc" + Fill, D65);
+
+        ShouldBeWithinOne(drawn.Device.Fills.Single().Paint, 0, 249, 255);
+    }
+
     [Test]
     [Arguments("[0.9642 1 0.8249]")]
     [Arguments("[0.9807 1 1.1822]")]
