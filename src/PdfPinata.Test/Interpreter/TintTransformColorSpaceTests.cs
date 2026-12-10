@@ -17,13 +17,13 @@ public class TintTransformColorSpaceTests
 {
     private const string Fill = " 0 0 5 5 re f";
 
-    /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²).</summary>
-    /// <summary>The work one render spends on colours, <c>ShadingWork.Maximum</c>.</summary>
+    /// <summary>The work one render spends on tint transforms, as much as on shadings: <c>ShadingWork.Maximum</c>.</summary>
     internal const long RenderWork = 1L << 27;
 
     /// <summary>The steps of the costly calculator programs here: a <c>dup pop</c> is two.</summary>
     internal const int StepsPerColour = 16_000;
 
+    /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²).</summary>
     private const string WhiteToRedSquared = "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 2 >>";
 
     private static Drawn Page(string content, string space) =>
@@ -214,6 +214,46 @@ public class TintTransformColorSpaceTests
 
         Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
         drawn.Problems.Should().Equal("LimitReached /Separation");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task TintsPastWhatTheRenderSpendsLeaveTheShadingsAfterThemDrawn()
+    {
+        // The program is some 11,000 steps, every one charged though all but a few are skipped.
+        var content = new StringBuilder("/Cs1 cs");
+        for (var colour = 0; colour < RenderWork / 10_000 + 600; colour++)
+            content.Append(" 0.5 sc");
+
+        var drawn = await Interruptibly.Run(() => Drawn.Saved(content + Fill + " /Sh0 sh", (document, resources) =>
+        {
+            var function = Drawn.Stream(document, ShadingLimitTests.LongProgram(1 << 16, inputs: 1), ("/FunctionType", "4"),
+                ("/Domain", "[0 1]"), ("/Range", "[0 1 0 1 0 1]"));
+            Drawn.Add(document, resources, "/ColorSpace", "/Cs1",
+                new PdfArray(document, new PdfLiteral("/Separation /Spot /DeviceRGB"), function.Reference));
+            Drawn.Add(document, resources, "/Shading", "/Sh0", Drawn.Object(document, ("/ShadingType", "2"),
+                ("/ColorSpace", "/DeviceRGB"), ("/Coords", "[0 0 100 0]"), ("/Function", ShadingTests.RedToBlue)));
+        }));
+
+        drawn.Problems.Should().Equal("LimitReached /Separation");
+        drawn.Device.Fills.Should().HaveCount(2);
+        drawn.Device.Fills.First().Paint.Should().Be(new PagePaint(0, 0, 0));
+        drawn.Device.Fills.Last().Stops.Should().Equal("0 rgb(1,0,0)", "1 rgb(0,0,1)");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task ShadingsPastWhatTheRenderSpendsLeaveTheTintsAfterThemMapped()
+    {
+        var drawn = await Interruptibly.Run(() => Drawn.Saved("/S0 sh /S1 sh /S2 sh /Cs1 cs 0.5 sc" + Fill, (document, resources) =>
+        {
+            var function = Drawn.Stream(document, ShadingLimitTests.LongProgram(1 << 16), ("/FunctionType", "4"),
+                ("/Domain", "[0 1 0 1]"), ("/Range", "[0 1 0 1 0 1]"));
+            for (var index = 0; index < 3; index++)
+                Drawn.Add(document, resources, "/Shading", $"/S{index}", ShadingLimitTests.FunctionGrid(document, function, 100 + index));
+            Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", "[/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "]");
+        }));
+
+        drawn.Problems.Should().Contain(problem => problem.StartsWith("LimitReached /S"));
+        drawn.Device.Fills.Last().Paint.Should().Be(new PagePaint(1, 0.75, 0.75));
     }
 
     private const string OneMinusBThenA = "{ 1 exch sub exch 0 }";

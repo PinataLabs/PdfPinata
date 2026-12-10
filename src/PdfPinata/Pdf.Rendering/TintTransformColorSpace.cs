@@ -13,7 +13,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// drawn, as Ghostscript draws it. That is also why <c>/All</c> needs nothing of its own, and why
 /// a DeviceN's <c>/NChannel</c> attributes are not read: they say how to reach a colorant a
 /// device has. Each evaluation of the tint transform is charged to the render's
-/// <see cref="ShadingWork"/>; once that is spent, a colour is black, and each is reported.
+/// <see cref="RenderContext.TintWork"/>; once that is spent, a colour is black, and each is
+/// reported.
 /// </remarks>
 internal sealed class TintTransformColorSpace : RenderColorSpace
 {
@@ -38,7 +39,7 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
         ComponentCount = componentCount;
         _alternate = alternate;
         _tintTransform = tintTransform;
-        _work = context.ShadingWork;
+        _work = context.TintWork;
         _sink = context.Sink;
     }
 
@@ -61,7 +62,7 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
         if (_work.IsSpent)
         {
             _sink.Report(PageRenderProblem.LimitReached, _family,
-                "The page's colours cost more to work out than one render spends. What is coloured in this space past it is drawn in black.");
+                "The tint transforms of the page's colours cost more to work out than one render spends on them. What is coloured in this space past it is drawn in black.");
             return new PagePaint(0, 0, 0);
         }
 

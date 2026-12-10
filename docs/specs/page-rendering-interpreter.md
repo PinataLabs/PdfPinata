@@ -296,7 +296,9 @@ stitching looks up only those of each piece's that land inside the piece, so the
 long as the functions are many and not as long as the paths through them. Each function knows its `Cost`, the most work
 one evaluation can be: a step of a calculator program, a sample of a table or an output each count
 one. `RenderContext.ShadingWork` is charged that cost for every colour found through a function,
-and 64 for every triangle of a mesh, across every shading of the render. It also holds the bytes
+and 64 for every triangle of a mesh, across every shading of the render. A tint transform's
+evaluations are charged to `RenderContext.TintWork` instead, a budget as large, so that neither
+spot colours nor shadings can spend what the other is drawn with. It also holds the bytes
 the render decodes from the streams of functions and meshes, 128 MiB. Each stream is decoded only
 as far as it can be read: a sampled function to its table's size, a calculator program to one
 byte past 64 KiB, and a mesh to three whole vertices for each triangle it may be drawn as. Every
@@ -357,7 +359,8 @@ drawn.
 | Function nesting | 8 deep, counted where a function is named, though it was read where it nests less. A function made of itself is caught by its reference. 32 inputs or outputs. | The function is not read. |
 | Functions read | 4,096 dictionaries a render. One named again is not read again. | The function is not read. |
 | Calculator program | 64 KiB, braces 32 deep, a stack of 100. | Not read. A program that runs off its stack, divides by zero, or takes the root or the logarithm of a number out of range answers zeros and is not reported. |
-| Shading work | 2^27 for a render: a function's `Cost` for each colour, a tint transform's among them, 64 for each triangle. About a second of the longest calculator program, or two million triangles. | The shading being read, and every one after it, is not drawn. A colour in a Separation or DeviceN space is black and reported, `LimitReached` with the family as its subject. |
+| Shading work | 2^27 for a render: a function's `Cost` for each colour, 64 for each triangle. About a second of the longest calculator program, or two million triangles. | The shading being read, and every one after it, is not drawn. |
+| Tint work | 2^27 for a render, apart from the shading work: a tint transform's `Cost` for each Separation or DeviceN colour worked out. | That colour, and every one after it in either family, is black and reported, `LimitReached` with the family as its subject. Shadings are still drawn. |
 | Shading bytes | 128 MiB decoded for a render from the streams of functions and meshes, which bounds the sample tables kept: eight of the largest. Each stream is decoded no further than it can be read. | No stream is decoded: a function or mesh not yet read is not drawn. A shading that decodes nothing is still drawn. |
 | Gradient stops | 256 | Never more are made. |
 | Mesh | 262,144 triangles | Reading stops and what was read is drawn. A lattice whose rows are longer than its data is `InvalidValue`. |
@@ -814,7 +817,7 @@ except where this says otherwise.
   transform, read by `RenderContext.Functions`, into the alternate, and every colorant starts at
   its full tint. The alternate is always what is drawn, because a device that draws RGB has no
   plate for any colorant: `/All` needs nothing of its own, and an `/NChannel` space's attributes
-  are not read. Each evaluation is charged to `ShadingWork`.
+  are not read. Each evaluation is charged to `TintWork`, a budget of its own.
 - **`/None`**, the colorant of a Separation, paints nothing: `PaintsNothing` on the space makes
   the interpreter's paint `RenderPaint.Nothing`, and an image, a stencil mask filled in it, a
   shading and an uncoloured pattern over it are not drawn. None of that is reported. A DeviceN
