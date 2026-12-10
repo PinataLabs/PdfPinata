@@ -633,9 +633,13 @@ sample goes through `/Decode` to the number it stands for and through the space'
 indexed image's default `/Decode` is 0 to 2^bits − 1, so the number an Indexed space is handed
 is the index itself, and a Lab image's spreads a* and b* over the space's `/Range`. A space of
 one component and up to 8 bits has at most 256 colours, and they are worked out once. In a
-Separation or DeviceN space of more components, each colour is kept by its samples, up to
-`MaximumKnownColours`, and looked up when it repeats, because each tint transform it saves is
-work the render is charged for.
+Separation or DeviceN space whose samples fit 64 bits together (components times bits per
+component, so up to eight colorants of 8 bits or four of 16), each colour is kept by its samples,
+up to `MaximumKnownColours`, and looked up when it repeats, because each tint transform it saves
+is work the render is charged for. A colour drawn in black because that work is spent is not
+kept, so each sample drawn so is reported. A wider image keeps nothing and is charged a tint
+transform for every sample, so a large one can spend the render's tint work and be drawn in black
+from there on.
 
 **Data that stops short is drawn as far as it goes**: a sample past the end reads as 0, and the
 image is reported. Data of less than half the image is refused, so that a few bytes cannot stand

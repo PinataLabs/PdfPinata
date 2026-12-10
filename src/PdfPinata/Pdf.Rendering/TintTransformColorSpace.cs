@@ -45,6 +45,12 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
+    /// <summary>
+    /// Whether the render has spent its tint work, so that every colour answered is black and
+    /// reported, and is not one to keep.
+    /// </summary>
+    internal bool IsSpent => _work.IsSpent;
+
     /// <summary>Every colorant at its full tint (ISO 32000-1 8.6.6.4).</summary>
     internal override PagePaint InitialColor
     {

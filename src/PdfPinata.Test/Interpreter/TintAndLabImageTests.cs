@@ -104,6 +104,26 @@ public class TintAndLabImageTests
         drawn.Result.IsComplete.Should().BeTrue();
     }
 
+    [Test, Timeout(60_000)]
+    public async Task AColourDrawnInBlackPastWhatTheRenderSpendsIsNotKeptButReportedForEachSample()
+    {
+        const int Pixels = 50;
+        var spend = new StringBuilder("/Cs1 cs");
+        for (var colour = 0; colour < TintTransformColorSpaceTests.RenderWork / 10_000 + 600; colour++)
+            spend.Append(" 0.5 0.5 sc");
+        var calculator = (ShadingLimitTests.LongProgram(1 << 16), "[0 1 0 1]", "[0 1 0 1 0 1]");
+        var samples = Enumerable.Repeat(new byte[] { 255, 0 }, Pixels).SelectMany(sample => sample).ToArray();
+
+        var spent = await Interruptibly.Run(() => DrawnImage(samples, Pixels, "/DeviceN [/A /B] /DeviceRGB",
+            calculator, content: spend.ToString()));
+        var drawn = await Interruptibly.Run(() => DrawnImage(samples, Pixels, "/DeviceN [/A /B] /DeviceRGB",
+            calculator, content: spend + " " + DrawIm1));
+
+        Samples(drawn).Chunk(4).Should().AllSatisfy(pixel => pixel.Should().Equal(0, 0, 0, 255));
+        drawn.Result.Diagnostics.Single().Occurrences
+            .Should().Be(spent.Result.Diagnostics.Single().Occurrences + Pixels);
+    }
+
     // Ghostscript reads a Lab image's a* and b* as ICC's 8-bit Lab, -128 to 127, whatever the
     // /Range; ISO 32000-1 8.9.5.2 spreads the samples over the /Range. The first image is of the
     // range where the two agree, and the second is held to the narrow range it names.

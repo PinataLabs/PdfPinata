@@ -566,9 +566,8 @@ internal static class PageImages
                 }
             }
 
-            var tintColourCache = table == null && space is TintTransformColorSpace && count * samples.BitsPerComponent <= 64
-                ? new Dictionary<ulong, int>()
-                : null;
+            var tints = table == null && count * samples.BitsPerComponent <= 64 ? space as TintTransformColorSpace : null;
+            var tintColourCache = tints != null ? new Dictionary<ulong, int>() : null;
 
             var at = 0L;
             for (var y = 0; y < samples.Height; y++)
@@ -592,7 +591,7 @@ internal static class PageImages
                         {
                             var colour = ToRgb(space, raw, decode, max, components);
                             rgb = ToByte(colour.Red) | ToByte(colour.Green) << 8 | ToByte(colour.Blue) << 16;
-                            if (tintColourCache.Count < MaximumKnownColours)
+                            if (tintColourCache.Count < MaximumKnownColours && !tints.IsSpent)
                                 tintColourCache.Add(key, rgb);
                         }
 
