@@ -38,9 +38,10 @@ internal sealed class RenderFont
     private readonly PdfDictionary _toUnicode;
     private readonly Core14Font? _core14;
 
-    // How a composite font's strings split: the codespace of a predefined CMap, or else the CMap
-    // stream it is read from, or neither where they split one byte a code, or two.
-    private readonly CodeSpace _predefinedCodes;
+    // How a composite font's strings split: the name of a predefined CMap whose codespace is
+    // known, or else the CMap stream it is read from, or neither where they split one byte a
+    // code, or two.
+    private readonly string _predefinedCMap;
     private readonly PdfDictionary _codeSpace;
 
     private RenderFont(RenderFontCache cache, PdfDictionary font, bool isComposite, FontWidths widths, VerticalMetrics vertical)
@@ -62,8 +63,9 @@ internal sealed class RenderFont
             _codeSpace = cmap;
         else if (PdfItemValues.TryGetName(encoding, out var name))
         {
-            _predefinedCodes = CodeSpace.OfPredefined(name);
-            if (_predefinedCodes == null)
+            if (CodeSpace.OfPredefined(name) != null)
+                _predefinedCMap = name;
+            else
                 _codeSpace = _toUnicode;
         }
     }
@@ -84,8 +86,8 @@ internal sealed class RenderFont
     /// version does not know, it is its <c>/ToUnicode</c>'s, which is written over the same codes;
     /// and with no <c>/Encoding</c> at all, two bytes a code.
     /// </remarks>
-    internal CodeSpace Codes => _predefinedCodes
-        ?? (_codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
+    internal CodeSpace Codes => _predefinedCMap != null ? CodeSpace.OfPredefined(_predefinedCMap)
+        : (_codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
         : IsComposite ? CodeSpace.TwoBytes
         : CodeSpace.OneByte);
 
