@@ -56,6 +56,7 @@ public static class Filtering
             "FlateDecode" or "Fl" => FlateDecode,
             "RunLengthDecode" or "RL" => RunLengthDecode,
             "CCITTFaxDecode" or "CCF" => CcittFaxDecode,
+            "JBIG2Decode" => Jbig2Decode,
             _ when IsRecognisedButNotImplemented(filterName) => NotImplementedFilter(filterName),
             _ => throw new NotImplementedException("Unknown filter: " + filterName)
         };
@@ -67,7 +68,7 @@ public static class Filtering
     /// same filter as its full name does.
     /// </summary>
     private static bool IsRecognisedButNotImplemented(string filterName) =>
-        filterName is "JBIG2Decode" or "DCTDecode" or "DCT" or "JPXDecode" or "Crypt";
+        filterName is "DCTDecode" or "DCT" or "JPXDecode" or "Crypt";
 
     /// <summary>
     /// What a recognised but unimplemented filter is looked up as: nothing, with a note in the
@@ -113,6 +114,11 @@ public static class Filtering
     /// Gets the filter singleton.
     /// </summary>
     public static CcittFaxDecode CcittFaxDecode { get; } = new();
+
+    /// <summary>
+    /// Gets the filter singleton.
+    /// </summary>
+    public static Jbig2Decode Jbig2Decode { get; } = new();
 
     /// <summary>
     /// Encodes the data with the specified filter.

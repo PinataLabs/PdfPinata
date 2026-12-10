@@ -121,7 +121,11 @@ internal sealed class CcittFaxParameters
 /// What was wrong with the data, as the rest of a sentence whose subject is the data, such as
 /// "ends after 30 of its 61 rows."; or null where nothing was.
 /// </param>
-internal sealed record CcittFaxResult(byte[] Data, string Problem);
+internal sealed record CcittFaxResult(byte[] Data, string Problem)
+{
+    /// <summary>How many bits of the data the rows took, for a caller with more to read after them.</summary>
+    internal long BitsRead { get; init; }
+}
 
 /// <summary>
 /// Decodes ITU-T T.4 and T.6 data a row at a time. A row is held as its changing elements: the
@@ -185,8 +189,9 @@ internal sealed class CcittFaxDecoder
         var output = new byte[counted * rowLength];
         output.AsSpan().Fill(white);
 
-        var (_, problem) = new CcittFaxDecoder(data, parameters.Columns).DecodeRows(parameters, rows, rows ?? mostRows, rowLength, output);
-        return new CcittFaxResult(output, problem);
+        var decoder = new CcittFaxDecoder(data, parameters.Columns);
+        var (_, problem) = decoder.DecodeRows(parameters, rows, rows ?? mostRows, rowLength, output);
+        return new CcittFaxResult(output, problem) { BitsRead = Math.Min(decoder._at, decoder._length) };
     }
 
     /// <summary>

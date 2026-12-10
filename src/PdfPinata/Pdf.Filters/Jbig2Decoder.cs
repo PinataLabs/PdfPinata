@@ -1,0 +1,399 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace PdfPinata.Pdf.Filters;
+
+/// <summary>What a JBIG2 image decoded to.</summary>
+/// <param name="Width">The pixels in a row.</param>
+/// <param name="Height">The rows decoded.</param>
+/// <param name="Data">
+/// The rows, 1 bit a pixel, each padded to a whole byte, with black as 0, which is what
+/// ISO 32000-1 7.4.7 has the filter produce.
+/// </param>
+/// <param name="Problem">What was wrong with the data, in sentences; or null where nothing was.</param>
+/// <param name="Truncated">Whether the page has more rows than the limit on the output let through.</param>
+internal sealed record Jbig2Result(int Width, int Height, byte[] Data, string Problem, bool Truncated);
+
+/// <summary>
+/// The limits one JBIG2 image is decoded within, and what was found wrong with it on the way.
+/// </summary>
+/// <remarks>
+/// The arithmetic coder never runs out of data, so a few bytes can ask for any amount of work.
+/// Every bitmap decoded and every symbol drawn is charged to one budget, a unit a pixel, and the
+/// image is given up where it is spent. The budget is 2 to the 30th, four of the largest bitmaps,
+/// and less for an image whose output is capped: 2 to the 24th and 64 for each pixel the cap
+/// lets through, so that an image of a few pixels cannot ask for the work of a page.
+/// </remarks>
+internal sealed class Jbig2Budget
+{
+    /// <summary>The most pixels a page, a region or a symbol has: 2 to the 28th, which is 32 MiB of them.</summary>
+    internal const long MaximumPixels = 1L << 28;
+
+    /// <summary>The most symbols a dictionary or a text region has.</summary>
+    internal const int MaximumSymbols = 1 << 20;
+
+    /// <summary>What a symbol costs beyond its pixels, so that symbols of no size are not free.</summary>
+    internal const long SymbolCost = 64;
+
+    /// <summary>What drawing a symbol or a pattern costs beyond its pixels.</summary>
+    internal const long PlacementCost = 16;
+
+    private long _remaining;
+    private readonly List<string> _problems = [];
+
+    /// <summary>A budget for an image whose output is at most <paramref name="maximumLength"/> bytes.</summary>
+    internal Jbig2Budget(long maximumLength) =>
+        _remaining = Math.Min(1L << 30, (1L << 24) + 512 * Math.Min(maximumLength, 1L << 21));
+
+    internal string Problem => _problems.Count == 0 ? null : string.Join(" ", _problems);
+
+    /// <summary>Records something wrong with the data that decoding went on past. Only the first few are kept.</summary>
+    internal void Note(string problem)
+    {
+        if (_problems.Count < 4 && !_problems.Contains(problem))
+            _problems.Add(problem);
+    }
+
+    internal void Charge(long units)
+    {
+        if (units < 0 || units > _remaining)
+            throw new InvalidDataException("JBIG2 data asks for more work than is done for one image.");
+        _remaining -= units;
+    }
+
+    internal Jbig2Bitmap NewBitmap(long width, long height)
+    {
+        if (width < 0 || height < 0 || width > MaximumPixels || height > MaximumPixels || width * height > MaximumPixels)
+            throw new InvalidDataException($"JBIG2 data holds a bitmap of {width} by {height} pixels, which is past the {MaximumPixels} decoded.");
+        Charge(width * height + SymbolCost);
+        return new Jbig2Bitmap((int)width, (int)height);
+    }
+}
+
+/// <summary>The segment types of ITU-T T.88 7.3 that are decoded. A segment of any other type is stepped over.</summary>
+internal enum Jbig2SegmentType
+{
+    SymbolDictionary = 0,
+    IntermediateTextRegion = 4,
+    ImmediateTextRegion = 6,
+    ImmediateLosslessTextRegion = 7,
+    PatternDictionary = 16,
+    IntermediateHalftoneRegion = 20,
+    ImmediateHalftoneRegion = 22,
+    ImmediateLosslessHalftoneRegion = 23,
+    IntermediateGenericRegion = 36,
+    ImmediateGenericRegion = 38,
+    ImmediateLosslessGenericRegion = 39,
+    IntermediateRefinementRegion = 40,
+    ImmediateRefinementRegion = 42,
+    ImmediateLosslessRefinementRegion = 43,
+    PageInformation = 48,
+    EndOfPage = 49,
+    EndOfStripe = 50,
+    EndOfFile = 51,
+    Tables = 53,
+}
+
+/// <summary>
+/// Decodes a JBIG2 image as PDF embeds it (ITU-T T.88 Annex D.3, ISO 32000-1 7.4.7): the segments
+/// of one page with no file header, after those of the global segments stream if there is one.
+/// </summary>
+internal sealed class Jbig2Decoder
+{
+    private const uint UnknownLength = 0xFFFFFFFF;
+
+    /// <summary>The bytes of the region information a region segment's data begins with: 7.4.1.</summary>
+    private const int RegionInfoLength = 17;
+
+    private readonly Jbig2Budget _budget;
+    private readonly Dictionary<uint, object> _segments = [];
+    private readonly long _maximumLength;
+
+    private Jbig2Bitmap _page;
+    private bool _isHeightKnown;
+    private bool _isPageBlack;
+    private bool _isTruncated;
+    private bool _isFinished;
+
+    private Jbig2Decoder(long maximumLength)
+    {
+        _maximumLength = maximumLength;
+        _budget = new Jbig2Budget(maximumLength);
+    }
+
+    /// <summary>Where a region goes on the page and how: 7.4.1.</summary>
+    private readonly record struct RegionInfo(long Width, long Height, long X, long Y, Jbig2Combination Combination);
+
+    private readonly record struct Segment(uint Number, Jbig2SegmentType Type, uint[] Referred, int Start, int End, bool IsLengthUnknown = false);
+
+    /// <summary>
+    /// Decodes the page <paramref name="data"/> holds. Damage is decoded as far as it goes and
+    /// said in the result.
+    /// </summary>
+    /// <param name="data">The segments of the page.</param>
+    /// <param name="globals">The global segments, or null.</param>
+    /// <param name="maximumLength">The most bytes the page may be; rows past it are left out.</param>
+    /// <exception cref="InvalidDataException">The data holds no page that can be decoded at all.</exception>
+    internal static Jbig2Result Decode(byte[] data, byte[] globals, long maximumLength = long.MaxValue)
+    {
+        var decoder = new Jbig2Decoder(maximumLength);
+        try
+        {
+            if (globals != null)
+                decoder.ReadSegments(globals);
+            decoder.ReadSegments(data);
+        }
+        catch (InvalidDataException ex)
+        {
+            decoder._budget.Note(ex.Message);
+        }
+
+        var page = decoder._page ?? throw new InvalidDataException(decoder._budget.Problem ?? "JBIG2 data holds no page.");
+        var pixels = page.Data.AsSpan(0, page.Stride * page.Height).ToArray();
+        for (var index = 0; index < pixels.Length; index++)
+            pixels[index] = (byte)~pixels[index];
+        return new Jbig2Result(page.Width, page.Height, pixels, decoder._budget.Problem, decoder._isTruncated);
+    }
+
+    internal static uint ReadUInt32(byte[] data, int at) =>
+        (uint)(data[at] << 24 | data[at + 1] << 16 | data[at + 2] << 8 | data[at + 3]);
+
+    private void ReadSegments(byte[] data)
+    {
+        var at = 0;
+        while (at < data.Length && !_isFinished)
+        {
+            var segment = ReadHeader(data, ref at);
+            Process(data, segment);
+        }
+    }
+
+    /// <summary>Reads a segment header, 7.2, and steps over the segment's data.</summary>
+    private Segment ReadHeader(byte[] data, ref int at)
+    {
+        var reader = new Jbig2BitReader(data, at, data.Length);
+        var number = reader.ReadBits(32);
+        var flags = (int)reader.ReadBits(8);
+
+        // 7.2.4: up to four segments are counted in three bits, and more in 29 bits after them,
+        // followed by a bit for each that says whether it is retained, which is not needed here.
+        long count = reader.ReadBits(3);
+        if (count == 7)
+        {
+            count = reader.ReadBits(29);
+            reader.Skip((count + 8) / 8);
+        }
+        else
+        {
+            reader.ReadBits(5);
+        }
+
+        var size = number <= 256 ? 1 : number <= 65536 ? 2 : 4;
+        if (count * size > data.Length - reader.Position)
+            throw new InvalidDataException("JBIG2 data ends inside a segment header.");
+        var referred = new uint[count];
+        for (var index = 0; index < referred.Length; index++)
+            referred[index] = reader.ReadBits(size * 8);
+
+        reader.ReadBits((flags & 0x40) != 0 ? 32 : 8);
+        var length = reader.ReadBits(32);
+        var start = reader.Position;
+        var type = (Jbig2SegmentType)(flags & 0x3F);
+
+        long end;
+        if (length == UnknownLength)
+        {
+            end = UnknownLengthEnd(data, start, type);
+        }
+        else
+        {
+            end = (long)start + length;
+            if (end > data.Length)
+            {
+                _budget.Note("JBIG2 data ends inside a segment, which is decoded as far as it goes.");
+                end = data.Length;
+            }
+        }
+
+        at = (int)end;
+        return new Segment(number, type, referred, start, (int)end, length == UnknownLength);
+    }
+
+    /// <summary>
+    /// Where a generic region of unknown length ends, 7.2.7: after the two bytes that end its data
+    /// and the four that say how many rows it turned out to have.
+    /// </summary>
+    private static long UnknownLengthEnd(byte[] data, int start, Jbig2SegmentType type)
+    {
+        if (type != Jbig2SegmentType.ImmediateGenericRegion || data.Length - start <= RegionInfoLength)
+            throw new InvalidDataException("A JBIG2 segment does not say how long it is, and is not one that may leave it out.");
+
+        var isMmr = (data[start + RegionInfoLength] & 1) != 0;
+        var (first, second) = isMmr ? ((byte)0x00, (byte)0x00) : ((byte)0xFF, (byte)0xAC);
+        for (var index = start + RegionInfoLength + 1; index + 5 < data.Length; index++)
+        {
+            if (data[index] == first && data[index + 1] == second)
+                return index + 6;
+        }
+
+        throw new InvalidDataException("A JBIG2 generic region of unknown length has no end.");
+    }
+
+    private void Process(byte[] data, Segment segment)
+    {
+        switch (segment.Type)
+        {
+            case Jbig2SegmentType.IntermediateGenericRegion or Jbig2SegmentType.ImmediateGenericRegion
+                or Jbig2SegmentType.ImmediateLosslessGenericRegion:
+                Place(segment, Jbig2SegmentType.IntermediateGenericRegion, ReadGenericRegion(data, segment, out var genericInfo), genericInfo);
+                break;
+
+            case Jbig2SegmentType.PageInformation:
+                ReadPageInformation(data, segment);
+                break;
+
+            case Jbig2SegmentType.EndOfPage or Jbig2SegmentType.EndOfFile:
+                _isFinished = _page != null;
+                break;
+
+            case Jbig2SegmentType.EndOfStripe:
+                if (_page != null && !_isHeightKnown)
+                    EnsureRows(new Jbig2BitReader(data, segment.Start, segment.End).ReadBits(32) + 1L);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Keeps a region that other segments refer to, or draws one that is the page's: the first of
+    /// a region's three segment types is the intermediate one.
+    /// </summary>
+    private void Place(Segment segment, Jbig2SegmentType intermediateType, Jbig2Bitmap region, RegionInfo info)
+    {
+        if (segment.Type == intermediateType)
+        {
+            _segments[segment.Number] = region;
+            return;
+        }
+
+        if (_page == null)
+            throw new InvalidDataException("JBIG2 data draws a region before it says what the page is.");
+
+        if (!_isHeightKnown)
+            EnsureRows(info.Y + region.Height);
+        _budget.Charge(region.Pixels);
+        _page.Combine(region, info.X, info.Y, info.Combination);
+    }
+
+    /// <summary>7.4.8. A second page is not read: an image in a PDF is one page.</summary>
+    private void ReadPageInformation(byte[] data, Segment segment)
+    {
+        if (_page != null)
+        {
+            _budget.Note("JBIG2 data holds more than one page, and only the first is decoded.");
+            _isFinished = true;
+            return;
+        }
+
+        var reader = new Jbig2BitReader(data, segment.Start, segment.End);
+        long width = reader.ReadBits(32);
+        var height = reader.ReadBits(32);
+        reader.ReadBits(32);
+        reader.ReadBits(32);
+        var flags = reader.ReadBits(8);
+
+        _isHeightKnown = height != UnknownLength;
+        _isPageBlack = (flags & 4) != 0;
+        long rows = _isHeightKnown ? height : 0;
+        if (width == 0 || width > Jbig2Budget.MaximumPixels || width * rows > Jbig2Budget.MaximumPixels)
+            throw new InvalidDataException($"A JBIG2 page of {width} by {rows} pixels is past the {Jbig2Budget.MaximumPixels} decoded.");
+
+        if (rows > MostRows(width))
+        {
+            rows = MostRows(width);
+            _isTruncated = true;
+        }
+
+        _page = _budget.NewBitmap(width, rows);
+        _page.Fill(_isPageBlack);
+    }
+
+    private long MostRows(long width) => Math.Min(_maximumLength / ((width + 7) / 8), Jbig2Budget.MaximumPixels / width);
+
+    /// <summary>Gives a page whose height was not known at least <paramref name="rows"/> rows, within the limits.</summary>
+    private void EnsureRows(long rows)
+    {
+        if (rows <= _page.Height)
+            return;
+
+        if (rows > MostRows(_page.Width))
+        {
+            rows = MostRows(_page.Width);
+            _isTruncated = true;
+            if (rows <= _page.Height)
+                return;
+        }
+
+        _budget.Charge((rows - _page.Height) * _page.Width);
+        _page.Grow((int)rows, _isPageBlack);
+    }
+
+    private static RegionInfo ReadRegionInfo(Jbig2BitReader reader)
+    {
+        long width = reader.ReadBits(32);
+        long height = reader.ReadBits(32);
+        long x = reader.ReadBits(32);
+        long y = reader.ReadBits(32);
+        var flags = reader.ReadBits(8);
+        var combination = (int)(flags & 7);
+        if (combination > (int)Jbig2Combination.Replace)
+            throw new InvalidDataException("A JBIG2 region names a combination operator that T.88 does not define.");
+        return new RegionInfo(width, height, x, y, (Jbig2Combination)combination);
+    }
+
+    /// <summary>7.4.6.</summary>
+    private Jbig2Bitmap ReadGenericRegion(byte[] data, Segment segment, out RegionInfo info)
+    {
+        var reader = new Jbig2BitReader(data, segment.Start, segment.End);
+        info = ReadRegionInfo(reader);
+        var flags = reader.ReadBits(8);
+        var isMmr = (flags & 1) != 0;
+        var template = (int)(flags >> 1) & 3;
+        if ((flags & 0x10) != 0 && !isMmr)
+            throw new InvalidDataException("A JBIG2 generic region uses the template of twelve adaptive pixels, which is not decoded.");
+
+        var adaptive = new sbyte[8];
+        if (!isMmr)
+        {
+            for (var index = 0; index < Jbig2GenericRegion.AdaptivePixelCount(template) * 2; index++)
+                adaptive[index] = (sbyte)reader.ReadBits(8);
+        }
+
+        // Rows are decoded from the top and none depends on one below it, so those that would
+        // fall below the page are left undecoded.
+        var height = info.Height;
+        var dataEnd = segment.End;
+        if (segment.IsLengthUnknown)
+        {
+            // 7.2.7: the rows the region turned out to have follow its data.
+            dataEnd -= 4;
+            height = Math.Min(height, ReadUInt32(data, dataEnd));
+        }
+
+        if (segment.Type != Jbig2SegmentType.IntermediateGenericRegion && _page != null && _isHeightKnown)
+            height = Math.Clamp(_page.Height - info.Y, 0, height);
+
+        var region = _budget.NewBitmap(info.Width, height);
+        if (isMmr)
+        {
+            Jbig2GenericRegion.DecodeMmr(data, reader.Position, dataEnd, region, _budget.Note);
+        }
+        else
+        {
+            Jbig2GenericRegion.Decode(new Jbig2ArithmeticDecoder(data, reader.Position, dataEnd),
+                new byte[Jbig2GenericRegion.ContextCount(template)], region, template, (flags & 8) != 0, adaptive);
+        }
+
+        return region;
+    }
+}

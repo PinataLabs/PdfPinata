@@ -1,0 +1,149 @@
+using System;
+using System.IO;
+using System.Linq;
+using AwesomeAssertions;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Filters;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+using Pbm = PdfPinata.Test.IO.Filters.CcittFaxDecodeTests.Pbm;
+
+namespace PdfPinata.Test.IO.Filters;
+
+/// <summary>
+/// JBIG2Decode (ISO 32000-1 7.4.7, ITU-T T.88), checked against data this library did not write
+/// and bitmaps it did not decode. Under <c>Assets/Jbig2</c>, the <c>.jb2</c> files are jbig2enc's
+/// encodings of the two bitmaps under <c>Assets/Ccitt</c>.
+/// <c>Generate.sh</c> makes them again.
+/// </summary>
+public class Jbig2DecodeTests
+{
+    private static readonly Pbm Scan = Pbm.Read("scan.pbm");
+    private static readonly Pbm Text = Pbm.Read("text.pbm");
+
+    [Test]
+    [Arguments("generic.jb2")]
+    [Arguments("generic-tpgd.jb2")]
+    public void AGenericRegionDecodesToTheBitmapItWasMadeFrom(string name)
+    {
+        Decode(Jbig2Data.Asset(name)).Should().Equal(Scan.Bits(blackIs1: false));
+    }
+
+    [Test]
+    [Arguments("g4.bin")]
+    [Arguments("g4-noeob.bin")]
+    public void AGenericRegionCodedAsMmrIsGroup4FacsimileData(string name)
+    {
+        var data = Page(Text.Width, Text.Height,
+            Jbig2Data.Segment(1, Jbig2Data.ImmediateGenericRegion, Jbig2Data.Region(Text.Width, Text.Height), Jbig2Data.MmrFlags,
+                CcittFaxDecodeTests.Asset(name)));
+
+        Decode(data).Should().Equal(Text.Bits(blackIs1: false));
+    }
+
+    [Test]
+    public void ARegionIsDrawnWhereItSaysOnThePageAndTheRestIsWhite()
+    {
+        var region = Jbig2Data.Segment(1, Jbig2Data.ImmediateGenericRegion, Jbig2Data.Region(Text.Width, Text.Height, x: 16, y: 3),
+            Jbig2Data.MmrFlags, CcittFaxDecodeTests.Asset("g4.bin"));
+
+        var page = Decode(Page(Text.Width + 16, Text.Height + 5, region));
+
+        var rowLength = (Text.Width + 16 + 7) / 8;
+        var expected = Enumerable.Repeat((byte)0xFF, rowLength * (Text.Height + 5)).ToArray();
+        var text = Text.Bits(blackIs1: false);
+        for (var y = 0; y < Text.Height; y++)
+            Array.Copy(text, y * Text.RowLength, expected, (y + 3) * rowLength + 2, Text.RowLength);
+        page.Should().Equal(expected);
+    }
+
+    [Test]
+    public void APageWhoseHeightIsNotKnownIsAsHighAsItsStripes()
+    {
+        // 7.4.8.2: a height of 0xFFFFFFFF, and an end-of-stripe segment saying where each stripe
+        // ends. Two stripes of the same bitmap, one under the other.
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(Text.Width, null))
+            .Concat(Stripe(1, 0))
+            .Concat(Jbig2Data.Segment(2, Jbig2Data.EndOfStripe, Jbig2Data.UInt32((uint)Text.Height - 1)))
+            .Concat(Stripe(3, Text.Height))
+            .Concat(Jbig2Data.Segment(4, Jbig2Data.EndOfStripe, Jbig2Data.UInt32((uint)Text.Height * 2 - 1)))
+            .ToArray();
+
+        Decode(data).Should().Equal([.. Text.Bits(blackIs1: false), .. Text.Bits(blackIs1: false)]);
+
+        static byte[] Stripe(int number, int y) =>
+            Jbig2Data.Segment(number, Jbig2Data.ImmediateGenericRegion, Jbig2Data.Region(Text.Width, Text.Height, y: y),
+                Jbig2Data.MmrFlags, CcittFaxDecodeTests.Asset("g4.bin"));
+    }
+
+    [Test]
+    public void ALimitCutsThePageToTheRowsThatFit()
+    {
+        var limit = new DecodeLimit(Scan.RowLength * 10 + 5);
+
+        var decoded = Filtering.Jbig2Decode.Decode(Jbig2Data.Asset("generic.jb2"), null, limit);
+
+        decoded.Should().Equal(Scan.Bits(blackIs1: false).Take(Scan.RowLength * 10));
+        limit.Truncated.Should().BeTrue();
+    }
+
+    [Test]
+    public void DataThatStopsShortIsDecodedAsFarAsItGoes()
+    {
+        var whole = Jbig2Data.Asset("generic.jb2");
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var decoded = Filtering.Jbig2Decode.Decode(whole[..(whole.Length / 2)], null, limit);
+
+        decoded.Should().HaveCount(Scan.RowLength * Scan.Height);
+        decoded.Take(Scan.RowLength * 100).Should().Equal(Scan.Bits(blackIs1: false).Take(Scan.RowLength * 100));
+        limit.Damaged.Should().BeTrue();
+    }
+
+    [Test]
+    public void DataWithNoPageCannotBeDecoded()
+    {
+        var decode = () => Decode([1, 2, 3]);
+
+        decode.Should().Throw<InvalidDataException>();
+    }
+
+    [Test]
+    public void APageOfMoreThanTwoToThe28thPixelsIsRefused()
+    {
+        var decode = () => Decode(Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(20000, 20000)));
+
+        decode.Should().Throw<InvalidDataException>().WithMessage("*20000 by 20000*");
+    }
+
+    [Test]
+    public void ARegionOfMoreThanTwoToThe28thPixelsIsLeftOutAndThePageKept()
+    {
+        var limit = new DecodeLimit(long.MaxValue);
+        var data = Page(8, 2, Jbig2Data.Segment(1, Jbig2Data.IntermediateGenericRegion, Jbig2Data.Region(20000, 20000), Jbig2Data.ArithmeticFlags));
+
+        var decoded = Filtering.Jbig2Decode.Decode(data, null, limit);
+
+        decoded.Should().Equal(0xFF, 0xFF);
+        limit.Damaged.Should().BeTrue();
+    }
+
+    [Test]
+    public void TheFilterIsFoundByItsName()
+    {
+        Filtering.GetFilter("/JBIG2Decode").Should().BeSameAs(Filtering.Jbig2Decode);
+    }
+
+    [Test]
+    public void ItDoesNotEncode()
+    {
+        var encode = () => Filtering.Jbig2Decode.Encode([1, 2, 3]);
+
+        encode.Should().Throw<NotSupportedException>();
+    }
+
+    private static byte[] Decode(byte[] data, PdfDictionary parameters = null) => Filtering.Jbig2Decode.Decode(data, parameters);
+
+    private static byte[] Page(int width, int height, params byte[][] segments) =>
+        [.. Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(width, height)), .. segments.SelectMany(segment => segment)];
+}
