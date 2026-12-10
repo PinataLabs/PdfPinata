@@ -6,7 +6,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// <summary>
 /// How much work one render may spend reading shadings: evaluating their functions, making
 /// their triangles and decoding the streams of both, counted across every shading of the page,
-/// however often each is read.
+/// however often each is read. The tint transforms of Separation and DeviceN colour are
+/// evaluated against one of their own, <see cref="RenderContext.TintWork"/>, so that neither can
+/// spend what the other is drawn with.
 /// </summary>
 /// <remarks>
 /// A limit on one shading does not bound a page, which may hold a thousand shadings that each

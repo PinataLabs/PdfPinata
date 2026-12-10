@@ -185,6 +185,21 @@ public class SkiaPageRenderingTests
         bitmap.GetPixel(100, 75).Should().Be(new SKColor((byte)red, (byte)green, (byte)blue));
     }
 
+    // A Separation over DeviceCMYK is checked here for the reason DeviceCMYK is: Ghostscript takes
+    // the alternate's inks through a profile.
+    [Test]
+    [Arguments("0.5 sc", 128, 255, 255)]
+    [Arguments("1 sc", 0, 255, 255)]
+    public void ASeparationOverDeviceCmykIsPaintedAsItsAlternateInksRgb(string tint, int red, int green, int blue)
+    {
+        using var bitmap = Page("/Spot cs " + tint + " 0 0 200 150 re f", (document, page) =>
+            HandWritten.Resource(document, page, "/ColorSpace", "/Spot", new PdfLiteral(
+                "[/Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>]")))
+            .ToSKBitmap();
+
+        bitmap.GetPixel(100, 75).Should().Be(new SKColor((byte)red, (byte)green, (byte)blue));
+    }
+
     [Test]
     public void WithoutAntiAliasingAnEdgeIsOneColourOrTheOther()
     {

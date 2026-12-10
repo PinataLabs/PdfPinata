@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Content.Objects;
@@ -44,17 +45,24 @@ internal static class PageImages
     internal const long MaximumScaleUp = 64;
 
     /// <summary>
+    /// How many colours of one image in a Separation or DeviceN space are kept to be found again,
+    /// some 6 MB of them. A picture past it still draws, at the cost of a tint transform for each
+    /// sample of a colour not kept.
+    /// </summary>
+    internal const int MaximumKnownColours = 1 << 18;
+
+    /// <summary>
     /// The samples of an image XObject, or null when it cannot be decoded, having reported why.
     /// </summary>
     /// <param name="image">The image dictionary and its stream.</param>
     /// <param name="name">The name the content draws it by, which is what a report is about.</param>
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
-    /// <param name="sink">Where a failure is reported.</param>
+    /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, DiagnosticSink sink)
+        PageDevice device, RenderContext context)
     {
-        var reader = new ImageReader(name, resources, device, sink);
+        var reader = new ImageReader(name, resources, device, context);
         return reader.Read(image, reader.DataOf(image, "The image"));
     }
 
@@ -72,23 +80,25 @@ internal static class PageImages
     /// <param name="image">The image, its dictionary as the text between <c>BI</c> and <c>ID</c>.</param>
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
-    /// <param name="sink">Where a failure is reported.</param>
+    /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
     internal static PageImage ReadInline(CInlineImage image, ResourceScope resources, PageDevice device,
-        DiagnosticSink sink)
+        RenderContext context)
     {
         var dictionary = InlineImageDictionary.Read(image.ImageDictionary);
         if (dictionary == null)
         {
-            sink.Report(PageRenderProblem.InvalidValue, "BI", "The inline image's dictionary cannot be read.");
+            context.Sink.Report(PageRenderProblem.InvalidValue, "BI", "The inline image's dictionary cannot be read.");
             return null;
         }
 
-        return new ImageReader("BI", resources, device, sink).Read(dictionary, image.Data);
+        return new ImageReader("BI", resources, device, context).Read(dictionary, image.Data);
     }
 
     /// <summary>One image read for one draw, and what its reports are about.</summary>
-    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, DiagnosticSink sink)
+    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context)
     {
+        private readonly DiagnosticSink _sink = context.Sink;
+
         internal byte[] DataOf(PdfDictionary image, string what)
         {
             if (image.Stream?.Value is { } data)
@@ -124,7 +134,9 @@ internal static class PageImages
             byte[] rgba;
             if (isJpeg)
             {
-                rgba = ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
+                rgba = space.DrawnIn is TintTransformColorSpace or LabColorSpace
+                    ? ReadJpegComponents(image, data, space, ref width, ref height)
+                    : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
             else
             {
@@ -135,7 +147,7 @@ internal static class PageImages
                 if (IsMostlyMissing(samples, "The image"))
                     return null;
 
-                rgba = Colourise(samples, space, DecodeOf(image, samples.Components, bits, isIndexed),
+                rgba = Colourise(samples, space, DecodeOf(image, space, bits, isIndexed),
                     ColourKeyOf(image, samples.Components));
             }
 
@@ -198,9 +210,9 @@ internal static class PageImages
         }
 
         /// <summary>
-        /// The colour space, or null when it cannot be drawn in, having reported why. An image in a
-        /// space that is not resolved yet is not drawn: a picture filled in with a fallback colour
-        /// hides more of the page than leaving it out does.
+        /// The colour space, or null when it cannot be drawn in, having reported why, or when it
+        /// paints nothing. An image in a space that is not resolved yet is not drawn: a picture
+        /// filled in with a fallback colour hides more of the page than leaving it out does.
         /// </summary>
         private RenderColorSpace ColorSpaceOf(PdfDictionary image, out bool isIndexed)
         {
@@ -223,7 +235,7 @@ internal static class PageImages
                 definition = resources.LookupItem("/ColorSpace", name);
                 if (definition == null)
                 {
-                    sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
+                    _sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
                     return null;
                 }
             }
@@ -232,7 +244,10 @@ internal static class PageImages
                                                      && PdfItemValues.TryGetName(array.Elements[0], out var family)
                                                      && family == "/Indexed";
 
-            var space = ColorSpaces.Resolve(definition, sink);
+            var space = ColorSpaces.Resolve(definition, context);
+            if (space.PaintsNothing)
+                return null;
+
             if (space is UnsupportedColorSpace || space.ComponentCount < 1)
             {
                 Report(PageRenderProblem.UnsupportedImage, "The image's colour space is not resolved yet, so it is not drawn.");
@@ -245,10 +260,12 @@ internal static class PageImages
         /// <summary>
         /// The <c>/Decode</c> array as a minimum and a maximum for each component: what the
         /// smallest and the largest sample stand for. An indexed image's default is the whole
-        /// range of indices, and every other's is 0 to 1.
+        /// range of indices, and every other's is the range of each component, which is 0 to 1
+        /// but for Lab.
         /// </summary>
-        private double[] DecodeOf(PdfDictionary image, int components, int bits, bool isIndexed)
+        private double[] DecodeOf(PdfDictionary image, RenderColorSpace space, int bits, bool isIndexed)
         {
+            var components = space.ComponentCount;
             var decode = new double[components * 2];
             if (TryReadNumbers(image.Elements["/Decode"], decode))
                 return decode;
@@ -259,7 +276,11 @@ internal static class PageImages
             // A /Decode that failed part way has filled some of the array, which the default replaces whole.
             decode = new double[components * 2];
             for (var component = 0; component < components; component++)
-                decode[component * 2 + 1] = isIndexed ? (1 << bits) - 1 : 1;
+            {
+                (decode[component * 2], decode[component * 2 + 1]) =
+                    isIndexed ? (0, (1 << bits) - 1) : space.RangeOf(component);
+            }
+
             return decode;
         }
 
@@ -574,16 +595,16 @@ internal static class PageImages
             var components = new double[count];
             var rgba = new byte[(long)samples.Width * samples.Height * 4];
 
-            // One component of up to 8 bits has at most 256 colours, which are worked out once.
+            // One component of up to 8 bits has at most 256 colours, each worked out once, when a
+            // sample first reaches it, so that a tint no sample uses costs the render nothing. A
+            // tint worked out once the tint work is spent is black and is not kept.
+            var tints = space.DrawnIn as TintTransformColorSpace;
             var table = count == 1 && samples.BitsPerComponent <= 8 ? new byte[(max + 1) * 3] : null;
-            if (table != null)
-            {
-                for (var value = 0; value <= max; value++)
-                {
-                    components[0] = decode[0] + value * (decode[1] - decode[0]) / max;
-                    Write(space.ToRgb(components), table, value * 3);
-                }
-            }
+            var known = table != null ? new bool[max + 1] : null;
+
+            var tintColourCache = table == null && tints != null && count * samples.BitsPerComponent <= 64
+                ? new Dictionary<ulong, int>()
+                : null;
 
             var at = 0L;
             for (var y = 0; y < samples.Height; y++)
@@ -595,13 +616,36 @@ internal static class PageImages
 
                     if (table != null)
                     {
-                        Array.Copy(table, raw[0] * 3, rgba, at, 3);
+                        var value = raw[0];
+                        if (!known[value])
+                        {
+                            Write(ToRgb(space, raw, decode, max, components), table, value * 3);
+                            known[value] = tints == null || !tints.IsSpent;
+                        }
+
+                        Array.Copy(table, value * 3, rgba, at, 3);
+                    }
+                    else if (tintColourCache != null)
+                    {
+                        var key = 0UL;
+                        for (var component = 0; component < count; component++)
+                            key = key << samples.BitsPerComponent | (ulong)raw[component];
+
+                        if (!tintColourCache.TryGetValue(key, out var rgb))
+                        {
+                            var colour = ToRgb(space, raw, decode, max, components);
+                            rgb = ToByte(colour.Red) | ToByte(colour.Green) << 8 | ToByte(colour.Blue) << 16;
+                            if (tintColourCache.Count < MaximumKnownColours && !tints.IsSpent)
+                                tintColourCache.Add(key, rgb);
+                        }
+
+                        rgba[at] = (byte)rgb;
+                        rgba[at + 1] = (byte)(rgb >> 8);
+                        rgba[at + 2] = (byte)(rgb >> 16);
                     }
                     else
                     {
-                        for (var component = 0; component < count; component++)
-                            components[component] = decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max;
-                        Write(space.ToRgb(components), rgba, at);
+                        Write(ToRgb(space, raw, decode, max, components), rgba, at);
                     }
 
                     rgba[at + 3] = colourKey != null && IsKeyedOut(raw, colourKey) ? (byte)0 : (byte)255;
@@ -609,6 +653,14 @@ internal static class PageImages
             }
 
             return rgba;
+        }
+
+        /// <summary>The colour of one sample's components, each through <c>/Decode</c> first.</summary>
+        private static PagePaint ToRgb(RenderColorSpace space, int[] raw, double[] decode, int max, double[] components)
+        {
+            for (var component = 0; component < raw.Length; component++)
+                components[component] = decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max;
+            return space.ToRgb(components);
         }
 
         private static bool IsKeyedOut(ReadOnlySpan<int> samples, int[] ranges)
@@ -689,6 +741,40 @@ internal static class PageImages
             }
 
             return rgba;
+        }
+
+        /// <summary>
+        /// A JPEG in a space whose RGB is not its components, Separation, DeviceN or Lab: the
+        /// device's answer taken back to the components it is of, and coloured as any other
+        /// image's samples are. Of four components or more the device has made RGB of the inks
+        /// already, and the image is reported and not drawn.
+        /// </summary>
+        private byte[] ReadJpegComponents(PdfDictionary image, byte[] jpeg, RenderColorSpace space, ref int width,
+            ref int height)
+        {
+            var components = space.ComponentCount;
+            if (components is not (1 or 3))
+            {
+                Report(PageRenderProblem.UnsupportedImage,
+                    $"The image is a JPEG of {components} components, which the device answers as RGB and not as the tints of its colorants, so it is not drawn.");
+                return null;
+            }
+
+            if (DecodeJpeg(jpeg, "The image") is not { } decoded)
+                return null;
+
+            width = decoded.Width;
+            height = decoded.Height;
+            var rgba = decoded.Data.Span;
+            var data = new byte[width * height * components];
+            for (int pixel = 0, at = 0; at < data.Length; pixel++)
+            {
+                for (var component = 0; component < components; component++)
+                    data[at++] = rgba[pixel * 4 + component];
+            }
+
+            var samples = new ImageSamples(data, width, height, components, 8);
+            return Colourise(samples, space, DecodeOf(image, space, 8, false), ColourKeyOf(image, components));
         }
 
         /// <summary>
@@ -1040,6 +1126,6 @@ internal static class PageImages
             : length * 2 < needed ? " It is less than half of what its size needs, and is not drawn."
             : " The rest is drawn as if every sample were 0.";
 
-        private void Report(PageRenderProblem problem, string message) => sink.Report(problem, subject, message);
+        private void Report(PageRenderProblem problem, string message) => _sink.Report(problem, subject, message);
     }
 }

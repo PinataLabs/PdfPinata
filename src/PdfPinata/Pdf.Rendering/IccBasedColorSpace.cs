@@ -15,5 +15,9 @@ internal sealed class IccBasedColorSpace(RenderColorSpace stand) : RenderColorSp
 {
     internal override int ComponentCount => stand.ComponentCount;
 
+    internal override RenderColorSpace DrawnIn => stand.DrawnIn;
+
+    internal override (double Low, double High) RangeOf(int component) => stand.RangeOf(component);
+
     internal override PagePaint ToRgb(ReadOnlySpan<double> components) => stand.ToRgb(components);
 }
