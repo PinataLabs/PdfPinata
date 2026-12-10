@@ -172,7 +172,6 @@ SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBit
 `page.ToImage(stream, SKEncodedImageFormat.Png)`. It is published as a pre-release first, and its
 API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
 
-- Type 3 fonts.
 - Composite (Type 0) fonts when the file does not embed them.
 - Transparency groups and blend modes.
 - ICC profiles, which are not applied: an ICCBased colour is drawn in its alternate space.

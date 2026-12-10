@@ -19,7 +19,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 10 | Images (#375), CCITTFax and JBIG2 (#385) | done, but JPX (#469) |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
-| 13 | Type 3 fonts (their advances are read; their glyphs are not drawn) | advance only |
+| 13 | Type 3 fonts (#381): each glyph's `/CharProcs` stream run under `/FontMatrix`, `d0` and `d1` | done; `page-rendering.md` item 11 |
 | 14 | Transparency groups (#383) | reported, not applied |
 | 15 | Optional content (#386) | done: hidden content is not drawn and not reported |
 | 16 | Shadings and patterns (#382): `sh`, shading patterns, tiling patterns, PDF functions | done |
@@ -191,9 +191,8 @@ descendant's `/W` and `/DW`. A font program's own advances are never read.
 
 Those widths are thousandths of text space, with one exception. **A Type 3 font's `/Widths` are in
 glyph space, and its `/FontMatrix` takes them to text space** (ISO 32000-1 9.6.5): 50 under a
-matrix of a hundredth is half an em. A Type 3 glyph is not drawn yet, but its advance is read
-now, because a page from TeX sets Type 3 beside other fonts and everything after a Type 3 run
-is placed by it.
+matrix of a hundredth is half an em. A Type 3 glyph is drawn by running its `/CharProcs`
+stream under the same matrix (#381), and `page-rendering.md`, item 11, has the rules.
 
 A composite font whose CMap is `Identity-V` is set down the page (ISO 32000-1 9.7.4.3). Each glyph
 is drawn with its position vector on the pen, and the pen then moves by the vertical advance plus
@@ -796,7 +795,8 @@ edits the interpreter as well as adding a source:
 
 - **Type 3.** A glyph is a content stream of `/CharProcs` with its own resources, drawn under
   `/FontMatrix`, that sets its own colour (`d0`) or takes the text's (`d1`). It is not an outline,
-  so `DrawGlyph` has to run it as it runs a form, under the same limits.
+  so `DrawGlyph` runs it as it runs a form, under the same nesting limit (#381). `RenderFont`
+  reads the font into `Type3Glyphs`, and `BuiltInGlyphSources.Select` never sees it.
 - **A CMap other than `Identity-H`.** Its codespace ranges give codes of one to four bytes in one
   string. `ShowString` splits a string by `RenderFont.Codes` since #388, and still has to map
   each code to a CID. The word-spacing rule goes with it: `Tw` is added after a

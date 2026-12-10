@@ -57,6 +57,15 @@ internal sealed partial class ContentInterpreter
     internal const long MaximumContentLength = 128L * 1024 * 1024;
 
     /// <summary>
+    /// How many bytes of Type 3 glyph content a render runs, counted each time a glyph is drawn:
+    /// 64 MiB, half of <see cref="MaximumContentLength"/>. A glyph's cost is the length of its
+    /// decoded stream rather than its operator count, because one operator can carry a string
+    /// of a million codes or an inline image, and running it walks every byte. It bounds a few
+    /// bytes of text that show a long glyph a million times, and glyphs that show glyphs.
+    /// </summary>
+    internal const long MaximumGlyphContentBytes = 1L << 26;
+
+    /// <summary>
     /// How many bytes of decoded images one render keeps to draw again: 1 GiB, which is one image
     /// of <see cref="PageImages.MaximumSamples"/>.
     /// </summary>
@@ -91,8 +100,9 @@ internal sealed partial class ContentInterpreter
     private readonly XMatrix _surfaceTransform;
 
     // Set for the cell of an uncoloured tiling pattern, whose colour is the one it is painted
-    // in: every operator that sets a colour is passed over (ISO 32000-1 8.7.3.3).
-    private readonly bool _colorsLocked;
+    // in: every operator that sets a colour is passed over (ISO 32000-1 8.7.3.3). Set too while
+    // a Type 3 glyph that begins with d1 is drawn, which is painted in the text's colour.
+    private bool _colorsLocked;
 
     // Whether this instance records. What it draws is then placed on a device later, under a
     // transform not known here, so nothing is judged by its size in pixels.
@@ -361,14 +371,18 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal sealed class ParsedContent
     {
-        private ParsedContent(CSequence sequence, List<ContentFault> faults, bool leftUnread)
+        private ParsedContent(CSequence sequence, List<ContentFault> faults, bool leftUnread, int length)
         {
             Sequence = sequence;
+            Length = length;
             Faults = faults;
             LeftUnread = leftUnread;
         }
 
         internal CSequence Sequence { get; }
+
+        /// <summary>How many bytes the content decoded to.</summary>
+        internal int Length { get; }
 
         internal List<ContentFault> Faults { get; }
 
@@ -379,7 +393,7 @@ internal sealed partial class ContentInterpreter
         {
             var faults = new List<ContentFault>();
             var sequence = ContentReader.ReadPastFaults(content, faults, MaximumFaults, out var leftUnread);
-            return new ParsedContent(sequence, faults, leftUnread);
+            return new ParsedContent(sequence, faults, leftUnread, content.Length);
         }
     }
 

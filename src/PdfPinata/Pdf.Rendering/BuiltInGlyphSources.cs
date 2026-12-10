@@ -18,8 +18,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// <item><description>
 /// <b>Type 3.</b> A glyph is a content stream of the font's <c>/CharProcs</c>, with its own
 /// resources, drawn under <c>/FontMatrix</c>, and it may set its own colour (<c>d0</c>) or
-/// take the text's (<c>d1</c>). It is not an outline, so <c>DrawGlyph</c> has to run it as it
-/// runs a form. Only its advance is read today, by <see cref="FontWidths"/>.
+/// take the text's (<c>d1</c>). It is not an outline, so it never reaches this class:
+/// <see cref="RenderFont"/> reads it into <see cref="Type3Glyphs"/>, and <c>DrawGlyph</c> runs
+/// each glyph as it runs a form.
 /// </description></item>
 /// <item><description>
 /// <b>A CMap other than <c>Identity-H</c>.</b> Its codespace ranges give codes of one to four
@@ -48,12 +49,6 @@ internal static class BuiltInGlyphSources
     /// </remarks>
     internal static PageGlyphSource Select(PdfDictionary font, PdfDictionary descendant, RenderFontCache cache, out string why)
     {
-        if (font.Elements.GetNameOrEmpty("/Subtype") == "/Type3")
-        {
-            why = "Type 3 fonts are not drawn yet.";
-            return null;
-        }
-
         var descriptor = (descendant ?? font).Elements.GetDictionary("/FontDescriptor");
         var fontFile2 = descriptor?.Elements.GetDictionary("/FontFile2");
         if (fontFile2 != null)
