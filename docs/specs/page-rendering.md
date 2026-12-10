@@ -418,9 +418,12 @@ keeps, `PdfDocument.ReadFontCaches`, and puts it back when it is done. Reads one
 the same cache, so a font is read once however many pages and calls read it, as rendering reads it;
 reads at the same time take one each. Giving each call a new cache, the first fix, read every font
 again on each of `ExtractRuns`, `ExtractText` and `GetImagePlacements` on every page: on a 39-file
-corpus that cost about a sixth of the time extraction took and 40% more allocation. The pool holds
-as many caches as reads have ever run at once on the document, each under its own budget, and they
-go with the document.
+corpus that cost about a sixth of the time extraction took and 40% more allocation. The pool,
+`RenderFontCachePool`, keeps at most four caches between reads, because each may come to hold
+about 160 MB under its two budgets. A burst of reads at once builds a cache for each, and a cache
+given back to a full pool is let go of. `PdfDocument.Dispose` empties the pool, and a cache a read
+still holds then is let go of when the read ends. A read that runs out of memory drops its cache
+rather than give it back.
 
 **What moved and what was deleted.** `PdfTextExtractor.Walker`, its `FormVisits` and the
 extraction-only `FontInfo` are deleted, and so is the walk inside `PdfImagePlacementReader`, which
@@ -435,11 +438,18 @@ A render advances it by nothing. `RenderFont.TryGetWidth` tells the two cases ap
 and font program, where it used to read as Latin-1 or as nothing. A Type 0 font's codes are
 split by its CMap's codespace ranges (ISO 32000-1 9.7.6.2), one to four bytes each and of mixed
 lengths in one string: an embedded `/Encoding` CMap's own; two bytes for `Identity-H` and
-`Identity-V`; and for any other predefined CMap, which this library does not hold, the
-`/ToUnicode` map's codespace, or two bytes where there is none. The old walker took one fixed
+`Identity-V`; for the other predefined CMaps of ISO 32000-1 Table 118, the ranges Adobe's CMap
+resources state for each (`CodeSpace.OfPredefined`, copied from adobe-type-tools/cmap-resources);
+and for a predefined CMap outside that table, the `/ToUnicode` map's codespace, or two bytes where
+there is none. A `/ToUnicode` map is often written with one range of `<0000> <FFFF>`, which is why
+it is not asked first: it would cut a Shift-JIS string into pairs. The old walker took one fixed
 length from the first range of the `/ToUnicode` codespace, and the renderer took two bytes for
 every Type 0 font, so this changes how rendering splits too. `CodeSpace` reads the ranges, and the
-font cache keeps them under the stream they were read from. Each code is still the CID: the CIDs
+font cache keeps them under the stream they were read from. It reads 256 ranges of a CMap at
+most, and showing text in a font whose CMap states more reports `LimitReached`. A code is carried
+as its 32 bits in an `int`, as `ToUnicodeCMap` keys it, so a four-byte code whose first byte is
+`80` or more, a UTF-16 surrogate pair or a GB 18030 code, is negative: it still reads as the text
+`/ToUnicode` gives it, and `RenderFont` takes it to have no glyph. Each code is still the CID: the CIDs
 an embedded CMap's `cidrange` and `cidchar` give its codes are not read, and neither are a
 predefined CMap's. Image
 placements after an inline image are reported: the interpreter reads past one, and stopping there
