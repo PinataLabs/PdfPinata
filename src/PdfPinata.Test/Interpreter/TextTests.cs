@@ -216,6 +216,26 @@ public class TextTests
     }
 
     [Test]
+    public void AnEmbeddedCMapSplitsAStringByItsCodespaceRanges()
+    {
+        var glyphs = new SquareGlyphs();
+
+        // One byte up to 80 and two from 8140, so 41, 8140, 42; and the 20 after them is a space,
+        // one byte, which takes the word spacing.
+        var drawn = Drawn.Page("BT /F1 10 Tf 5 Tw 20 50 Td <418140422041> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                "begincmap 2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x8140, 0x42, 0x20);
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(30, 50), new XPoint(40, 50), new XPoint(65, 50));
+        drawn.Problems.Should().Equal("UnsupportedFeature /F1");
+    }
+
+    [Test]
     public void IdentityVSetsEachGlyphWithItsPositionVectorOnThePenAndMovesThePenDown()
     {
         // Nothing in /W2 or /DW2: each glyph is placed half its width, 0.5, to the left of the

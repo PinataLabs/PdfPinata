@@ -289,22 +289,19 @@ internal sealed partial class ContentInterpreter
     private void ShowString(TextObject text, RenderFont font, string shown)
     {
         var state = State;
-        var bytesPerCode = font.BytesPerCode;
         var draws = _observer == null && state.RenderMode != TextRenderMode.Invisible && font.Source != null;
 
         try
         {
-            // A byte left over at the end of a string of two-byte codes is no code, and is dropped.
-            for (var at = 0; at + bytesPerCode <= shown.Length; at += bytesPerCode)
+            // Bytes left over at the end, too few for the code they begin, are no code and are dropped.
+            var codes = font.Codes;
+            for (int at = 0, length; (length = codes.Next(shown, at, out var code)) > 0; at += length)
             {
-                var code = shown[at] & 0xFF;
-                if (bytesPerCode == 2)
-                    code = code << 8 | shown[at + 1] & 0xFF;
                 _shownCodes?.Add(code);
 
                 // Word spacing is added after the single byte 32 and after nothing else: not after
-                // a two-byte code that happens to be 32 (ISO 32000-1 9.3.3).
-                var spacing = state.CharacterSpacing + (bytesPerCode == 1 && code == 32 ? state.WordSpacing : 0);
+                // a longer code that happens to be 32 (ISO 32000-1 9.3.3).
+                var spacing = state.CharacterSpacing + (length == 1 && code == 32 ? state.WordSpacing : 0);
 
                 if (font.IsVertical)
                 {

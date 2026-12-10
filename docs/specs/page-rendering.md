@@ -426,8 +426,16 @@ a width is still half an em to a read, for the run and for the pen, as it was to
 A render advances it by nothing. `RenderFont.TryGetWidth` tells the two cases apart.
 
 **What changes for a caller.** Text set in a font with no `/ToUnicode` reads through its encoding
-and font program, where it used to read as Latin-1 or as nothing. A Type 0 font's codes are two
-bytes, as the renderer reads them, and no longer as long as the `/ToUnicode` codespace says. Image
+and font program, where it used to read as Latin-1 or as nothing. A Type 0 font's codes are
+split by its CMap's codespace ranges (ISO 32000-1 9.7.6.2), one to four bytes each and of mixed
+lengths in one string: an embedded `/Encoding` CMap's own; two bytes for `Identity-H` and
+`Identity-V`; and for any other predefined CMap, which this library does not hold, the
+`/ToUnicode` map's codespace, or two bytes where there is none. The old walker took one fixed
+length from the first range of the `/ToUnicode` codespace, and the renderer took two bytes for
+every Type 0 font, so this changes how rendering splits too. `CodeSpace` reads the ranges, and the
+font cache keeps them under the stream they were read from. Each code is still the CID: the CIDs
+an embedded CMap's `cidrange` and `cidchar` give its codes are not read, and neither are a
+predefined CMap's. Image
 placements after an inline image are reported: the interpreter reads past one, and stopping there
 is a guard the old walker needed and the renderer does not. A form whose `/Matrix` is not six
 numbers is skipped by both readers now, where placement used the identity.

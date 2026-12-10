@@ -231,9 +231,10 @@ internal sealed class ToUnicodeCMap : IFontData
     }
 
     /// <summary>
-    /// The hexadecimal strings between two positions, for the blocks that have no arrays in them.
+    /// The hexadecimal strings between two positions, for the blocks that have no arrays in them:
+    /// a <c>bfchar</c> block here, and a <c>codespacerange</c> block for <see cref="CodeSpace"/>.
     /// </summary>
-    private static List<string> HexTokens(string text, int from, int to)
+    internal static List<string> HexTokens(string text, int from, int to)
     {
         var tokens = Tokens(text, from, to);
         tokens.RemoveAll(IsBracket);

@@ -53,7 +53,13 @@ internal enum FontDataKind
     Encoding,
 
     /// <summary>A parsed <c>/ToUnicode</c> CMap.</summary>
-    ToUnicode
+    ToUnicode,
+
+    /// <summary>
+    /// The codespace ranges of a CMap stream: a composite font's embedded <c>/Encoding</c>, or
+    /// its <c>/ToUnicode</c> where its <c>/Encoding</c> names a predefined CMap.
+    /// </summary>
+    CodeSpace
 }
 
 /// <summary>
@@ -76,7 +82,7 @@ internal enum FontDataKind
 /// <para>There are two budgets, because what is kept is of two kinds:</para>
 /// <list type="bullet">
 /// <item><b>Data that can be read again</b>: font programs, <c>/CIDToGIDMap</c> streams, widths,
-/// vertical metrics, a simple font's encoding and glyph choices, and <c>/ToUnicode</c> maps,
+/// vertical metrics, a simple font's encoding and glyph choices, <c>/ToUnicode</c> maps and codespaces,
 /// <see cref="DataByteBudget"/> for all of them. Past it the data least recently used is let go of, at any time, and read again if it is
 /// asked for: that changes nothing a device has been handed.</item>
 /// <item><b>Glyph outlines</b>, <see cref="OutlineByteBudget"/> for all of them, each charged for
@@ -264,6 +270,7 @@ internal sealed class RenderFontCache
         FontDataKind.SimpleGlyphs => "glyph choices",
         FontDataKind.Encoding => "encoding",
         FontDataKind.ToUnicode => "/ToUnicode",
+        FontDataKind.CodeSpace => "codespace",
         _ => kind.ToString()
     };
 

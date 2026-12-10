@@ -47,7 +47,8 @@ interpreter keeps the state the specification describes:
  Tj TJ  ──► show, and advance the pen by what was shown
 ```
 
-Each shown string is split into codes — one byte for a simple font, two for a Type 0 font — and
+Each shown string is split into codes — one byte for a simple font; for a Type 0 font as many as
+its CMap's codespace ranges say, which may differ from one code to the next — and
 `RenderFont.TextOf` turns each code into text. It asks the font's `/ToUnicode` map first. Without
 one, it takes the glyph name the font's `/Encoding` and `/Differences` give the code, or a standard
 14 font's own encoding, and then the embedded CFF or Type 1 program's own name for the glyph, and

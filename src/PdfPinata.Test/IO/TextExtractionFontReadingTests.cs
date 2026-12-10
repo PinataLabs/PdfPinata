@@ -63,6 +63,37 @@ public class TextExtractionFontReadingTests
     }
 
     [Test]
+    public void ACompositeFontsCodesAreSplitByTheCodespaceOfItsEmbeddedCMap()
+    {
+        // One byte up to 80, two from 8140, as Shift-JIS has it: 41, 8140 and 42.
+        var page = Page("BT /F1 10 Tf 10 50 Td <41814042> Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1",
+                Composite(document, Drawn.Stream(document, CMap(MixedCodespace), ("/Type", "/CMap")))));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("AあB");
+    }
+
+    [Test]
+    public void ACompositeFontWithAOneByteCodespaceReadsEachByteAsACode()
+    {
+        var page = Page("BT /F1 10 Tf 10 50 Td <414241> Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1",
+                Composite(document, Drawn.Stream(document, CMap("1 begincodespacerange <00> <FF> endcodespacerange"), ("/Type", "/CMap")))));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("ABA");
+    }
+
+    [Test]
+    public void APredefinedCMapsCodesAreSplitByTheCodespaceOfTheToUnicodeMap()
+    {
+        // 90ms-RKSJ-H is not read, so the /ToUnicode map's codespace is what says how codes split.
+        var page = Page("BT /F1 10 Tf 10 50 Td <41814042> Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Composite(document, "/90ms-RKSJ-H")));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("AあB");
+    }
+
+    [Test]
     public void AStandardFontWithNoWidthsIsMeasuredByAdobesMetrics()
     {
         var page = Page("BT /F1 10 Tf 10 50 Td (Hello) Tj ET",
@@ -117,6 +148,28 @@ public class TextExtractionFontReadingTests
     /// <summary>A page drawing <paramref name="content"/>, saved and reopened, so that what <see cref="Drawn.Object"/> writes as PDF text is read.</summary>
     private static PdfPage Page(string content, Action<PdfDocument, PdfDictionary> resources) =>
         Helpers.Saved.Reopened(Drawn.PageOf(content, resources).Owner).Pages[0];
+
+    private const string MixedCodespace = "2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange";
+
+    private static string CMap(string body) =>
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap " + body + " endcmap CMapName currentdict /CMap defineresource pop end end";
+
+    /// <summary>
+    /// A Type 0 font with no font program whose <c>/ToUnicode</c> map, of <see cref="MixedCodespace"/>,
+    /// maps 41 to A, 42 to B and 8140 to U+3042.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="encoding">A CMap stream, or the name of a predefined CMap.</param>
+    private static PdfDictionary Composite(PdfDocument document, object encoding)
+    {
+        var descendant = Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/CIDFontType2"), ("/BaseFont", "/NoSuchFont"),
+            ("/CIDSystemInfo", "<< /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >>"));
+        var toUnicode = Drawn.Stream(document, CMap(MixedCodespace + " 3 beginbfchar <41> <0041> <42> <0042> <8140> <3042> endbfchar"));
+        var font = Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type0"), ("/BaseFont", "/NoSuchFont"),
+            ("/Encoding", encoding), ("/ToUnicode", toUnicode));
+        font.Elements["/DescendantFonts"] = new PdfArray(document, descendant.Reference);
+        return font;
+    }
 
     private static PdfDictionary Unmeasured(PdfDocument document) =>
         Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type1"), ("/BaseFont", "/NoSuchFont"), ("/Encoding", "/WinAnsiEncoding"));

@@ -38,6 +38,10 @@ internal sealed class RenderFont
     private readonly PdfDictionary _toUnicode;
     private readonly Core14Font? _core14;
 
+    // The CMap stream whose codespace says how a composite font's strings split, or null where
+    // they split one byte a code, or two.
+    private readonly PdfDictionary _codeSpace;
+
     private RenderFont(RenderFontCache cache, PdfDictionary font, bool isComposite, FontWidths widths, VerticalMetrics vertical)
     {
         _cache = cache;
@@ -49,6 +53,23 @@ internal sealed class RenderFont
         _core14 = !isComposite && !HasFontProgram(font) && Core14Metrics.TryResolve(font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/'), out var core14)
             ? core14
             : null;
+        _codeSpace = isComposite ? CodeSpaceOf(font.Elements["/Encoding"], _toUnicode) : null;
+    }
+
+    /// <summary>
+    /// The CMap stream a composite font's codespace is read from: its <c>/Encoding</c> where that
+    /// is a stream; for a predefined CMap other than <c>Identity-H</c> and <c>Identity-V</c>, which
+    /// this version does not hold, its <c>/ToUnicode</c>, which is written over the same codes;
+    /// and otherwise none, for codes of two bytes.
+    /// </summary>
+    private static PdfDictionary CodeSpaceOf(PdfItem encoding, PdfDictionary toUnicode)
+    {
+        if (PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap)
+            return cmap;
+
+        return PdfItemValues.TryGetName(encoding, out var name) && name is not ("/Identity-H" or "/Identity-V")
+            ? toUnicode
+            : null;
     }
 
     private static bool HasFontProgram(PdfDictionary font) =>
@@ -56,11 +77,14 @@ internal sealed class RenderFont
         && (descriptor.Elements.ContainsKey("/FontFile") || descriptor.Elements.ContainsKey("/FontFile2")
             || descriptor.Elements.ContainsKey("/FontFile3"));
 
-    /// <summary>Whether this is a Type 0 font, whose codes are two bytes and name CIDs.</summary>
+    /// <summary>Whether this is a Type 0 font, whose codes name CIDs.</summary>
     internal bool IsComposite { get; }
 
-    /// <summary>How many bytes of a shown string make one code.</summary>
-    internal int BytesPerCode => IsComposite ? 2 : 1;
+    /// <summary>How a shown string splits into codes.</summary>
+    /// <exception cref="FontDataNotReadException">The codespace is not kept, and the page has read all the font data it may.</exception>
+    internal CodeSpace Codes => _codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
+        : IsComposite ? CodeSpace.TwoBytes
+        : CodeSpace.OneByte;
 
     /// <summary>
     /// Whether the text is set in vertical writing, down the page: a composite font whose CMap is
@@ -338,16 +362,16 @@ internal sealed class RenderFont
         !Unrecoverable.Is(ex) && ex is not UnsetSeamException and not FontDataNotReadException;
 
     /// <summary>
-    /// A composite font's codes are read as two bytes that are the CID, which is what
-    /// <c>Identity-H</c> and <c>Identity-V</c> say and what this library writes. Any other CMap,
-    /// named or embedded, is read the same way until CMaps are. Its writing mode is read, by
-    /// <see cref="IsVerticalCMap"/>.
+    /// A composite font's code is the CID, which is what <c>Identity-H</c> and <c>Identity-V</c>
+    /// say and what this library writes. Any other CMap, named or embedded, maps codes to CIDs
+    /// that are not read yet, so its codes are read as CIDs too. How its strings split into codes
+    /// is read, by <see cref="Codes"/>, and so is its writing mode, by <see cref="IsVerticalCMap"/>.
     /// </summary>
     private static string EncodingNoteOf(PdfDictionary font)
     {
         PdfItemValues.TryGetName(font.Elements["/Encoding"], out var encoding);
         return encoding is "/Identity-H" or "/Identity-V"
             ? null
-            : "The font's CMap is not read yet. Its codes are read as two bytes that are the CID.";
+            : "The font's CMap is not read for the CIDs it maps codes to. Each code is read as the CID.";
     }
 }
