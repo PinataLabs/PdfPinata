@@ -47,6 +47,16 @@ public class VerticalTextExtractionTests
     }
 
     [Test]
+    public void ThePredefinedCMapNamedVSetsTextDownThePage()
+    {
+        // /V is JIS X 0208 by row and cell, two bytes each from <2121>: its name has no "-V" in it.
+        var runs = PdfTextExtractor.ExtractRuns(Page("BT /F1 10 Tf 50 80 Td <2121> Tj <2122> Tj ET", "/V"));
+
+        runs.Select(run => run.Text).Should().Equal("A", "B");
+        runs.Select(run => run.Origin).Should().Equal(new XPoint(50, 80), new XPoint(50, 70));
+    }
+
+    [Test]
     public void AnEmbeddedCMapOfWritingMode1SetsTextDownThePage()
     {
         var runs = PdfTextExtractor.ExtractRuns(Page("BT /F1 10 Tf 50 80 Td <0001> Tj <0002> Tj ET", null));
@@ -72,7 +82,7 @@ public class VerticalTextExtractionTests
             font.Elements["/ToUnicode"] = Drawn.Stream(document,
                 "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n" +
                 "1 begincodespacerange <0000> <FFFF> endcodespacerange\n" +
-                "1 beginbfrange <0001> <0004> <0041> endbfrange\nendcmap CMapName currentdict /CMap defineresource pop end end").Reference;
+                "2 beginbfrange <0001> <0004> <0041> <2121> <2124> <0041> endbfrange\nendcmap CMapName currentdict /CMap defineresource pop end end").Reference;
             Drawn.Add(document, resources, "/Font", "/F1", font);
         }).Owner).Pages[0];
 }

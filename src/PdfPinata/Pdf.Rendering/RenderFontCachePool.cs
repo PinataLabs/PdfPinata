@@ -22,6 +22,9 @@ internal sealed class RenderFontCachePool
     private readonly RenderFontCache[] _kept = new RenderFontCache[Capacity];
     private volatile bool _closed;
 
+    // Read through a property so each read is seen as a fresh read of the volatile field.
+    private bool IsClosed => _closed;
+
     /// <summary>How many caches are kept, waiting for a read.</summary>
     internal int Count
     {
@@ -53,7 +56,7 @@ internal sealed class RenderFontCachePool
     /// <summary>Keeps a cache for the next read, or lets go of it where the pool is full or closed.</summary>
     internal void Return(RenderFontCache cache)
     {
-        if (_closed)
+        if (IsClosed)
             return;
 
         for (var index = 0; index < _kept.Length; index++)
@@ -62,8 +65,8 @@ internal sealed class RenderFontCachePool
                 break;
         }
 
-        // A close that ran while the cache was being put back did not see it.
-        if (_closed)
+        // A close that ran on another thread while the cache was being put back did not see it.
+        if (IsClosed)
             Close();
     }
 

@@ -183,10 +183,37 @@ public static class PdfTextExtractor
                 _innermost?.Mcid, declaring, _innermost?.IsArtifact ?? false, isVertical));
         }
 
-        internal override void BeginMarkedContent(string tag, string actualText, int? mcid) =>
-            _innermost = new MarkedContentScope(_innermost, tag, actualText, mcid);
+        internal override void BeginMarkedContent(string tag, string actualText, int? mcid)
+        {
+            if (_depth == MaximumMarkedContentDepth)
+            {
+                _uncapped++;
+                return;
+            }
 
-        internal override void EndMarkedContent() => _innermost = _innermost?.Outer;
+            _innermost = new MarkedContentScope(_innermost, tag, actualText, mcid);
+            _depth++;
+        }
+
+        // A sequence opened past the cap was only counted, so its end closes nothing tracked.
+        internal override void EndMarkedContent()
+        {
+            if (_uncapped > 0)
+            {
+                _uncapped--;
+                return;
+            }
+
+            if (_innermost == null)
+                return;
+
+            _innermost = _innermost.Outer;
+            _depth--;
+        }
+
+        private const int MaximumMarkedContentDepth = 1024;
+        private int _depth;
+        private int _uncapped;
     }
 
     /// <summary>
