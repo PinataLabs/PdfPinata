@@ -54,7 +54,7 @@ public class Type3FidelityTests
     public void GlyphsThatBeginWithD1ArePaintedInTheTextsColour() =>
         Fidelity.Of(Page(string.Format(Lines, 30).Replace("0 -60 Td", "1 0 0 RG 1 Tr 0 -60 Td"), "[0.001 0 0 0.001 0 0]", 1000,
                 ("/a", "1000 0 0 0 1000 1000 d1 q 800 0 0 800 100 0 cm BI /W 8 /H 8 /IM true /BPC 1 /D [1 0] ID " +
-                       "\u0018<~ÿÿ~<\u0018 EI Q"),
+                       "\u0018\u003C\u007E\u00FF\u00FF\u007E\u003C\u0018 EI Q"),
                 ("/b", "1000 0 0 0 1000 1000 d1 0 1 0 rg 100 0 800 800 re f"),
                 ("/c", "1000 0 0 0 1000 1000 d1 /DeviceRGB cs 1 0 0 sc 80 w 1 0 0 RG 100 100 m 900 700 l S")),
                 nameof(GlyphsThatBeginWithD1ArePaintedInTheTextsColour), new PageRenderOptions { Scale = 2 })
