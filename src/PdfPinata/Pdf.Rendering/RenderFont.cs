@@ -64,7 +64,7 @@ internal sealed class RenderFont
 
     /// <summary>
     /// Whether the text is set in vertical writing, down the page: a composite font whose CMap is
-    /// <c>Identity-V</c>.
+    /// a predefined one whose name ends in <c>-V</c>, or an embedded one of <c>/WMode 1</c>.
     /// </summary>
     internal bool IsVertical => _vertical != null;
 
@@ -97,9 +97,7 @@ internal sealed class RenderFont
 
         // A composite font with no descendant states no widths, and every CID takes the default.
         var metricsOf = isComposite ? descendant ?? new PdfDictionary() : null;
-        var vertical = isComposite && PdfItemValues.TryGetName(font.Elements["/Encoding"], out var cmap) && cmap == "/Identity-V"
-            ? VerticalMetrics.Of(metricsOf)
-            : null;
+        var vertical = isComposite && IsVerticalCMap(font.Elements["/Encoding"]) ? VerticalMetrics.Of(metricsOf) : null;
         var renderFont = new RenderFont(cache, font, isComposite, FontWidths.Of(font, metricsOf), vertical);
         if (isComposite)
             renderFont.EncodingNote = EncodingNoteOf(font);
@@ -321,6 +319,17 @@ internal sealed class RenderFont
     }
 
     /// <summary>
+    /// Whether a Type 0 font's <c>/Encoding</c> sets text vertically: a predefined CMap named for
+    /// vertical writing, as every one whose name ends in <c>-V</c> is, or a CMap stream whose
+    /// dictionary says <c>/WMode 1</c>.
+    /// </summary>
+    private static bool IsVerticalCMap(PdfItem encoding) =>
+        PdfItemValues.TryGetName(encoding, out var name)
+            ? name.EndsWith("-V", StringComparison.Ordinal)
+            : PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap
+              && PdfItemValues.TryGetLong(cmap.Elements["/WMode"], out var mode) && mode == 1;
+
+    /// <summary>
     /// Whether an exception from a glyph source says the font could not be read, which is
     /// recorded, and not that the process is out of memory, a seam is unset or the page has read
     /// all the font data it may, which are not.
@@ -331,7 +340,8 @@ internal sealed class RenderFont
     /// <summary>
     /// A composite font's codes are read as two bytes that are the CID, which is what
     /// <c>Identity-H</c> and <c>Identity-V</c> say and what this library writes. Any other CMap,
-    /// named or embedded, is read the same way until CMaps are, and is set horizontally.
+    /// named or embedded, is read the same way until CMaps are. Its writing mode is read, by
+    /// <see cref="IsVerticalCMap"/>.
     /// </summary>
     private static string EncodingNoteOf(PdfDictionary font)
     {

@@ -14,7 +14,8 @@ namespace PdfPinata.Pdf.Extraction;
 public sealed class PdfTextRun
 {
     internal PdfTextRun(string text, XPoint origin, double width, double fontSize, string fontName,
-        PdfTag? tag, string actualText, int? markedContentId, object actualTextScope, bool isArtifact)
+        PdfTag? tag, string actualText, int? markedContentId, object actualTextScope, bool isArtifact,
+        bool isVertical)
     {
         Text = text;
         Origin = origin;
@@ -26,6 +27,7 @@ public sealed class PdfTextRun
         MarkedContentId = markedContentId;
         ActualTextScope = actualTextScope;
         IsArtifact = isArtifact;
+        IsVertical = isVertical;
     }
 
     /// <summary>
@@ -40,7 +42,8 @@ public sealed class PdfTextRun
     public XPoint Origin { get; }
 
     /// <summary>
-    /// How wide the run is along its baseline, in user space units.
+    /// How wide the run is along its baseline, in user space units. For text in vertical writing,
+    /// how far it runs down the page from <see cref="Origin"/>, which is never negative.
     /// </summary>
     public double Width { get; }
 
@@ -108,6 +111,9 @@ public sealed class PdfTextRun
     /// nothing outside this assembly needs to know what it actually is.
     /// </summary>
     internal object ActualTextScope { get; }
+
+    /// <summary>Whether the run is set in vertical writing, down the page.</summary>
+    internal bool IsVertical { get; }
 
     /// <inheritdoc/>
     public override string ToString() => $"\"{Text}\" at {Origin.X:0.##},{Origin.Y:0.##}";

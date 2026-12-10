@@ -44,7 +44,8 @@ public static class PdfTextExtractor
     }
 
     /// <summary>
-    /// The text of the page, with a line break wherever the baseline moves.
+    /// The text of the page, with a line break wherever the baseline moves, or for text in vertical
+    /// writing the column.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -65,7 +66,7 @@ public static class PdfTextExtractor
     public static string ExtractText(PdfPage page)
     {
         var text = new StringBuilder();
-        double? baseline = null;
+        Line? line = null;
         var endOfPrevious = 0.0;
         var contributed = new HashSet<object>();
 
@@ -75,9 +76,9 @@ public static class PdfTextExtractor
             if (string.IsNullOrEmpty(shown))
                 continue;
 
-            AppendSeparator(text, run, ref baseline, endOfPrevious);
+            AppendSeparator(text, run, ref line, endOfPrevious);
             text.Append(shown);
-            endOfPrevious = run.Origin.X + run.Width;
+            endOfPrevious = Line.Along(run) + run.Width;
         }
 
         return text.ToString();
@@ -101,23 +102,41 @@ public static class PdfTextExtractor
     }
 
     /// <summary>
-    /// Starts a new line when <paramref name="run"/> is on a new baseline, or puts a space before
+    /// Starts a new line when <paramref name="run"/> is on a new line, or puts a space before
     /// it when it is far enough along from the previous one.
     /// </summary>
-    private static void AppendSeparator(StringBuilder text, PdfTextRun run, ref double? baseline, double endOfPrevious)
+    private static void AppendSeparator(StringBuilder text, PdfTextRun run, ref Line? line, double endOfPrevious)
     {
-        if (baseline == null || Math.Abs(run.Origin.Y - baseline.Value) > 0.5)
+        var across = Line.Across(run);
+        if (line is not { } current || current.IsVertical != run.IsVertical || Math.Abs(across - current.Position) > 0.5)
         {
-            if (baseline != null)
+            if (line != null)
                 text.Append('\n');
-            baseline = run.Origin.Y;
+            line = new Line(run.IsVertical, across);
         }
-        else if (run.Origin.X - endOfPrevious > run.FontSize * 0.2)
+        else if (Line.Along(run) - endOfPrevious > run.FontSize * 0.2)
         {
             // A gap wider than a fifth of the type size is a space somebody drew by moving the
             // pen rather than by showing one.
             text.Append(' ');
         }
+    }
+
+    /// <summary>
+    /// A line of text: a baseline across the page, or for vertical writing a column down it.
+    /// </summary>
+    /// <param name="IsVertical">Whether the line runs down the page.</param>
+    /// <param name="Position">Where it is: the baseline's y, or the column's x.</param>
+    private readonly record struct Line(bool IsVertical, double Position)
+    {
+        /// <summary>Where a run is across its line: its baseline's y, or its column's x.</summary>
+        internal static double Across(PdfTextRun run) => run.IsVertical ? run.Origin.X : run.Origin.Y;
+
+        /// <summary>
+        /// How far along its line a run starts, in the direction its text is read: rightwards,
+        /// or down the page for vertical writing.
+        /// </summary>
+        internal static double Along(PdfTextRun run) => run.IsVertical ? -run.Origin.Y : run.Origin.X;
     }
 
     /// <summary>
@@ -151,11 +170,17 @@ public static class PdfTextExtractor
             var matrix = shown.TextToUser;
             var scale = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
             var origin = matrix.Transform(new XPoint(0, shown.Rise));
+            var isVertical = shown.Font.IsVertical;
+
+            // Down the page the pen moves by a negative advance, along text space's y.
+            var width = isVertical
+                ? Math.Abs(shown.Advance) * Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22)
+                : shown.Advance * scale;
             var tag = _innermost?.Tag;
             var declaring = _innermost?.Declaring;
-            Runs.Add(new PdfTextRun(_text.ToString(), origin, shown.Advance * scale, shown.FontSize * scale,
+            Runs.Add(new PdfTextRun(_text.ToString(), origin, width, shown.FontSize * scale,
                 shown.FontName, string.IsNullOrEmpty(tag) ? null : new PdfTag(tag), declaring?.ActualText,
-                _innermost?.Mcid, declaring, _innermost?.IsArtifact ?? false));
+                _innermost?.Mcid, declaring, _innermost?.IsArtifact ?? false, isVertical));
         }
 
         internal override void BeginMarkedContent(string tag, string actualText, int? mcid) =>

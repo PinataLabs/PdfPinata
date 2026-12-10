@@ -75,6 +75,14 @@ are. A render advances such a code by nothing, because it draws by the PDF's num
 takes half an em for it, for the run's width and for the pen, as it did before #388: measured at
 nothing, a word set as two runs by `Td` reads with a space in it.
 
+**Vertical writing runs down the page.** A Type 0 font whose CMap is a predefined one named `…-V`,
+or an embedded one whose stream says `/WMode 1`, is set vertically: the interpreter moves the pen
+down by `/W2` and `/DW2`, as it draws such text. A run's `Width` is then how far it runs down the
+page, which is never negative. `ExtractText` reads a column of vertical runs as one line, and puts
+a space where a gap down the column is wider than a fifth of the type size. The old walker moved
+the pen across the page by the horizontal widths, as though the text were horizontal.
+`VerticalTextExtractionTests` pins it.
+
 **Runs come back in drawing order, which is the order the producer chose.** It is frequently reading
 order and is not required to be. Sorting them into the order a person would read is layout analysis.
 
@@ -113,8 +121,6 @@ around this; the workaround is now explained where the next person will hit it.
   ALTO / PageXML / hOCR export. This is most of what PdfPig offers beyond the above.
 - **Glyph names from a TrueType program.** An embedded TrueType font with no `/ToUnicode` and no
   encoding name for a code still reads it as Latin-1; its `post` table's names are not read.
-- **Vertical writing mode.** The interpreter moves the pen down for a vertical font, as it draws
-  one, and a run's `Width` is the distance it moved. Nothing yet tests what a vertical run reports.
 
 ## Related
 
