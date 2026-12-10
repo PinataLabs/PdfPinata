@@ -1680,6 +1680,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal readonly Dictionary<PdfObjectID, Exception> _unreadableObjects = [];
 
+    internal Exception _crossReferenceRebuildReason;
+
     internal DateTime _creation;
 
     /// <summary>

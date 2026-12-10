@@ -703,8 +703,10 @@ allocations grow with the page dictionaries each part imports, and its heap does
 - **Modifying a large file in place**, by incremental append or by any other means. `Append` still
   reads the file into memory and still refuses anything over 2 GB.
 - **Encrypted sources** in `Lazy`. They are refused.
-- **Rebuilding a damaged cross-reference table.** No mode does it today. `Lazy` fails on such a
-  file as the others do.
+- **Rebuilding a damaged cross-reference table.** Split out as #368 and since built, for `Lazy`
+  as for the eager modes, under `PdfReadAccuracy.Moderate`: see `cross-reference-rebuild.md`. One
+  case stays out for `Lazy`. A table that reads but whose offsets are wrong is not detected at
+  open, because that would take a seek per object, and the read that reaches a wrong entry throws.
 - **Making `Import` lazy.** It stays eager until `Lazy` has proved itself.
 - **A memory bound below one stream.** A caller who reads `.Value` on a 500 MB image gets a 500 MB
   array. Only the writer's raw copy avoids that.

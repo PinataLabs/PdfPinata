@@ -417,6 +417,9 @@ public static class PdfReader
             parser.DeferEntryChecks(accuracy);
         ReadTrailers(document, parser, accuracy);
 
+        if (openmode == PdfDocumentOpenMode.Append && document._crossReferenceRebuildReason != null)
+            throw new PdfReaderException(PSSR.AppendNeedsReadableCrossReference, document._crossReferenceRebuildReason);
+
         if (lazy)
         {
             // The catalog's /Version is not looked at here: reading it would read an object, and a
@@ -434,6 +437,7 @@ public static class PdfReader
                 return null;
         }
 
+        parser.RecoverCompressedObjects();
         ReadObjectStreamReferences(parser);
         ReadCompressedObjects(document, parser, accuracy);
         ReadIndirectObjects(document, parser, accuracy);
@@ -506,12 +510,34 @@ public static class PdfReader
     {
         document._irefTable.IsUnderConstruction = true;
 
-        document._trailer = parser.ReadTrailer(accuracy);
-        if (document._trailer == null)
-            ParserDiagnostics.ThrowParserException("Invalid PDF file: no trailer found.");
+        document._trailer = ReadTrailerOrRebuild(document, parser, accuracy);
 
         Debug.Assert(document._irefTable.IsUnderConstruction);
         document._irefTable.IsUnderConstruction = false;
+    }
+
+    private static PdfTrailer ReadTrailerOrRebuild(PdfDocument document, Parser parser, PdfReadAccuracy accuracy)
+    {
+        PdfTrailer trailer = null;
+        Exception reason = null;
+        try
+        {
+            trailer = parser.ReadTrailer(accuracy);
+        }
+        catch (Exception ex) when (IsSetAside(ex, accuracy))
+        {
+            reason = ex;
+        }
+
+        if (trailer != null)
+            return trailer;
+
+        if (accuracy == PdfReadAccuracy.Strict)
+            ParserDiagnostics.ThrowParserException("Invalid PDF file: no trailer found.");
+
+        document._crossReferenceRebuildReason = reason ?? new PdfReaderException(
+            $"There is no cross-reference section at position {parser.StartXref}, where startxref says one begins.");
+        return parser.RebuildCrossReferenceTable(document._crossReferenceRebuildReason);
     }
 
     /// <summary>
@@ -531,6 +557,8 @@ public static class PdfReader
         // which is what reading lazily is there to avoid.
         if (document._trailer.Elements[PdfTrailer.Keys.Encrypt] is not (null or PdfNull))
             throw new PdfReaderException(PSSR.LazyCannotReadEncrypted);
+
+        parser.RecoverCompressedObjects();
 
         // Before the source is made: the trailer's stand-in /Root and /Info are told from the
         // table's own by having no value, and once the source is there asking reads the object.

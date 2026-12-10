@@ -212,6 +212,11 @@ internal static class PSSR
         "The document is encrypted, and a document opened with PdfDocumentOpenMode.Lazy is not decrypted. " +
         "Open it with PdfDocumentOpenMode.Import.";
 
+    public static string AppendNeedsReadableCrossReference =>
+        "The file's cross-reference table could not be read and was rebuilt by scanning the file, and a revision " +
+        "appended to it would point back at the sections that could not be read. Open it with " +
+        "PdfDocumentOpenMode.Modify and save it whole.";
+
     public static string PasswordRequired => "A password is required to open the PDF document.";
 
     public static string InvalidPassword => "The specified password is invalid.";

@@ -32,6 +32,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using PdfPinata.Exceptions;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
@@ -1284,7 +1285,9 @@ internal sealed class Parser
         var idx = _lexer.FindLastMarker("startxref");
 
         if (idx < 0)
-            throw new Exception("The StartXRef table could not be found, the file cannot be opened.");
+            throw new PdfReaderException(
+                "The file has no startxref, so its cross-reference table cannot be found. "
+                + "Opened with PdfReadAccuracy.Moderate, the table is rebuilt by scanning the file.");
 
         _lexer.Position = idx;
 
@@ -1294,6 +1297,241 @@ internal sealed class Parser
 
         return ReadRevisions(accuracy);
     }
+
+    /// <summary>
+    /// Fills the document's table from one scan of the file for object headers, in place of
+    /// whatever reading its own cross-reference sections put there, and answers the trailer
+    /// found for it. See <c>docs/specs/cross-reference-rebuild.md</c>.
+    /// </summary>
+    internal PdfTrailer RebuildCrossReferenceTable(Exception reason)
+    {
+        _rebuiltFrom = CrossReferenceScan.Of(_lexer.PdfStream);
+        _stack.Reduce(_stack.SP);
+        CrossReferenceStreams.Clear();
+
+        var table = _document._irefTable;
+        table.ObjectTable.Clear();
+        LargestSize = 0;
+        foreach (var pair in _rebuiltFrom.Objects)
+        {
+            table.Add(new PdfReference(new PdfObjectID(pair.Key, pair.Value.Generation), pair.Value.Position));
+            LargestSize = Math.Max(LargestSize, pair.Key + 1);
+        }
+
+        return RecoveredTrailer() ?? throw new PdfReaderException(
+            "The file's cross-reference table could not be read, and scanning the file found neither a "
+            + "trailer nor a document catalog to rebuild it from.", reason);
+    }
+
+    /// <remarks>
+    /// What was found outside every stream is tried first, a catalog included, so that an
+    /// uncompressed embedded file's trailer or catalog cannot stand in for the file's own.
+    /// </remarks>
+    private PdfTrailer RecoveredTrailer() =>
+        NewestTrailer(inStream: false) ?? NewestCatalog(inStream: false)
+        ?? NewestTrailer(inStream: true) ?? NewestCatalog(inStream: true)
+        ?? TrailerFor(CompressedCatalog());
+
+    private PdfTrailer NewestTrailer(bool inStream)
+    {
+        var trailers = Candidates(ObjectMentions.CrossReferenceStream)
+            .Where(pair => pair.Value.InStream == inStream)
+            .Select(pair => (pair.Value.Position, AfterKeyword: false))
+            .Concat((inStream ? _rebuiltFrom.TrailersInStreams : _rebuiltFrom.Trailers)
+                .Select(position => (Position: position, AfterKeyword: true)))
+            .OrderByDescending(candidate => candidate.Position);
+        foreach (var (position, afterKeyword) in trailers)
+        {
+            var trailer = DictionaryAt(position, afterKeyword, new PdfTrailer(_document));
+            if (trailer?.Elements[PdfTrailer.Keys.Root] is not PdfReference
+                || (!afterKeyword && trailer.Elements.GetName("/Type") != "/XRef"))
+                continue;
+
+            foreach (var key in KeysOfLostSections)
+                trailer.Elements.Remove(key);
+            return trailer;
+        }
+
+        return null;
+    }
+
+    private PdfTrailer NewestCatalog(bool inStream)
+    {
+        var catalogs = Candidates(ObjectMentions.Catalog)
+            .Where(pair => pair.Value.InStream == inStream)
+            .OrderByDescending(pair => pair.Value.Position);
+        foreach (var (number, found) in catalogs)
+        {
+            var catalog = DictionaryAt(found.Position, false, new PdfDictionary(_document));
+            if (catalog?.Elements.GetName("/Type") != "/Catalog")
+                continue;
+
+            return TrailerFor(_document._irefTable[new PdfObjectID(number, found.Generation)]);
+        }
+
+        return null;
+    }
+
+    private PdfTrailer TrailerFor(PdfReference catalog)
+    {
+        if (catalog == null)
+            return null;
+
+        var trailer = new PdfTrailer(_document);
+        trailer.Elements[PdfTrailer.Keys.Root] = catalog;
+        trailer.Elements[PdfTrailer.Keys.Size] = new PdfInteger(LargestSize);
+        return trailer;
+    }
+
+    /// <summary>
+    /// The newest catalog held in an object stream, read, or null when no object stream holds one.
+    /// </summary>
+    /// <remarks>
+    /// The last resort, for a file that has lost every trailer, as one cut short loses the
+    /// cross-reference stream at its end. Its object streams can be read before the document is
+    /// unlocked because, with no trailer, nothing says it is encrypted.
+    /// </remarks>
+    private PdfReference CompressedCatalog()
+    {
+        RecoverCompressedObjects();
+        foreach (var members in CrossReferenceStreams.SelectMany(stream => stream.Entries).GroupBy(entry => (int)entry.Field2))
+        {
+            var objectStream = ObjectStreamWithoutKeepingIt(
+                _document._irefTable[new PdfObjectID(members.Key, _rebuiltFrom.Objects[members.Key].Generation)]);
+            foreach (var entry in members)
+            {
+                try
+                {
+                    var member = objectStream?.ReadCompressedObject((int)entry.Field3);
+                    if ((member?.Value as PdfDictionary)?.Elements.GetName("/Type") == "/Catalog")
+                        return member;
+                }
+                catch (Exception ex) when (!Unrecoverable.Is(ex))
+                {
+                    Debug.WriteLine(ex.Message);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What says where the file's sections are, or how a cross-reference stream's own data is
+    /// encoded: nothing true of the table that replaced them.
+    /// </summary>
+    private static readonly string[] KeysOfLostSections =
+        ["/Prev", "/XRefStm", "/Type", "/W", "/Index", "/Length", "/Filter", "/DecodeParms"];
+
+    private IEnumerable<KeyValuePair<int, ScannedObject>> Candidates(ObjectMentions mention) =>
+        _rebuiltFrom.Objects.Where(pair => (pair.Value.Mentions & mention) != 0);
+
+    private T DictionaryAt<T>(long position, bool afterKeyword, T into) where T : PdfDictionary
+    {
+        var depth = _stack.SP;
+        try
+        {
+            _lexer.Position = position;
+            if (afterKeyword)
+            {
+                ReadSymbol(Symbol.Trailer);
+            }
+            else
+            {
+                ReadInteger();
+                ReadInteger();
+                ReadSymbol(Symbol.Obj);
+            }
+
+            ReadSymbol(Symbol.BeginDictionary);
+            ReadDictionary(into, false);
+            return into;
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return null;
+        }
+        finally
+        {
+            _stack.Reduce(_stack.SP - depth);
+        }
+    }
+
+    /// <summary>
+    /// Claims, for a table rebuilt by scanning, the objects held in the object streams the scan
+    /// found, in the newest place each is defined, and keeps where they are as a cross-reference
+    /// stream's type 2 entries would.
+    /// </summary>
+    /// <remarks>
+    /// Run once the document can be decrypted, because an object stream's index is in its data.
+    /// An object defined both in full and in an object stream is read from whichever is later in
+    /// the file.
+    /// </remarks>
+    internal void RecoverCompressedObjects()
+    {
+        if (_rebuiltFrom == null || _compressedObjectsRecovered)
+            return;
+        _compressedObjectsRecovered = true;
+
+        var table = _document._irefTable;
+        var recovered = new PdfCrossReferenceStream(_document);
+        var claimed = new HashSet<int>();
+        foreach (var (number, found) in Candidates(ObjectMentions.ObjectStream).OrderByDescending(pair => pair.Value.Position))
+        {
+            var objectStream = ObjectStreamWithoutKeepingIt(table[new PdfObjectID(number, found.Generation)]);
+            for (var index = 0; index < (objectStream?.Count ?? 0); index++)
+            {
+                var member = objectStream.ObjectNumberAt(index);
+                if (member < 1 || !claimed.Add(member))
+                    continue;
+
+                if (_rebuiltFrom.Objects.TryGetValue(member, out var written))
+                {
+                    var writtenOut = table[new PdfObjectID(member, written.Generation)];
+                    if (written.Position > found.Position || written.Generation != 0 || writtenOut.ValueIfRead != null)
+                        continue;
+                    writtenOut.Position = -1;
+                }
+                else
+                {
+                    table.Add(new PdfReference(new PdfObjectID(member), -1));
+                    LargestSize = Math.Max(LargestSize, member + 1);
+                }
+
+                recovered.Entries.Add(new PdfCrossReferenceStream.CrossReferenceStreamEntry
+                {
+                    Type = 2,
+                    Field2 = number,
+                    Field3 = (uint)index,
+                    ObjectNumber = member
+                });
+            }
+        }
+
+        if (recovered.Entries.Count > 0)
+            CrossReferenceStreams.Add(recovered);
+    }
+
+    private PdfObjectStream ObjectStreamWithoutKeepingIt(PdfReference reference)
+    {
+        var held = reference.ValueIfRead;
+        try
+        {
+            return ObjectStream(reference.ObjectID);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return null;
+        }
+        finally
+        {
+            reference.SetObject(held);
+        }
+    }
+
+    private CrossReferenceScan _rebuiltFrom;
+
+    private bool _compressedObjectsRecovered;
 
     /// <summary>
     /// Reads every cross-reference section from the current position back along /Prev, and

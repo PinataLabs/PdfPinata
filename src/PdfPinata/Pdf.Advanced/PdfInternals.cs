@@ -99,6 +99,18 @@ public class PdfInternals
         new ReadOnlyDictionary<PdfObjectID, Exception>(_document._unreadableObjects);
 
     /// <summary>
+    /// Why the file's cross-reference table could not be read, when the document was opened with
+    /// <see cref="PdfPinata.Pdf.IO.enums.PdfReadAccuracy.Moderate"/> and the table was rebuilt by
+    /// scanning the file for object headers instead; null when the table was read from the file.
+    /// </summary>
+    /// <remarks>
+    /// A rebuilt table finds each object where its last header in the file is, and the trailer in the
+    /// last trailer dictionary or cross-reference stream that names a catalog. It cannot tell an
+    /// object from text that only looks like one outside a stream, so what it finds is worth checking.
+    /// </remarks>
+    public Exception CrossReferenceRebuildReason => _document._crossReferenceRebuildReason;
+
+    /// <summary>
     /// Gets the catalog dictionary.
     /// </summary>
     public PdfCatalog Catalog => _document.Catalog;
