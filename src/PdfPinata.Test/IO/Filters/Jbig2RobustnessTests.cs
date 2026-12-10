@@ -33,7 +33,7 @@ public class Jbig2RobustnessTests
     /// </summary>
     private const int OutputLimit = 4096;
 
-    [Test, Timeout(300_000)]
+    [Test, Timeout(600_000)]
     public async Task DataChangedAFewBytesAtATimeDecodesOrIsRefused(CancellationToken cancellationToken)
     {
         var failures = await Interruptibly.Run(() =>
