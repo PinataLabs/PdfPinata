@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using AwesomeAssertions;
+using PdfPinata.Pdf.Filters;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+
+namespace PdfPinata.Test.IO.Filters;
+
+/// <summary>
+/// JBIG2Decode handed damaged data: every file under <c>Assets/Jbig2</c> cut short, and changed a
+/// few bytes at a time. Whatever the data says, decoding ends, and ends with the page as far as
+/// it could be decoded or with an <see cref="InvalidDataException"/>.
+/// </summary>
+/// <remarks>
+/// The decoder's loops are bounded by counts read from the data, and the arithmetic coder never
+/// runs out of data to decode, so a mistake here is a decode that never ends, not one that
+/// fails. Each test therefore runs its decodes through <see cref="Interruptibly"/> under a timeout.
+/// </remarks>
+public class Jbig2RobustnessTests
+{
+    private const int MutationsOfEach = 8;
+
+    /// <summary>The output each decode is held to. A cap this small also holds the work a decode may do to a fraction of a second.</summary>
+    private const int OutputLimit = 4096;
+
+    [Test, Timeout(300_000)]
+    public async Task DataChangedAFewBytesAtATimeDecodesOrIsRefused()
+    {
+        var failures = await Interruptibly.Run(() =>
+        {
+            var failures = new List<string>();
+            var seeds = Seeds();
+            for (var seed = 0; seed < seeds.Count; seed++)
+            {
+                var random = new Random(seed * 7919 + 1);
+                for (var mutation = 0; mutation < MutationsOfEach; mutation++)
+                {
+                    if (Failure(Mutated(seeds[seed].Data, random)) is { } failure)
+                        failures.Add($"{seeds[seed].Name}, change {mutation}: {failure}");
+                }
+            }
+
+            return failures;
+        });
+
+        failures.Should().BeEmpty();
+    }
+
+    [Test, Timeout(300_000)]
+    public async Task DataCutShortAtEveryByteDecodesOrIsRefused()
+    {
+        var failures = await Interruptibly.Run(() =>
+        {
+            var failures = new List<string>();
+            foreach (var (name, data) in Seeds().Where(seed => seed.Name.StartsWith("annex-h", StringComparison.Ordinal)))
+            {
+                for (var length = 0; length < data.Length; length++)
+                {
+                    if (Failure(data[..length]) is { } failure)
+                        failures.Add($"{name}, cut to {length} bytes: {failure}");
+                }
+            }
+
+            return failures;
+        });
+
+        failures.Should().BeEmpty();
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task AFewBytesCannotAskForMoreWorkThanTheBudget()
+    {
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(16384, 16384))
+            .Concat(Jbig2Data.Segment(1, Jbig2Data.IntermediateGenericRegion, Jbig2Data.Region(16384, 16384), Jbig2Data.ArithmeticFlags))
+            .ToArray();
+        var limit = new DecodeLimit(2048);
+
+        var decoded = await Interruptibly.Run(() => Filtering.Jbig2Decode.Decode(data, null, limit));
+
+        decoded.Should().HaveCount(2048).And.OnlyContain(value => value == 0xFF);
+        limit.Truncated.Should().BeTrue();
+        limit.Damaged.Should().BeTrue();
+    }
+
+    /// <summary>What decoding threw that it may not throw, or null.</summary>
+    private static string Failure(byte[] data)
+    {
+        try
+        {
+            Filtering.Jbig2Decode.Decode(data, null, new DecodeLimit(OutputLimit));
+            return null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.GetType().Name + ": " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Every stream a PDF could embed from the files under <c>Assets/Jbig2</c>, each with the
+    /// global segments it needs in front of it, which is the same data to the decoder.
+    /// </summary>
+    private static List<(string Name, byte[] Data)> Seeds()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "Assets", "Jbig2");
+        var seeds = new List<(string, byte[])>
+        {
+            ("generic.jb2", Jbig2Data.Asset("generic.jb2")),
+            ("generic-tpgd.jb2", Jbig2Data.Asset("generic-tpgd.jb2")),
+            ("symbol", [.. Jbig2Data.Asset("symbol.globals.jb2"), .. Jbig2Data.Asset("symbol.page.jb2")]),
+            ("pages.1", [.. Jbig2Data.Asset("pages.globals.jb2"), .. Jbig2Data.Asset("pages.1.jb2")]),
+        };
+
+        foreach (var file in Directory.GetFiles(folder, "*.jbig2", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            var streams = Jbig2Data.Embedded(File.ReadAllBytes(file));
+            var globals = streams.GetValueOrDefault(0, []);
+            foreach (var (page, stream) in streams.Where(stream => stream.Key != 0))
+                seeds.Add(($"{Path.GetFileName(file)} page {page}", [.. globals, .. stream]));
+        }
+
+        return seeds;
+    }
+
+    /// <summary>The data with one to three changes: a byte set or a bit flipped, a number overwritten, a stretch removed or repeated, or the end cut off.</summary>
+    private static byte[] Mutated(byte[] seed, Random random)
+    {
+        ReadOnlySpan<uint> numbers = [0, 1, 0x7F, 0x80, 0xFF, 0x100, 0xFFFF, 0x10000, 4096, 16384, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE, 0xFFFFFFFF];
+        var data = (byte[])seed.Clone();
+        for (var changes = random.Next(1, 4); changes > 0 && data.Length > 4; changes--)
+        {
+            var at = random.Next(data.Length - 3);
+            var end = Math.Min(data.Length, at + random.Next(1, 40));
+            switch (random.Next(6))
+            {
+                case 0:
+                    data[at] = (byte)random.Next(256);
+                    break;
+                case 1:
+                    data[at] ^= (byte)(1 << random.Next(8));
+                    break;
+                case 2:
+                    Jbig2Data.UInt32(numbers[random.Next(numbers.Length)]).CopyTo(data, at);
+                    break;
+                case 3:
+                    data = data[..at];
+                    break;
+                case 4:
+                    data = [.. data[..at], .. data[end..]];
+                    break;
+                default:
+                    data = [.. data[..end], .. data[at..end], .. data[end..]];
+                    break;
+            }
+        }
+
+        return data;
+    }
+}
