@@ -18,8 +18,7 @@ internal sealed partial class ContentInterpreter
     /// colour operators in it are passed over, as they are in an uncoloured tiling pattern's
     /// cell: see <see cref="PaintInTheFillColour"/>. One that begins with <c>d0</c>, or with
     /// neither, paints in the colours it sets. The bounding box of <c>d1</c> is not clipped to. It
-    /// is a promise about where the glyph paints, made so that a reader may cache it, and
-    /// producers write it as zeros.
+    /// is a promise about where the glyph paints, made so that a reader may cache it.
     /// </para>
     /// <para>
     /// The glyph paints as its stream says, whichever of filling and stroking the render mode

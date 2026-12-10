@@ -199,7 +199,7 @@ public class Type3FontTests
     [Test]
     public void GlyphsThatShowEachOtherTwiceStopAtTheOperatorBudget()
     {
-        // Each glyph shows the next twice, so the last of 22 would be shown four million times.
+        // Each glyph shows the next twice, so the last of 22 would be shown two million times.
         var glyphs = Enumerable.Range(0, 22)
             .Select(index => ($"/g{index}", index == 21 ? "1 0 d0" : $"1 0 d0 BT /G 1 Tf <{index + 1:x2}{index + 1:x2}> Tj ET"))
             .ToArray();
@@ -217,7 +217,7 @@ public class Type3FontTests
             Drawn.Add(document, resources, "/Font", "/G", font);
         });
 
-        // Each run of a glyph is charged its operators and one: about 6 * 2^21 in all, past the budget.
+        // Each run of a glyph is charged its operators and one: about 2^24 in all, four times the budget.
         drawn.Problems.Should().Contain("LimitReached /G");
     }
 

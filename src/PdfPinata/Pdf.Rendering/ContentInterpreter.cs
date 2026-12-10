@@ -59,8 +59,8 @@ internal sealed partial class ContentInterpreter
     /// <summary>
     /// How many operators of Type 3 glyphs a render runs, counted each time a glyph is drawn.
     /// A glyph is a handful of operators for a bitmap font and a few hundred for an outline one,
-    /// so this is thousands of pages of such text; and it is what bounds a few bytes of text that
-    /// show a long glyph a million times, or glyphs that show glyphs.
+    /// so this is some 700,000 glyphs of the one and 14,000 of the other; and it is what bounds a
+    /// few bytes of text that show a long glyph a million times, or glyphs that show glyphs.
     /// </summary>
     internal const long MaximumGlyphOperators = 1L << 22;
 

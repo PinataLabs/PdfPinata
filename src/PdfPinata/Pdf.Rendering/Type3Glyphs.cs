@@ -24,7 +24,7 @@ internal sealed class Type3Glyphs
         FontMatrix = fontMatrix;
     }
 
-    /// <summary>The font dictionary, whose <c>/Resources</c> the glyphs' names are looked up in.</summary>
+    /// <summary>The font dictionary, whose <c>/Resources</c> a glyph's stream looks its resource names up in.</summary>
     internal PdfDictionary Font { get; }
 
     /// <summary>What takes glyph space to text space.</summary>

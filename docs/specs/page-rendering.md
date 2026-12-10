@@ -179,8 +179,8 @@ glyph source is still asked first and wins. `DrawGlyph` hands each glyph of such
   colour is made its fill colour. So the whole glyph is the text's fill colour, in every render
   mode, mode 1 included. That is what Ghostscript paints. A glyph that
   begins with `d0`, or with neither, paints in the colours it sets. The bounding box `d1` gives is
-  not clipped to. It is a promise made so that a reader can cache the glyph, and producers write
-  it as zeros. pdf.js does clip to it.
+  not clipped to. It is a promise made so that a reader can cache the glyph. pdf.js does clip to
+  it.
 - **Render modes.** Modes 0 to 2 run the glyph as written. The glyph's own operators say whether it
   fills or strokes, which is how pdf.js draws it. Mode 3 runs nothing. **A Type 3 glyph is not
   added to the clip.** It can paint images and shadings as well as paths, and has no outline to
