@@ -27,12 +27,12 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | deferred; reported where they change what is drawn |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, still open |
-| 15 | CCITTFax, JBIG2 and JPX images | CCITTFax done (#385); JBIG2 and JPX deferred |
+| 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
 | 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | done (#388); see Item 18 below |
 | 19 | A `RenderPage` demo in SampleApp and on the docs site | done (#389): the demo's output is a PDF holding the PNG this package drew from a page it read back, so the gallery's Ghostscript thumbnail shows our own render |
-| 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JBIG2/JPX are listed as not drawn on the FAQ |
+| 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JPX are listed as not drawn on the FAQ |
 
 ---
 
@@ -188,8 +188,9 @@ The core decodes an image XObject or inline image into one neutral sample buffer
 DCT is the one filter decoded outside the core, by `SKCodec` in the Skia package, because the core
 carries no imaging dependency. The device decodes it *for* the core, through
 `PageDevice.DecodeImage`, and hands the samples back, so the `/Decode` array and the masks are
-applied in one place and a device draws only finished samples. CCITTFax is decoded in the core, by
-the `CCITTFaxDecode` filter (#385); JBIG2 and JPX are item 15. An image the renderer cannot
+applied in one place and a device draws only finished samples. CCITTFax and JBIG2 are decoded in
+the core, by the `CCITTFaxDecode` and `JBIG2Decode` filters (#385); JPX is item 15. An image the
+renderer cannot
 decode is skipped and reported. `page-rendering-interpreter.md` says how it was built (#375).
 
 **An image is inflated to a cap, because Flate does not say how big it will be.** A few kilobytes
@@ -498,7 +499,8 @@ its own:
 - **Transparency groups** are why the device seam is still experimental. Shadings and patterns
   were the other reason, and have arrived as three `virtual` members (#382).
 - **ICC colour management** means choosing a CMS. Skia has none for CMYK.
-- **JPX and JBIG2** each need a codec that SkiaSharp does not have.
+- **JPX** needs a codec that SkiaSharp does not have. JBIG2 needed one too, and the core now has
+  its own (`jbig2-decoding.md`).
 
 Moving the extraction walkers onto the interpreter (item 18) was kept out of v1, so that v1 did
 not also make the renderer depend on extraction behaving the same. It was done in #388.

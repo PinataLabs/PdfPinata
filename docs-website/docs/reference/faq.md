@@ -176,7 +176,7 @@ API is marked experimental (`PPEXP001`) and will change. It does not draw everyt
 - The standard 14 fonts when the file does not embed them.
 - Transparency groups and blend modes.
 - ICC profiles, which are not applied: an ICCBased colour is drawn in its alternate space.
-- JBIG2 and JPX images.
+- JPX images.
 
 What it cannot draw is skipped and listed in the `PageRenderResult`. If you need a complete
 rasterization today, use a rasterizer such as Ghostscript or PDFium.

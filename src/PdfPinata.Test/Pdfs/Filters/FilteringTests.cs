@@ -59,7 +59,6 @@ public class FilteringTests
     /// decode.
     /// </summary>
     [Test]
-    [Arguments("JBIG2Decode")]
     [Arguments("DCTDecode")]
     [Arguments("JPXDecode")]
     [Arguments("Crypt")]

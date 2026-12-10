@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
@@ -170,7 +171,7 @@ public class CcittFaxDecodeTests
     }
 
     [Test, Timeout(60_000)]
-    public async Task NoDataIsAnExceptionOrAHang()
+    public async Task NoDataIsAnExceptionOrAHang(CancellationToken cancellationToken)
     {
         // Whatever the bytes, each row costs at least one bit, so the work ends with the data.
         var lengths = await Interruptibly.Run(() =>
@@ -185,6 +186,7 @@ public class CcittFaxDecodeTests
                     {
                         for (var trial = 0; trial < 1000; trial++)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             var data = new byte[random.Next(0, 400)];
                             random.NextBytes(data);
                             var rows = trial % 2 == 0 ? 0 : random.Next(1, 100);
@@ -206,6 +208,7 @@ public class CcittFaxDecodeTests
                 var valid = Asset(name + ".bin");
                 for (var trial = 0; trial < 1000; trial++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var data = (byte[])valid.Clone();
                     for (var flip = random.Next(1, 4); flip > 0; flip--)
                         data[random.Next(data.Length)] ^= (byte)(1 << random.Next(8));

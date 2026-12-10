@@ -82,6 +82,14 @@
     <None Update="Assets\Ccitt\*.bin;Assets\Ccitt\*.pbm">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!--
+      JBIG2 data: jbig2enc's encodings of the bitmaps under Assets\Ccitt, the test sequence of
+      ITU-T T.88 Annex H, and what jbig2dec decodes each to. Generate.sh makes them again, and
+      Assets\Jbig2\serenity\README.md says where the files under it come from.
+    -->
+    <None Update="Assets\Jbig2\**\*.jb2;Assets\Jbig2\**\*.jbig2;Assets\Jbig2\**\*.pbm">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="Assets\Fonts\*.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

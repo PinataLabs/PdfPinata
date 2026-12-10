@@ -47,10 +47,10 @@ public class FilteringTests
         Filtering.GetFilter("LZWDecode").Should().BeSameAs(Filtering.LzwDecode);
         Filtering.GetFilter("CCITTFaxDecode").Should().BeSameAs(Filtering.CcittFaxDecode);
         Filtering.GetFilter("CCF").Should().BeSameAs(Filtering.CcittFaxDecode);
+        Filtering.GetFilter("JBIG2Decode").Should().BeSameAs(Filtering.Jbig2Decode);
     }
 
     [Test]
-    [Arguments("JBIG2Decode")]
     [Arguments("DCTDecode")]
     [Arguments("JPXDecode")]
     [Arguments("Crypt")]

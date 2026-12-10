@@ -474,16 +474,75 @@ public class ImageTests
     }
 
     [Test]
-    [Arguments("/JBIG2Decode")]
-    [Arguments("/JPXDecode")]
-    public void AFilterNotDecodedYetIsReported(string filter)
+    public void AFilterNotDecodedYetIsReported()
     {
         var drawn = DrawnPage([0], ("/Width", 1), ("/Height", 1), ("/ColorSpace", "/DeviceGray"),
-            ("/BitsPerComponent", 1), ("/Filter", filter));
+            ("/BitsPerComponent", 1), ("/Filter", "/JPXDecode"));
 
         drawn.Device.Images.Should().BeEmpty();
         drawn.Problems.Should().Equal("UnsupportedImage /Im1");
-        drawn.Result.Diagnostics.Single().Message.Should().Contain(filter);
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("/JPXDecode");
+    }
+
+    [Test]
+    public void AOneBitImageCodedInJbig2IsDrawnWithTheSymbolsOfItsGlobalSegments()
+    {
+        var image = DrawnImage(Jbig2Data.Asset("pages.1.jb2"), Jbig2Image("pages.globals.jb2"));
+
+        Gray(image).Should().Equal(Jbig2Pixels(black: 0, white: 255));
+    }
+
+    [Test]
+    public void AnImageMaskCodedInJbig2PaintsWhereTheBitmapIsBlack()
+    {
+        var image = DrawnImage(Jbig2Data.Asset("pages.1.jb2"), (document, entries) =>
+        {
+            Jbig2Image("pages.globals.jb2")(document, entries);
+            entries.Elements.Remove("/ColorSpace");
+            Set(entries, ("/ImageMask", true));
+        });
+
+        image.Format.Should().Be(PageImageFormat.Alpha8);
+        image.Data.ToArray().Should().Equal(Jbig2Pixels(black: 255, white: 0));
+    }
+
+    [Test]
+    public void Jbig2DataWithoutItsGlobalSegmentsIsDrawnAsFarAsItDecodesAndReported()
+    {
+        var drawn = Drawn.Page(DrawIm1, Resources(Jbig2Data.Asset("pages.1.jb2"), Jbig2Image(null)));
+
+        Gray(drawn.Device.Images.Single().Image).Should().OnlyContain(value => value == 255);
+        drawn.Problems.Should().Equal("InvalidValue /Im1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("/JBIG2Decode data is damaged");
+    }
+
+    [Test]
+    public void Jbig2DataThatHoldsNoPageIsReportedAndNotDrawn()
+    {
+        var drawn = Drawn.Page(DrawIm1, Resources([1, 2, 3], Jbig2Image(null)));
+
+        drawn.Device.Images.Should().BeEmpty();
+        drawn.Problems.Should().Equal("UnsupportedImage /Im1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("/JBIG2Decode data cannot be decoded");
+    }
+
+    [Test]
+    [Arguments(-5)]
+    [Arguments(5)]
+    public void AJbig2PageNotAsWideAsTheImageIsCutOrPaddedRowByRowAndReported(int difference)
+    {
+        var width = Jbig2Page.Width + difference;
+
+        var drawn = Drawn.Page(DrawIm1, Resources(Jbig2Data.Asset("pages.1.jb2"), (document, entries) =>
+        {
+            Jbig2Image("pages.globals.jb2")(document, entries);
+            Set(entries, ("/Width", width));
+        }));
+
+        Gray(drawn.Device.Images.Single().Image).Should().Equal(Enumerable.Range(0, width * Jbig2Page.Height)
+            .Select(at => at % width < Jbig2Page.Width && Jbig2Page.IsBlack(at % width, at / width) ? (byte)0 : (byte)255));
+        drawn.Problems.Should().Equal("InvalidValue /Im1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain($"{Jbig2Page.Width} pixels wide and its /Width {width}");
     }
 
     // ----- JPEG ------------------------------------------------------------------------------------
@@ -1443,6 +1502,22 @@ public class ImageTests
         Set(dictionary, [("/Columns", Text.Width), ("/Rows", Text.Height), .. parameters]);
         return dictionary;
     }
+
+    /// <summary>The first of the two pages under <c>Assets/Jbig2</c>, with its global segments or without.</summary>
+    private static Action<PdfDocument, PdfDictionary> Jbig2Image(string globals) =>
+        (_, image) =>
+        {
+            Set(image, ("/Width", Jbig2Page.Width), ("/Height", Jbig2Page.Height), ("/ColorSpace", "/DeviceGray"),
+                ("/BitsPerComponent", 1), ("/Filter", "/JBIG2Decode"));
+            if (globals != null)
+                Set(image, ("/DecodeParms", Jbig2DecodeTests.Globals(Jbig2Data.Asset(globals))));
+        };
+
+    private static readonly CcittFaxDecodeTests.Pbm Jbig2Page = CcittFaxDecodeTests.Pbm.Read(System.IO.Path.Combine("..", "Jbig2", "pages.1.pbm"));
+
+    private static byte[] Jbig2Pixels(byte black, byte white) =>
+        Enumerable.Range(0, Jbig2Page.Width * Jbig2Page.Height)
+            .Select(at => Jbig2Page.IsBlack(at % Jbig2Page.Width, at / Jbig2Page.Width) ? black : white).ToArray();
 
     private static byte[] TextPixels(byte black, byte white) =>
         Enumerable.Range(0, Text.Width * Text.Height)
