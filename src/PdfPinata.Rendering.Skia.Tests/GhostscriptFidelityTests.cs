@@ -177,6 +177,55 @@ public class GhostscriptFidelityTests
             nameof(LabFills), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
 
+    // A DeviceN image of two colorants, 4 by 2 samples, each its own pair of tints through a
+    // calculator tint transform; and beside it a Lab image whose a* and b* run from -128 to 127,
+    // the one range Ghostscript reads a Lab image's samples by (see LabColorSpaceTests). Without
+    // anti-aliasing, as Ghostscript draws an image, each sample is a block of one colour.
+    [Test]
+    public void ADeviceNImageAndALabImage() =>
+        Fidelity.Of(HandWritten.Page("q 120 0 0 60 10 80 cm /Duo Do Q q 120 0 0 60 10 10 cm /Lab Do Q", page: (document, page) =>
+            {
+                var tint = HandWritten.Stream(document, "{ 2 copy mul 3 1 roll 1 exch sub exch 1 exch sub }",
+                    ("/FunctionType", "4"), ("/Domain", "[0 1 0 1]"), ("/Range", "[0 1 0 1 0 1]"));
+                HandWritten.Image(document, page, "/Duo",
+                    [0, 0, 255, 0, 0, 255, 255, 255, 128, 64, 64, 128, 200, 30, 30, 200], image =>
+                    {
+                        image.Elements["/Width"] = new PdfInteger(4);
+                        image.Elements["/Height"] = new PdfInteger(2);
+                        image.Elements["/BitsPerComponent"] = new PdfInteger(8);
+                        image.Elements["/ColorSpace"] = new PdfArray(document,
+                            new PdfLiteral("/DeviceN [/Orange /Teal] /DeviceRGB"), tint.Reference);
+                    });
+                HandWritten.Image(document, page, "/Lab",
+                    [128, 204, 102, 200, 60, 230, 90, 128, 128, 240, 120, 40, 60, 160, 80, 180, 100, 160], image =>
+                    {
+                        image.Elements["/Width"] = new PdfInteger(3);
+                        image.Elements["/Height"] = new PdfInteger(2);
+                        image.Elements["/BitsPerComponent"] = new PdfInteger(8);
+                        image.Elements["/ColorSpace"] = new PdfLiteral("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-128 127 -128 127] >>]");
+                    });
+            }),
+            nameof(ADeviceNImageAndALabImage), new PageRenderOptions { Scale = 2, AntiAlias = false })
+            .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
+
+    // An axial shading in a Separation space: the shading's function gives the tint, and the tint
+    // transform the colour. Beside it, the same over a shading pattern with a /Background.
+    [Test]
+    public void AShadingInASeparationSpace() =>
+        Fidelity.Of(PageWith(
+                "q 10 10 180 60 re W n /Sh0 sh Q /Pattern cs /P0 scn 10 80 180 60 re f",
+                ("/Shading", "/Sh0", Shading(("/ShadingType", "2"), ("/ColorSpace", SpotShade),
+                    ("/Coords", "[10 0 190 0]"), ("/Function", Ramp), ("/Extend", "[true true]"))),
+                ("/Pattern", "/P0", ShadingPattern("[1 0 0 1 0 0]", ("/ShadingType", "3"), ("/ColorSpace", SpotShade),
+                    ("/Coords", "[100 110 5 100 110 30]"), ("/Function", Ramp), ("/Background", "[0.2]")))),
+            nameof(AShadingInASeparationSpace), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.9, shareOverThreshold: 0.001);
+
+    private const string SpotShade =
+        "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 0.9] /C1 [0.1 0.3 0.7] /N 1.5 >>]";
+
+    private const string Ramp = "<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>";
+
     private static Func<PdfDocument, PdfDictionary> Shading(params (string Key, object Value)[] entries) =>
         document => HandWritten.Object(document, entries);
 

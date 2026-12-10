@@ -41,7 +41,10 @@ internal static class Shadings
     /// <summary>The most stops a gradient is handed over with.</summary>
     internal const int MaximumStops = 256;
 
-    /// <returns>The shading, or null where it cannot be read or is of a kind not drawn, which is reported.</returns>
+    /// <returns>
+    /// The shading, or null where it cannot be read or is of a kind not drawn, which is reported,
+    /// or where its colour space paints nothing.
+    /// </returns>
     internal static ReadShading Read(PdfDictionary shading, bool isShared, RenderContext context, string subject)
     {
         var sink = context.Sink;
@@ -55,6 +58,9 @@ internal static class Shadings
         var space = PdfItemValues.IsNull(elements["/ColorSpace"]) ? null : ColorSpaces.Resolve(elements["/ColorSpace"], context);
         if (space is null or PatternColorSpace)
             return Invalid(sink, subject, "A shading has a /ColorSpace, which is not a pattern space.");
+
+        if (space.PaintsNothing)
+            return null;
 
         PdfFunction function = null;
         if (!PdfItemValues.IsNull(elements["/Function"]))
