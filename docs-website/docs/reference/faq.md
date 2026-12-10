@@ -173,7 +173,8 @@ SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBit
 API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
 
 - Composite (Type 0) fonts when the file does not embed them.
-- Transparency groups and blend modes.
+- Knockout transparency groups, which are drawn as groups that do not knock out. Blend modes,
+  other transparency groups and soft masks are drawn.
 - ICC profiles, which are not applied: an ICCBased colour is drawn in its alternate space.
 - JPX images.
 

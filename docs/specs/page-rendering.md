@@ -7,9 +7,10 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 [BobLd/PdfPig.Rendering.Skia](https://github.com/BobLd/PdfPig.Rendering.Skia) is the model for the
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
-The table was the plan, and is now the status. Every item is built but for three: transparency
-(item 13, #383), ICC colour management (item 14, #472) and JPX (item 15, #469). #370 stays open until
-the first two are done; "What is still open" at the end says what each needs.
+The table was the plan, and is now the status. Every item is built but for two: ICC colour
+management (item 14, #472) and JPX (item 15, #469). Transparency (item 13, #383) is built but for
+knockout groups. #370 stays open until ICC colour management is done; "What is still open" at the
+end says what each needs.
 `page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
 broken content is read, how a glyph is chosen and decoded, and where each item was added.
 
@@ -27,7 +28,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | done (#379, #380), through `PinataLabs.Typography` |
 | 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
-| 13 | Blend modes, transparency groups, soft-mask groups | open (#383); reported where they change what is drawn |
+| 13 | Blend modes, transparency groups, soft-mask groups | done (#383), see Item 13 below; a knockout group is composed as one that does not knock out, and reported |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, open (#472) |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
@@ -92,7 +93,7 @@ a pen under a transform that scales x and y differently keeps its shape.
 
 The seam is public, because this repository has no `InternalsVisibleTo` and the Skia package must
 implement it. It is marked `[Experimental("PPEXP001")]`, because it grew when shadings and
-patterns arrived (item 12) and will grow again for transparency groups (item 13). It is an abstract class, `PageDevice`,
+patterns arrived (item 12) and again for transparency groups (item 13). It is an abstract class, `PageDevice`,
 and not an interface, so that what is added later is a `virtual` member whose base body says the
 device cannot draw it, and a device written before it still compiles. An interface could only do
 that with a default member, which the netstandard2.1 runtime kept for Unity does not take. PolySharp supplies the attribute on netstandard2.1. The Skia package's own entry points
@@ -555,6 +556,61 @@ placements after an inline image are reported: the interpreter reads past one, a
 is a guard the old walker needed and the renderer does not. A form whose `/Matrix` is not six
 numbers is skipped by both readers now, where placement used the identity.
 
+## Item 13 — transparency (#383)
+
+Blend modes, transparency groups and soft masks are drawn. `page-rendering-interpreter.md`,
+"Transparency", has the seam and the rules. These are the decisions a reader of the plan would
+ask about.
+
+- **The seam grew by two members and not by a blend mode on every paint.** `TryBeginGroup` and
+  `EndGroup` bracket whatever is drawn apart and laid down once. An object painted in a blend
+  mode or under a soft mask is a group of that one object, which ISO 32000-1 11.6.3 says is the
+  same thing. So a device has one thing to compose, and a device written before groups still
+  compiles and draws.
+- **A group is drawn through, not recorded.** The plan was to record a form as a tiling cell is
+  recorded and lay the picture down. A group's content can be a whole page, and a picture keeps
+  65,536 calls, so the content is drawn straight onto the device between the two calls. Only a
+  soft mask is recorded, because it is drawn again for everything painted under it.
+- **Most groups cost nothing.** A group laid down opaque, as Normal and unmasked, is the same
+  picture as its content drawn straight onto the page, and is drawn so. cairo makes every form a
+  group, so this is the common case.
+- **Isolation is asked for only where it shows**, which is where the group's own content paints
+  in a blend mode. The interpreter looks through the group's resources for one. A group that has
+  none is handed over as isolated whatever it says, because Skia composes that exactly.
+- **Knockout is not composed.** Skia has no layer whose every draw replaces the last. The Skia
+  device declines such a group, the interpreter composes it without knockout, and the render
+  reports `UnsupportedFeature` with the subject `/K`.
+- **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
+  group that asks to be blended in DeviceCMYK is blended in the RGB its colours were turned to,
+  and that is not reported: no colour here is managed yet (#472).
+
+What the comparison with Ghostscript measured when it was written, at 144 DPI
+(`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.
+
+| test | mean channel difference |
+|---|---|
+| the eleven separable blend modes | 0.862 |
+| the four non-separable blend modes | 0.287 |
+| a blend mode at an alpha on a fill, a stroke, an image and a shading | 1.498 |
+| a group at an alpha, isolated and not | 0.271 |
+| a blend mode inside an isolated group and inside one that is not | 0.226 |
+| a group laid down in a blend mode | 0.367 |
+| a luminosity mask from a shading | 0.452 |
+| a luminosity mask with `/BC` | 0.306 |
+| an alpha mask | 0.421 |
+| a luminosity mask through `/TR` | 0.488 |
+| a mask set under one transform and painted under another, then `/None` | 0.274 |
+| a group under a mask beside a form that is no group | 0.296 |
+| groups nested with a mask and a blend mode | 0.264 |
+| Type 3 glyphs multiplied under a mask | 0.273 |
+| a tiling pattern multiplied, and one whose cell holds a group | 0.219 |
+| a highlight annotation whose appearance multiplies | 0.212 |
+
+What remains is anti-aliasing, and in the third row the image, which Ghostscript does not
+smooth. **One case is left out of the comparison**: a tiling pattern whose cell holds
+transparency, painted in a blend mode. Ghostscript lays such a pattern down as Normal, and this
+multiplies it, which is what 11.6.7 asks for.
+
 ## Concurrency
 
 **One render at a time per `PdfDocument`.** Lazy reading and the object model are not thread-safe,
@@ -588,11 +644,12 @@ named in the FAQ, and its API is experimental.
 ## What is still open
 
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
-but three have since been done. What is left, and what each needs:
+but two have since been done. What is left, and what each needs:
 
-- **Transparency groups, blend modes and soft-mask groups (#383).** They are why the device seam
-  is still experimental. Shadings and patterns were the other reason, and arrived as three
-  `virtual` members (#382).
+- **Knockout groups (#383).** The rest of transparency is drawn (item 13). A knockout group is
+  composed as a group that does not knock out, and reported. Composing it needs each object
+  drawn on a layer of its own and laid over the group with a blend that replaces, which costs a
+  layer for every object of the group.
 - **ICC colour management (#472).** It means choosing a CMS, and Skia has none for CMYK. Until
   then an ICCBased colour is drawn in its alternate space.
 - **JPX (#469).** It needs a codec SkiaSharp does not have, and is planned through

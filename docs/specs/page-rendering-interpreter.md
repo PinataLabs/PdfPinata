@@ -20,7 +20,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
 | 13 | Type 3 fonts (#381): each glyph's `/CharProcs` stream run under `/FontMatrix`, `d0` and `d1` | done; `page-rendering.md` item 11 |
-| 14 | Transparency groups (#383) | reported, not applied |
+| 14 | Transparency groups, blend modes and soft masks (#383) | done, but for knockout |
 | 15 | Optional content (#386) | done: hidden content is not drawn and not reported |
 | 16 | Shadings and patterns (#382): `sh`, shading patterns, tiling patterns, PDF functions | done |
 | 17 | Separation, DeviceN and Lab colour (#384) | done; ICC profiles are still not applied |
@@ -29,8 +29,9 @@ separate issues, and each has one place here to plug into. The last section name
 
 ## The device
 
-`PageDevice` is an abstract class with six abstract members and four virtual ones. The three
-`Try…` members are set out under [Shadings and patterns](#shadings-and-patterns):
+`PageDevice` is an abstract class with six abstract members and six virtual ones. The three
+shader members are set out under [Shadings and patterns](#shadings-and-patterns), and the two for
+groups under [Transparency](#transparency):
 
 ```csharp
 void Save();
@@ -43,6 +44,8 @@ virtual PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data); 
 virtual bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint);    // false: cannot
 virtual bool TryStroke(PagePath path, XMatrix transform, PageStroke stroke, PageShaderPaint paint);
 virtual bool TryDrawStencil(PageImage mask, XMatrix transform, PageShaderPaint paint);
+virtual bool TryBeginGroup(PageGroup group);   // false: cannot, and nothing was begun
+virtual void EndGroup();
 ```
 
 **Every call carries its own transform, from the coordinates of what it is handed straight to
@@ -52,7 +55,7 @@ scales x and y differently is the ellipse the content asked for. A glyph outline
 text space, and drawn at any size by the matrix. And an image's matrix already holds the unit
 square and the row order, so a device turns nothing over.
 
-**The only state a device keeps is its clip.** `StateStack` is the one caller of `Save` and
+**The only state a device keeps is its clip, and the groups it has begun.** `StateStack` is the one caller of `Save` and
 `Restore`: every `q`, every form and the page itself push it, and it pops to nothing when the render
 ends, whatever the content left saved and whatever was thrown. So a device may map the two onto a
 canvas's own save stack.
@@ -67,8 +70,8 @@ unshared, each time anew.
 
 **It is a class and not an interface**, so that shadings, patterns, blend modes and transparency
 groups can arrive as `virtual` members whose base body says the device cannot draw them.
-`DecodeImage` was the first of that kind, and the three `Try…` members for shadings and patterns
-are the next. An interface could only do that with a default member, which
+`DecodeImage` was the first of that kind, the three `Try…` members for shadings and patterns
+the next, and `TryBeginGroup` and `EndGroup` the last so far. An interface could only do that with a default member, which
 the netstandard2.1 runtime kept for Unity does not take.
 
 The line cap, the line join and the fill rule are `XLineCap`, `XLineJoin` and `XFillMode`. They
@@ -336,8 +339,8 @@ them again. The nested interpreter has its own device, state stack and surface, 
 fills the cell. It shares a `RenderContext` with the render it is part of: the diagnostics, the
 fonts, the limits on content that draws content, the content already parsed and the shaders
 already read. Recording in the core means a device holds no handle the core has to manage, and a
-test reads a cell with no imaging dependency. A transparency group (#383) is content of the same
-kind and is meant to be recorded by the same function.
+test reads a cell with no imaging dependency. A soft mask's group (#383) is recorded by the same
+function. A transparency group drawn by `Do` is not: see [Transparency](#transparency).
 
 **A device repeats one rectangle.** `PageTiling.Tile` is the cell's `/BBox` corner with the steps
 as its size. A negative step tiles as its size does. Where a step is shorter than the cell, the
@@ -417,6 +420,135 @@ jumps forwards, so one evaluation runs each instruction at most once.
   edges are then soft. Drawing each tile as paths instead leaves seams between tiles that are
   meant to join, so it was not done.
 
+## Transparency
+
+Blend modes, transparency groups and soft masks (#383), which were reported and drawn as Normal,
+piece by piece and unmasked.
+
+### The seam
+
+```csharp
+virtual bool TryBeginGroup(PageGroup group);
+virtual void EndGroup();
+```
+
+Everything drawn between a `TryBeginGroup` that answered true and its `EndGroup` is drawn apart
+from what is under it, and laid onto that once. `PageGroup` says how: `BlendMode`, one of the
+sixteen of ISO 32000-1 11.3.5; `Alpha`; `IsIsolated`; `IsKnockout`; `SoftMask`, or null; and
+`Bounds`, a rectangle of device space nothing in the group is drawn outside of, or null. The clip
+in force bounds the group too. Saves inside a group are restored inside it, and groups nest.
+
+`PageSoftMask` is a `PagePicture` and where it lies: `Group`, `Transform` to device space,
+`Kind` (alpha or luminosity), the `Backdrop` colour a luminosity mask's group is drawn over, and
+`Transfer`, the transfer function as a table of 256, empty for none. A device draws the picture
+and takes the mask from it, so the core still holds no rasterizer.
+
+**A device that answers false has begun nothing**, and `EndGroup` is not called for it. The base
+answers false to every group.
+
+### One mechanism for three features
+
+**A blend mode and a soft mask belong to each object painted** (11.6.3), and a group of one object
+laid down in a mode through a mask is that object painted in the mode through the mask. So
+`PaintRouter`, which is the one place a paint becomes a device call, wraps the call in a group of
+its own where the graphics state has either: isolated, at alpha 1, because the object's alpha is
+in its paint, and bounded by what the call draws. A stroke's bounds reach out by its miter limit.
+No paint site in the interpreter knows, and none can forget.
+
+**A form with `/Group /S /Transparency` is a group of everything it draws** (11.6.6). It is laid
+down at the nonstroking alpha, in the blend mode and through the soft mask in force at the `Do`,
+and its content starts from both alphas at 1, Normal and no mask. The form's `/BBox` is already
+the clip, so it has no bounds.
+
+**A soft mask is read when `gs` sets it**, with the transform in force then, which is where it
+stays whatever `cm` does afterwards. `/None` takes it off, and `Q` puts back the one before. Its
+group is recorded once a render by `ContentInterpreter.Record`, as a tiling cell is, under the
+form's `/Matrix` and clipped to its `/BBox`, and kept by the mask dictionary. `/BC` is read in the
+group's `/CS`, or by its count of numbers where there is none, and is black where it is absent.
+`/TR` is evaluated at 256 values.
+
+### Which groups reach the device
+
+**A group laid down opaque, as Normal and unmasked is not composed.** It is the same picture as
+its content drawn straight onto the page, unless it knocks out, or is isolated and its content
+paints in a blend mode, which would then have the page to blend with. Its stroking alpha is still
+set to 1, because that is the page's and not the group's.
+
+**`IsIsolated` is false only where it shows.** Isolation changes one thing: what a blend mode
+inside the group blends with. The interpreter looks through the `/ExtGState` of the form's
+resources, and of the forms those name, for a `/BM` that is not Normal. A group with none is
+handed over as isolated whatever its `/I` says. The search errs towards finding one: a form with
+no resources of its own is taken to blend, and so is one whose forms run past 256. It does not
+look into Type 3 glyphs or pattern cells.
+
+**A device is asked three times at most.** For the group as it is; then, if that is a knockout
+group, for the same without knockout, reported as `UnsupportedFeature` with the subject `/K`; then
+for an isolated group, reported with the subject `/Group`. Where all three are declined the
+state is left as it was and the content is drawn piece by piece, each piece at the alpha, in the
+mode and under the mask, and the render reports `UnsupportedFeature` with the subject `/Group`.
+That last is what a device written before groups gets, and is what every device got before.
+
+### A picture
+
+`PictureRecorder` takes every group and keeps the two calls. `PagePicture.Replay` makes them again
+under the transform it is given, with the group's bounds and its mask's transform taken through
+it. A device that declines a group on replay is handed its content ungrouped, and `Replay`
+answers false. So a tiling cell and a soft mask may themselves hold groups and masks.
+
+### The Skia device
+
+A group is a layer: `SaveLayer`, with the alpha and the `SKBlendMode` in the paint the layer is
+restored with. All sixteen modes are Skia's own, and its formulas are the standard's.
+
+A group that is not isolated begins as a copy of what is under it (`InitializeWithPrevious`), and
+is laid back over that. Where what is under it is opaque, or nothing, that is exact: the page on
+its background. Where it is partly transparent, inside an isolated group, the copy is counted
+twice and the result is too heavy. An exact answer needs the copy taken back out, which a canvas
+cannot do. Since the interpreter asks for such a group only where the content blends, the error
+is confined to a blend mode inside a group that is not isolated, drawn over something
+translucent inside an isolated group.
+
+A soft mask is drawn into a second layer, restored onto the group's with `DstIn`, which keeps of
+the group as much as the mask layer has alpha. For a luminosity mask the layer is first filled
+with the backdrop, and a colour matrix turns what was drawn into alpha: 0.30 of red, 0.59 of
+green and 0.11 of blue. The transfer table is a colour table on that alpha.
+
+It declines two groups: a knockout group, and one that is not isolated and is itself laid down
+in a blend mode other than Normal. Both are then composed as the next plainer group.
+
+`SKCanvasSaveLayerRec.Bounds` is not set. With SkiaSharp 4.156.4 a layer begun through
+`SaveLayer(in SKCanvasSaveLayerRec)` with bounds drew nothing, so a bounded layer is begun through
+`SaveLayer(SKRect, SKPaint)`, and the one layer that needs the record, the copy of what is under
+it, has none.
+
+### Limits
+
+| input | limit | past it |
+|---|---|---|
+| Groups composed one inside another | 8, each soft mask being read counted as one | `LimitReached`, subject `/Group`: the group is drawn piece by piece. A mask is `LimitReached`, subject `/SMask`, and nothing is masked. The group of one object is not counted: it holds nothing. |
+| A soft mask's group | A form: counted by `FormVisits`, and one picture of 65,536 calls | As a form or a cell past them. A mask whose group sets the mask itself is read once. |
+| Soft masks kept | 1,024 dictionaries | Read again each time it is set. |
+| Soft mask work | 2^24 calls a render: a mask's calls, and those of the masks its own groups are laid down through, each time something is painted under it | `LimitReached`, subject `/SMask`. What is painted under a mask from there on is drawn unmasked. |
+| Forms looked through for a blend mode | 256 for one group | The group is taken to blend. |
+
+A device draws each group on a layer the size of the clip, or of the group's bounds, so the
+depth is what bounds the layers alive at once.
+
+### What was left out
+
+- **Knockout groups**, as above.
+- **The blending colour space.** `/CS` is not applied, and a page's own `/Group` is not read.
+  Everything is blended in RGB.
+- **A fill and a stroke as one object.** `B` in a blend mode or at an alpha paints the fill and
+  then the stroke, each on its own, as it always did. PDF 2.0 makes the two one object.
+- **`/AIS`, `/TK`, `/SMaskInData`**, and an annotation's `/BM`, `/CA` and `/ca`. An annotation's
+  `/CA` is reported, as it was.
+- **A shading pattern's `/ExtGState`**, which is still reported.
+- **A soft mask kept as pixels.** The Skia device draws the mask's picture again for each object
+  painted under it. A paragraph under one mask draws it once a glyph, into a layer the size of
+  the glyph.
+- **A blend mode against a translucent backdrop in a group that is not isolated**, as above.
+
 ## Annotations
 
 After the page's content, and unless `PageRendering.Render` was told `annotations: false`, each
@@ -483,7 +615,7 @@ anything behind that a later operator could read: a form's state is its own.
 
 **What hidden content still reports.** Anything that would only paint is not reported, because
 nothing of it would be drawn: a shading (`sh`), an image, a form and an XObject that is neither. What
-changes the graphics state is still reported, a `gs` with a blend mode or soft mask, a missing
+changes the graphics state is still reported, a `gs` with a soft mask that cannot be read, a missing
 ExtGState or a bad operand, because hidden content changes the state a later visible operator
 draws under. Text is reported as visible text is, since it advances the pen and a clipping render
 mode needs its outlines.
@@ -605,15 +737,12 @@ rendering alone: the text extractor and the image placement reader still give up
 through `TryGetPageContent`, because a reader that answers half of what a page says has answered
 wrongly without saying so.
 
-**Two things are reported that are drawn wrongly and not left out**, as `UnsupportedFeature`, the
-way `/BM` and `/SMask` are, so that `IsComplete` is false for a page a viewer would show
-differently:
-
-- A form with `/Group /S /Transparency` drawn where `/ca` or `/CA` is below 1, or whose group is a
-  knockout group (`/K true`). A group is drawn on its own and laid on the page once at that alpha;
-  here each piece of it is drawn at that alpha, so pieces that overlap show through each other.
-  With both alphas at 1 and no knockout the two are the same picture and nothing is reported,
-  because a producer such as cairo makes every form a group. Subject `/Group`. #383 composes them.
+**Transparency the device does not compose is reported and still drawn**, as `UnsupportedFeature`,
+so that `IsComplete` is false for a page a viewer would show differently. The subject is `/BM`
+for a blend mode drawn as Normal, `/SMask` for a mask not applied, `/K` for a knockout group
+composed without knockout, and `/Group` for a group composed as isolated or drawn piece by piece.
+A group that is the same picture drawn straight is not reported, because a producer such as cairo
+makes every form a group. [Transparency](#transparency) has the rules.
 
 A page that ends with states still saved is not reported. Many real pages do, nothing was left out,
 and the states are restored on the device all the same. A `Q` with nothing saved is reported.
@@ -787,7 +916,7 @@ None of these edits `ContentInterpreter`.
 | #374 standard 14 | `StandardFontGlyphSource`, which reads `RequiredSeams.FontResolver` only when a glyph is drawn, never for invisible text or extraction. AFM widths are `RenderFont`'s, from `Core14Metrics`, and not the source's. The resolver's face is read by `PinataLabs.Typography`'s `FontProgram`, and a code's glyph is found by name, then by the name's character through the face's `cmap`. Built: `page-rendering.md` item 5 | The last branch of `BuiltInGlyphSources.Select` |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
-| #383 groups | A form recorded apart and laid down once | `ContentInterpreter.Record`, which a tiling cell already uses, and a `virtual` member for the composition |
+| #383 groups | Done: a form drawn between `TryBeginGroup` and `EndGroup`, and a soft mask recorded apart. See Transparency | `ContentInterpreter.Transparency.cs`, `PaintRouter`, and two `virtual` members |
 
 **The font rows hold for a font whose glyphs are outlines, set along x in codes of a fixed
 length**: TrueType, CFF, Type 1 and the standard 14. Three kinds of font are not that, and each
