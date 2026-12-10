@@ -1,6 +1,9 @@
 using System;
+using PdfPinata.Fonts;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Extraction;
+using AdobeGlyphList = PinataLabs.Typography.Unicode.AdobeGlyphList;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -29,23 +32,68 @@ internal sealed class RenderFont
 
     private const string NoGlyph = "The font has no glyph for a code the text shows.";
 
-    private RenderFont(RenderFontCache cache, bool isComposite, FontWidths widths, VerticalMetrics vertical)
+    // The font dictionary and its /ToUnicode stream, from which what a code says is read through
+    // the cache, and which of the standard 14 a simple font with no font program is.
+    private readonly PdfDictionary _font;
+    private readonly PdfDictionary _toUnicode;
+    private readonly Core14Font? _core14;
+
+    // How a composite font's strings split: the name of a predefined CMap whose codespace is
+    // known, or else the CMap stream it is read from, or neither where they split one byte a
+    // code, or two.
+    private readonly string _predefinedCMap;
+    private readonly PdfDictionary _codeSpace;
+
+    private RenderFont(RenderFontCache cache, PdfDictionary font, bool isComposite, FontWidths widths, VerticalMetrics vertical)
     {
         _cache = cache;
+        _font = font;
         IsComposite = isComposite;
         _widths = widths;
         _vertical = vertical;
+        _toUnicode = font.Elements.GetDictionary("/ToUnicode") is { Stream: not null } toUnicode ? toUnicode : null;
+        _core14 = !isComposite && !HasFontProgram(font) && Core14Metrics.TryResolve(font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/'), out var core14)
+            ? core14
+            : null;
+        if (!isComposite)
+            return;
+
+        var encoding = font.Elements["/Encoding"];
+        if (PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap)
+            _codeSpace = cmap;
+        else if (PdfItemValues.TryGetName(encoding, out var name))
+        {
+            if (CodeSpace.OfPredefined(name) != null)
+                _predefinedCMap = name;
+            else
+                _codeSpace = _toUnicode;
+        }
     }
 
-    /// <summary>Whether this is a Type 0 font, whose codes are two bytes and name CIDs.</summary>
+    private static bool HasFontProgram(PdfDictionary font) =>
+        font.Elements.GetDictionary("/FontDescriptor") is { } descriptor
+        && (descriptor.Elements.ContainsKey("/FontFile") || descriptor.Elements.ContainsKey("/FontFile2")
+            || descriptor.Elements.ContainsKey("/FontFile3"));
+
+    /// <summary>Whether this is a Type 0 font, whose codes name CIDs.</summary>
     internal bool IsComposite { get; }
 
-    /// <summary>How many bytes of a shown string make one code.</summary>
-    internal int BytesPerCode => IsComposite ? 2 : 1;
+    /// <summary>How a shown string splits into codes.</summary>
+    /// <exception cref="FontDataNotReadException">The codespace is not kept, and the page has read all the font data it may.</exception>
+    /// <remarks>
+    /// A composite font's codespace is its <c>/Encoding</c>'s: an embedded CMap's own ranges, or
+    /// the ranges of a predefined CMap of ISO 32000-1 Table 118. For a predefined CMap this
+    /// version does not know, it is its <c>/ToUnicode</c>'s, which is written over the same codes;
+    /// and with no <c>/Encoding</c> at all, two bytes a code.
+    /// </remarks>
+    internal CodeSpace Codes => _predefinedCMap != null ? CodeSpace.OfPredefined(_predefinedCMap)
+        : (_codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
+        : IsComposite ? CodeSpace.TwoBytes
+        : CodeSpace.OneByte);
 
     /// <summary>
     /// Whether the text is set in vertical writing, down the page: a composite font whose CMap is
-    /// <c>Identity-V</c>.
+    /// a predefined one whose name ends in <c>-V</c>, or an embedded one of <c>/WMode 1</c>.
     /// </summary>
     internal bool IsVertical => _vertical != null;
 
@@ -78,10 +126,8 @@ internal sealed class RenderFont
 
         // A composite font with no descendant states no widths, and every CID takes the default.
         var metricsOf = isComposite ? descendant ?? new PdfDictionary() : null;
-        var vertical = isComposite && PdfItemValues.TryGetName(font.Elements["/Encoding"], out var cmap) && cmap == "/Identity-V"
-            ? VerticalMetrics.Of(metricsOf)
-            : null;
-        var renderFont = new RenderFont(cache, isComposite, FontWidths.Of(font, metricsOf), vertical);
+        var vertical = isComposite && IsVerticalCMap(font.Elements["/Encoding"]) ? VerticalMetrics.Of(metricsOf) : null;
+        var renderFont = new RenderFont(cache, font, isComposite, FontWidths.Of(font, metricsOf), vertical);
         if (isComposite)
             renderFont.EncodingNote = EncodingNoteOf(font);
 
@@ -105,23 +151,118 @@ internal sealed class RenderFont
     }
 
     /// <summary>
-    /// How far a code advances, in text space before the type size is applied: the font
-    /// dictionary's own width, or else what the glyph source knows, or else nothing.
+    /// What text extraction takes a code to advance where nothing about the font gives it a width:
+    /// half an em, the estimate extraction has always made.
+    /// </summary>
+    internal const double EstimatedWidth = 0.5;
+
+    /// <summary>
+    /// How far a code advances, in text space before the type size is applied, or nothing where
+    /// <see cref="TryGetWidth"/> finds no width.
     /// </summary>
     /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
-    internal double WidthOf(int code)
+    internal double WidthOf(int code) => TryGetWidth(code, out var width) ? width : 0;
+
+    /// <summary>
+    /// How far a code advances, in text space before the type size is applied: the font
+    /// dictionary's own width, or else what the glyph source knows, or else for a standard 14
+    /// font Adobe's width for the glyph its encoding names. False where none of them gives one.
+    /// </summary>
+    /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
+    internal bool TryGetWidth(int code, out double width)
     {
         var stated = _widths.Of(code, _cache);
         if (stated != null)
-            return stated.Value;
+        {
+            width = stated.Value;
+            return true;
+        }
 
         try
         {
-            return Source != null && Source.TryGetAdvance(code, out var advance) && double.IsFinite(advance) ? advance : 0;
+            if (Source != null && code >= 0 && Source.TryGetAdvance(code, out width) && double.IsFinite(width))
+                return true;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
-            return 0;
+            width = 0;
+            return false;
+        }
+
+        if (_core14 is { } core14 && EncodedNameOf(code) is { } name && Core14Metrics.TryGetWidth(core14, name.AsSpan(), out var adobe))
+        {
+            width = adobe / 1000.0;
+            return true;
+        }
+
+        width = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// What a code stands for, as text: what <c>/ToUnicode</c> maps it to; or else the character
+    /// of the glyph name its encoding gives it; or else the character of the font program's own
+    /// name for the glyph it draws. Failing all three, a single-byte code is read as Latin-1, and a
+    /// two-byte one stands for nothing.
+    /// </summary>
+    /// <remarks>
+    /// The order is the order the glyph is chosen in when the code is drawn: the encoding's name
+    /// first, then the program's encoding. A font program that cannot be read, or font data the
+    /// page may no longer read, leaves the code to the next way of reading it.
+    /// </remarks>
+    internal string TextOf(int code)
+    {
+        try
+        {
+            if (_toUnicode != null && _cache.Data(FontDataKind.ToUnicode, _toUnicode, ReadToUnicode)[code] is { } mapped)
+                return mapped;
+
+            var name = EncodedNameOf(code) ?? ProgramNameOf(code);
+            if (name != null && AdobeGlyphList.TryGetUnicode(name.AsSpan(), out var text))
+                return text;
+        }
+        catch (FontDataNotReadException)
+        {
+        }
+
+        return IsComposite ? "" : ((char)code).ToString();
+    }
+
+    /// <summary>A <c>/ToUnicode</c> stream's map. One that cannot be decoded maps no code.</summary>
+    private static ToUnicodeCMap ReadToUnicode(PdfDictionary toUnicode)
+    {
+        try
+        {
+            return ToUnicodeCMap.Parse(toUnicode.Stream.UnfilteredValue);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return ToUnicodeCMap.Parse(null);
+        }
+    }
+
+    /// <summary>
+    /// The glyph name a simple font's encoding gives a code: its <c>/Differences</c>, its named base
+    /// encoding, or a standard 14 font's own. Null for a composite font, or where none names it.
+    /// </summary>
+    private string EncodedNameOf(int code)
+    {
+        if (IsComposite)
+            return null;
+
+        var name = _cache.Data(FontDataKind.Encoding, _font, EncodedGlyphNames.Of).NameOf(code);
+        return name ?? (_core14 is { } core14 ? Core14Metrics.GlyphNameOf(core14, code) : null);
+    }
+
+    private string ProgramNameOf(int code)
+    {
+        try
+        {
+            return code >= 0 ? Source?.GlyphNameOf(code) : null;
+        }
+        catch (Exception ex) when (IsAboutTheFont(ex))
+        {
+            return null;
         }
     }
 
@@ -152,10 +293,11 @@ internal sealed class RenderFont
             return null;
         }
 
+        // A code of four bytes may be negative, and no glyph is.
         int glyph;
         try
         {
-            glyph = Source.GlyphOf(code);
+            glyph = code >= 0 ? Source.GlyphOf(code) : -1;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
@@ -207,6 +349,17 @@ internal sealed class RenderFont
     }
 
     /// <summary>
+    /// Whether a Type 0 font's <c>/Encoding</c> sets text vertically: a predefined CMap named for
+    /// vertical writing, as <c>/V</c> and every one whose name ends in <c>-V</c> are, or a CMap
+    /// stream whose dictionary says <c>/WMode 1</c>.
+    /// </summary>
+    private static bool IsVerticalCMap(PdfItem encoding) =>
+        PdfItemValues.TryGetName(encoding, out var name)
+            ? name == "/V" || name.EndsWith("-V", StringComparison.Ordinal)
+            : PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap
+              && PdfItemValues.TryGetLong(cmap.Elements["/WMode"], out var mode) && mode == 1;
+
+    /// <summary>
     /// Whether an exception from a glyph source says the font could not be read, which is
     /// recorded, and not that the process is out of memory, a seam is unset or the page has read
     /// all the font data it may, which are not.
@@ -215,15 +368,16 @@ internal sealed class RenderFont
         !Unrecoverable.Is(ex) && ex is not UnsetSeamException and not FontDataNotReadException;
 
     /// <summary>
-    /// A composite font's codes are read as two bytes that are the CID, which is what
-    /// <c>Identity-H</c> and <c>Identity-V</c> say and what this library writes. Any other CMap,
-    /// named or embedded, is read the same way until CMaps are, and is set horizontally.
+    /// A composite font's code is the CID, which is what <c>Identity-H</c> and <c>Identity-V</c>
+    /// say and what this library writes. Any other CMap, named or embedded, maps codes to CIDs
+    /// that are not read yet, so its codes are read as CIDs too. How its strings split into codes
+    /// is read, by <see cref="Codes"/>, and so is its writing mode, by <see cref="IsVerticalCMap"/>.
     /// </summary>
     private static string EncodingNoteOf(PdfDictionary font)
     {
         PdfItemValues.TryGetName(font.Elements["/Encoding"], out var encoding);
         return encoding is "/Identity-H" or "/Identity-V"
             ? null
-            : "The font's CMap is not read yet. Its codes are read as two bytes that are the CID.";
+            : "The font's CMap is not read for the CIDs it maps codes to. Each code is read as the CID.";
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
+using PdfPinata.Internal;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -76,5 +77,39 @@ public static class PageRendering
         }
 
         return interpreter.Result;
+    }
+
+    /// <summary>
+    /// Reads a page's content into an observer, in user space, without drawing it. The page's
+    /// annotations are not read. What the content gets wrong is read past, as a render reads past
+    /// it, and is not reported.
+    /// </summary>
+    /// <remarks>
+    /// A read does not use the document's <see cref="RenderFontCache"/>, which is not
+    /// synchronised: text extraction and image placement may read the pages of one document on
+    /// several threads at once, and did before they read through this interpreter. It takes a
+    /// cache from the document's <see cref="PdfDocument.ReadFontCaches"/>, which no other read
+    /// holds while it does, and gives it back after, unless the read ran out of memory, when what
+    /// the cache holds is let go of with it.
+    /// </remarks>
+    internal static void Read(PdfPage page, ContentObserver observer)
+    {
+        var pool = page.Owner?.ReadFontCaches;
+        var fonts = pool?.Take() ?? new RenderFontCache();
+        try
+        {
+            fonts.BeginPage();
+            new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
+        }
+        catch (Exception ex) when (Unrecoverable.Is(ex))
+        {
+            fonts = null;
+            throw;
+        }
+        finally
+        {
+            if (fonts != null)
+                pool?.Return(fonts);
+        }
     }
 }

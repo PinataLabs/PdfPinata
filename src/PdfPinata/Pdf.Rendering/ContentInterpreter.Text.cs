@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Content.Objects;
 
@@ -39,6 +40,10 @@ internal sealed partial class ContentInterpreter
     private PageStroke _glyphStrokeOf;
     private PageStroke _glyphStroke;
     private double _glyphStrokeScale;
+
+    // How far the operator being shown has moved the pen, and for an observer the codes it showed.
+    private double _shownAdvance;
+    private List<int> _shownCodes;
 
     /// <summary><c>BT</c>.</summary>
     private void BeginText()
@@ -229,6 +234,21 @@ internal sealed partial class ContentInterpreter
         if (font.Source == null && State.RenderMode != TextRenderMode.Invisible)
             _sink.Report(PageRenderProblem.UnsupportedFont, State.FontName, font.UnsupportedReason);
 
+        var start = text.TextMatrix;
+        _shownAdvance = 0;
+        _shownCodes?.Clear();
+        ShowStrings(text, font, shown);
+
+        if (_observer != null)
+        {
+            var state = State;
+            _observer.ShowText(new ShownText(font, state.FontName, state.FontSize, state.Rise, state.RenderMode,
+                XMatrix.Multiply(start, state.Ctm), _shownAdvance, _shownCodes));
+        }
+    }
+
+    private void ShowStrings(TextObject text, RenderFont font, CObject shown)
+    {
         if (shown is CString single)
         {
             ShowString(text, font, single.Value);
@@ -269,21 +289,21 @@ internal sealed partial class ContentInterpreter
     private void ShowString(TextObject text, RenderFont font, string shown)
     {
         var state = State;
-        var bytesPerCode = font.BytesPerCode;
-        var draws = state.RenderMode != TextRenderMode.Invisible && font.Source != null;
+        var draws = _observer == null && state.RenderMode != TextRenderMode.Invisible && font.Source != null;
 
         try
         {
-            // A byte left over at the end of a string of two-byte codes is no code, and is dropped.
-            for (var at = 0; at + bytesPerCode <= shown.Length; at += bytesPerCode)
+            // Bytes left over at the end, too few for the code they begin, are no code and are dropped.
+            var codes = font.Codes;
+            if (codes.Note != null)
+                _sink.Report(PageRenderProblem.LimitReached, state.FontName, codes.Note);
+            for (int at = 0, length; (length = codes.Next(shown, at, out var code)) > 0; at += length)
             {
-                var code = shown[at] & 0xFF;
-                if (bytesPerCode == 2)
-                    code = code << 8 | shown[at + 1] & 0xFF;
+                _shownCodes?.Add(code);
 
                 // Word spacing is added after the single byte 32 and after nothing else: not after
-                // a two-byte code that happens to be 32 (ISO 32000-1 9.3.3).
-                var spacing = state.CharacterSpacing + (bytesPerCode == 1 && code == 32 ? state.WordSpacing : 0);
+                // a longer code that happens to be 32 (ISO 32000-1 9.3.3).
+                var spacing = state.CharacterSpacing + (length == 1 && code == 32 ? state.WordSpacing : 0);
 
                 if (font.IsVertical)
                 {
@@ -296,7 +316,10 @@ internal sealed partial class ContentInterpreter
                     continue;
                 }
 
-                var width = font.WidthOf(code);
+                // Drawing advances a code nothing gives a width by nothing. Extraction estimates
+                // it, as it always has, or a word split across runs would read with a space in it.
+                if (!font.TryGetWidth(code, out var width) && _observer != null)
+                    width = RenderFont.EstimatedWidth;
                 if (draws)
                     DrawGlyph(text, font, code, 0, 0);
                 Advance(text, (width * state.FontSize + spacing) * state.HorizontalScaling);
@@ -308,11 +331,17 @@ internal sealed partial class ContentInterpreter
         }
     }
 
-    private static void Advance(TextObject text, double x) =>
+    private void Advance(TextObject text, double x)
+    {
+        _shownAdvance += x;
         text.TextMatrix = XMatrix.Multiply(new XMatrix(1, 0, 0, 1, x, 0), text.TextMatrix);
+    }
 
-    private static void AdvanceDown(TextObject text, double y) =>
+    private void AdvanceDown(TextObject text, double y)
+    {
+        _shownAdvance += y;
         text.TextMatrix = XMatrix.Multiply(new XMatrix(1, 0, 0, 1, 0, y), text.TextMatrix);
+    }
 
     /// <summary>
     /// Draws one glyph by the text render mode: filled, stroked, added to the clip, or any of

@@ -101,8 +101,18 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
             return cid >= 0 && program.TryGetGlyphIdForCid(cid, out var ofCid) ? ofCid : -1;
         }
 
-        var codes = _cache.Data(FontDataKind.SimpleGlyphs, _font, static font => new SimpleFontCodes(font));
-        return codes.GlyphOf(code, program);
+        var codes = _cache.Data(FontDataKind.SimpleGlyphs, _font, static _ => new SimpleFontCodes());
+        return codes.GlyphOf(code, program, _font, _cache);
+    }
+
+    /// <summary>The font program's name for the glyph a code draws, or null where it has none.</summary>
+    internal override string GlyphNameOf(int code)
+    {
+        if (HoldsTrueTypeOutlines(out var program))
+            return null;
+
+        var glyph = GlyphOf(code);
+        return glyph is >= 0 and <= ushort.MaxValue ? program.GetGlyphName((ushort)glyph) : null;
     }
 
     internal override PagePath OutlineOfGlyph(int glyph)
@@ -245,11 +255,10 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The name is the one <c>/Differences</c> gives the code, or else the one the base encoding
-    /// gives it: StandardEncoding, WinAnsiEncoding, MacRomanEncoding or MacExpertEncoding. Where
-    /// the font names no base encoding, the code is looked up in the encoding the font program
-    /// carries, which is how a symbolic font is read, and only a program that carries none is
-    /// read by StandardEncoding.
+    /// The name is the one the font's <see cref="EncodedGlyphNames"/> gives the code. Where the
+    /// font names no base encoding and <c>/Differences</c> does not name the code, the code is looked
+    /// up in the encoding the font program carries, which is how a symbolic font is read, and only
+    /// a program that carries none is read by StandardEncoding.
     /// </para>
     /// <para>
     /// A name the program lacks is tried under the name the Adobe Glyph List prefers for its
@@ -259,67 +268,41 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// does a code <c>/Differences</c> names <c>.notdef</c>.
     /// </para>
     /// <para>
-    /// This is the font dictionary's side of the choice and is of a fixed size but for the names
-    /// in <c>/Differences</c>. It holds no font program: the one a glyph is chosen from is handed
-    /// to <see cref="GlyphOf"/>.
+    /// This keeps only the glyph chosen for each code, and is of a fixed size. It holds no font
+    /// program and no encoding: the ones a glyph is chosen from are handed to <see cref="GlyphOf"/>.
     /// </para>
     /// </remarks>
     private sealed class SimpleFontCodes : IFontData
     {
         private const int NotChosen = int.MinValue;
 
-        private readonly NamedEncoding? _baseEncoding;
-        private readonly string[] _differences = new string[256];
         private readonly int[] _chosen = new int[256];
-        private readonly long _nameBytes;
 
-        public SimpleFontCodes(PdfDictionary font)
-        {
-            var encoding = PdfReference.Dereference(font.Elements["/Encoding"]);
-            if (PdfItemValues.TryGetName(encoding, out var name))
-            {
-                _baseEncoding = EncodingNamed(name);
-            }
-            else if (encoding is PdfDictionary dictionary)
-            {
-                if (PdfItemValues.TryGetName(dictionary.Elements["/BaseEncoding"], out var baseEncoding))
-                    _baseEncoding = EncodingNamed(baseEncoding);
-                EncodingDifferences.Read(dictionary.Elements.GetArray("/Differences"), _differences);
-            }
+        public SimpleFontCodes() => Array.Fill(_chosen, NotChosen);
 
-            foreach (var glyphName in _differences)
-                _nameBytes += glyphName == null ? 0 : 32 + 2 * glyphName.Length;
-            Array.Fill(_chosen, NotChosen);
-        }
-
-        public long HeldBytes => 512 + 12 * 256 + _nameBytes;
+        public long HeldBytes => 64 + 4 * 256;
 
         public long ReadBytes => HeldBytes;
 
         /// <summary>The glyph of a code, or -1 where the font has none for it.</summary>
         /// <param name="code">The code.</param>
         /// <param name="program">The font program the font dictionary names.</param>
-        public int GlyphOf(int code, TypographyFontProgram program)
+        /// <param name="font">The font dictionary, whose encoding is read through <paramref name="cache"/>.</param>
+        /// <param name="cache">What keeps the encoding.</param>
+        public int GlyphOf(int code, TypographyFontProgram program, PdfDictionary font, RenderFontCache cache)
         {
             if ((uint)code > 255)
                 return -1;
             if (_chosen[code] == NotChosen)
-                _chosen[code] = Choose(code, program);
+                _chosen[code] = Choose(code, program, cache.Data(FontDataKind.Encoding, font, EncodedGlyphNames.Of));
             return _chosen[code];
         }
 
-        private int Choose(int code, TypographyFontProgram program)
+        private static int Choose(int code, TypographyFontProgram program, EncodedGlyphNames encoding)
         {
-            var name = _differences[code];
-            if (name == ".notdef")
-                return -1;
-            if (name != null)
-                return Named(name, program);
-            if (_baseEncoding is { } named)
-            {
-                var encoded = GlyphNameEncodings.GetGlyphName(named, (byte)code);
-                return encoded is null or ".notdef" ? -1 : Named(encoded, program);
-            }
+            var name = encoding.NameOf(code);
+            if (name != null || encoding.HasBaseEncoding)
+                return name is null or ".notdef" ? -1 : Named(name, program);
 
             Span<ushort> builtIn = stackalloc ushort[256];
             if (program.TryGetBuiltInEncoding(builtIn))
@@ -344,15 +327,6 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
             var byNumber = character <= 0xFFFF ? $"uni{character:X4}" : $"u{character:X}";
             return program.TryGetGlyphId(byNumber.AsSpan(), out glyph) ? glyph : -1;
         }
-
-        private static NamedEncoding? EncodingNamed(string name) => name switch
-        {
-            "/StandardEncoding" => NamedEncoding.Standard,
-            "/WinAnsiEncoding" => NamedEncoding.WinAnsi,
-            "/MacRomanEncoding" => NamedEncoding.MacRoman,
-            "/MacExpertEncoding" => NamedEncoding.MacExpert,
-            _ => null
-        };
     }
 
     /// <summary>

@@ -216,6 +216,73 @@ public class TextTests
     }
 
     [Test]
+    public void AnEmbeddedCMapSplitsAStringByItsCodespaceRanges()
+    {
+        var glyphs = new SquareGlyphs();
+
+        // One byte up to 80 and two from 8140, so 41, 8140, 42; and the 20 after them is a space,
+        // one byte, which takes the word spacing.
+        var drawn = Drawn.Page("BT /F1 10 Tf 5 Tw 20 50 Td <418140422041> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                "begincmap 2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x8140, 0x42, 0x20);
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(30, 50), new XPoint(40, 50), new XPoint(65, 50));
+        drawn.Problems.Should().Equal("UnsupportedFeature /F1");
+    }
+
+    [Test]
+    public void APredefinedCMapSplitsAStringByItsOwnCodespaceRanges()
+    {
+        var glyphs = new SquareGlyphs();
+
+        // 90ms-RKSJ-H is one byte up to 80 and from A0 to DF, two from 8140 to 9FFC and from E040
+        // to FCFC: so 41, 82A0, B1, E040, 42.
+        Drawn.Page("BT /F1 10 Tf <4182A0B1E04042> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/90ms-RKSJ-H", 1000)),
+            _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x82A0, 0xB1, 0xE040, 0x42);
+    }
+
+    [Test]
+    public void AFourByteCodeThatCannotBeACidIsReportedAsAGlyphTheFontDoesNotHave()
+    {
+        var glyphs = new SquareGlyphs();
+
+        // UniJIS-UTF16-H reads a surrogate pair as one code of four bytes, D840DC0B, which is
+        // negative in 32 bits. It is not asked of the glyph source, which takes CIDs.
+        var drawn = Drawn.Page("BT /F1 10 Tf <0041D840DC0B0042> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UTF16-H", 1000)),
+            _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x42);
+        drawn.Problems.Should().Equal("UnsupportedFeature /F1", "MissingGlyph /F1");
+    }
+
+    [Test]
+    public void ACMapOfMoreCodespaceRangesThanAreReadIsReportedAndTheTextIsStillSet()
+    {
+        var glyphs = new SquareGlyphs();
+        // One range more than the 256 that are read.
+        var ranges = string.Concat(Enumerable.Range(0, 257).Select(_ => "<00> <FF> "));
+        var drawn = Drawn.Page("BT /F1 10 Tf <4142> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                $"begincmap 257 begincodespacerange {ranges}endcodespacerange endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x42);
+        drawn.Problems.Should().Equal("UnsupportedFeature /F1", "LimitReached /F1");
+    }
+
+    [Test]
     public void IdentityVSetsEachGlyphWithItsPositionVectorOnThePenAndMovesThePenDown()
     {
         // Nothing in /W2 or /DW2: each glyph is placed half its width, 0.5, to the left of the
@@ -314,9 +381,23 @@ public class TextTests
     public void AFontThatStatesNoWidthsAndWhoseSourceKnowsNoneDoesNotAdvance()
     {
         var drawn = Text("BT /F2 10 Tf 20 50 Td (AB) Tj ET", more: (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F2", TestFonts.WithoutWidths(document)));
+        {
+            var font = TestFonts.WithoutWidths(document);
+            font.Elements.SetName("/BaseFont", "/NotOneOfTheFourteen");
+            Drawn.Add(document, resources, "/Font", "/F2", font);
+        });
 
         Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(20, 50));
+    }
+
+    [Test]
+    public void AStandardFontThatStatesNoWidthsAdvancesByAdobesMetrics()
+    {
+        var drawn = Text("BT /F2 10 Tf 20 50 Td (AB) Tj ET", more: (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F2", TestFonts.WithoutWidths(document)));
+
+        // A is 667 thousandths wide in Helvetica.
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(26.67, 50));
     }
 
     [Test]

@@ -72,6 +72,12 @@ public abstract class PageGlyphSource
     /// </summary>
     internal virtual int GlyphOf(int code) => code;
 
+    /// <summary>
+    /// The font program's own name for the glyph a code draws, which says what character it is
+    /// where nothing in the PDF does, or null. This base knows no names.
+    /// </summary>
+    internal virtual string GlyphNameOf(int code) => null;
+
     /// <summary>The outline of a glyph that <see cref="GlyphOf"/> numbered, as <see cref="GetOutline"/> answers one.</summary>
     internal virtual PagePath OutlineOfGlyph(int glyph) => GetOutline(glyph);
 
