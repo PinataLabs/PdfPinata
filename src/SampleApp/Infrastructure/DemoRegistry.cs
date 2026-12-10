@@ -46,6 +46,7 @@ public static class DemoRegistry
         new ArchiveDemo(),
         new FacturXDemo(),
         new ExtractDemo(),
+        new RenderPageDemo(),
         new ReviseDemo(),
         new FormsDemo(),
         new AnnotationsDemo(),

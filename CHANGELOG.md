@@ -70,10 +70,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### Signatures & Metadata
+
+#### Security
+
+- **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
+
 ### Documentation & Samples
 
 #### Added
 
+- **A RenderPage demo and a "Render a page to an image" documentation page.** The demo writes a PDF, reads it back, draws its first page to a PNG with `PdfPinata.Rendering.Skia` and puts the picture on a page, so the docs gallery shows a page drawn by this library's own renderer. SampleApp now references `PdfPinata.Rendering.Skia`. (#389)
 - **A Split demo and a "Split and extract large files" documentation page** covering `PdfSplitter` and `PdfDocumentOpenMode.Lazy`: when to choose `Lazy` over `Import`, how long the source has to stay open, and why a target has to be saved before its source is disposed. "Opening documents" and "Merge, split and assemble" now say that pages can be copied out of a `Lazy` document too. (#366)
 
 ## [0.6.0] - 2026-11-15
