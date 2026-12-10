@@ -76,7 +76,7 @@ internal static class Jbig2Halftone
 
         var patternWidth = patterns[0].Width;
         var patternHeight = patterns[0].Height;
-        budget.Charge(gridWidth * gridHeight * (Jbig2Budget.PlacementCost + (long)patternWidth * patternHeight));
+        budget.Charge(gridHeight * Jbig2Budget.RowCost + gridWidth * gridHeight * (Jbig2Budget.PlacementCost + (long)patternWidth * patternHeight));
 
         Jbig2Bitmap skip = null;
         if (enableSkip)

@@ -119,6 +119,37 @@ public class Jbig2RobustnessTests
     }
 
     [Test, Timeout(60_000)]
+    [Arguments("generic")]
+    [Arguments("refinement")]
+    [Arguments("halftone")]
+    public async Task ARegionOfNoWidthIsChargedForEveryRowItLoopsOver(string kind)
+    {
+        // No pixels at all, and 2 to the 28th rows, each of which the decoder starts. The halftone
+        // region is a small one whose grid is no cells wide and as many high.
+        const int rows = 1 << 28;
+        var region = kind switch
+        {
+            "generic" => Jbig2Data.Segment(1, Jbig2Data.IntermediateGenericRegion, Jbig2Data.Region(0, rows), Jbig2Data.ArithmeticFlags),
+            "refinement" => Jbig2Data.Segment(1, Jbig2Data.IntermediateRefinementRegion, Jbig2Data.Region(0, rows), [1]),
+            _ => [.. Jbig2Data.Segment(1, Jbig2Data.PatternDictionary, [0, 1, 1, .. Jbig2Data.UInt32(0)]),
+                .. Jbig2Data.SegmentReferringTo(2, Jbig2Data.IntermediateHalftoneRegion, 1, Jbig2Data.Region(8, 2),
+                    [0, .. Jbig2Data.UInt32(0), .. Jbig2Data.UInt32(rows), .. Jbig2Data.UInt32(0), .. Jbig2Data.UInt32(0), 1, 0, 0, 0])],
+        };
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(8, 2)).Concat(region).ToArray();
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var elapsed = await Interruptibly.Run(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Filtering.Jbig2Decode.Decode(data, null, limit);
+            return clock.Elapsed;
+        });
+
+        limit.Damaged.Should().BeTrue();
+        elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    [Test, Timeout(60_000)]
     public async Task SymbolDictionariesOfNoSymbolsAreChargedTheContextsTheyKeep()
     {
         // Each dictionary is 29 bytes, codes nothing and keeps its template 0 contexts for the

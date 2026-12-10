@@ -23,8 +23,9 @@ internal sealed record Jbig2Result(int Width, int PageWidth, int Height, byte[] 
 /// The arithmetic coder never runs out of data, so a few bytes can ask for any amount of work.
 /// Every bitmap decoded and every symbol drawn is charged to one budget, a unit a pixel, and the
 /// image is given up where it is spent. A bitmap is charged the bits it holds, whole bytes a row,
-/// and 40 a pixel of its width for the five rows of a byte a pixel the refinement region decoder
-/// works in, three of which the generic region decoder uses, so that a bitmap one pixel wide or one row high costs what it allocates. The budget is 2 to the 30th, four of the largest bitmaps,
+/// a byte more a row for the work of starting it, and 40 a pixel of its width for the five rows of
+/// a byte a pixel the refinement region decoder works in, three of which the generic region decoder
+/// uses, so that a bitmap one pixel wide, one row high or of no width costs what it allocates and loops over. The budget is 2 to the 30th, four of the largest bitmaps,
 /// and less for an image whose output is capped: 2 to the 24th and 64 for each pixel the cap
 /// lets through, so that an image of a few pixels cannot ask for the work of a page.
 /// </remarks>
@@ -38,6 +39,12 @@ internal sealed class Jbig2Budget
 
     /// <summary>What a symbol costs beyond its pixels, so that symbols of no size are not free.</summary>
     internal const long SymbolCost = 64;
+
+    /// <summary>
+    /// What a row of a bitmap costs beyond its pixels: every decoder starts each row whatever its
+    /// width, so that a bitmap of no width and 2 to the 28th rows is not free to decode.
+    /// </summary>
+    internal const long RowCost = 8;
 
     /// <summary>What drawing a symbol or a pattern costs beyond its pixels.</summary>
     internal const long PlacementCost = 16;
@@ -82,7 +89,7 @@ internal sealed class Jbig2Budget
     {
         if (width < 0 || height < 0 || width > MaximumPixels || height > MaximumPixels || width * height > MaximumPixels)
             throw new InvalidDataException($"JBIG2 data holds a bitmap of {width} by {height} pixels, which is past the {MaximumPixels} decoded.");
-        Charge((width + 7) / 8 * 8 * height + 40 * width + SymbolCost);
+        Charge(((width + 7) / 8 * 8 + RowCost) * height + 40 * width + SymbolCost);
         return new Jbig2Bitmap((int)width, (int)height);
     }
 }

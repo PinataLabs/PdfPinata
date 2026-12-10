@@ -18,6 +18,8 @@ internal static class Jbig2Data
     internal const int ImmediateLosslessGenericRegion = 39;
     internal const int SymbolDictionary = 0;
     internal const int PatternDictionary = 16;
+    internal const int IntermediateHalftoneRegion = 20;
+    internal const int IntermediateRefinementRegion = 40;
     internal const int Tables = 53;
 
     internal static byte[] Asset(string name) =>
@@ -28,6 +30,13 @@ internal static class Jbig2Data
     {
         var body = data.SelectMany(part => part).ToArray();
         return [.. UInt32((uint)number), (byte)type, 0, 1, .. UInt32((uint)body.Length), .. body];
+    }
+
+    /// <summary>A segment of page 1 that refers to segment <paramref name="referred"/>, which is at most 256.</summary>
+    internal static byte[] SegmentReferringTo(int number, int type, int referred, params byte[][] data)
+    {
+        var body = data.SelectMany(part => part).ToArray();
+        return [.. UInt32((uint)number), (byte)type, 1 << 5, (byte)referred, 1, .. UInt32((uint)body.Length), .. body];
     }
 
     /// <summary>The data of a page information segment for a page with no stripes, 7.4.8; a height of null is one not known yet.</summary>
