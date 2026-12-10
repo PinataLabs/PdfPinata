@@ -105,6 +105,21 @@ internal static class Core14Metrics
         return names.Substring(starts[index], starts[index + 1] - starts[index]);
     }
 
+    /// <summary>
+    /// The code the font's built-in encoding gives a glyph name, or -1 where it gives none: the
+    /// inverse of <see cref="GlyphNameOf"/>, lowest code first where two share a name.
+    /// </summary>
+    public static int CodeOf(Core14Font font, string glyphName)
+    {
+        for (var code = 0; code < 256; code++)
+        {
+            if (GlyphNameOf(font, code) == glyphName)
+                return code;
+        }
+
+        return -1;
+    }
+
     /// <summary>The PostScript name of the font, as ISO 32000-1 Table 110 lists it.</summary>
     public static string NameOf(Core14Font font) => Core14Tables.PostScriptNames[(int)font];
 

@@ -71,6 +71,10 @@ internal sealed class Fidelity
     public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false)
     {
         options ??= new PageRenderOptions();
+        var defaults = new PageRenderOptions();
+        if (withFontResolver && (options.Box != defaults.Box || options.Region != null || options.Background != defaults.Background
+                                 || options.Annotations != defaults.Annotations || options.OptionalContent != null || options.AntiAlias != defaults.AntiAlias))
+            throw new ArgumentException("A page rendered with a font resolver is rendered at a scale and nothing else.", nameof(options));
         var bytes = Saved.Bytes(document);
 
         Raster actual;

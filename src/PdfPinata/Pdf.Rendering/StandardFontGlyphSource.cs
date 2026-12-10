@@ -126,10 +126,15 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
                               || FromCmap(program, 0, 4, character, out glyph) || FromCmap(program, 0, 3, character, out glyph)))
             return glyph;
 
-        // A symbol font for Windows maps the codes of its own encoding from U+F000.
-        if (Core14Metrics.IsSymbolic(_face) && (FromCmap(program, 3, 0, 0xF000 | code, out glyph) || FromCmap(program, 3, 0, code, out glyph)))
-            return glyph;
-        return -1;
+        // A symbol font for Windows maps the codes of its own encoding from U+F000. That is the code
+        // the built-in encoding gives the name, which is not the shown code where /Differences
+        // renamed it.
+        if (!Core14Metrics.IsSymbolic(_face))
+            return -1;
+        var builtIn = Core14Metrics.CodeOf(_face, name);
+        return builtIn >= 0 && (FromCmap(program, 3, 0, 0xF000 | builtIn, out glyph) || FromCmap(program, 3, 0, builtIn, out glyph))
+            ? glyph
+            : -1;
     }
 
     private static bool FromCmap(TypographyFontProgram program, ushort platform, ushort encoding, int character, out ushort glyph) =>

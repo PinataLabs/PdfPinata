@@ -176,4 +176,12 @@ public class Core14MetricsTests
         }
 
     }
+
+    [Test]
+    public void CodeOfIsTheInverseOfGlyphNameOf()
+    {
+        Core14Metrics.CodeOf(Core14Font.Symbol, "alpha").Should().Be(0x61);
+        Core14Metrics.CodeOf(Core14Font.Helvetica, "A").Should().Be(0x41);
+        Core14Metrics.CodeOf(Core14Font.Symbol, "A.pinata").Should().Be(-1);
+    }
 }
