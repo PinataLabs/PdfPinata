@@ -10,29 +10,38 @@ internal sealed class Jbig2TextContexts
     /// Contexts for symbol IDs of <paramref name="symbolCodeLength"/> bits. <paramref name="refinement"/>
     /// is the contexts a corrected symbol is decoded in, which a symbol dictionary shares with its own.
     /// </summary>
-    internal Jbig2TextContexts(int symbolCodeLength, byte[] refinement)
+    internal Jbig2TextContexts(int symbolCodeLength, byte[] refinement, Jbig2Budget budget)
     {
-        SymbolId = new byte[1 << symbolCodeLength];
+        SymbolId = budget.NewContexts(1 << symbolCodeLength);
+        DeltaT = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        FirstS = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        DeltaS = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        CurrentT = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        RefinementFlag = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        RefinementWidth = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        RefinementHeight = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        RefinementX = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        RefinementY = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
         Refinement = refinement;
     }
 
-    internal byte[] DeltaT { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] DeltaT { get; }
 
-    internal byte[] FirstS { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] FirstS { get; }
 
-    internal byte[] DeltaS { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] DeltaS { get; }
 
-    internal byte[] CurrentT { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] CurrentT { get; }
 
-    internal byte[] RefinementFlag { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] RefinementFlag { get; }
 
-    internal byte[] RefinementWidth { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] RefinementWidth { get; }
 
-    internal byte[] RefinementHeight { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] RefinementHeight { get; }
 
-    internal byte[] RefinementX { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] RefinementX { get; }
 
-    internal byte[] RefinementY { get; } = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
+    internal byte[] RefinementY { get; }
 
     internal byte[] SymbolId { get; }
 

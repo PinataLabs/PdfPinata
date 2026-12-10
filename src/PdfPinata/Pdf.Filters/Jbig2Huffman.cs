@@ -21,6 +21,12 @@ internal sealed class Jbig2HuffmanTable
 
     private readonly record struct Line(int PrefixLength, int RangeLength, long RangeLow, LineKind Kind);
 
+    /// <summary>
+    /// What a line of a table read from the data is charged: the bits of its 24 bytes, held twice
+    /// while the table is built. A table of a range of 2 to the 32nd values may have a line for each.
+    /// </summary>
+    private const long LineCost = 2 * 24 * 8;
+
     private readonly Line[] _sorted;
     private readonly long[] _firstCode = new long[MaximumPrefixLength + 2];
     private readonly int[] _count = new int[MaximumPrefixLength + 2];
@@ -93,7 +99,7 @@ internal sealed class Jbig2HuffmanTable
     }
 
     /// <summary>The table a code table segment holds, B.2.</summary>
-    internal static Jbig2HuffmanTable Read(byte[] data, int start, int end)
+    internal static Jbig2HuffmanTable Read(byte[] data, int start, int end, Jbig2Budget budget)
     {
         if (end - start < 9)
             throw new InvalidDataException("A JBIG2 code table segment is too short to hold a table.");
@@ -116,6 +122,7 @@ internal sealed class Jbig2HuffmanTable
             var rangeLength = (int)reader.ReadBits(rangeSize);
             if (rangeLength > 32)
                 throw new InvalidDataException("A JBIG2 code table has a range of more than 32 bits.");
+            budget.Charge(LineCost);
             lines.Add(new Line(prefixLength, rangeLength, current, LineKind.Range));
             current += 1L << rangeLength;
         }

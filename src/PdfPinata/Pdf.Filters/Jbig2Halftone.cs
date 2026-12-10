@@ -34,7 +34,7 @@ internal static class Jbig2Halftone
         {
             ReadOnlySpan<int> adaptive = [-width, 0, -3, -1, 2, -2, -2, -2];
             Jbig2GenericRegion.Decode(new Jbig2ArithmeticDecoder(data, start + 7, end),
-                new byte[Jbig2GenericRegion.ContextCount(template)], collective, template, false, adaptive);
+                budget.NewContexts(Jbig2GenericRegion.ContextCount(template)), collective, template, false, adaptive);
         }
 
         budget.Charge(count * (Jbig2Budget.SymbolCost + width * height));
@@ -100,7 +100,7 @@ internal static class Jbig2Halftone
             planeCount++;
         var planes = new Jbig2Bitmap[planeCount];
         var decoder = isMmr ? null : new Jbig2ArithmeticDecoder(data, start, end);
-        var contexts = isMmr ? null : new byte[Jbig2GenericRegion.ContextCount(template)];
+        var contexts = isMmr ? null : budget.NewContexts(Jbig2GenericRegion.ContextCount(template));
         ReadOnlySpan<int> adaptive = [template <= 1 ? 3 : 2, -1, -3, -1, 2, -2, -2, -2];
         for (var plane = planeCount - 1; plane >= 0; plane--)
         {

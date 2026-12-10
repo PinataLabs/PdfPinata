@@ -107,7 +107,7 @@ reports `InvalidValue` with "data is damaged". Data with no page is reported as
 | Pixels in a page, a region or a symbol | 2^28 | 32 MiB of bitmap. Page rendering draws no image of more samples. |
 | Symbols in a dictionary or a text region | 2^20 | A symbol ID context array of 1 MiB. |
 | Global segments | 64 MiB | After their own filters. |
-| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A bitmap is charged its rows in whole bytes and 40 a pixel of its width, for the five rows of a byte a pixel the refinement decoder works in (the generic decoder uses three), so one row of 2^28 pixels or one column of them costs what it allocates. A symbol costs 64 more and a symbol or pattern drawn 16 more. |
+| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A bitmap is charged its rows in whole bytes and 40 a pixel of its width, for the five rows of a byte a pixel the refinement decoder works in (the generic decoder uses three), so one row of 2^28 pixels or one column of them costs what it allocates. A symbol costs 64 more and a symbol or pattern drawn 16 more. Context arrays are charged 8 a byte, a line of a code table 384, and each segment kept for later segments 1024 beyond what it holds. |
 | Work where the output is capped below 2 MiB | 2^24 and 512 a byte of the cap | So an image a few pixels in size cannot ask for the work of a page. |
 | Rows of the page | what `DecodeLimit.MaximumLength` holds | `Truncated` is set where rows were left out. |
 
@@ -117,8 +117,11 @@ its own width, which is all it knows. `PageImages` decodes a last `/JBIG2Decode`
 with white, and reported, rather than its rows running into one another.
 
 The budget is in `Jbig2Budget`. It is spent by `NewBitmap`, which every bitmap is made through,
-and by each symbol and pattern drawn. Running out ends decoding as damage does. The largest page
-needs three quarters of it: the page, a region its size, and the combining.
+by `NewContexts`, which every context array is made through, by each line of a code table, by
+each segment `Jbig2Decoder.Keep` stores, and by each symbol and pattern drawn. Nothing is given
+back, so what the segments keep is bounded too: a symbol dictionary of no symbols still keeps
+72 KiB of template 0 contexts, and a code table segment may hold a line for every two bits of its
+data. Running out ends decoding as damage does. The largest page needs three quarters of it: the page, a region its size, and the combining.
 
 A rough measure of speed, one run each on the development machine: a page of 4960 by 7016
 pixels, A4 at 600 dots to the inch, coded by jbig2enc as one generic region, decoded in 0.3

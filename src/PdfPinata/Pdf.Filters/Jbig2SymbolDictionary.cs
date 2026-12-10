@@ -76,8 +76,8 @@ internal sealed class Jbig2SymbolDictionary
         }
 
         var dictionary = new Jbig2SymbolDictionary();
-        var genericContexts = new byte[Jbig2GenericRegion.ContextCount(template)];
-        var refinementContexts = new byte[Jbig2RefinementRegion.ContextCount(refinementTemplate)];
+        var genericContexts = budget.NewContexts(Jbig2GenericRegion.ContextCount(template));
+        var refinementContexts = budget.NewContexts(Jbig2RefinementRegion.ContextCount(refinementTemplate));
         if (usesContexts)
         {
             if (last?._kept is not { } kept || kept.Template != template || kept.RefinementTemplate != refinementTemplate)
@@ -94,11 +94,11 @@ internal sealed class Jbig2SymbolDictionary
 
         var reader = isHuffman ? new Jbig2BitReader(data, header.Position, end) : null;
         var arithmetic = isHuffman ? null : new Jbig2ArithmeticDecoder(data, header.Position, end);
-        var deltaHeightContexts = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
-        var deltaWidthContexts = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
-        var exportContexts = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
-        var aggregateContexts = new byte[Jbig2ArithmeticDecoder.IntegerContexts];
-        var textContexts = isAggregate ? new Jbig2TextContexts(isHuffman ? 0 : codeLength, refinementContexts) : null;
+        var deltaHeightContexts = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        var deltaWidthContexts = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        var exportContexts = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        var aggregateContexts = budget.NewContexts(Jbig2ArithmeticDecoder.IntegerContexts);
+        var textContexts = isAggregate ? new Jbig2TextContexts(isHuffman ? 0 : codeLength, refinementContexts, budget) : null;
         var symbolCodes = isHuffman && isAggregate ? Jbig2HuffmanTable.FixedLength(codeLength, 1 << codeLength) : null;
 
         var symbols = new Jbig2Bitmap[total];

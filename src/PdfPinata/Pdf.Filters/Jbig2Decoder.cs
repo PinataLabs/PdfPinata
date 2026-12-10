@@ -42,6 +42,12 @@ internal sealed class Jbig2Budget
     /// <summary>What drawing a symbol or a pattern costs beyond its pixels.</summary>
     internal const long PlacementCost = 16;
 
+    /// <summary>
+    /// What a segment kept for later segments to refer to costs beyond what it holds: its object
+    /// and its entry, about 128 bytes, so that segments holding nothing are not free to keep.
+    /// </summary>
+    internal const long SegmentCost = 1024;
+
     private long _remaining;
     private readonly List<string> _problems = [];
 
@@ -63,6 +69,13 @@ internal sealed class Jbig2Budget
         if (units < 0 || units > _remaining)
             throw new InvalidDataException("JBIG2 data asks for more work than is done for one image.");
         _remaining -= units;
+    }
+
+    /// <summary>The contexts the arithmetic coder learns in, a byte each, charged the bits they take.</summary>
+    internal byte[] NewContexts(int count)
+    {
+        Charge(count * 8L);
+        return new byte[count];
     }
 
     internal Jbig2Bitmap NewBitmap(long width, long height)
@@ -259,8 +272,8 @@ internal sealed class Jbig2Decoder
         switch (segment.Type)
         {
             case Jbig2SegmentType.SymbolDictionary:
-                _segments[segment.Number] = Jbig2SymbolDictionary.Decode(data, segment.Start, segment.End, SymbolsOf(segment),
-                    Last<Jbig2SymbolDictionary>(segment), TablesOf(segment), _budget);
+                Keep(segment, Jbig2SymbolDictionary.Decode(data, segment.Start, segment.End, SymbolsOf(segment),
+                    Last<Jbig2SymbolDictionary>(segment), TablesOf(segment), _budget));
                 break;
 
             case Jbig2SegmentType.IntermediateTextRegion or Jbig2SegmentType.ImmediateTextRegion
@@ -269,7 +282,7 @@ internal sealed class Jbig2Decoder
                 break;
 
             case Jbig2SegmentType.PatternDictionary:
-                _segments[segment.Number] = Jbig2Halftone.DecodePatterns(data, segment.Start, segment.End, _budget);
+                Keep(segment, Jbig2Halftone.DecodePatterns(data, segment.Start, segment.End, _budget));
                 break;
 
             case Jbig2SegmentType.IntermediateHalftoneRegion or Jbig2SegmentType.ImmediateHalftoneRegion
@@ -307,9 +320,16 @@ internal sealed class Jbig2Decoder
                 break;
 
             case Jbig2SegmentType.Tables:
-                _segments[segment.Number] = Jbig2HuffmanTable.Read(data, segment.Start, segment.End);
+                Keep(segment, Jbig2HuffmanTable.Read(data, segment.Start, segment.End, _budget));
                 break;
         }
+    }
+
+    /// <summary>Keeps what a segment decoded to for the segments that refer to it, which is until the image is decoded.</summary>
+    private void Keep(Segment segment, object decoded)
+    {
+        _budget.Charge(Jbig2Budget.SegmentCost);
+        _segments[segment.Number] = decoded;
     }
 
     /// <summary>
@@ -320,7 +340,7 @@ internal sealed class Jbig2Decoder
     {
         if (segment.Type == intermediateType)
         {
-            _segments[segment.Number] = region;
+            Keep(segment, region);
             return;
         }
 
@@ -440,7 +460,7 @@ internal sealed class Jbig2Decoder
         else
         {
             Jbig2GenericRegion.Decode(new Jbig2ArithmeticDecoder(data, reader.Position, dataEnd),
-                new byte[Jbig2GenericRegion.ContextCount(template)], region, template, (flags & 8) != 0, adaptive);
+                _budget.NewContexts(Jbig2GenericRegion.ContextCount(template)), region, template, (flags & 8) != 0, adaptive);
         }
 
         return region;
@@ -471,7 +491,7 @@ internal sealed class Jbig2Decoder
         }
 
         Jbig2RefinementRegion.Decode(new Jbig2ArithmeticDecoder(data, reader.Position, segment.End),
-            new byte[Jbig2RefinementRegion.ContextCount(template)], region, template, reference, 0, 0, (flags & 2) != 0, adaptive);
+            _budget.NewContexts(Jbig2RefinementRegion.ContextCount(template)), region, template, reference, 0, 0, (flags & 2) != 0, adaptive);
         return region;
     }
 
@@ -547,7 +567,8 @@ internal sealed class Jbig2Decoder
             RefinementTemplate = refinementTemplate,
             RefinementAdaptive = refinementAdaptive,
             Arithmetic = isHuffman ? null : new Jbig2ArithmeticDecoder(data, reader.Position, segment.End),
-            Contexts = new Jbig2TextContexts(isHuffman ? 0 : codeLength, new byte[Jbig2RefinementRegion.ContextCount(refinementTemplate)]),
+            Contexts = new Jbig2TextContexts(isHuffman ? 0 : codeLength,
+                _budget.NewContexts(Jbig2RefinementRegion.ContextCount(refinementTemplate)), _budget),
             Reader = isHuffman ? reader : null,
             Tables = tables,
         }.Decode(region, _budget);

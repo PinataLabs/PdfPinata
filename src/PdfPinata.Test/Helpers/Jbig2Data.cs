@@ -16,7 +16,9 @@ internal static class Jbig2Data
     internal const int IntermediateGenericRegion = 36;
     internal const int ImmediateGenericRegion = 38;
     internal const int ImmediateLosslessGenericRegion = 39;
+    internal const int SymbolDictionary = 0;
     internal const int PatternDictionary = 16;
+    internal const int Tables = 53;
 
     internal static byte[] Asset(string name) =>
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Jbig2", name));

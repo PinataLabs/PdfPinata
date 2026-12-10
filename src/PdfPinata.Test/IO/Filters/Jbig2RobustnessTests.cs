@@ -118,6 +118,51 @@ public class Jbig2RobustnessTests
         limit.Damaged.Should().BeTrue();
     }
 
+    [Test, Timeout(60_000)]
+    public async Task SymbolDictionariesOfNoSymbolsAreChargedTheContextsTheyKeep()
+    {
+        // Each dictionary is 29 bytes, codes nothing and keeps its template 0 contexts for the
+        // next to go on from: 72 KiB. 4096 of them would keep 288 MiB.
+        byte[] empty = [0x02, 0x00, 3, unchecked((byte)-1), unchecked((byte)-3), unchecked((byte)-1), 2, unchecked((byte)-2), unchecked((byte)-2),
+            unchecked((byte)-2), .. Jbig2Data.UInt32(0), .. Jbig2Data.UInt32(0)];
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(8, 2))
+            .Concat(Enumerable.Range(1, 4096).SelectMany(number => Jbig2Data.Segment(number, Jbig2Data.SymbolDictionary, empty)))
+            .ToArray();
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var allocated = await Interruptibly.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Filtering.Jbig2Decode.Decode(data, null, limit);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        allocated.Should().BeLessThan(160L << 20);
+        limit.Damaged.Should().BeTrue();
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task ACodeTableIsChargedTheLinesItHolds()
+    {
+        // Prefixes and ranges of one bit each, from 0 up to 2 to the 31st: a line every two bits
+        // of the data, four million of them in a megabyte, 24 bytes each.
+        byte[] table = [0, .. Jbig2Data.UInt32(0), .. Jbig2Data.UInt32(int.MaxValue), .. new byte[1 << 20]];
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(8, 2))
+            .Concat(Jbig2Data.Segment(1, Jbig2Data.Tables, table))
+            .ToArray();
+        var limit = new DecodeLimit(2048);
+
+        var allocated = await Interruptibly.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Filtering.Jbig2Decode.Decode(data, null, limit);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        allocated.Should().BeLessThan(16L << 20);
+        limit.Damaged.Should().BeTrue();
+    }
+
     /// <summary>What decoding threw that it may not throw, or null.</summary>
     private static string Failure(byte[] data)
     {
