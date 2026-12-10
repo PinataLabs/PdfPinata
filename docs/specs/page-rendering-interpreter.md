@@ -642,14 +642,14 @@ unfiltered bytes: 1, 2, 4, 8 or 16 bits, high bits first, each row from a byte o
 sample goes through `/Decode` to the number it stands for and through the space's `ToRgb`. An
 indexed image's default `/Decode` is 0 to 2^bits − 1, so the number an Indexed space is handed
 is the index itself, and a Lab image's spreads a* and b* over the space's `/Range`. A space of
-one component and up to 8 bits has at most 256 colours, and they are worked out once, all of
-them before the first sample, unless the space is a Separation or a DeviceN. In a Separation or
-DeviceN space whose samples fit 64 bits together (components times bits per component, so up to
-eight colorants of 8 bits or four of 16), each colour is worked out when a sample first reaches
-it and kept by its samples, up to `MaximumKnownColours`, and looked up when it repeats, because
-each tint transform it saves is work the render is charged for. A tint that no sample uses costs
-nothing, so an image of one tint drawn with little work left is not drawn black for the 255 it
-does not use. A colour drawn in black because that work is spent is not
+one component and up to 8 bits has at most 256 colours, kept in a table of that many by the
+sample, and each is worked out once, when a sample first reaches it. Any other image in a
+Separation or DeviceN space whose samples fit 64 bits together (components times bits per
+component, so up to eight colorants of 8 bits or four of 16) keeps each colour by its samples,
+up to `MaximumKnownColours`, worked out when a sample first reaches it and looked up when it
+repeats, because each tint transform it saves is work the render is charged for. A tint that no
+sample uses costs nothing, so an image of one tint drawn with little work left is not drawn black
+for the 255 it does not use. A colour drawn in black because that work is spent is not
 kept, so each sample drawn so is reported. A wider image keeps nothing and is charged a tint
 transform for every sample, so a large one can spend the render's tint work and be drawn in black
 from there on.

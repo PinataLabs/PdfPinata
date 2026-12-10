@@ -555,21 +555,16 @@ internal static class PageImages
             var components = new double[count];
             var rgba = new byte[(long)samples.Width * samples.Height * 4];
 
-            // One component of up to 8 bits has at most 256 colours, which are worked out once.
-            // A tint's are worked out as the samples reach them, so that a tint no sample uses
-            // costs the render nothing.
+            // One component of up to 8 bits has at most 256 colours, each worked out once, when a
+            // sample first reaches it, so that a tint no sample uses costs the render nothing. A
+            // tint worked out once the tint work is spent is black and is not kept.
             var tints = space.DrawnIn as TintTransformColorSpace;
-            var table = count == 1 && samples.BitsPerComponent <= 8 && tints == null ? new byte[(max + 1) * 3] : null;
-            if (table != null)
-            {
-                for (var value = 0; value <= max; value++)
-                {
-                    components[0] = decode[0] + value * (decode[1] - decode[0]) / max;
-                    Write(space.ToRgb(components), table, value * 3);
-                }
-            }
+            var table = count == 1 && samples.BitsPerComponent <= 8 ? new byte[(max + 1) * 3] : null;
+            var known = table != null ? new bool[max + 1] : null;
 
-            var tintColourCache = tints != null && count * samples.BitsPerComponent <= 64 ? new Dictionary<ulong, int>() : null;
+            var tintColourCache = table == null && tints != null && count * samples.BitsPerComponent <= 64
+                ? new Dictionary<ulong, int>()
+                : null;
 
             var at = 0L;
             for (var y = 0; y < samples.Height; y++)
@@ -581,7 +576,14 @@ internal static class PageImages
 
                     if (table != null)
                     {
-                        Array.Copy(table, raw[0] * 3, rgba, at, 3);
+                        var value = raw[0];
+                        if (!known[value])
+                        {
+                            Write(ToRgb(space, raw, decode, max, components), table, value * 3);
+                            known[value] = tints == null || !tints.IsSpent;
+                        }
+
+                        Array.Copy(table, value * 3, rgba, at, 3);
                     }
                     else if (tintColourCache != null)
                     {
