@@ -148,9 +148,9 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
 
         var flags = descriptor != null && PdfItemValues.TryGetInteger(descriptor.Elements["/Flags"], out var stated) ? stated : 0;
         var weight = descriptor != null && PdfItemValues.TryGetNumber(descriptor.Elements["/FontWeight"], out var w) ? w : 0;
-        var bold = (flags & ForceBold) != 0 || weight >= 600 || baseFont.IndexOf("bold", StringComparison.OrdinalIgnoreCase) >= 0;
-        var italic = (flags & Italic) != 0 || baseFont.IndexOf("italic", StringComparison.OrdinalIgnoreCase) >= 0
-                     || baseFont.IndexOf("oblique", StringComparison.OrdinalIgnoreCase) >= 0;
+        var bold = (flags & ForceBold) != 0 || weight >= 600 || baseFont.Contains("bold", StringComparison.OrdinalIgnoreCase);
+        var italic = (flags & Italic) != 0 || baseFont.Contains("italic", StringComparison.OrdinalIgnoreCase)
+                     || baseFont.Contains("oblique", StringComparison.OrdinalIgnoreCase);
         var family = (flags & FixedPitch) != 0 ? "Courier" : (flags & Serif) != 0 ? "Times" : "Helvetica";
         Core14Metrics.TryPick(family, bold, italic, out face);
         return face;

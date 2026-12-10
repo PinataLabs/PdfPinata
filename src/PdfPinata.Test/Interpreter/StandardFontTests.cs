@@ -166,6 +166,24 @@ public class StandardFontTests
     }
 
     [Test]
+    public void ASymbolGlyphNameNeitherTheFaceNorSymbolsEncodingHasDrawsNothing()
+    {
+        // The face names no such glyph, the Adobe Glyph List gives it no character, and Symbol's
+        // own encoding gives it no code to look up in the symbol cmap.
+        var font = Font("/Symbol", more: (document, dictionary) =>
+        {
+            var encoding = new PdfDictionary(document);
+            encoding.Elements["/Differences"] = new PdfArray(document, new PdfReal(97), new PdfName("/pinata"));
+            dictionary.Elements["/Encoding"] = encoding;
+        });
+
+        var drawn = Shown("BT /F1 10 Tf (ab) Tj ET", font);
+
+        Glyphs(drawn).Should().ContainSingle("b is still Symbol's beta");
+        drawn.Problems.Should().Equal("MissingGlyph /F1");
+    }
+
+    [Test]
     public void ACodeTheEncodingNamesNoGlyphForDrawsNothing()
     {
         // Code 1 is in no encoding Helvetica has.
