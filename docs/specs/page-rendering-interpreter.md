@@ -493,8 +493,15 @@ That last is what a device written before groups gets, and is what every device 
 
 `PictureRecorder` takes every group and keeps the two calls. `PagePicture.Replay` makes them again
 under the transform it is given, with the group's bounds and its mask's transform taken through
-it. A device that declines a group on replay is handed its content ungrouped, and `Replay`
-answers false. So a tiling cell and a soft mask may themselves hold groups and masks.
+it. A device is asked the same three times as by the interpreter (`PageGroup.BeginOn` is both),
+and `Replay` answers false where it did not begin the group as it was. A device that declines
+all three is handed the content ungrouped. So a tiling cell and a soft mask may themselves hold
+groups and masks.
+
+**What a picture loses on replay is not reported.** A device replays a cell or a mask inside its
+own `TryFill` or `EndGroup`, and has no way to say what it left out but the answer to those. So a
+knockout group inside a tiling cell or a soft mask is composed without knockout on the Skia
+device, and `IsComplete` does not say so.
 
 ### The Skia device
 
@@ -527,6 +534,7 @@ it, has none.
 | input | limit | past it |
 |---|---|---|
 | Groups composed one inside another | 8, each soft mask being read counted as one | `LimitReached`, subject `/Group`: the group is drawn piece by piece. A mask is `LimitReached`, subject `/SMask`, and nothing is masked. The group of one object is not counted: it holds nothing. |
+| Groups a mask's picture opens | 8, with the groups open where it is set: `PagePicture.Depth` counts the groups of the picture, one inside another, and those of the masks they are laid down through | `LimitReached`, subject `/SMask`, and nothing is masked. It is counted where the mask is set and not where it was read, because a mask kept from an earlier `gs` may be drawn through masks kept before it, and a chain of those would open a layer for every link. |
 | A soft mask's group | A form: counted by `FormVisits`, and one picture of 65,536 calls | As a form or a cell past them. A mask whose group sets the mask itself is read once. |
 | Soft masks kept | 1,024 dictionaries | Read again each time it is set. |
 | Soft mask work | 2^24 calls a render: a mask's calls, and those of the masks its own groups are laid down through, each time something is painted under it | `LimitReached`, subject `/SMask`. What is painted under a mask from there on is drawn unmasked. |

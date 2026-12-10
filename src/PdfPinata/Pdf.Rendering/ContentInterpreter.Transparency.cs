@@ -40,6 +40,9 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal sealed class ReadSoftMask(PageSoftMaskKind kind, PagePicture group, PagePaint backdrop, byte[] transfer)
     {
+        /// <summary>How many groups a device has open at once while it draws the mask, the mask's own counted.</summary>
+        internal int Depth => 1 + group.Depth;
+
         internal PageSoftMask At(XMatrix transform) => new(kind, group, transform, backdrop, transfer);
     }
 
@@ -85,17 +88,31 @@ internal sealed partial class ContentInterpreter
 
     /// <summary>
     /// A soft mask dictionary, read the first time a <c>gs</c> sets it in this render and kept for
-    /// the rest of it. Null where it cannot be read, which is reported, and nothing is then masked.
+    /// the rest of it. Null where it cannot be read or is too deep to use here, which is
+    /// reported, and nothing is then masked.
     /// </summary>
+    /// <remarks>
+    /// A mask kept from an earlier <c>gs</c> was read at the depth it was first set at, and may
+    /// itself be drawn through masks kept before it. So its depth is counted again where it is
+    /// used, or a chain of masks, each drawn through the last, would open a layer for every one.
+    /// </remarks>
     private ReadSoftMask SoftMaskOf(PdfDictionary dictionary)
     {
         var key = ReferenceIdentity.KeyOf(dictionary);
-        if (_context.SoftMasks.TryGetValue(key, out var read))
-            return read;
+        if (!_context.SoftMasks.TryGetValue(key, out var read))
+        {
+            read = ReadMask(dictionary, out var settled);
+            if (settled && _context.SoftMasks.Count < RenderContext.MaximumShaders)
+                _context.SoftMasks.Add(key, read);
+        }
 
-        read = ReadMask(dictionary, out var settled);
-        if (settled && _context.SoftMasks.Count < RenderContext.MaximumShaders)
-            _context.SoftMasks.Add(key, read);
+        if (read != null && _context.GroupDepth + read.Depth > RenderContext.MaximumGroupDepth)
+        {
+            _sink.Report(PageRenderProblem.LimitReached, "/SMask",
+                "The soft mask is drawn through more masks and groups, one inside another, than are composed. What is painted under it is drawn unmasked.");
+            return null;
+        }
+
         return read;
     }
 
@@ -289,35 +306,29 @@ internal sealed partial class ContentInterpreter
         if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
             asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, null);
 
-        var device = _device.Device;
-        if (!device.TryBeginGroup(asked))
+        var lost = asked.BeginOn(_device.Device);
+        if (lost == GroupLoss.Everything)
         {
-            if (asked.IsKnockout && device.TryBeginGroup(asked.With(asked.IsIsolated, isKnockout: false)))
-            {
-                ReportKnockout();
-            }
-            else if (!asked.IsIsolated && device.TryBeginGroup(asked.With(isIsolated: true, isKnockout: false)))
-            {
-                if (asked.IsKnockout)
-                    ReportKnockout();
-                _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
-                    "The device composes this group only as an isolated one. A blend mode inside it finds nothing under the group to blend with.");
-            }
-            else
-            {
-                _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
-                    "The device does not compose transparency groups. What the form draws is drawn piece by piece, each at the alpha the group is drawn at.");
-                return false;
-            }
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
+                "The device does not compose transparency groups. What the form draws is drawn piece by piece, each at the alpha the group is drawn at.");
+            return false;
+        }
+
+        if (lost.HasFlag(GroupLoss.Knockout))
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/K",
+                "The device does not compose knockout groups. What the group draws is laid one thing over another.");
+        }
+
+        if (lost.HasFlag(GroupLoss.Backdrop))
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
+                "The device composes this group only as an isolated one. A blend mode inside it finds nothing under the group to blend with.");
         }
 
         _context.GroupDepth++;
         return true;
     }
-
-    private void ReportKnockout() =>
-        _sink.Report(PageRenderProblem.UnsupportedFeature, "/K",
-            "The device does not compose knockout groups. What the group draws is laid one thing over another.");
 
     /// <summary>
     /// Whether a form's content may paint in a blend mode other than Normal, as far as the

@@ -609,6 +609,63 @@ public class TransparencyTests
     }
 
     [Test]
+    public void AKnockoutGroupInAPictureIsBegunWithoutKnockoutOnADeviceThatDeclinesIt()
+    {
+        var cell = Page("/Pattern cs /T0 scn 0 0 100 100 re f", Everything, (document, resources) =>
+        {
+            var own = Drawn.Object(document,
+                ("/ExtGState", Drawn.Object(document, ("/GS1", Drawn.Object(document, ("/ca", "0.5"))))),
+                ("/XObject", Drawn.Object(document, ("/Fm1", Form(document, Square,
+                    ("/Group", "<< /S /Transparency /K true >>"), ("/Resources", "<< >>"))))));
+            Drawn.Add(document, resources, "/Pattern", "/T0", Drawn.Stream(document, "/GS1 gs /Fm1 Do",
+                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"),
+                ("/XStep", "10"), ("/YStep", "10"), ("/Resources", own)));
+        }).Device.Fills.Single().ShaderAs<PageTiling>().Cell;
+        var device = new RecordingDevice { Composes = group => !group.IsKnockout };
+
+        cell.Replay(device, XMatrix.Identity).Should().BeFalse();
+
+        var begun = device.Groups.Single();
+        begun.IsKnockout.Should().BeFalse();
+        begun.Alpha.Should().Be(0.5);
+        device.Lines.Count(line => line == "end").Should().Be(1);
+    }
+
+    [Test]
+    public void AMaskDrawnThroughAChainOfMasksKeptBeforeItIsRefusedPastTheDepthGroupsCompose()
+    {
+        const int Masks = 12;
+        var content = new StringBuilder();
+        for (var index = 0; index < Masks; index++)
+            content.Append("/M").Append(index).Append(" gs ");
+        content.Append(Square);
+
+        var drawn = Page(content.ToString(), Everything, (document, resources) =>
+        {
+            PdfDictionary last = null;
+            for (var index = 0; index < Masks; index++)
+            {
+                var own = last == null
+                    ? Drawn.Object(document)
+                    : Drawn.Object(document, ("/ExtGState", Drawn.Object(document, ("/Under", last))));
+                var form = Form(document, (last == null ? "" : "/Under gs ") + Square, ("/Group", Group), ("/Resources", own));
+                last = Drawn.Object(document, ("/SMask", Drawn.Object(document, ("/S", "/Alpha"), ("/G", form))));
+                Drawn.Add(document, resources, "/ExtGState", "/M" + index, last);
+            }
+        });
+
+        drawn.Problems.Should().Contain("LimitReached /SMask");
+        DepthOf(drawn.Device.Groups.Single().SoftMask).Should().BeLessThanOrEqualTo(MaximumGroupDepth);
+    }
+
+    private static int DepthOf(PageSoftMask mask)
+    {
+        var device = new RecordingDevice { Composes = Everything };
+        mask.Group.Replay(device, XMatrix.Identity);
+        return 1 + device.Groups.Select(group => group.SoftMask == null ? 1 : 1 + DepthOf(group.SoftMask)).DefaultIfEmpty(0).Max();
+    }
+
+    [Test]
     public void APictureEndsTheGroupsItBeganWhenTheDeviceThrows()
     {
         var cell = Tiled(Everything).Device.Fills.Single().ShaderAs<PageTiling>().Cell;

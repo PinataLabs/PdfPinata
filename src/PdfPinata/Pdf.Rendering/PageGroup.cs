@@ -172,6 +172,25 @@ public sealed class PageGroup
     internal PageGroup With(bool isIsolated, bool isKnockout) =>
         new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds);
 
+    /// <summary>
+    /// Begins the group on a device: as it is, or else without knockout, or else isolated and
+    /// without knockout, whichever the device takes first.
+    /// </summary>
+    /// <returns>What the group the device began leaves out of this one.</returns>
+    internal GroupLoss BeginOn(PageDevice device)
+    {
+        if (device.TryBeginGroup(this))
+            return GroupLoss.None;
+
+        if (IsKnockout && device.TryBeginGroup(With(IsIsolated, isKnockout: false)))
+            return GroupLoss.Knockout;
+
+        if (!IsIsolated && device.TryBeginGroup(With(isIsolated: true, isKnockout: false)))
+            return IsKnockout ? GroupLoss.Knockout | GroupLoss.Backdrop : GroupLoss.Backdrop;
+
+        return GroupLoss.Everything;
+    }
+
     /// <summary>The group as it is under a transform that follows its own.</summary>
     internal PageGroup Under(XMatrix transform)
     {
@@ -180,6 +199,22 @@ public sealed class PageGroup
             bounds = DeviceBounds.Of(known.X, known.Y, known.X + known.Width, known.Y + known.Height, transform);
         return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds);
     }
+}
+
+/// <summary>What a device left out of a group it was asked for.</summary>
+[Flags]
+internal enum GroupLoss
+{
+    None = 0,
+
+    /// <summary>The group was begun as one that does not knock out.</summary>
+    Knockout = 1,
+
+    /// <summary>The group was begun isolated, so its content has nothing under it to blend with.</summary>
+    Backdrop = 2,
+
+    /// <summary>No group was begun.</summary>
+    Everything = 4
 }
 
 /// <summary>The rectangle of device space a rectangle of some other space lands in.</summary>

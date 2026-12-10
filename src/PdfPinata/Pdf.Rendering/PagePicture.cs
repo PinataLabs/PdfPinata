@@ -24,14 +24,34 @@ public sealed class PagePicture
         _calls = calls;
 
         long work = calls.Length;
+        int open = 0, depth = 0;
         foreach (var call in calls)
         {
-            if (call.Group?.SoftMask is { } mask)
-                work += mask.Group.Work;
+            if (call.Kind == PictureCallKind.EndGroup)
+            {
+                open--;
+            }
+            else if (call.Kind == PictureCallKind.BeginGroup)
+            {
+                open++;
+                depth = Math.Max(depth, open);
+                if (call.Group.SoftMask is { } mask)
+                {
+                    work += mask.Group.Work;
+                    depth = Math.Max(depth, open + 1 + mask.Group.Depth);
+                }
+            }
         }
 
         Work = work;
+        Depth = depth;
     }
+
+    /// <summary>
+    /// How many groups a replay has open on the device at once at most: those of the picture, one
+    /// inside another, and those a device opens to draw the soft mask of one of them.
+    /// </summary>
+    internal int Depth { get; }
 
     /// <summary>
     /// How many calls a replay makes: its own, and those of every soft mask a group in it is laid
@@ -50,8 +70,9 @@ public sealed class PagePicture
     /// <param name="transform">Maps the picture's coordinates to the device's.</param>
     /// <returns>
     /// False where the picture paints with a shader the device answered false to, or holds a
-    /// group the device would not begin. A shader is drawn in one colour and a group's content
-    /// straight onto what is under it, as page rendering draws them on such a device.
+    /// group the device would not begin as it is. A shader is drawn in one colour. A group is
+    /// asked for again without knockout, and then isolated, and where the device begins neither
+    /// its content is drawn straight onto what is under it.
     /// </returns>
     /// <remarks>
     /// The device has been restored as often as it was saved when this returns, and every group
@@ -78,9 +99,9 @@ public sealed class PagePicture
                         break;
 
                     case PictureCallKind.BeginGroup:
-                        var began = device.TryBeginGroup(call.Group.Under(transform));
-                        complete &= began;
-                        open.Push(began ? PictureCallKind.BeginGroup : null);
+                        var lost = call.Group.Under(transform).BeginOn(device);
+                        complete &= lost == GroupLoss.None;
+                        open.Push(lost == GroupLoss.Everything ? null : PictureCallKind.BeginGroup);
                         break;
 
                     case PictureCallKind.Restore:
