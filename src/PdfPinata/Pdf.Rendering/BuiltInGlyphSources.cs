@@ -67,9 +67,13 @@ internal static class BuiltInGlyphSources
             return new EmbeddedFontProgramGlyphSource(font, descendant, fontFile, cache);
         }
 
-        // A font with no font program is a standard 14 font, or is treated as the nearest one,
-        // and is served here through RequiredSeams.FontResolver.
-        why = "Fonts with no embedded font program are not drawn yet.";
-        return null;
+        if (descendant != null)
+        {
+            why = "Composite fonts with no embedded font program are not drawn yet.";
+            return null;
+        }
+
+        why = null;
+        return StandardFontGlyphSource.For(font, descriptor, cache);
     }
 }

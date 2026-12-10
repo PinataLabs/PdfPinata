@@ -42,6 +42,7 @@ public class FontMemoryTests
         Type[] fixedSize =
         [
             typeof(bool), typeof(int), typeof(long), typeof(double), typeof(string),
+            rendering.GetType("PdfPinata.Fonts.Core14Font", true),
             typeof(Nullable<>).MakeGenericType(rendering.GetType("PdfPinata.Fonts.Core14Font", true)),
             typeof(PdfDictionary), typeof(PdfArray), typeof(PageGlyphSource),
             rendering.GetType("PdfPinata.Pdf.Rendering.RenderFontCache", true),

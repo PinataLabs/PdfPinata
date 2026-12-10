@@ -333,7 +333,7 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// Receives one outline in glyph space and builds the path a device is handed: in ems, through
     /// the font program's matrix.
     /// </summary>
-    private struct PathSink : IGlyphOutlineSink
+    internal struct PathSink : IGlyphOutlineSink
     {
         private readonly PagePathBuilder _builder = new();
         private readonly Matrix3x2 _toEms;
@@ -373,9 +373,9 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         public PagePath ToPath()
         {
             if (_notFinite)
-                throw new InvalidDataException("The embedded font program gives a glyph a point that is not a number.");
+                throw new InvalidDataException("The font program gives a glyph a point that is not a number.");
             if (_points > MaximumOutlinePoints)
-                throw new InvalidDataException($"The embedded font program gives a glyph more than {MaximumOutlinePoints} points, and it is not drawn.");
+                throw new InvalidDataException($"The font program gives a glyph more than {MaximumOutlinePoints} points, and it is not drawn.");
             return _builder.ToPath();
         }
 

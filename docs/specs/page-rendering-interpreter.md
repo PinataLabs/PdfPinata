@@ -15,7 +15,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 6 | Page geometry: `PageView` | done |
 | 7 | DeviceGray, DeviceRGB and DeviceCMYK | done |
 | 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces | done |
-| 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done; plug-in point only |
+| 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done |
 | 10 | Images (#375), CCITTFax and JBIG2 (#385) | done, but JPX (#469) |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
@@ -784,7 +784,7 @@ None of these edits `ContentInterpreter`.
 | #372 colour | Classes derived from `RenderColorSpace`: `ComponentCount`, `ToRgb`, and `InitialColor` where it is not all zeros | `ColorSpaces.Resolve`, the branch on an array's family |
 | #373 TrueType | `EmbeddedTrueTypeGlyphSource`, for `/FontFile2`. Built: see the next section | The first branch of `BuiltInGlyphSources.Select` |
 | #379 CFF, #380 Type 1 | `EmbeddedFontProgramGlyphSource`, for `/FontFile3` and `/FontFile`, over `PinataLabs.Typography`'s `FontProgram`. Built: `typography-font-programs.md` has the mapping rules | The second branch of `BuiltInGlyphSources.Select` |
-| #374 standard 14 | A class derived from `PageGlyphSource` that reads `RequiredSeams.FontResolver` in `GetOutline` and nowhere else, and answers AFM widths from `TryGetAdvance`, which is asked for invisible text too and so reads no seam. Its outlines come from the resolved face's `OpenTypeFontface.Glyphs`, through `TrueTypeOutlinePaths.ToPagePath`, and a code's glyph through `GlyphNameEncodings`, `AdobeGlyphList` and `TrueTypeGlyphs.CharacterMap`, all as the next section sets out | The last branch of `BuiltInGlyphSources.Select` |
+| #374 standard 14 | `StandardFontGlyphSource`, which reads `RequiredSeams.FontResolver` only when a glyph is drawn, never for invisible text or extraction. AFM widths are `RenderFont`'s, from `Core14Metrics`, and not the source's. The resolver's face is read by `PinataLabs.Typography`'s `FontProgram`, and a code's glyph is found by name, then by the name's character through the face's `cmap`. Built: `page-rendering.md` item 5 | The last branch of `BuiltInGlyphSources.Select` |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
 | #383 groups | A form recorded apart and laid down once | `ContentInterpreter.Record`, which a tiling cell already uses, and a `virtual` member for the composition |

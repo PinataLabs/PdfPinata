@@ -17,7 +17,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
 | 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | v1 |
 | 4 | Embedded TrueType font programs | done |
-| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | v1 |
+| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is not drawn |
 | 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | v1 |
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | v1 |
 | 8 | Diagnostics instead of exceptions | done |
@@ -220,10 +220,49 @@ drawn**, so a document whose fonts are all embedded renders with no resolver reg
 needs it and finds it unset throws the seam's own descriptive `InvalidOperationException`. That is
 the one exception page rendering lets through (item 8).
 
-Helvetica, Times and Courier map to the faces with their metrics. Liberation Sans, Serif and Mono
-are what `PinnedFontResolver` serves the tests. Symbol and ZapfDingbats have no free equivalent;
-the clones are GPL or AGPL. They are therefore asked of the resolver by name and nothing is
-bundled. Where the resolver cannot serve them, their glyphs are skipped and reported.
+Helvetica, Times and Courier map to the faces with their metrics. The resolver is asked for the
+family a platform installs in their place, then for the standard name: Arial, then Helvetica;
+Times New Roman, then Times; Courier New, then Courier, each with the bold and italic the font
+names. The substitute comes first because `FontResolverBase` answers a family it does not have
+with some face of its own unless told to answer null, and Windows installs no Helvetica.
+`DefaultAppearanceFont` asks in the same order for a form field's `/DA` font. Symbol and
+ZapfDingbats have no free equivalent; the clones are GPL or AGPL. They are therefore asked of the
+resolver by name and nothing is bundled. Where the resolver serves no face, their glyphs are
+skipped and reported as `MissingGlyph`, with the reason.
+
+What was built is `StandardFontGlyphSource`, the last branch of `BuiltInGlyphSources.Select`:
+
+- **The face is read through `PinataLabs.Typography`'s `FontProgram`**, so a resolver may serve
+  TrueType or OpenType CFF outlines. It is kept by the document's `RenderFontCache` under the
+  request, one for each of the 14, so every font dictionary drawn in one face shares the face and
+  its outlines. A face over `RenderFontCache.ProgramByteLimit`, or one that cannot be read, is
+  reported against each glyph as an unserved one is.
+- **A glyph is chosen by name.** The code's name comes from `/Differences`, the named base
+  encoding, or the standard 14 font's built-in encoding. The glyph is that name in the face's
+  `post` table or CFF charset, or else the name's character through the face's Unicode `cmap`.
+  For Symbol and ZapfDingbats a symbol `cmap` is also tried by the code, from U+F000 as Windows'
+  Symbol maps it.
+- **Nothing but outlines is read from the face.** Widths are `/Widths`, or Adobe's, so text is
+  placed as its producer laid it out whichever face draws it.
+- **A simple font with no program that is not one of the 14** is drawn in the nearest of
+  Helvetica, Times and Courier, chosen by its descriptor's flags as pdf.js and MuPDF choose one: Courier where its descriptor says
+  fixed pitch, Times where it says serif, Helvetica otherwise; bold for force bold, a
+  `/FontWeight` of 600 or more, or "bold" in its name; italic for the italic flag or "italic" or
+  "oblique" in its name. Its widths are its own `/Widths`. A symbolic font is substituted the
+  same way, and a glyph the face lacks is a `MissingGlyph`.
+- **Left out:** a composite font with no font program is reported as `UnsupportedFont`; a bold or
+  italic the resolver says to simulate is drawn unsimulated; and the face is kept by request, not
+  by resolver, so a resolver replaced between renders of one document is not asked again.
+
+The tests reach the resolver two ways. `PdfPinata.Test` draws through
+`PinnedFontResolver`, which serves Liberation Sans for Arial, Source Code Pro (CFF) for Times New
+Roman and Courier New, and nothing for ZapfDingbats. `PdfPinata.Rendering.Skia.Tests` sets no
+resolver, which is what its tests of the unset seam need, and compares with Ghostscript through a
+second copy of the library loaded beside the first (`WithFontResolver`) whose resolver serves
+Liberation Sans as Arial. Ghostscript draws Helvetica in URW Nimbus Sans, so the tolerances are
+the difference between two designs, about 3 mean and 0.02 share over the threshold, where a wrong
+glyph is about 11 and 0.054. The italics are not compared: the two designs differ by as much as a
+wrong glyph does.
 
 Widths come from `/Widths` when the font has them. When it does not, they come from Adobe's Core14
 AFM files, which Adobe allows to be redistributed. A generator under `tools/` turns those into a
