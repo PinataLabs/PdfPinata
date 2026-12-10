@@ -175,7 +175,7 @@ and better. Documents with no marked content answer identically.
 
 **What makes a good test here.** Build a document, save it, reopen it, extract, and assert on the
 string or on the run properties. That is the whole contract and it is entirely external. A test that
-reaches for the walker, the operator stack or the marked-content stack is asserting on the mechanism
+reaches for the interpreter, the operator stack or the marked-content stack is asserting on the mechanism
 rather than the behaviour, and will fail the next time the mechanism is rearranged for reasons that
 do not concern it.
 

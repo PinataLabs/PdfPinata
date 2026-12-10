@@ -36,6 +36,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using JetBrains.Annotations;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
@@ -122,6 +123,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     {
         if (disposing)
             _lazySource?.Dispose();
+
+        _readFontCaches?.Close();
 
         _state = DocumentState.Disposed;
     }
@@ -1361,6 +1364,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal Rendering.RenderFontCache RenderFontCache => _renderFontCache ??= new Rendering.RenderFontCache();
 
     private Rendering.RenderFontCache _renderFontCache;
+
+    /// <summary>The font caches text extraction and image placement read this document's pages with.</summary>
+    internal Rendering.RenderFontCachePool ReadFontCaches =>
+        LazyInitializer.EnsureInitialized(ref _readFontCaches);
+
+    private Rendering.RenderFontCachePool _readFontCaches;
 
     /// <summary>
     /// Gets the document image table that holds all images used in the current document.

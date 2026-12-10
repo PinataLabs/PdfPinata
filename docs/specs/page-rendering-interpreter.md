@@ -798,8 +798,8 @@ edits the interpreter as well as adding a source:
   `/FontMatrix`, that sets its own colour (`d0`) or takes the text's (`d1`). It is not an outline,
   so `DrawGlyph` has to run it as it runs a form, under the same limits.
 - **A CMap other than `Identity-H`.** Its codespace ranges give codes of one to four bytes in one
-  string. `ShowString` has to split a string by the CMap, where it takes `RenderFont.BytesPerCode`
-  at a time, and map each code to a CID. The word-spacing rule goes with it: `Tw` is added after a
+  string. `ShowString` splits a string by `RenderFont.Codes` since #388, and still has to map
+  each code to a CID. The word-spacing rule goes with it: `Tw` is added after a
   code that is the single byte 32 and after no longer code, which becomes a question about each
   code and not about the font.
 - **Vertical writing.** A glyph advances down the page by `/W2` and `/DW2` and is placed by a
@@ -1128,9 +1128,11 @@ limit a glyph is left out of the clip, and `LimitReached` is reported once for t
 
 ## What was deliberately left out
 
-**CMaps.** A composite font's codes are read as two bytes that are the CID, which is what
-`Identity-H` and `Identity-V` say and what this library writes. Any other CMap, named or embedded,
-is read the same way, set horizontally and reported.
+**CMaps.** A composite font's codes are read as the CID, which is what `Identity-H` and
+`Identity-V` say and what this library writes. Any other CMap, named or embedded, is read the same
+way and reported. Since #388 its codes are split by its codespace ranges, an embedded CMap's or
+else the `/ToUnicode` map's, and a CMap named `…-V` or of `/WMode 1` is set vertically; the CIDs
+it maps codes to are still not read.
 
 **Hinting, and a glyph source for TrueType collections.** A PDF may not embed a collection, and
 `TrueTypeGlyphs.Read` refuses one.

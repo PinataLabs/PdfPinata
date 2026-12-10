@@ -46,8 +46,21 @@ internal enum FontDataKind
     /// <summary>The widths a simple font dictionary gives, by code.</summary>
     SimpleWidths,
 
-    /// <summary>A simple font dictionary's encoding, and the glyph chosen for each code so far.</summary>
-    SimpleGlyphs
+    /// <summary>The glyph a simple font's font program draws for each code so far.</summary>
+    SimpleGlyphs,
+
+    /// <summary>The glyph names a simple font dictionary's <c>/Encoding</c> gives its codes.</summary>
+    Encoding,
+
+    /// <summary>A parsed <c>/ToUnicode</c> CMap.</summary>
+    ToUnicode,
+
+    /// <summary>
+    /// The codespace ranges of a CMap stream: a composite font's embedded <c>/Encoding</c>, or
+    /// its <c>/ToUnicode</c> where its <c>/Encoding</c> names a predefined CMap this version does
+    /// not know the ranges of.
+    /// </summary>
+    CodeSpace
 }
 
 /// <summary>
@@ -70,8 +83,8 @@ internal enum FontDataKind
 /// <para>There are two budgets, because what is kept is of two kinds:</para>
 /// <list type="bullet">
 /// <item><b>Data that can be read again</b>: font programs, <c>/CIDToGIDMap</c> streams, widths,
-/// vertical metrics and a simple font's glyph choices, <see cref="DataByteBudget"/> for all of
-/// them. Past it the data least recently used is let go of, at any time, and read again if it is
+/// vertical metrics, a simple font's encoding and glyph choices, <c>/ToUnicode</c> maps and codespaces,
+/// <see cref="DataByteBudget"/> for all of them. Past it the data least recently used is let go of, at any time, and read again if it is
 /// asked for: that changes nothing a device has been handed.</item>
 /// <item><b>Glyph outlines</b>, <see cref="OutlineByteBudget"/> for all of them, each charged for
 /// its entry as well as its points, so a glyph with no points is not free. None is let go of
@@ -93,7 +106,9 @@ internal enum FontDataKind
 /// </para>
 /// <para>
 /// Nothing here is synchronised. One page of a document is rendered at a time, as
-/// <see cref="PageRendering.Render"/> says.
+/// <see cref="PageRendering.Render"/> says. <see cref="PageRendering.Read"/> takes one of these
+/// from a pool the document keeps, which no other read holds while it does, so that the pages of
+/// one document can be read on several threads at once.
 /// </para>
 /// </remarks>
 internal sealed class RenderFontCache
@@ -254,7 +269,10 @@ internal sealed class RenderFontCache
         FontDataKind.CidWidths => "/W",
         FontDataKind.VerticalMetrics => "/W2",
         FontDataKind.SimpleWidths => "/Widths",
-        FontDataKind.SimpleGlyphs => "encoding",
+        FontDataKind.SimpleGlyphs => "glyph choices",
+        FontDataKind.Encoding => "encoding",
+        FontDataKind.ToUnicode => "/ToUnicode",
+        FontDataKind.CodeSpace => "codespace",
         _ => kind.ToString()
     };
 

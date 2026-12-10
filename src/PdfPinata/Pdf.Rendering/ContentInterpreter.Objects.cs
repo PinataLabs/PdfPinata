@@ -2,6 +2,7 @@ using System;
 using PdfPinata.Drawing;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Extraction;
 using PdfPinata.Pdf.Content.Objects;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -9,6 +10,8 @@ namespace PdfPinata.Pdf.Rendering;
 // XObjects, inline images and the parameters of a graphics state dictionary.
 internal sealed partial class ContentInterpreter
 {
+    private (COperator Op, int Index) _inlineProperties;
+
     /// <summary><c>Do</c>.</summary>
     private void DrawXObject(COperator op)
     {
@@ -37,6 +40,10 @@ internal sealed partial class ContentInterpreter
         {
             case "/Form":
                 DrawForm(name, xObject);
+                break;
+
+            case "/Image" when _observer != null:
+                _observer.DrawImage(name, xObject, State.Ctm);
                 break;
 
             case "/Image":
@@ -232,12 +239,47 @@ internal sealed partial class ContentInterpreter
         }
     }
 
-    /// <summary><c>BMC</c> and <c>BDC</c>: opens a sequence, hidden where it is in optional content that is switched off.</summary>
+    /// <summary><c>BDC</c>: opens a sequence, hidden where it is in optional content that is switched off.</summary>
     private void BeginMarkedContent(COperator op)
     {
         var hidden = Operands.NameFromEnd(op, 1) == "/OC" && Operands.NameFromEnd(op, 0) is { } name
                      && IsHidden(_resources.Lookup("/Properties", name));
+        if (_observer != null)
+            ObserveMarkedContent(op);
         PushMarkedContent(hidden);
+    }
+
+    /// <summary><c>BMC</c>: opens a sequence that has no properties.</summary>
+    private void BeginUnmarkedContent(COperator op)
+    {
+        _observer?.BeginMarkedContent(Operands.NameFromEnd(op, 0), null, null);
+        PushMarkedContent(hidden: false);
+    }
+
+    /// <summary>
+    /// Tells the observer of a <c>BDC</c>, with the <c>/ActualText</c> and <c>/MCID</c> of its
+    /// property list whichever way the content gives it.
+    /// </summary>
+    private void ObserveMarkedContent(COperator op)
+    {
+        var (inline, at) = _inlineProperties;
+        if (op.Operands.Count >= 2 && op.Operands[0] is CName tag)
+        {
+            var properties = Operands.NameFromEnd(op, 0) is { } name ? _resources.Lookup("/Properties", name) : null;
+            var actualText = properties != null && properties.Elements.TryGetString("/ActualText", out var declared) ? declared : null;
+            int? mcid = properties != null && PdfItemValues.TryGetNumber(properties.Elements["/MCID"], out var id) ? (int)id : null;
+            _observer.BeginMarkedContent(tag.Name, actualText, mcid);
+        }
+        else if (inline != null && at == _sink.OperatorIndex - 1 && inline.Operands.Count >= 2
+                 && inline.Operands[0] is CName inlineTag && inline.Operands[1] is CString dictionary)
+        {
+            var (actualText, mcid) = InlineMarkedContentProperties.Read(dictionary.Value);
+            _observer.BeginMarkedContent(inlineTag.Name, actualText, mcid);
+        }
+        else
+        {
+            _observer.BeginMarkedContent(op.Operands.Count > 0 ? Operands.NameFromEnd(op, op.Operands.Count - 1) : null, null, null);
+        }
     }
 
     private void PushMarkedContent(bool hidden)
@@ -258,6 +300,7 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
+        _observer?.EndMarkedContent();
         if (_marked.Pop())
             _hiddenMarks--;
         _device.Hidden = _hiddenMarks > 0;
@@ -269,7 +312,7 @@ internal sealed partial class ContentInterpreter
     /// <param name="membership">What an <c>/OC</c> names, or null where there is none.</param>
     private bool IsHidden(PdfDictionary membership)
     {
-        if (membership == null)
+        if (membership == null || _observer != null)
             return false;
 
         // Never throws, so neither a content operator nor an annotation can be undone by a
@@ -334,7 +377,7 @@ internal sealed partial class ContentInterpreter
     /// <summary><c>BI</c>, which the parser reads with its data up to <c>EI</c> as one operator.</summary>
     private void DrawInlineImage(COperator op)
     {
-        if (op is CInlineImage image && !_device.Hidden)
+        if (op is CInlineImage image && !_device.Hidden && _observer == null)
             DrawImage(PageImages.ReadInline(image, _resources, _device.Device, _context));
     }
 

@@ -178,9 +178,8 @@ internal sealed class FontWidths
 /// of doubles, as long as the highest code given any, and a NaN where one is given none.
 /// </summary>
 /// <remarks>
-/// At most 65,536 codes of one or three numbers, so half a megabyte for a <c>/W</c> and a megabyte
-/// and a half for a <c>/W2</c> however the array is written, where a dictionary of them was 2 MiB
-/// and 3 MiB.
+/// At most 65,536 codes of one or three numbers, so at most half a megabyte for a <c>/W</c> and a
+/// megabyte and a half for a <c>/W2</c> however the array is written.
 /// </remarks>
 internal sealed class WidthTable : IFontData
 {
@@ -196,7 +195,7 @@ internal sealed class WidthTable : IFontData
 
     public long HeldBytes => 64 + 8L * _values.Length;
 
-    /// <summary>What the table was built in: room for every code there can be, however few are given a number.</summary>
+    /// <summary>What the table was built in: room for every code up to the highest one given a number.</summary>
     public long ReadBytes { get; }
 
     /// <summary>One of the numbers stated for a code, where the code is given any.</summary>
@@ -213,9 +212,13 @@ internal sealed class WidthTable : IFontData
     /// <summary>Gathers a table. A number that is not one, a NaN, is as good as not stated.</summary>
     /// <param name="each">How many numbers each code has.</param>
     /// <param name="codes">How many codes there can be.</param>
+    /// <remarks>
+    /// The room grows, doubling, to the highest code given a number, and not to every code there
+    /// can be.
+    /// </remarks>
     internal sealed class Builder(int each, int codes)
     {
-        private readonly double[] _values = Filled(each * codes);
+        private double[] _values = [];
         private int _used;
 
         internal void Set(long code, int which, double value)
@@ -223,17 +226,22 @@ internal sealed class WidthTable : IFontData
             if (code < 0 || code >= codes)
                 return;
 
+            var needed = ((int)code + 1) * each;
+            if (needed > _values.Length)
+                Grow(needed);
             _values[code * each + which] = value;
-            _used = Math.Max(_used, ((int)code + 1) * each);
+            _used = Math.Max(_used, needed);
         }
 
         internal WidthTable ToTable() => new(_values.AsSpan(0, _used).ToArray(), each, 8L * _values.Length);
 
-        private static double[] Filled(int length)
+        private void Grow(int needed)
         {
-            var values = new double[length];
-            Array.Fill(values, double.NaN);
-            return values;
+            var length = (int)Math.Min((long)each * codes, Math.Max(needed, Math.Max(256L * each, 2L * _values.Length)));
+            var grown = new double[length];
+            _values.CopyTo(grown, 0);
+            Array.Fill(grown, double.NaN, _values.Length, length - _values.Length);
+            _values = grown;
         }
     }
 }

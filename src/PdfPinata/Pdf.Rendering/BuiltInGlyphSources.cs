@@ -23,10 +23,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// </description></item>
 /// <item><description>
 /// <b>A CMap other than <c>Identity-H</c>.</b> Its codespace ranges give codes of one to four
-/// bytes in one string, so <c>ShowString</c> has to split a string by the CMap, where it now
-/// takes <see cref="RenderFont.BytesPerCode"/> at a time, and map each code to a CID. Word
-/// spacing follows the split: it is added after a code of the single byte 32 and after no
-/// longer code, which is a question about each code and not about the font.
+/// bytes in one string. <c>ShowString</c> splits a string by <see cref="RenderFont.Codes"/>, and
+/// adds word spacing after a code of the single byte 32 and after no longer code, but each code
+/// is still read as the CID it would be under <c>Identity-H</c>: the CMap's mapping is not read.
 /// </description></item>
 /// <item><description>
 /// <b>Vertical writing.</b> A glyph advances down the page by <c>/W2</c> and <c>/DW2</c> and

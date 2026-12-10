@@ -30,7 +30,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
-| 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | follow-up |
+| 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | done (#388); see Item 18 below |
 | 19 | A `RenderPage` demo in SampleApp and on the docs site | done (#389): the demo's output is a PDF holding the PNG this package drew from a page it read back, so the gallery's Ghostscript thumbnail shows our own render |
 | 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JPX are listed as not drawn on the FAQ |
 
@@ -62,8 +62,8 @@ spaces. This library does almost none of that on the read side. When this note w
 
 So **the interpreter goes in the core**, in a new `Pdf.Rendering` namespace, and the Skia package
 is only a device. This follows the rule the rest of the library keeps: the core does the PDF work
-and carries no imaging dependency, and backends sit behind seams. It also means the two existing
-walkers can later move onto one interpreter (item 18), and a device for another backend stays
+and carries no imaging dependency, and backends sit behind seams. It also meant the two
+walkers could move onto one interpreter (item 18, done in #388), and a device for another backend stays
 possible. Putting the interpreter in the Skia package would have tied all of the PDF work to
 SkiaSharp. A separate dependency-free `PdfPinata.Rendering` package was the other option. It was
 rejected because the extraction walkers it would eventually absorb are already in the core.
@@ -137,9 +137,9 @@ Glyphs are positioned by the PDF's `/Widths` or `/W`, never by the font's own ad
 PDF's numbers are the ones its producer laid the text out with. A Type 3 font's `/Widths` are in
 glyph space and go through its `/FontMatrix`; every other font's are thousandths of text space.
 
-The text extractor (`FontInfo`) ignores `/Encoding` today and reads a font with no `/ToUnicode` as
-Latin-1. `PinataLabs.Typography.Unicode` is what item 18 gives it: `AdobeGlyphList` for glyph name
-to character, and `GlyphNameEncodings` for the names of WinAnsiEncoding, MacRomanEncoding and
+Since item 18 the text extractor reads a font through `RenderFont` as well, so it takes `/Encoding`
+into account: `PinataLabs.Typography.Unicode`'s `AdobeGlyphList` turns a glyph name into a
+character, and `GlyphNameEncodings` names the codes of WinAnsiEncoding, MacRomanEncoding and
 StandardEncoding.
 
 Parsed font programs are cached **per document**, keyed by the `/FontFile2` stream, and held with
@@ -366,10 +366,107 @@ and keeps at most 256 entries, so a hostile page costs a bounded amount of memor
 `PdfPage.Keys.UserUnit` exists and nothing reads it. v1 adds `PdfPage.UserUnit`, which is 1 when
 absent, and page rendering scales by it.
 
+## Item 18 — extraction and image placement on the interpreter (#388)
+
+`PdfTextExtractor` and `PdfImagePlacementReader` each had a walker of their own, each keeping part
+of the graphics state. Both now read a page through `ContentInterpreter`, so there is one reader of
+content streams. Their public API is unchanged: `PdfTextExtractor.ExtractRuns` and `ExtractText`,
+`PdfTextRun`, `PdfPage.GetImagePlacements` and `PdfImagePlacement`.
+
+**The seam is an observer, not a device.** A `PageDevice` is handed geometry with every PDF
+question already answered, so it never sees a character code, a resource name or a marked-content
+tag, and those are what extraction reports. So the interpreter takes an internal
+`ContentObserver` beside its device:
+
+```csharp
+internal abstract class ContentObserver
+{
+    // One Tj, TJ, ' or ": the codes it shows, and where the pen was and how far it moved.
+    internal virtual void ShowText(ShownText shown) { }
+    // A Do of an image XObject: its resource name, its dictionary, and the CTM it is drawn under.
+    internal virtual void DrawImage(string name, PdfDictionary image, XMatrix transform) { }
+    // BMC or BDC, with the /ActualText and /MCID of its property list, named or inline.
+    internal virtual void BeginMarkedContent(string tag, string actualText, int? mcid) { }
+    internal virtual void EndMarkedContent() { }
+}
+
+internal readonly struct ShownText   // Font, FontName, FontSize, Rise, RenderMode,
+{                                     // TextToUser (Tm x CTM where it began), Advance, Codes
+}
+```
+
+`PageRendering.Read(page, observer)` runs the page under that observer. The transform starts at the
+identity, so what an observer is handed is in user space, as both readers always reported. The
+device is one that draws nothing.
+
+**Reading declines the work only drawing needs.** While an observer reads, the interpreter asks
+for no glyph outline, decodes no image, reads no shading, records no tiling pattern's cell and
+draws no annotation. Everything else runs as it does for a render: the graphics state, the text
+state, forms and their limits, and the tolerant parsing of damaged content. Optional content is
+not consulted, so hidden content is read as both walkers always read it.
+
+**What a code says is the font's to answer**, through `RenderFont.TextOf`. It mirrors how the
+renderer chooses a glyph: `/ToUnicode` first; then the glyph name the encoding gives the code
+(`/Differences`, then the named base encoding, then for a standard 14 font its own encoding),
+through the Adobe Glyph List; then the font program's own name for the glyph the renderer would
+draw, for CFF and Type 1 through `PinataLabs.Typography`. A single-byte code still unnamed is read
+as Latin-1, as before, and a two-byte one is dropped. The `/ToUnicode` map is kept by the
+`RenderFontCache` under its stream, like every other piece of font data.
+
+**No two reads at once share a `RenderFontCache`**, and neither uses the document's. The document's
+cache is not synchronised, and the old walkers kept their fonts per call, so
+`Parallel.ForEach(document.Pages, page => PdfTextExtractor.ExtractText(page))` worked and has to
+keep working. `ParallelTextExtractionTests` pins it. A read takes a cache from a pool the document
+keeps, `PdfDocument.ReadFontCaches`, and puts it back when it is done. Reads one after another take
+the same cache, so a font is read once however many pages and calls read it, as rendering reads it;
+reads at the same time take one each. Giving each call a new cache, the first fix, read every font
+again on each of `ExtractRuns`, `ExtractText` and `GetImagePlacements` on every page: on a 39-file
+corpus that cost about a sixth of the time extraction took and 40% more allocation. The pool,
+`RenderFontCachePool`, keeps at most four caches between reads, because each may come to hold
+about 160 MB under its two budgets. A burst of reads at once builds a cache for each, and a cache
+given back to a full pool is let go of. `PdfDocument.Dispose` empties the pool, and a cache a read
+still holds then is let go of when the read ends. A read that runs out of memory drops its cache
+rather than give it back.
+
+**What moved and what was deleted.** `PdfTextExtractor.Walker`, its `FormVisits` and the
+extraction-only `FontInfo` are deleted, and so is the walk inside `PdfImagePlacementReader`, which
+is now an observer. `ToUnicodeCMap` and `InlineMarkedContentProperties` stay, read by the font and
+by the interpreter. Widths come from the renderer's `FontWidths`, which reads `/DW`, `/MissingWidth`
+and a Type 3 `/FontMatrix`; a standard 14 font with no `/Widths` takes its widths from
+`Core14Metrics`, where the old walker guessed half an em for every code. A code that nothing gives
+a width is still half an em to a read, for the run and for the pen, as it was to the old walker.
+A render advances it by nothing. `RenderFont.TryGetWidth` tells the two cases apart.
+
+**What changes for a caller.** Text set in a font with no `/ToUnicode` reads through its encoding
+and font program, where it used to read as Latin-1 or as nothing. A Type 0 font's codes are
+split by its CMap's codespace ranges (ISO 32000-1 9.7.6.2), one to four bytes each and of mixed
+lengths in one string: an embedded `/Encoding` CMap's own; two bytes for `Identity-H` and
+`Identity-V`; for the other predefined CMaps of ISO 32000-1 Table 118, the ranges Adobe's CMap
+resources state for each (`CodeSpace.OfPredefined`, copied from adobe-type-tools/cmap-resources);
+and for a predefined CMap outside that table, the `/ToUnicode` map's codespace, or two bytes where
+there is none. A `/ToUnicode` map is often written with one range of `<0000> <FFFF>`, which is why
+it is not asked first: it would cut a Shift-JIS string into pairs. The old walker took one fixed
+length from the first range of the `/ToUnicode` codespace, and the renderer took two bytes for
+every Type 0 font, so this changes how rendering splits too. `CodeSpace` reads the ranges, and the
+font cache keeps them under the stream they were read from. It reads 256 ranges of a CMap at
+most, and showing text in a font whose CMap states more reports `LimitReached`. A code is carried
+as its 32 bits in an `int`, as `ToUnicodeCMap` keys it, so a four-byte code whose first byte is
+`80` or more, a UTF-16 surrogate pair or a GB 18030 code, is negative: it still reads as the text
+`/ToUnicode` gives it, and `RenderFont` takes it to have no glyph. Each code is still the CID: the CIDs
+an embedded CMap's `cidrange` and `cidchar` give its codes are not read, and neither are a
+predefined CMap's. Image
+placements after an inline image are reported: the interpreter reads past one, and stopping there
+is a guard the old walker needed and the renderer does not. A form whose `/Matrix` is not six
+numbers is skipped by both readers now, where placement used the identity.
+
 ## Concurrency
 
 **One render at a time per `PdfDocument`.** Lazy reading and the object model are not thread-safe,
-and the font cache is per document. Separate documents render in parallel. The XML comment on
+and the font cache is per document. Separate documents render in parallel. Rendering is still
+single-threaded per document. Text extraction and image placement are not bound by this: each call
+reads with a font cache no other call holds while it reads, taken from a pool the document keeps
+(item 18), so the pages of one document may be read on several threads at once, as they could
+before #388. The XML comment on
 `Render` says so. Tests that render one shared document from several tests need a
 `[NotInParallel]` key (see CLAUDE.md, "Tests in one class run at the same time").
 
@@ -405,5 +502,5 @@ its own:
 - **JPX** needs a codec that SkiaSharp does not have. JBIG2 needed one too, and the core now has
   its own (`jbig2-decoding.md`).
 
-Moving the extraction walkers onto the interpreter (item 18) is a follow-up rather than part of v1,
-so that v1 does not also make the renderer depend on extraction behaving the same.
+Moving the extraction walkers onto the interpreter (item 18) was kept out of v1, so that v1 did
+not also make the renderer depend on extraction behaving the same. It was done in #388.
