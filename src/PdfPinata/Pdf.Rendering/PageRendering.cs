@@ -84,15 +84,25 @@ public static class PageRendering
     /// it, and is not reported.
     /// </summary>
     /// <remarks>
-    /// Each read keeps the fonts it reads to itself, and not in the document's
-    /// <see cref="RenderFontCache"/>, which is not synchronised: text extraction and image placement
-    /// may read the pages of one document on several threads at once, and did before they read
-    /// through this interpreter.
+    /// A read does not use the document's <see cref="RenderFontCache"/>, which is not
+    /// synchronised: text extraction and image placement may read the pages of one document on
+    /// several threads at once, and did before they read through this interpreter. It takes a
+    /// cache from the document's <see cref="PdfDocument.ReadFontCaches"/>, which no other read
+    /// holds while it does, and puts it back after.
     /// </remarks>
     internal static void Read(PdfPage page, ContentObserver observer)
     {
-        var fonts = new RenderFontCache();
+        var caches = page.Owner?.ReadFontCaches;
+        if (caches == null || !caches.TryTake(out var fonts))
+            fonts = new RenderFontCache();
         fonts.BeginPage();
-        new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
+        try
+        {
+            new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
+        }
+        finally
+        {
+            caches?.Add(fonts);
+        }
     }
 }

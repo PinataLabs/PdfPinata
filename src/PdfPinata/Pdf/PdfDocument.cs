@@ -30,12 +30,14 @@
 #endregion
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using JetBrains.Annotations;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
@@ -1361,6 +1363,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal Rendering.RenderFontCache RenderFontCache => _renderFontCache ??= new Rendering.RenderFontCache();
 
     private Rendering.RenderFontCache _renderFontCache;
+
+    /// <summary>
+    /// The font caches text extraction and image placement read this document's pages with, each
+    /// taken by one read and put back when it is done: so reads one after another share what was
+    /// read from the fonts, and reads at the same time each have a cache of their own.
+    /// </summary>
+    internal ConcurrentBag<Rendering.RenderFontCache> ReadFontCaches =>
+        LazyInitializer.EnsureInitialized(ref _readFontCaches);
+
+    private ConcurrentBag<Rendering.RenderFontCache> _readFontCaches;
 
     /// <summary>
     /// Gets the document image table that holds all images used in the current document.

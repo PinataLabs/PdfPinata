@@ -410,11 +410,17 @@ draw, for CFF and Type 1 through `PinataLabs.Typography`. A single-byte code sti
 as Latin-1, as before, and a two-byte one is dropped. The `/ToUnicode` map is kept by the
 `RenderFontCache` under its stream, like every other piece of font data.
 
-**Each read has a `RenderFontCache` of its own**, not the document's. The document's cache is not
-synchronised, and the old walkers kept their fonts per call, so
+**No two reads at once share a `RenderFontCache`**, and neither uses the document's. The document's
+cache is not synchronised, and the old walkers kept their fonts per call, so
 `Parallel.ForEach(document.Pages, page => PdfTextExtractor.ExtractText(page))` worked and has to
-keep working. A read therefore reads each font it meets once per call, as the old walkers did.
-`ParallelTextExtractionTests` pins it.
+keep working. `ParallelTextExtractionTests` pins it. A read takes a cache from a pool the document
+keeps, `PdfDocument.ReadFontCaches`, and puts it back when it is done. Reads one after another take
+the same cache, so a font is read once however many pages and calls read it, as rendering reads it;
+reads at the same time take one each. Giving each call a new cache, the first fix, read every font
+again on each of `ExtractRuns`, `ExtractText` and `GetImagePlacements` on every page: on a 39-file
+corpus that cost about a sixth of the time extraction took and 40% more allocation. The pool holds
+as many caches as reads have ever run at once on the document, each under its own budget, and they
+go with the document.
 
 **What moved and what was deleted.** `PdfTextExtractor.Walker`, its `FormVisits` and the
 extraction-only `FontInfo` are deleted, and so is the walk inside `PdfImagePlacementReader`, which
@@ -445,8 +451,9 @@ numbers is skipped by both readers now, where placement used the identity.
 **One render at a time per `PdfDocument`.** Lazy reading and the object model are not thread-safe,
 and the font cache is per document. Separate documents render in parallel. Rendering is still
 single-threaded per document. Text extraction and image placement are not bound by this: each call
-reads with a font cache of its own (item 18), so the pages of one document may be read on several
-threads at once, as they could before #388. The XML comment on
+reads with a font cache no other call holds while it reads, taken from a pool the document keeps
+(item 18), so the pages of one document may be read on several threads at once, as they could
+before #388. The XML comment on
 `Render` says so. Tests that render one shared document from several tests need a
 `[NotInParallel]` key (see CLAUDE.md, "Tests in one class run at the same time").
 
