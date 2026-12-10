@@ -6,6 +6,7 @@ namespace PdfPinata.Pdf.Filters;
 
 /// <summary>What a JBIG2 image decoded to.</summary>
 /// <param name="Width">The pixels in a row.</param>
+/// <param name="PageWidth">The pixels in a row of the page the data holds, which the rows were cut or padded from to make <paramref name="Width"/>.</param>
 /// <param name="Height">The rows decoded.</param>
 /// <param name="Data">
 /// The rows, 1 bit a pixel, each padded to a whole byte, with black as 0, which is what
@@ -13,7 +14,7 @@ namespace PdfPinata.Pdf.Filters;
 /// </param>
 /// <param name="Problem">What was wrong with the data, in sentences; or null where nothing was.</param>
 /// <param name="Truncated">Whether the page has more rows than the limit on the output let through.</param>
-internal sealed record Jbig2Result(int Width, int Height, byte[] Data, string Problem, bool Truncated);
+internal sealed record Jbig2Result(int Width, int PageWidth, int Height, byte[] Data, string Problem, bool Truncated);
 
 /// <summary>
 /// The limits one JBIG2 image is decoded within, and what was found wrong with it on the way.
@@ -21,7 +22,9 @@ internal sealed record Jbig2Result(int Width, int Height, byte[] Data, string Pr
 /// <remarks>
 /// The arithmetic coder never runs out of data, so a few bytes can ask for any amount of work.
 /// Every bitmap decoded and every symbol drawn is charged to one budget, a unit a pixel, and the
-/// image is given up where it is spent. The budget is 2 to the 30th, four of the largest bitmaps,
+/// image is given up where it is spent. A bitmap is charged the bits it holds, whole bytes a row,
+/// and 24 a pixel of its width for the three rows of a byte a pixel the generic region decoder
+/// works in, so that a bitmap one pixel wide or one row high costs what it allocates. The budget is 2 to the 30th, four of the largest bitmaps,
 /// and less for an image whose output is capped: 2 to the 24th and 64 for each pixel the cap
 /// lets through, so that an image of a few pixels cannot ask for the work of a page.
 /// </remarks>
@@ -66,7 +69,7 @@ internal sealed class Jbig2Budget
     {
         if (width < 0 || height < 0 || width > MaximumPixels || height > MaximumPixels || width * height > MaximumPixels)
             throw new InvalidDataException($"JBIG2 data holds a bitmap of {width} by {height} pixels, which is past the {MaximumPixels} decoded.");
-        Charge(width * height + SymbolCost);
+        Charge((width + 7) / 8 * 8 * height + 24 * width + SymbolCost);
         return new Jbig2Bitmap((int)width, (int)height);
     }
 }
@@ -109,6 +112,7 @@ internal sealed class Jbig2Decoder
     private readonly Jbig2Budget _budget;
     private readonly Dictionary<uint, object> _segments = [];
     private readonly long _maximumLength;
+    private readonly int _width;
 
     private Jbig2Bitmap _page;
     private bool _isHeightKnown;
@@ -116,9 +120,10 @@ internal sealed class Jbig2Decoder
     private bool _isTruncated;
     private bool _isFinished;
 
-    private Jbig2Decoder(long maximumLength)
+    private Jbig2Decoder(long maximumLength, int width)
     {
         _maximumLength = maximumLength;
+        _width = width;
         _budget = new Jbig2Budget(maximumLength);
     }
 
@@ -133,11 +138,15 @@ internal sealed class Jbig2Decoder
     /// </summary>
     /// <param name="data">The segments of the page.</param>
     /// <param name="globals">The global segments, or null.</param>
-    /// <param name="maximumLength">The most bytes the page may be; rows past it are left out.</param>
+    /// <param name="maximumLength">The most bytes the result may be; rows past it are left out.</param>
+    /// <param name="width">
+    /// The pixels in a row of the result, each row of the page cut to it or padded with white; or
+    /// 0 for the page's own width.
+    /// </param>
     /// <exception cref="InvalidDataException">The data holds no page that can be decoded at all.</exception>
-    internal static Jbig2Result Decode(byte[] data, byte[] globals, long maximumLength = long.MaxValue)
+    internal static Jbig2Result Decode(byte[] data, byte[] globals, long maximumLength = long.MaxValue, int width = 0)
     {
-        var decoder = new Jbig2Decoder(maximumLength);
+        var decoder = new Jbig2Decoder(maximumLength, width);
         try
         {
             if (globals != null)
@@ -150,10 +159,11 @@ internal sealed class Jbig2Decoder
         }
 
         var page = decoder._page ?? throw new InvalidDataException(decoder._budget.Problem ?? "JBIG2 data holds no page.");
-        var pixels = page.Data.AsSpan(0, page.Stride * page.Height).ToArray();
+        var output = width == 0 || width == page.Width ? page : page.Extract(0, 0, width, page.Height);
+        var pixels = output.Data.AsSpan(0, output.Stride * output.Height).ToArray();
         for (var index = 0; index < pixels.Length; index++)
             pixels[index] = (byte)~pixels[index];
-        return new Jbig2Result(page.Width, page.Height, pixels, decoder._budget.Problem, decoder._isTruncated);
+        return new Jbig2Result(output.Width, page.Width, output.Height, pixels, decoder._budget.Problem, decoder._isTruncated);
     }
 
     internal static uint ReadUInt32(byte[] data, int at) =>
@@ -221,17 +231,21 @@ internal sealed class Jbig2Decoder
     }
 
     /// <summary>
-    /// Where a generic region of unknown length ends, 7.2.7: after the two bytes that end its data
-    /// and the four that say how many rows it turned out to have.
+    /// Where an immediate generic region of unknown length ends, 7.2.7: after the two bytes that
+    /// end its coded data and the four that say how many rows it turned out to have. The search
+    /// starts after the adaptive template pixels, which may hold the same two bytes.
     /// </summary>
     private static long UnknownLengthEnd(byte[] data, int start, Jbig2SegmentType type)
     {
-        if (type != Jbig2SegmentType.ImmediateGenericRegion || data.Length - start <= RegionInfoLength)
+        if (type is not (Jbig2SegmentType.ImmediateGenericRegion or Jbig2SegmentType.ImmediateLosslessGenericRegion)
+            || data.Length - start <= RegionInfoLength)
             throw new InvalidDataException("A JBIG2 segment does not say how long it is, and is not one that may leave it out.");
 
-        var isMmr = (data[start + RegionInfoLength] & 1) != 0;
+        var flags = data[start + RegionInfoLength];
+        var isMmr = (flags & 1) != 0;
         var (first, second) = isMmr ? ((byte)0x00, (byte)0x00) : ((byte)0xFF, (byte)0xAC);
-        for (var index = start + RegionInfoLength + 1; index + 5 < data.Length; index++)
+        var adaptiveBytes = isMmr ? 0 : Jbig2GenericRegion.AdaptivePixelCount((flags >> 1) & 3) * 2;
+        for (var index = start + RegionInfoLength + 1 + adaptiveBytes; index + 5 < data.Length; index++)
         {
             if (data[index] == first && data[index + 1] == second)
                 return index + 6;
@@ -352,7 +366,8 @@ internal sealed class Jbig2Decoder
         _page.Fill(_isPageBlack);
     }
 
-    private long MostRows(long width) => Math.Min(_maximumLength / ((width + 7) / 8), Jbig2Budget.MaximumPixels / width);
+    private long MostRows(long width) =>
+        Math.Min(_maximumLength / (((_width == 0 ? width : _width) + 7) / 8), Jbig2Budget.MaximumPixels / width);
 
     /// <summary>Gives a page whose height was not known at least <paramref name="rows"/> rows, within the limits.</summary>
     private void EnsureRows(long rows)
@@ -368,7 +383,7 @@ internal sealed class Jbig2Decoder
                 return;
         }
 
-        _budget.Charge((rows - _page.Height) * _page.Width);
+        _budget.Charge((rows - _page.Height) * _page.Stride * 8);
         _page.Grow((int)rows, _isPageBlack);
     }
 
@@ -396,7 +411,7 @@ internal sealed class Jbig2Decoder
         if ((flags & 0x10) != 0 && !isMmr)
             throw new InvalidDataException("A JBIG2 generic region uses the template of twelve adaptive pixels, which is not decoded.");
 
-        var adaptive = new sbyte[8];
+        var adaptive = new int[8];
         if (!isMmr)
         {
             for (var index = 0; index < Jbig2GenericRegion.AdaptivePixelCount(template) * 2; index++)

@@ -86,6 +86,30 @@ public class Jbig2RobustnessTests
         limit.Damaged.Should().BeTrue();
     }
 
+    [Test, Timeout(60_000)]
+    [Arguments(1 << 28, 1)]
+    [Arguments(1, 1 << 28)]
+    public async Task ARegionOneRowHighOrOnePixelWideIsChargedTheMemoryItTakes(int width, int height)
+    {
+        // Each is 2 to the 28th pixels, within the budget by pixels. One row of 2 to the 28th
+        // pixels is a gigabyte of the generic decoder's rows of a byte a pixel, and a column of
+        // them a byte a row.
+        var data = Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(8, 2))
+            .Concat(Jbig2Data.Segment(1, Jbig2Data.IntermediateGenericRegion, Jbig2Data.Region(width, height), Jbig2Data.ArithmeticFlags))
+            .ToArray();
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var allocated = await Interruptibly.Run(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Filtering.Jbig2Decode.Decode(data, null, limit);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        allocated.Should().BeLessThan(16L << 20);
+        limit.Damaged.Should().BeTrue();
+    }
+
     /// <summary>What decoding threw that it may not throw, or null.</summary>
     private static string Failure(byte[] data)
     {

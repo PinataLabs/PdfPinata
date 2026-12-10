@@ -371,6 +371,13 @@ internal static class PageImages
                             return false;
                         continue;
 
+                    case "/JBIG2Decode" when index == filters.Length - 1:
+                        if (!TryReadSize(image, what, out var imageWidth, out _)
+                            || !TryDecodeJbig2(unfiltered, parameters[index] as PdfDictionary, imageWidth, sampleBytes, what,
+                                out unfiltered))
+                            return false;
+                        continue;
+
                     case "/JPXDecode":
                         ReportNotDecodedYet(what, name);
                         return false;
@@ -456,6 +463,39 @@ internal static class PageImages
         /// that names 2 billion columns is not decoded into a 256 MiB buffer for them.
         /// </summary>
         private static long MostFaxColumns(int width) => Math.Max(1L << 16, 2L * width);
+
+        /// <summary>
+        /// Decodes a last <c>/JBIG2Decode</c> filter to rows of the image's <paramref name="width"/>.
+        /// The page the data holds says its own width, and where that is not the image's each row
+        /// is cut to it or padded with white and the mismatch reported, rather than the rows
+        /// running into one another.
+        /// </summary>
+        private bool TryDecodeJbig2(byte[] data, PdfDictionary parameters, int width, long sampleBytes, string what,
+            out byte[] decoded)
+        {
+            decoded = null;
+            Jbig2Result result;
+            try
+            {
+                result = Jbig2Decoder.Decode(data, Jbig2Decode.GlobalsOf(parameters), sampleBytes, width);
+            }
+            catch (Exception ex) when (!Unrecoverable.Is(ex))
+            {
+                Report(PageRenderProblem.UnsupportedImage, $"{what}'s /JBIG2Decode data cannot be decoded: {ex.Message}");
+                return false;
+            }
+
+            if (result.PageWidth != width)
+                Report(PageRenderProblem.InvalidValue,
+                    $"{what}'s /JBIG2Decode page is {result.PageWidth} pixels wide and its /Width {width}, and each row is "
+                    + (result.PageWidth > width ? "cut to the image's width." : "padded with white to the image's width."));
+            if (result.Problem != null)
+                Report(PageRenderProblem.InvalidValue,
+                    $"{what}'s /JBIG2Decode data is damaged, and is read only as far as the damage." + Shortfall(result.Data.Length, sampleBytes));
+
+            decoded = result.Data;
+            return true;
+        }
 
         /// <summary>
         /// Facsimile data decoded to <paramref name="rows"/> rows, or to those <c>/Rows</c> says

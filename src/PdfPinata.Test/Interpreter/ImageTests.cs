@@ -526,6 +526,25 @@ public class ImageTests
         drawn.Result.Diagnostics.Single().Message.Should().Contain("/JBIG2Decode data cannot be decoded");
     }
 
+    [Test]
+    [Arguments(-5)]
+    [Arguments(5)]
+    public void AJbig2PageNotAsWideAsTheImageIsCutOrPaddedRowByRowAndReported(int difference)
+    {
+        var width = Jbig2Page.Width + difference;
+
+        var drawn = Drawn.Page(DrawIm1, Resources(Jbig2Data.Asset("pages.1.jb2"), (document, entries) =>
+        {
+            Jbig2Image("pages.globals.jb2")(document, entries);
+            Set(entries, ("/Width", width));
+        }));
+
+        Gray(drawn.Device.Images.Single().Image).Should().Equal(Enumerable.Range(0, width * Jbig2Page.Height)
+            .Select(at => at % width < Jbig2Page.Width && Jbig2Page.IsBlack(at % width, at / width) ? (byte)0 : (byte)255));
+        drawn.Problems.Should().Equal("InvalidValue /Im1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain($"{Jbig2Page.Width} pixels wide and its /Width {width}");
+    }
+
     // ----- JPEG ------------------------------------------------------------------------------------
 
     [Test]

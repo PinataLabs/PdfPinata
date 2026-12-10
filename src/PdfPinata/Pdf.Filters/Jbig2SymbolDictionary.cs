@@ -44,7 +44,7 @@ internal sealed class Jbig2SymbolDictionary
         var template = (flags >> 10) & 3;
         var refinementTemplate = (flags >> 12) & 1;
 
-        var adaptive = new sbyte[8];
+        var adaptive = new int[8];
         if (!isHuffman)
         {
             for (var index = 0; index < Jbig2GenericRegion.AdaptivePixelCount(template) * 2; index++)

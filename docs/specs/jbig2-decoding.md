@@ -31,7 +31,7 @@ segment needed after. The segments that several images share, almost always the 
 of a document coded as text, are kept in one more stream that `/DecodeParms /JBIG2Globals` names.
 They are read first, as if they stood in front of the image's own.
 
-`Jbig2Decoder.Decode(data, globals, maximumLength)` reads both and answers the page. The public
+`Jbig2Decoder.Decode(data, globals, maximumLength, width)` reads both and answers the page. The public
 filter over it is `Filtering.Jbig2Decode`, and `Filtering.GetFilter("JBIG2Decode")` answers it, so
 `Filtering.Decode`, `PdfStream.UnfilteredValue` and `PdfStream.TryUnfilter` decode such a stream
 as they decode a CCITTFax one. `Encode` throws `NotSupportedException`.
@@ -46,7 +46,7 @@ All of it is in `src/PdfPinata/Pdf.Filters`, internal but for the filter.
 
 | file | what |
 |---|---|
-| `Jbig2Decode.cs` | The public filter. Reads `/JBIG2Globals` through that stream's own filters, at most 64 MiB. |
+| `Jbig2Decode.cs` | The public filter. Reads `/JBIG2Globals` through that stream's own filters, at most 64 MiB. Global segments coded with JBIG2Decode themselves, or with a filter that is not decoded, are refused: the first could name itself and recurse without end. |
 | `Jbig2Decoder.cs` | Segment headers, the page, stripes, composition, and the segments of each kind. `Jbig2Budget` is here. |
 | `Jbig2Bitmap.cs` | A packed bitmap and the five combination operators. |
 | `Jbig2ArithmeticDecoder.cs` | The MQ decoder, the integer procedure of A.2 and the symbol ID procedure of A.3. |
@@ -107,9 +107,14 @@ reports `InvalidValue` with "data is damaged". Data with no page is reported as
 | Pixels in a page, a region or a symbol | 2^28 | 32 MiB of bitmap. Page rendering draws no image of more samples. |
 | Symbols in a dictionary or a text region | 2^20 | A symbol ID context array of 1 MiB. |
 | Global segments | 64 MiB | After their own filters. |
-| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A symbol costs 64 more and a symbol or pattern drawn 16 more. |
+| Work for one image | 2^30 units | A unit is a pixel decoded or drawn. A bitmap is charged its rows in whole bytes and 24 a pixel of its width, for the three rows of a byte a pixel the generic decoder works in, so one row of 2^28 pixels or one column of them costs what it allocates. A symbol costs 64 more and a symbol or pattern drawn 16 more. |
 | Work where the output is capped below 2 MiB | 2^24 and 512 a byte of the cap | So an image a few pixels in size cannot ask for the work of a page. |
 | Rows of the page | what `DecodeLimit.MaximumLength` holds | `Truncated` is set where rows were left out. |
+
+**Page rendering cuts or pads the page to the image's `/Width`.** The filter answers the page at
+its own width, which is all it knows. `PageImages` decodes a last `/JBIG2Decode` itself, through
+`Jbig2Decoder.Decode`'s `width`, so a page of another width is drawn row for row, cut or padded
+with white, and reported, rather than its rows running into one another.
 
 The budget is in `Jbig2Budget`. It is spent by `NewBitmap`, which every bitmap is made through,
 and by each symbol and pattern drawn. Running out ends decoding as damage does. The largest page

@@ -19,7 +19,7 @@ internal sealed class Jbig2HuffmanTable
         OutOfBand,
     }
 
-    private readonly record struct Line(int PrefixLength, int RangeLength, int RangeLow, LineKind Kind);
+    private readonly record struct Line(int PrefixLength, int RangeLength, long RangeLow, LineKind Kind);
 
     private readonly Line[] _sorted;
     private readonly long[] _firstCode = new long[MaximumPrefixLength + 2];
@@ -116,11 +116,11 @@ internal sealed class Jbig2HuffmanTable
             var rangeLength = (int)reader.ReadBits(rangeSize);
             if (rangeLength > 32)
                 throw new InvalidDataException("A JBIG2 code table has a range of more than 32 bits.");
-            lines.Add(new Line(prefixLength, rangeLength, (int)current, LineKind.Range));
+            lines.Add(new Line(prefixLength, rangeLength, current, LineKind.Range));
             current += 1L << rangeLength;
         }
 
-        lines.Add(new Line((int)reader.ReadBits(prefixSize), 32, low - 1, LineKind.Lower));
+        lines.Add(new Line((int)reader.ReadBits(prefixSize), 32, low - 1L, LineKind.Lower));
         lines.Add(new Line((int)reader.ReadBits(prefixSize), 32, high, LineKind.Range));
         if (hasOutOfBand)
             lines.Add(new Line((int)reader.ReadBits(prefixSize), 0, 0, LineKind.OutOfBand));

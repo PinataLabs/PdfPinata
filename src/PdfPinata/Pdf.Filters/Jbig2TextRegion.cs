@@ -131,7 +131,7 @@ internal sealed class Jbig2TextRegion
                         break;
                     if (placed >= Instances)
                         throw new InvalidDataException("A JBIG2 text region holds more symbols than it says it does.");
-                    currentS += deltaS + DeltaSOffset;
+                    currentS += (long)deltaS + DeltaSOffset;
                 }
 
                 long currentT = 0;
@@ -200,9 +200,13 @@ internal sealed class Jbig2TextRegion
 
         var refined = budget.NewBitmap((long)symbol.Width + deltaWidth, (long)symbol.Height + deltaHeight);
         Jbig2RefinementRegion.Decode(decoder, Contexts.Refinement, refined, RefinementTemplate, symbol,
-            (deltaWidth >> 1) + deltaX, (deltaHeight >> 1) + deltaY, false, RefinementAdaptive);
+            Offset((deltaWidth >> 1) + (long)deltaX), Offset((deltaHeight >> 1) + (long)deltaY), false, RefinementAdaptive);
         if (IsHuffman)
             Reader.Skip(size);
         return refined;
+
+        // An offset past any bitmap's size puts the whole reference outside the symbol, and
+        // clamped this far it does that without the reference's coordinates leaving an int.
+        static int Offset(long offset) => (int)Math.Clamp(offset, -(1L << 30), 1L << 30);
     }
 }

@@ -186,6 +186,66 @@ public class Jbig2DecodeTests
     }
 
     [Test]
+    public void GlobalSegmentsCodedWithJbig2DecodeThatNameThemselvesAreRefused()
+    {
+        // Decoding them would read their own /JBIG2Globals, which here are themselves, without end.
+        var parameters = Globals(Jbig2Data.Asset("symbol.globals.jb2"));
+        var globals = parameters.Elements.GetDictionary("/JBIG2Globals");
+        globals.Elements.SetName("/Filter", "/JBIG2Decode");
+        globals.Elements["/DecodeParms"] = parameters;
+
+        var decode = () => Decode(Jbig2Data.Asset("symbol.page.jb2"), parameters);
+
+        decode.Should().Throw<InvalidDataException>().WithMessage("*themselves coded with JBIG2Decode*");
+    }
+
+    [Test]
+    [Arguments("/JPXDecode")]
+    [Arguments("/NoSuchFilter")]
+    public void GlobalSegmentsWhoseFilterIsNotDecodedAreRefusedRatherThanReadAsSegments(string filter)
+    {
+        var parameters = Globals(Jbig2Data.Asset("symbol.globals.jb2"));
+        parameters.Elements.GetDictionary("/JBIG2Globals").Elements.SetName("/Filter", filter);
+
+        var decode = () => Decode(Jbig2Data.Asset("symbol.page.jb2"), parameters);
+
+        decode.Should().Throw<InvalidDataException>().WithMessage("*cannot be decoded*");
+    }
+
+    [Test]
+    public void APatternDictionaryOfPatternsWiderThan128PixelsDecodes()
+    {
+        // 6.7.5 puts the first adaptive pixel a pattern's width to the left, and a pattern may be
+        // 255 wide: further than a generic region's own adaptive pixels can reach.
+        var limit = new DecodeLimit(long.MaxValue);
+        var data = Page(8, 2, Jbig2Data.Segment(1, Jbig2Data.PatternDictionary, [0, 200, 4], Jbig2Data.UInt32(1)));
+
+        Filtering.Jbig2Decode.Decode(data, null, limit).Should().Equal(0xFF, 0xFF);
+        limit.Damaged.Should().BeFalse();
+    }
+
+    [Test]
+    [Arguments(Jbig2Data.ImmediateGenericRegion)]
+    [Arguments(Jbig2Data.ImmediateLosslessGenericRegion)]
+    public void AnImmediateGenericRegionOfUnknownLengthEndsWhereItsDataDoes(int type)
+    {
+        // 7.2.7: the coded data ends FF AC and the rows it had follow. The second adaptive pixel,
+        // at (-1, -84), is FF AC too, and is not where the data ends.
+        byte[] region =
+        [
+            .. Jbig2Data.Region(8, 2), 0, 3, 0xFF, 0xFF, 0xAC, 2, 0xFE, 0xFE, 0xFE,
+            0xFF, 0xAC, .. Jbig2Data.UInt32(2),
+        ];
+        byte[] header = [.. Jbig2Data.UInt32(1), (byte)type, 0, 1, .. Jbig2Data.UInt32(0xFFFFFFFF)];
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var decoded = Filtering.Jbig2Decode.Decode(Page(8, 2, [.. header, .. region], Jbig2Data.Segment(2, 49)), null, limit);
+
+        decoded.Should().HaveCount(2);
+        limit.Damaged.Should().BeFalse();
+    }
+
+    [Test]
     public void TheFilterIsFoundByItsName()
     {
         Filtering.GetFilter("/JBIG2Decode").Should().BeSameAs(Filtering.Jbig2Decode);

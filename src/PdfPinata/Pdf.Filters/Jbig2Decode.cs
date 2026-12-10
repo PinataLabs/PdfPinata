@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Filters;
@@ -57,16 +58,39 @@ public sealed class Jbig2Decode : Filter
     /// The global segments <c>/JBIG2Globals</c> names, with their own filters undone; or null
     /// where the parameters name none.
     /// </summary>
+    /// <remarks>
+    /// Global segments are segments, never a page, so a stream of them coded with JBIG2Decode is
+    /// refused rather than decoded: decoding it would read its own <c>/JBIG2Globals</c>, which can
+    /// name the stream itself.
+    /// </remarks>
     /// <exception cref="InvalidDataException">The global segments cannot be read.</exception>
     internal static byte[] GlobalsOf(PdfDictionary parms)
     {
-        if (PdfReference.Dereference(parms?.Elements["/JBIG2Globals"]) is not PdfDictionary { Stream: { } stream })
+        if (PdfReference.Dereference(parms?.Elements["/JBIG2Globals"]) is not PdfDictionary { Stream: { } stream } globalsStream)
             return null;
 
+        var filter = PdfReference.Dereference(globalsStream.Elements["/Filter"]);
+        if (filter == null)
+            return stream.Value ?? [];
+
+        if (IsJbig2(filter) || filter is PdfArray filters && filters.Elements.Any(each => IsJbig2(PdfReference.Dereference(each))))
+            throw new InvalidDataException("The /JBIG2Globals of JBIG2Decode data are themselves coded with JBIG2Decode, which global segments cannot be.");
+
         var limit = new DecodeLimit(MaximumGlobalsLength) { TolerateDamage = true };
-        var globals = stream.GetUnfilteredValue(limit);
+        byte[] globals;
+        try
+        {
+            globals = Filtering.Decode(stream.Value ?? [], filter, globalsStream.Elements["/DecodeParms"], limit);
+        }
+        catch (NotImplementedException)
+        {
+            globals = null;
+        }
+
         if (globals == null || limit.Truncated)
             throw new InvalidDataException("The /JBIG2Globals of JBIG2Decode data cannot be decoded, or are more than 64 MiB.");
         return globals;
+
+        static bool IsJbig2(PdfItem item) => item is PdfName { Value: "/JBIG2Decode" };
     }
 }

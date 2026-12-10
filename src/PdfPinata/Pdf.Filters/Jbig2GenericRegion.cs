@@ -9,8 +9,11 @@ namespace PdfPinata.Pdf.Filters;
 /// </summary>
 internal static class Jbig2GenericRegion
 {
-    /// <summary>How far left or right of the pixel being decoded an adaptive template pixel may be: 6.2.5.4.</summary>
-    private const int Margin = 128;
+    /// <summary>
+    /// How far left or right of the pixel being decoded an adaptive template pixel may be: 6.2.5.4
+    /// allows 128, and a pattern dictionary (6.7.5) puts one a pattern's width, up to 255, to the left.
+    /// </summary>
+    private const int Margin = 256;
 
     /// <summary>
     /// The fixed pixels of a template: how many of the row being decoded, of the row above and of
@@ -46,7 +49,7 @@ internal static class Jbig2GenericRegion
     /// is not null, the pixels not coded at all, which stay white: 6.2.5.7.
     /// </summary>
     internal static void Decode(Jbig2ArithmeticDecoder decoder, byte[] contexts, Jbig2Bitmap bitmap, int templateIndex,
-        bool typicalPrediction, ReadOnlySpan<sbyte> adaptive, Jbig2Bitmap skip = null)
+        bool typicalPrediction, ReadOnlySpan<int> adaptive, Jbig2Bitmap skip = null)
     {
         var template = Templates[templateIndex];
         var count = template.Adaptive.Length;
