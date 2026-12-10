@@ -73,6 +73,31 @@ public class TextExtractionFontReadingTests
     }
 
     [Test]
+    public void AFontThatGivesNoWidthIsMeasuredAtHalfAnEmACode()
+    {
+        // No /Widths, no font program and not one of the standard 14: nothing says how wide a
+        // code is, and extraction estimates half an em, as it did before #388, rather than nothing.
+        var page = Page("BT /F1 10 Tf 10 50 Td (Hello) Tj (World) Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Unmeasured(document)));
+
+        var runs = PdfTextExtractor.ExtractRuns(page);
+
+        runs.Select(run => run.Width).Should().Equal(25, 25);
+        runs[1].Origin.X.Should().Be(35, "the pen moves by the estimate too");
+    }
+
+    [Test]
+    public void TwoRunsInAFontThatGivesNoWidthAreJoinedWhereTheEstimateSaysTheyMeet()
+    {
+        // "Hel" is estimated 15 wide, so "lo" set 15 along starts where it ends. Measured at
+        // nothing, "Hel" would end where it starts, and a space would be put in the word.
+        var page = Page("BT /F1 10 Tf 10 50 Td (Hel) Tj 15 0 Td (lo) Tj 60 0 Td (World) Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Unmeasured(document)));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("Hello World");
+    }
+
+    [Test]
     public void RestoringTheGraphicsStateRestoresTheFontTextIsShownIn()
     {
         // The font and its size are graphics state, so a Tf inside q and Q ends at the Q.
@@ -92,6 +117,9 @@ public class TextExtractionFontReadingTests
     /// <summary>A page drawing <paramref name="content"/>, saved and reopened, so that what <see cref="Drawn.Object"/> writes as PDF text is read.</summary>
     private static PdfPage Page(string content, Action<PdfDocument, PdfDictionary> resources) =>
         Helpers.Saved.Reopened(Drawn.PageOf(content, resources).Owner).Pages[0];
+
+    private static PdfDictionary Unmeasured(PdfDocument document) =>
+        Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type1"), ("/BaseFont", "/NoSuchFont"), ("/Encoding", "/WinAnsiEncoding"));
 
     private static PdfDictionary Helvetica(PdfDocument document, string encoding) =>
         Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type1"), ("/BaseFont", "/Helvetica"), ("/Encoding", encoding));

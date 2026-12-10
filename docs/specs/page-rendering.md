@@ -421,7 +421,9 @@ extraction-only `FontInfo` are deleted, and so is the walk inside `PdfImagePlace
 is now an observer. `ToUnicodeCMap` and `InlineMarkedContentProperties` stay, read by the font and
 by the interpreter. Widths come from the renderer's `FontWidths`, which reads `/DW`, `/MissingWidth`
 and a Type 3 `/FontMatrix`; a standard 14 font with no `/Widths` takes its widths from
-`Core14Metrics`, where the old walker guessed half an em for every code.
+`Core14Metrics`, where the old walker guessed half an em for every code. A code that nothing gives
+a width is still half an em to a read, for the run and for the pen, as it was to the old walker.
+A render advances it by nothing. `RenderFont.TryGetWidth` tells the two cases apart.
 
 **What changes for a caller.** Text set in a font with no `/ToUnicode` reads through its encoding
 and font program, where it used to read as Latin-1 or as nothing. A Type 0 font's codes are two

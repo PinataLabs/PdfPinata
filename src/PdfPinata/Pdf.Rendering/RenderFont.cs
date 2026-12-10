@@ -124,30 +124,52 @@ internal sealed class RenderFont
     }
 
     /// <summary>
-    /// How far a code advances, in text space before the type size is applied: the font
-    /// dictionary's own width, or else what the glyph source knows, or else for a standard 14
-    /// font Adobe's width for the glyph its encoding names, or else nothing.
+    /// What text extraction takes a code to advance where nothing about the font gives it a width:
+    /// half an em, the estimate extraction has always made.
+    /// </summary>
+    internal const double EstimatedWidth = 0.5;
+
+    /// <summary>
+    /// How far a code advances, in text space before the type size is applied, or nothing where
+    /// <see cref="TryGetWidth"/> finds no width.
     /// </summary>
     /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
-    internal double WidthOf(int code)
+    internal double WidthOf(int code) => TryGetWidth(code, out var width) ? width : 0;
+
+    /// <summary>
+    /// How far a code advances, in text space before the type size is applied: the font
+    /// dictionary's own width, or else what the glyph source knows, or else for a standard 14
+    /// font Adobe's width for the glyph its encoding names. False where none of them gives one.
+    /// </summary>
+    /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
+    internal bool TryGetWidth(int code, out double width)
     {
         var stated = _widths.Of(code, _cache);
         if (stated != null)
-            return stated.Value;
+        {
+            width = stated.Value;
+            return true;
+        }
 
         try
         {
-            if (Source != null && Source.TryGetAdvance(code, out var advance) && double.IsFinite(advance))
-                return advance;
+            if (Source != null && Source.TryGetAdvance(code, out width) && double.IsFinite(width))
+                return true;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
-            return 0;
+            width = 0;
+            return false;
         }
 
-        return _core14 is { } core14 && EncodedNameOf(code) is { } name && Core14Metrics.TryGetWidth(core14, name.AsSpan(), out var width)
-            ? width / 1000.0
-            : 0;
+        if (_core14 is { } core14 && EncodedNameOf(code) is { } name && Core14Metrics.TryGetWidth(core14, name.AsSpan(), out var adobe))
+        {
+            width = adobe / 1000.0;
+            return true;
+        }
+
+        width = 0;
+        return false;
     }
 
     /// <summary>

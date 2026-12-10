@@ -317,7 +317,10 @@ internal sealed partial class ContentInterpreter
                     continue;
                 }
 
-                var width = font.WidthOf(code);
+                // Drawing advances a code nothing gives a width by nothing. Extraction estimates
+                // it, as it always has, or a word split across runs would read with a space in it.
+                if (!font.TryGetWidth(code, out var width) && _observer != null)
+                    width = RenderFont.EstimatedWidth;
                 if (draws)
                     DrawGlyph(text, font, code, 0, 0);
                 Advance(text, (width * state.FontSize + spacing) * state.HorizontalScaling);

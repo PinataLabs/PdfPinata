@@ -69,6 +69,12 @@ character spacing and the rise. A run's origin and total width need none of that
 and are exact. Reporting an approximate box would be worse than reporting none, because a caller
 cannot tell an approximate one from an exact one.
 
+**A code nothing gives a width is estimated at half an em.** A simple font with no `/Widths`, no
+font program that knows the advance and no standard 14 metrics says nothing about how wide its codes
+are. A render advances such a code by nothing, because it draws by the PDF's numbers. Extraction
+takes half an em for it, for the run's width and for the pen, as it did before #388: measured at
+nothing, a word set as two runs by `Td` reads with a space in it.
+
 **Runs come back in drawing order, which is the order the producer chose.** It is frequently reading
 order and is not required to be. Sorting them into the order a person would read is layout analysis.
 
