@@ -54,9 +54,10 @@ internal sealed class CrossReferenceScan
         private const int ChunkSize = 64 * 1024;
 
         // Kept across a chunk boundary: how far back a header's numbers may begin before its "obj",
-        // and how far past the start of a token the longest token reaches.
+        // and how far past the start of a token the longest token reaches, a name written wholly
+        // in #hh escapes included.
         private const int Lookback = 64;
-        private const int Lookahead = 16;
+        private const int Lookahead = 32;
 
         private static readonly byte[] TokenStarts = "oest/"u8.ToArray();
 
@@ -154,8 +155,33 @@ internal sealed class CrossReferenceScan
             Found.Objects[_current] = found with { Mentions = found.Mentions | mention };
         }
 
-        private ObjectMentions NameAt(int at, string name, ObjectMentions mention) =>
-            Matches(at, name) && EndsToken(at + name.Length) ? mention : ObjectMentions.None;
+        /// <summary>
+        /// Whether the name at <paramref name="at" /> is <paramref name="name" />, read as the lexer
+        /// reads it: <c>#hh</c> is the byte hh (ISO 32000-1 7.3.5), so <c>/Obj#53tm</c> is <c>/ObjStm</c>.
+        /// </summary>
+        private ObjectMentions NameAt(int at, string name, ObjectMentions mention)
+        {
+            foreach (var expected in name)
+            {
+                if (at >= _filled)
+                    return ObjectMentions.None;
+
+                var actual = _buffer[at++];
+                if (actual == '#' && at + 1 < _filled && IsHex(_buffer[at]) && IsHex(_buffer[at + 1]))
+                {
+                    actual = (byte)(CharacterScanning.HexValue((char)_buffer[at]) << 4
+                                    | CharacterScanning.HexValue((char)_buffer[at + 1]));
+                    at += 2;
+                }
+
+                if (actual != expected)
+                    return ObjectMentions.None;
+            }
+
+            return EndsToken(at) ? mention : ObjectMentions.None;
+        }
+
+        private static bool IsHex(byte b) => CharacterScanning.IsHexChar((char)b);
 
         private void TryRecordHeader(int obj)
         {

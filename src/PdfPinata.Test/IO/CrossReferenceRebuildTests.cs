@@ -237,6 +237,52 @@ public class CrossReferenceRebuildTests
         pages.Should().Be(1);
     }
 
+    [Test, Timeout(10_000), MatrixDataSource]
+    public async Task ACatalogOrObjectStreamWhoseTypeIsWrittenInEscapesIsFound(
+        [Matrix("/Catalog", "/ObjStm")] string name)
+    {
+        // With /Catalog escaped the file has no trailer, so only the catalog can be found; with
+        // /ObjStm escaped the catalog is held in the object stream.
+        var pdf = new SplicedPdf();
+        byte[] file;
+        if (name == "/Catalog")
+        {
+            pdf.OnePage("0 0 1 rg 0 0 10 10 re f");
+            file = pdf.ToBytes();
+        }
+        else
+        {
+            pdf.ObjectStream(5,
+                (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+                (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
+            pdf.Object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>");
+            pdf.CrossReferenceStream(6);
+            file = WithoutStartxref(pdf.ToBytes());
+        }
+
+        file = Escaped(file, name, name == "/Catalog" ? "/Cat#61log" : "/Obj#53tm");
+
+        var width = await Interruptibly.Run(() => Open(file, PdfDocumentOpenMode.Import).Pages[0].Width.Point);
+
+        width.Should().Be(200);
+    }
+
+    [Test, Timeout(10_000)]
+    public async Task ACrossReferenceStreamWhoseTypeIsWrittenInEscapesIsFound()
+    {
+        // Only the cross-reference stream names the information dictionary, so the title reads
+        // back only if the stream is found as a trailer.
+        var pdf = new SplicedPdf();
+        pdf.OnePage("0 0 1 rg 0 0 10 10 re f");
+        pdf.Object(5, "<< /Title (" + Title + ") >>");
+        pdf.CrossReferenceStream(6, "/Info 5 0 R");
+        var file = Escaped(WithoutStartxref(pdf.ToBytes()), "/XRef", "/X#52#65f");
+
+        var title = await Interruptibly.Run(() => Open(file, PdfDocumentOpenMode.Import).Info.Title);
+
+        title.Should().Be(Title);
+    }
+
     [Test, Timeout(10_000)]
     public async Task ObjectsAfterAStreamWithNoEndstreamAreStillFound()
     {
@@ -344,6 +390,13 @@ public class CrossReferenceRebuildTests
         var at = text.LastIndexOf("startxref", StringComparison.Ordinal);
         return Encoding.Latin1.GetBytes(text[..at] + new string(' ', "startxref".Length) + text[(at + "startxref".Length)..]);
     }
+
+    /// <summary>
+    /// Every <c>/Type</c> of <paramref name="name" /> written as <paramref name="escaped" />. The
+    /// file grows, which only a rebuilt table can follow.
+    /// </summary>
+    private static byte[] Escaped(byte[] file, string name, string escaped) =>
+        Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(file).Replace("/Type " + name, "/Type " + escaped));
 
     /// <summary>Every trailer, a <c>trailer</c> dictionary or a cross-reference stream, blanked out.</summary>
     private static byte[] WithoutTrailer(byte[] file)

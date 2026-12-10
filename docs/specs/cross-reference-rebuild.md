@@ -46,9 +46,10 @@ the result would need a rebuild of its own to open. `Modify` and `Save` write a 
 ## The scan
 
 `CrossReferenceScan.Of` reads the file once from the start, 64 KiB at a time. It keeps 64 bytes
-behind the current position and 16 ahead across a chunk boundary, which is enough for any token it
-looks for. It looks only at the bytes that can start one (`o`, `e`, `s`, `t` and `/`), through
-`IndexOfAny`, and for each it does a fixed amount of work. The scan is linear, whatever the bytes are.
+behind the current position and 32 ahead across a chunk boundary, which is enough for any token it
+looks for, a name written wholly in `#hh` escapes included. It looks only at the bytes that can
+start one (`o`, `e`, `s`, `t` and `/`), through `IndexOfAny`, and for each it does a fixed amount of
+work. The scan is linear, whatever the bytes are.
 
 It records:
 
@@ -61,7 +62,9 @@ It records:
 - **Every `trailer` keyword.** Not the last alone: a linearized file's last trailer has only
   `/Size`, and the trailer that names its catalog is its first.
 - **Mentions.** `/ObjStm`, `/XRef` and `/Catalog`, as whole names, are noted against the header
-  they follow. These are the candidates that are read after the scan. Nothing else is read.
+  they follow. These are the candidates that are read after the scan. Nothing else is read. A name
+  is compared as the lexer reads it, with `#hh` as the byte hh (ISO 32000-1 7.3.5), so
+  `/Obj#53tm` is `/ObjStm`.
 
 **Streams.** Between `stream` and the next `endstream`, what the scan finds goes into a second
 record. That record counts only for numbers that no header outside a stream defines. This takes
@@ -179,6 +182,7 @@ can abandon, through `Interruptibly.Run`.
   written in full after the object stream that held it wins.
 - A stream that holds another object's header text does not replace the object. The objects after
   a stream with no `endstream` are found.
+- `/Catalog`, `/ObjStm` and `/XRef` written with `#hh` escapes are found.
 - `Append` is refused. A rebuilt file saved through `Modify` opens under `Strict`.
 - **Cost.** A `Lazy` open of a file with a 512 MiB stream between its page tree and its catalog
   allocates less than 4 MiB, never reads more than 80 KiB at once, and reads between one and two
