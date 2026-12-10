@@ -13,8 +13,9 @@ namespace PdfPinata.Test.IO.Filters;
 /// <summary>
 /// JBIG2Decode (ISO 32000-1 7.4.7, ITU-T T.88), checked against data this library did not write
 /// and bitmaps it did not decode. Under <c>Assets/Jbig2</c>, the <c>.jb2</c> files are jbig2enc's
-/// encodings of the two bitmaps under <c>Assets/Ccitt</c>, and each <c>.pbm</c> is what jbig2dec
-/// decodes the data beside it to. <c>Generate.sh</c> makes them all again.
+/// encodings of the two bitmaps under <c>Assets/Ccitt</c>, <c>annex-h.jbig2</c> is the test
+/// sequence of T.88 Annex H, and each <c>.pbm</c> is what jbig2dec decodes the data beside it to.
+/// <c>Generate.sh</c> makes them all again.
 /// </summary>
 public class Jbig2DecodeTests
 {
@@ -114,6 +115,22 @@ public class Jbig2DecodeTests
 
         decoded.Should().OnlyContain(value => value == 0xFF);
         limit.Damaged.Should().BeTrue();
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public void TheTestSequenceOfAnnexHDecodesAsJbig2decDecodesIt(int page)
+    {
+        // Page 1 is coded without the arithmetic coder: symbols and text with Huffman tables, and
+        // a generic region, a pattern dictionary and a halftone region as MMR. Page 2 is the same
+        // things coded with it, the generic region with typical prediction. Page 3 is symbols made
+        // by correcting other symbols, and a text region that corrects the ones it draws.
+        var streams = Jbig2Data.Embedded(Jbig2Data.Asset("annex-h.jbig2"));
+        var data = streams.TryGetValue(0, out var globals) ? [.. globals, .. streams[page]] : streams[page];
+
+        Decode(data).Should().Equal(Expected($"annex-h.{page}.pbm"));
     }
 
     [Test]

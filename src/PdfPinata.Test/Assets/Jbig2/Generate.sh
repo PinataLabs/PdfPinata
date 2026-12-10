@@ -2,6 +2,10 @@
 # Writes the JBIG2 test vectors from the two bitmaps under ../Ccitt, each made by jbig2enc rather
 # than by anything in this repository, and what jbig2dec decodes the lossy ones to. Needs jbig2
 # (jbig2enc 0.29) and jbig2dec (0.20) on the path: `apt install jbig2 jbig2dec` on Debian or Ubuntu.
+#
+# annex-h.jbig2 is not made here. It is the test sequence printed in ITU-T T.88 Annex H, as
+# jbig2dec's repository carries it, and the three annex-h.*.pbm are what jbig2dec decodes its
+# pages to: `jbig2dec -t pbm -o all.pbm annex-h.jbig2` writes the three one after another.
 set -e
 cd "$(dirname "$0")"
 

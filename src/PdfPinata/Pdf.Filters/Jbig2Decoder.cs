@@ -254,6 +254,20 @@ internal sealed class Jbig2Decoder
                 Place(segment, Jbig2SegmentType.IntermediateTextRegion, ReadTextRegion(data, segment, out var textInfo), textInfo);
                 break;
 
+            case Jbig2SegmentType.PatternDictionary:
+                _segments[segment.Number] = Jbig2Halftone.DecodePatterns(data, segment.Start, segment.End, _budget);
+                break;
+
+            case Jbig2SegmentType.IntermediateHalftoneRegion or Jbig2SegmentType.ImmediateHalftoneRegion
+                or Jbig2SegmentType.ImmediateLosslessHalftoneRegion:
+                var halftoneInfo = ReadRegionInfo(new Jbig2BitReader(data, segment.Start, segment.End));
+                var halftone = _budget.NewBitmap(halftoneInfo.Width, halftoneInfo.Height);
+                Jbig2Halftone.DecodeRegion(data, segment.Start + RegionInfoLength, segment.End, halftone,
+                    Last<Jbig2Bitmap[]>(segment) ?? throw new InvalidDataException("A JBIG2 halftone region refers to no pattern dictionary."),
+                    _budget);
+                Place(segment, Jbig2SegmentType.IntermediateHalftoneRegion, halftone, halftoneInfo);
+                break;
+
             case Jbig2SegmentType.IntermediateGenericRegion or Jbig2SegmentType.ImmediateGenericRegion
                 or Jbig2SegmentType.ImmediateLosslessGenericRegion:
                 Place(segment, Jbig2SegmentType.IntermediateGenericRegion, ReadGenericRegion(data, segment, out var genericInfo), genericInfo);
