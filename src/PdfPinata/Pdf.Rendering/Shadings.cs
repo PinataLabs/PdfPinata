@@ -171,11 +171,19 @@ internal sealed class ShadingColors
     private readonly RenderColorSpace _space;
     private readonly PdfFunction _function;
 
+    // Where a mesh with no function is in an Indexed space, the space and its base: the base is
+    // what the vertices' colours are blended in.
+    private readonly IndexedColorSpace _indexed;
+    private readonly RenderColorSpace _blendSpace;
+
     private ShadingColors(RenderColorSpace space, PdfFunction function, ShadingWork work)
     {
         _space = space;
         _function = function;
         Work = work;
+        _indexed = function == null ? space as IndexedColorSpace : null;
+        _blendSpace = _indexed?.Base ?? space;
+        IsLinear = function == null && _blendSpace.DrawnIn is DeviceGrayColorSpace or DeviceRgbColorSpace;
     }
 
     /// <summary>What the render may still spend, which each colour found through the function draws on.</summary>
@@ -189,6 +197,33 @@ internal sealed class ShadingColors
 
     /// <summary>How many numbers a colour is given in: one for a function's input, or the colour space's components.</summary>
     internal int ComponentCount => _function != null ? _function.InputCount : _space.ComponentCount;
+
+    /// <summary>
+    /// Whether a mesh with no function has a colour that is a straight line in the components it
+    /// blends, DeviceGray or DeviceRGB, so that RGB blended across a triangle is already the
+    /// shading's own blend.
+    /// </summary>
+    internal bool IsLinear { get; }
+
+    /// <summary>
+    /// How many components a mesh with no function blends: the space's, or the base's of an
+    /// Indexed space.
+    /// </summary>
+    internal int BlendCount => _blendSpace.ComponentCount;
+
+    /// <summary>
+    /// The components a mesh with no function blends, of a colour as its data gives it. In an
+    /// Indexed space they are the base colour the index names, as Ghostscript reads them,
+    /// because a blend of two indices is not a colour between theirs. ISO 32000-1 8.7.4.5.5
+    /// forbids a function in an Indexed space and says no more.
+    /// </summary>
+    internal void ToBlended(ReadOnlySpan<double> read, Span<double> into)
+    {
+        if (_indexed != null)
+            _indexed.BaseComponents(read[0], into);
+        else
+            read.CopyTo(into);
+    }
 
     /// <summary>The low and the high of the function's input, for a shading that has a function.</summary>
     internal (double Low, double High) DomainOf(int input) => _function.DomainOf(input);
@@ -212,13 +247,13 @@ internal sealed class ShadingColors
 
     /// <summary>
     /// The colour of what a vertex or a point carries: the function's inputs, or the components
-    /// themselves. Black, and the function not run, once <see cref="Work"/> is spent, because the
-    /// shading is then not drawn.
+    /// a mesh blends (<see cref="ToBlended"/>). Black, and the function not run, once
+    /// <see cref="Work"/> is spent, because the shading is then not drawn.
     /// </summary>
     internal PagePaint At(ReadOnlySpan<double> values)
     {
         if (_function == null)
-            return _space.ToRgb(values);
+            return _blendSpace.ToRgb(values);
 
         Work.Spend(_function.Cost);
         if (Work.IsSpent)

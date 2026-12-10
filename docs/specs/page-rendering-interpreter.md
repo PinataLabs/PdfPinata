@@ -272,14 +272,26 @@ Skia device composes the two into one shader, so the alpha applies once. Both ar
 **Meshes.** A patch of type 6 or 7 is cut 8 by 8 and each cell into two triangles. A type 6
 patch's four inner control points are worked out from its edges. A type 1 shading is its function
 on a grid of 64 by 64 over `/Domain`, under `/Matrix`. A device blends colours across a triangle
-in RGB, 8 bits a channel. Where a mesh has no `/Function`, a vertex carries its components as well
-as its colour, and a patch's grid is blended between its corners in the components, as
-ISO 32000-1 8.7.4.5.5 and 8.7.4.5.7 blend in the shading's colour space. In a space whose colour
-is not a straight line in its components (a tint transform that is not, Lab, DeviceCMYK), RGB
-across a triangle is not that blend, so a triangle whose colour halfway along a side is more than
-one part in 255 from halfway between its ends is cut into four at those halfway points, and each
-again, at most `MaximumSplits` (5) times. The pieces count against `MaximumTriangles` and the
-render's shading work, and each colour of a Separation or DeviceN against its tint work. Where a
+in RGB, 8 bits a channel. Where a mesh has no `/Function`, a patch's grid is blended between its
+corners in the colour space's components, as ISO 32000-1 8.7.4.5.5 and 8.7.4.5.7 blend in the
+shading's colour space. An Indexed mesh's vertex is looked up as it is read and blended in the
+base space, as Ghostscript does, because halfway between two indices is not a colour between
+theirs. In DeviceGray and DeviceRGB, or an Indexed space over either, RGB across a triangle is
+that blend, and a vertex keeps its colour alone. In any other space (a tint transform, Lab,
+DeviceCMYK) a vertex keeps its components as well, and a side of a triangle whose colour halfway
+along is more than one part in 255 from halfway between its ends is cut there, and the triangle
+into two, three or four pieces. Each piece is cut again, at most `MaximumSplits` (5) times.
+Whether a side is cut depends on its two ends alone, so the triangles either side of it cut it
+alike. They can still disagree where one has reached `MaximumSplits` or the split budget, and a
+colour that bends and comes back to halfway is not seen.
+
+Cutting never takes the room of a triangle still to be read. Before a mesh is read, the most
+triangles its data can hold is worked out from its length: one per vertex of type 4, two per
+vertex of type 5, and 128 per patch of the shortest kind. What that leaves of `MaximumTriangles`
+is what cutting may add, and each triangle read may take an even share of what is still left.
+So a mesh that draws in full without cutting still draws in full, each part at least as close as
+its corners blended in RGB. The pieces count against the render's shading work too, and each
+colour of a Separation or DeviceN against its tint work. Where a
 mesh has a `/Function`, a vertex carries the function's input. The input runs
 in a straight line across a triangle, so the triangle is cut along the lines where the input is
 that of one of the function's stops. A hard edge of the function is then a hard edge across the
@@ -397,7 +409,7 @@ jumps forwards, so one evaluation runs each instruction at most once.
   whatever the patch's size on the device.
 - **Colour interpolation in the shading's own space.** An axial or radial ramp's stops and a
   type 1 grid's colours are blended in RGB. A mesh with no function blends in its own space, as
-  above, to within one part in 255.
+  above, to within one part in 255 where its triangles to spare allow.
 - **A tile-by-tile fallback** for a device that draws no shaders. Such a device paints a tiling
   pattern in one colour.
 - **Public constructors for the shader types.** A device's own tests take a shader from a render.
