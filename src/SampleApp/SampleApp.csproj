@@ -56,6 +56,12 @@
       which is why this line costs the app nothing but a project reference.
     -->
     <ProjectReference Include="..\PdfPinata.EInvoice\PdfPinata.EInvoice.csproj" />
+    <!--
+      Page rendering, for the RenderPage demo. It draws a page that already exists onto SkiaSharp and
+      needs no backend registered. SkiaSharp itself, and the native assets it runs on, are already
+      here for the Skia backend.
+    -->
+    <ProjectReference Include="..\PdfPinata.Rendering.Skia\PdfPinata.Rendering.Skia.csproj" />
   </ItemGroup>
 
   <ItemGroup>
