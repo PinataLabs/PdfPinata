@@ -17,8 +17,8 @@ internal enum TextRenderMode
 }
 
 /// <summary>
-/// Everything <c>q</c> saves and <c>Q</c> puts back: the transform, the colours, the line state
-/// and the text state. The clip is the one part of the graphics state that is not here. The
+/// Everything <c>q</c> saves and <c>Q</c> puts back: the transform, the colours, the line state,
+/// the text state, and the blend mode and soft mask. The clip is the one part of the graphics state that is not here. The
 /// device keeps it, and <see cref="StateStack"/> saves and restores the two together.
 /// </summary>
 /// <remarks>
@@ -48,6 +48,14 @@ internal sealed class GraphicsState
 
     /// <summary><c>/CA</c>.</summary>
     internal double StrokeAlpha = 1;
+
+    /// <summary><c>/BM</c>.</summary>
+    internal PageBlendMode BlendMode;
+
+    /// <summary>
+    /// <c>/SMask</c>, placed by the transform in force when it was set, or null for none.
+    /// </summary>
+    internal PageSoftMask SoftMask;
 
     internal PageStroke Stroke = PageStroke.Initial;
 

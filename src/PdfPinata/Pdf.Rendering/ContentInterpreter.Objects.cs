@@ -58,7 +58,7 @@ internal sealed partial class ContentInterpreter
 
     /// <summary>
     /// Draws a form XObject: saves, applies its <c>/Matrix</c>, clips to its <c>/BBox</c>, runs
-    /// its content with its own resources, and restores.
+    /// its content with its own resources, as a group where it is one, and restores.
     /// </summary>
     private void DrawForm(string name, PdfDictionary form)
     {
@@ -93,8 +93,6 @@ internal sealed partial class ContentInterpreter
                 return;
             }
 
-            ReportGroupThatIsNotComposed(form);
-
             _states.Push();
             State.Ctm = transform;
 
@@ -109,7 +107,15 @@ internal sealed partial class ContentInterpreter
                 _sink.Report(PageRenderProblem.InvalidValue, name, "The form has no /BBox of four numbers. It is drawn without being clipped to one.");
             }
 
-            RunStream(content, _resources.ForForm(form), _sink.Stream + name, transform);
+            var composed = BeginFormGroup(form);
+            try
+            {
+                RunStream(content, _resources.ForForm(form), _sink.Stream + name, transform);
+            }
+            finally
+            {
+                EndFormGroup(composed);
+            }
         }
         finally
         {
@@ -213,30 +219,6 @@ internal sealed partial class ContentInterpreter
         }
 
         return samples;
-    }
-
-    /// <summary>
-    /// Says when a form that is a transparency group is drawn as something a group is not.
-    /// </summary>
-    /// <remarks>
-    /// A group is drawn on its own with every alpha at 1 and then laid on the page once, at the
-    /// alpha in force where it is drawn (ISO 32000-1 11.6.6). Here its content is drawn straight
-    /// onto the page, each piece at that alpha, so two pieces that overlap show through one
-    /// another where the group would not. With both alphas at 1 the two come to the same thing
-    /// and nothing is reported, unless the group is a knockout group, which never does.
-    /// </remarks>
-    private void ReportGroupThatIsNotComposed(PdfDictionary form)
-    {
-        var group = form.Elements.GetDictionary("/Group");
-        if (group == null || group.Elements.GetNameOrEmpty("/S") != "/Transparency")
-            return;
-
-        var knocksOut = PdfItemValues.TryGetBoolean(group.Elements["/K"], out var knockout) && knockout;
-        if (State.FillAlpha < 1 || State.StrokeAlpha < 1 || knocksOut)
-        {
-            _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
-                "Transparency groups are not composed yet. What the form draws is drawn piece by piece, each at the alpha the group is drawn at.");
-        }
     }
 
     /// <summary><c>BDC</c>: opens a sequence, hidden where it is in optional content that is switched off.</summary>
@@ -432,7 +414,13 @@ internal sealed partial class ContentInterpreter
         if (elements.GetArray("/Font") is { } font)
             SetFontOf(font, name);
 
-        ReportWhatIsNotDrawn(elements);
+        if (_observer != null)
+            return;
+
+        if (!PdfItemValues.IsNull(elements["/BM"]))
+            SetBlendMode(elements["/BM"]);
+        if (!PdfItemValues.IsNull(elements["/SMask"]))
+            SetSoftMask(elements["/SMask"]);
     }
 
     /// <summary><c>/D</c>: an array of the dash pattern and the phase.</summary>
@@ -471,21 +459,5 @@ internal sealed partial class ContentInterpreter
         State.FontName = name;
         State.FontSize = size;
         State.Font = _fonts.For(dictionary, _glyphSources);
-    }
-
-    /// <summary>
-    /// Says which parameters of a graphics state dictionary change what is drawn and are not
-    /// applied yet, so that a page that needs one is not taken for a page drawn in full.
-    /// </summary>
-    private void ReportWhatIsNotDrawn(PdfDictionary.DictionaryElements elements)
-    {
-        var blendMode = PdfReference.Dereference(elements["/BM"]);
-        if (blendMode is PdfArray modes && modes.Elements.Count > 0)
-            blendMode = modes.Elements[0];
-        if (PdfItemValues.TryGetName(blendMode, out var mode) && mode != "/Normal" && mode != "/Compatible")
-            _sink.Report(PageRenderProblem.UnsupportedFeature, "/BM", "Blend modes are not applied yet. What is drawn is drawn as Normal.");
-
-        if (PdfReference.Dereference(elements["/SMask"]) is PdfDictionary)
-            _sink.Report(PageRenderProblem.UnsupportedFeature, "/SMask", "Soft masks are not applied yet. What is drawn is drawn unmasked.");
     }
 }

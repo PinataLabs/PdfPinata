@@ -152,11 +152,9 @@ public class FormXObjectTests
         });
 
     [Test]
-    [Arguments("/ca=0.5")]
-    [Arguments("/CA=0.5")]
-    public void ATransparencyGroupDrawnAtAnAlphaIsReportedBecauseItIsDrawnPieceByPiece(string state)
+    public void ATransparencyGroupDrawnAtAnAlphaIsReportedBecauseItIsDrawnPieceByPiece()
     {
-        var drawn = GroupDrawnUnder(state);
+        var drawn = GroupDrawnUnder("/ca=0.5");
 
         // Two fills that overlap, each at the alpha, where a group is one thing at the alpha.
         drawn.Device.Fills.Should().HaveCount(2);
@@ -164,10 +162,13 @@ public class FormXObjectTests
         drawn.Result.IsComplete.Should().BeFalse();
     }
 
+    // The stroking alpha is nothing to a group: it is laid down at the nonstroking one.
     [Test]
-    public void ATransparencyGroupDrawnWithNoAlphaIsDrawnAsAGroupWouldBeAndIsNotReported()
+    [Arguments("/ca=1 /CA=1")]
+    [Arguments("/CA=0.5")]
+    public void ATransparencyGroupDrawnWithNoAlphaIsDrawnAsAGroupWouldBeAndIsNotReported(string state)
     {
-        var drawn = GroupDrawnUnder("/ca=1 /CA=1");
+        var drawn = GroupDrawnUnder(state);
 
         drawn.Device.Fills.Should().HaveCount(2);
         drawn.Result.IsComplete.Should().BeTrue();

@@ -34,15 +34,18 @@ internal sealed class Drawn
     /// <param name="resources">Fills in the page's resources.</param>
     /// <param name="glyphSources">Asked for each font's glyphs, as <see cref="PageRendering.Render"/> takes it.</param>
     /// <param name="optionalContent">Which optional content is drawn, asked for once the resources are filled in because it names groups of the document; null draws the default configuration.</param>
+    /// <param name="composes">Which transparency groups the device composes; null is a device that composes none.</param>
     public static Drawn Page(string content, Action<PdfDocument, PdfDictionary> resources = null,
-        Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null) =>
-        Page(Encoding.Latin1.GetBytes(content), resources, glyphSources, optionalContent);
+        Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null,
+        Func<PageGroup, bool> composes = null) =>
+        Page(Encoding.Latin1.GetBytes(content), resources, glyphSources, optionalContent, composes);
 
     public static Drawn Page(byte[] content, Action<PdfDocument, PdfDictionary> resources = null,
-        Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null)
+        Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null,
+        Func<PageGroup, bool> composes = null)
     {
         var page = PageOf(content, resources);
-        var device = new RecordingDevice();
+        var device = new RecordingDevice { Composes = composes };
         return new Drawn(PageRendering.Render(page, device, glyphSources: glyphSources, optionalContent: optionalContent?.Invoke()), device);
     }
 
@@ -54,11 +57,13 @@ internal sealed class Drawn
     /// <param name="resources">Fills in the page's resources.</param>
     /// <param name="drawsShaders">Whether the device draws shadings and patterns, or answers that it cannot.</param>
     /// <param name="glyphSources">Asked for each font's glyphs, as <see cref="PageRendering.Render"/> takes it.</param>
+    /// <param name="composes">Which transparency groups the device composes; null is a device that composes none.</param>
     public static Drawn Saved(string content, Action<PdfDocument, PdfDictionary> resources = null,
-        bool drawsShaders = true, Func<PdfDictionary, PageGlyphSource> glyphSources = null)
+        bool drawsShaders = true, Func<PdfDictionary, PageGlyphSource> glyphSources = null,
+        Func<PageGroup, bool> composes = null)
     {
         var page = Helpers.Saved.Reopened(PageOf(content, resources).Owner).Pages[0];
-        var device = new RecordingDevice { DrawsShaders = drawsShaders };
+        var device = new RecordingDevice { DrawsShaders = drawsShaders, Composes = composes };
         return new Drawn(PageRendering.Render(page, device, glyphSources: glyphSources), device);
     }
 

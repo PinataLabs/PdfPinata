@@ -22,7 +22,22 @@ public sealed class PagePicture
     internal PagePicture(PictureCall[] calls)
     {
         _calls = calls;
+
+        long work = calls.Length;
+        foreach (var call in calls)
+        {
+            if (call.Group?.SoftMask is { } mask)
+                work += mask.Group.Work;
+        }
+
+        Work = work;
     }
+
+    /// <summary>
+    /// How many calls a replay makes: its own, and those of every soft mask a group in it is laid
+    /// down through, which a device replays in its turn.
+    /// </summary>
+    internal long Work { get; }
 
     /// <summary>Whether the picture paints nothing.</summary>
     public bool IsEmpty => Array.TrueForAll(_calls, call => call.Kind <= PictureCallKind.Clip);
@@ -34,11 +49,13 @@ public sealed class PagePicture
     /// <param name="device">What to draw onto.</param>
     /// <param name="transform">Maps the picture's coordinates to the device's.</param>
     /// <returns>
-    /// False where the picture paints with a shader the device answered false to. That part is
-    /// drawn in one colour, as page rendering draws it on such a device.
+    /// False where the picture paints with a shader the device answered false to, or holds a
+    /// group the device would not begin. A shader is drawn in one colour and a group's content
+    /// straight onto what is under it, as page rendering draws them on such a device.
     /// </returns>
     /// <remarks>
-    /// The device has been restored as often as it was saved when this returns, whatever it threw.
+    /// The device has been restored as often as it was saved when this returns, and every group
+    /// begun on it ended, whatever it threw.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
     public bool Replay(PageDevice device, XMatrix transform)
@@ -46,7 +63,8 @@ public sealed class PagePicture
         ArgumentNullException.ThrowIfNull(device);
 
         var complete = true;
-        var saved = 0;
+
+        var open = new Stack<PictureCallKind?>();
         try
         {
             foreach (var call in _calls)
@@ -56,12 +74,18 @@ public sealed class PagePicture
                 {
                     case PictureCallKind.Save:
                         device.Save();
-                        saved++;
+                        open.Push(PictureCallKind.Save);
+                        break;
+
+                    case PictureCallKind.BeginGroup:
+                        var began = device.TryBeginGroup(call.Group.Under(transform));
+                        complete &= began;
+                        open.Push(began ? PictureCallKind.BeginGroup : null);
                         break;
 
                     case PictureCallKind.Restore:
-                        saved--;
-                        device.Restore();
+                    case PictureCallKind.EndGroup:
+                        Close(device, open);
                         break;
 
                     case PictureCallKind.Clip:
@@ -76,11 +100,25 @@ public sealed class PagePicture
         }
         finally
         {
-            for (; saved > 0; saved--)
-                device.Restore();
+            while (open.Count > 0)
+                Close(device, open);
         }
 
         return complete;
+    }
+
+    private static void Close(PageDevice device, Stack<PictureCallKind?> open)
+    {
+        switch (open.Pop())
+        {
+            case PictureCallKind.Save:
+                device.Restore();
+                break;
+
+            case PictureCallKind.BeginGroup:
+                device.EndGroup();
+                break;
+        }
     }
 
     private static bool Paint(PageDevice device, PictureCall call, XMatrix placed, XMatrix transform)
@@ -150,11 +188,12 @@ public sealed class PagePicture
     }
 }
 
-// In this order: the three that paint nothing come first.
 internal enum PictureCallKind : byte
 {
     Save,
     Restore,
+    BeginGroup,
+    EndGroup,
     Clip,
     Fill,
     Stroke,
@@ -178,13 +217,16 @@ internal sealed class PictureCall(PictureCallKind kind)
     internal PageShader Shader { get; init; }
 
     internal XMatrix ShaderTransform { get; init; }
+
+    /// <summary>Null but for a <see cref="PictureCallKind.BeginGroup"/>.</summary>
+    internal PageGroup Group { get; init; }
 }
 
 /// <summary>
 /// A device that draws nothing and keeps every call it is given as a <see cref="PagePicture"/>.
 /// </summary>
 /// <remarks>
-/// It answers true to every shader, so what it records is what the content asked for and not what
+/// It answers true to every shader and every group, so what it records is what the content asked for and not what
 /// some device could draw. <see cref="PagePicture.Replay"/> settles that against the device it is
 /// replayed on.
 /// </remarks>
@@ -192,16 +234,18 @@ internal sealed class PictureRecorder : PageDevice
 {
     /// <summary>
     /// The most calls one picture keeps. Past it the rest of the content is not recorded, but for
-    /// the restores that keep the picture in balance.
+    /// the restores and group ends that keep the picture in balance.
     /// </summary>
     internal const int MaximumCalls = 1 << 16;
 
     private static readonly PictureCall SaveCall = new(PictureCallKind.Save);
     private static readonly PictureCall RestoreCall = new(PictureCallKind.Restore);
+    private static readonly PictureCall EndGroupCall = new(PictureCallKind.EndGroup);
 
     private readonly List<PictureCall> _calls = [];
     private readonly PageDevice _decoder;
     private int _unrecordedSaves;
+    private int _unrecordedGroups;
 
     /// <param name="decoder">The device asked to decode what this one is asked to, or null for none.</param>
     internal PictureRecorder(PageDevice decoder = null)
@@ -228,6 +272,23 @@ internal sealed class PictureRecorder : PageDevice
             _unrecordedSaves--;
         else
             _calls.Add(RestoreCall);
+    }
+
+    public override bool TryBeginGroup(PageGroup group)
+    {
+        if (IsFull())
+            _unrecordedGroups++;
+        else
+            _calls.Add(new PictureCall(PictureCallKind.BeginGroup) { Group = group });
+        return true;
+    }
+
+    public override void EndGroup()
+    {
+        if (_unrecordedGroups > 0)
+            _unrecordedGroups--;
+        else
+            _calls.Add(EndGroupCall);
     }
 
     public override void Clip(PagePath path, XMatrix transform, XFillMode fillMode)

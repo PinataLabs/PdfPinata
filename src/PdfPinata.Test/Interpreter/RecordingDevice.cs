@@ -82,6 +82,25 @@ internal sealed class RecordingDevice : PageDevice
         return DrawsShaders;
     }
 
+    /// <summary>
+    /// Which transparency groups the device composes. Null, as it is unless set, is a device
+    /// written before there were any: it answers false to every group and records nothing of it.
+    /// </summary>
+    public Func<PageGroup, bool> Composes { get; init; }
+
+    public IEnumerable<PageGroup> Groups => Calls.Where(call => call.Kind == "group").Select(call => call.Group);
+
+    public override bool TryBeginGroup(PageGroup group)
+    {
+        if (Composes == null || !Composes(group))
+            return false;
+
+        Calls.Add(new Call("group") { Group = group });
+        return true;
+    }
+
+    public override void EndGroup() => Calls.Add(new Call("end"));
+
     internal sealed class Call(string kind)
     {
         public string Kind { get; } = kind;
@@ -91,6 +110,9 @@ internal sealed class RecordingDevice : PageDevice
         public PagePaint Paint { get; init; }
         public PageStroke Stroke { get; init; }
         public PageImage Image { get; init; }
+
+        /// <summary>What a group call began, or null for any other call.</summary>
+        public PageGroup Group { get; init; }
 
         /// <summary>What a shader call painted with, or null for a call that painted in one colour.</summary>
         public PageShaderPaint? Shader { get; init; }
@@ -148,6 +170,9 @@ internal sealed class RecordingDevice : PageDevice
             "clip" => $"clip {Mode} {DevicePath}",
             "fill" => $"fill {Mode} {DevicePath} {Colour}",
             "stroke" => $"stroke {DevicePath} {Colour}",
+            "group" => "group " + Group.BlendMode + (Group.Alpha < 1 ? " a" + Number(Group.Alpha) : "")
+                       + (Group.IsIsolated ? " isolated" : "") + (Group.IsKnockout ? " knockout" : "")
+                       + (Group.SoftMask == null ? "" : " under " + Group.SoftMask.Kind),
             _ => Kind
         };
 
