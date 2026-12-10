@@ -66,6 +66,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### Signatures & Metadata
+
+#### Security
+
+- **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
+
 ### Documentation & Samples
 
 #### Added

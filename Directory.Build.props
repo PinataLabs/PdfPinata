@@ -59,6 +59,18 @@
   </ItemGroup>
 
   <!--
+    coverlet.MTP brings Microsoft.Extensions.Configuration.Json, and through it System.Text.Json
+    10.0.14 or older, onto the net8.0 leg of every test project, where System.Text.Json is a package
+    rather than part of the runtime. Every 10.0.x up to 10.0.15 is covered by GHSA-jhxf-6qff-p2jg,
+    which fails the vulnerable-package check. Remove this once coverlet.MTP depends on 10.0.16 or later.
+    The projects are told by name, not by IsTestingPlatformApplication: restore evaluates a project
+    without the props its packages bring, and that property is one of them.
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' and ($(MSBuildProjectName.EndsWith('.Test')) or $(MSBuildProjectName.EndsWith('.Tests')))">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+  </ItemGroup>
+
+  <!--
     Polyfills/ holds the members the .NET analyzers ask for that netstandard2.1 lacks - the throw
     helpers, the generic Enum overloads - as internal static extension members. They are compiled
     into the netstandard2.1 leg alone, so the net8.0 and net10.0 legs bind the same source to the
