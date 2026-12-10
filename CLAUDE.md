@@ -743,7 +743,7 @@ maintainer before dropping it. Two consequences:
 **Every leg is built with the .NET 11 SDK.** `global.json` pins `11.0.100`
 and rolls forward to a later feature band, so every build — every leg, and CI and the release
 workflows, which install the SDK `global.json` names — uses it, and `LangVersion=latest` means
-C# 15 on every leg. `PdfPinata.Signing`'s net11.0 `System.Security.Cryptography.Pkcs` is `11.0.0`,
+C# 15 on every leg. `PdfPinata.Signing`'s net11.0 `System.Security.Cryptography.Pkcs` is `11.0.1`,
 so no stable package depends on a prerelease one. Like `-f net8.0`, a
 solution-wide `-f net11.0` fails with NETSDK1005, because the net10.0-only projects have no such
 leg; run the six multi-targeted test projects one by one.
