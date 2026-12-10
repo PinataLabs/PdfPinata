@@ -14,7 +14,13 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// A patch is cut into a grid of <see cref="PatchGrid"/> by <see cref="PatchGrid"/> and each cell
 /// into two triangles, so a device blends colours across flat triangles and knows nothing of
-/// Bézier patches. The colour is blended in RGB. Where a mesh has a <c>/Function</c>, a vertex
+/// Bézier patches. Where a mesh has no <c>/Function</c>, a vertex carries its components and
+/// the colour they make, and a patch's grid is blended between its corners in the components
+/// (ISO 32000-1 8.7.4.5.7). A device blends a triangle's colours in RGB, which is the colour
+/// space's own blend only where its colour is a straight line in its components, so a triangle
+/// whose colour halfway along a side is not halfway between its ends is cut into four at those
+/// halfway points, again until it is, to within one part in 255, or <see cref="MaximumSplits"/>
+/// times. Where a mesh has a <c>/Function</c>, a vertex
 /// carries the function's input and not a colour. The input runs in a straight line across a
 /// triangle, so the triangle is cut along the lines where the input is that of one of the
 /// function's stops, as a gradient would have them, and between two cuts the colour is the
@@ -35,6 +41,12 @@ internal static class MeshReader
 
     /// <summary>How many cells a type 1 shading's domain is cut into along each side.</summary>
     internal const int FunctionGrid = 64;
+
+    /// <summary>
+    /// How many times a triangle is cut into four where its colour is not a straight line across
+    /// it: at most 1,024 triangles of each one read.
+    /// </summary>
+    internal const int MaximumSplits = 5;
 
     /// <returns>
     /// What makes the shader over a background or over none, or null where the shading cannot be
@@ -228,7 +240,7 @@ internal static class MeshReader
                 FillInside(p);
 
             known = true;
-            mesh.AddGrid(Tessellate(p, corners));
+            mesh.AddGrid(Tessellate(p, corners, colors));
         }
 
         return true;
@@ -276,7 +288,7 @@ internal static class MeshReader
         new((-4 * corner.X + 6 * (near1.X + near2.X) - 2 * (side1.X + side2.X) + 3 * (far1.X + far2.X) - opposite.X) / 9,
             (-4 * corner.Y + 6 * (near1.Y + near2.Y) - 2 * (side1.Y + side2.Y) + 3 * (far1.Y + far2.Y) - opposite.Y) / 9);
 
-    private static Vertex[,] Tessellate(XPoint[,] p, Vertex[] corners)
+    private static Vertex[,] Tessellate(XPoint[,] p, Vertex[] corners, ShadingColors colors)
     {
         var grid = new Vertex[PatchGrid + 1, PatchGrid + 1];
         Span<double> across = stackalloc double[4];
@@ -300,7 +312,7 @@ internal static class MeshReader
                     }
                 }
 
-                grid[row, column] = Vertex.Blend(new XPoint(x, y), corners[0], (1 - u) * (1 - v), corners[1],
+                grid[row, column] = Vertex.Blend(new XPoint(x, y), colors, corners[0], (1 - u) * (1 - v), corners[1],
                     (1 - u) * v, corners[2], u * v, corners[3], u * (1 - v));
             }
         }
@@ -318,29 +330,32 @@ internal static class MeshReader
     }
 
     /// <summary>
-    /// A corner of a triangle: where it is, and its colour, or else the input of the shading's
-    /// function that its colour is found by.
+    /// A corner of a triangle: where it is, and its colour, with the components it is the colour
+    /// of where the mesh states them, or else the input of the shading's function that its colour
+    /// is found by.
     /// </summary>
     private readonly struct Vertex
     {
-        internal Vertex(XPoint point, PagePaint color)
+        internal Vertex(XPoint point, PagePaint color, double[] components = null)
         {
             Point = point;
             Red = color.Red;
             Green = color.Green;
             Blue = color.Blue;
+            Components = components;
         }
 
-        private Vertex(XPoint point, double red, double green, double blue, double input)
+        private Vertex(XPoint point, double red, double green, double blue, double input, double[] components)
         {
             Point = point;
             Red = red;
             Green = green;
             Blue = blue;
             Input = input;
+            Components = components;
         }
 
-        internal Vertex(XPoint point, double input) : this(point, 0, 0, 0, input)
+        internal Vertex(XPoint point, double input) : this(point, 0, 0, 0, input, null)
         {
         }
 
@@ -350,16 +365,41 @@ internal static class MeshReader
         internal double Blue { get; }
         internal double Input { get; }
 
-        internal Vertex At(XPoint point) => new(point, Red, Green, Blue, Input);
+        /// <summary>The components of the colour space the colour is of, or null where the mesh has a function.</summary>
+        internal double[] Components { get; }
 
-        /// <summary>A vertex at a point whose colour and input are four others', each by its weight.</summary>
-        internal static Vertex Blend(XPoint point, Vertex a, double wa, Vertex b, double wb, Vertex c, double wc,
-            Vertex d, double wd) =>
-            new(point,
-                a.Red * wa + b.Red * wb + c.Red * wc + d.Red * wd,
-                a.Green * wa + b.Green * wb + c.Green * wc + d.Green * wd,
-                a.Blue * wa + b.Blue * wb + c.Blue * wc + d.Blue * wd,
-                a.Input * wa + b.Input * wb + c.Input * wc + d.Input * wd);
+        internal Vertex At(XPoint point) => new(point, Red, Green, Blue, Input, Components);
+
+        /// <summary>
+        /// A vertex at a point whose components, or else whose input, are four others', each by
+        /// its weight.
+        /// </summary>
+        internal static Vertex Blend(XPoint point, ShadingColors colors, Vertex a, double wa, Vertex b, double wb,
+            Vertex c, double wc, Vertex d, double wd)
+        {
+            if (a.Components == null)
+                return new Vertex(point, 0, 0, 0, a.Input * wa + b.Input * wb + c.Input * wc + d.Input * wd, null);
+
+            var components = new double[a.Components.Length];
+            for (var index = 0; index < components.Length; index++)
+            {
+                components[index] = a.Components[index] * wa + b.Components[index] * wb + c.Components[index] * wc
+                                    + d.Components[index] * wd;
+            }
+
+            return new Vertex(point, colors.At(components), components);
+        }
+
+        /// <summary>The vertex halfway between two whose corners carry components.</summary>
+        internal static Vertex Halfway(Vertex a, Vertex b, ShadingColors colors)
+        {
+            var components = new double[a.Components.Length];
+            for (var index = 0; index < components.Length; index++)
+                components[index] = (a.Components[index] + b.Components[index]) / 2;
+
+            return new Vertex(new XPoint((a.Point.X + b.Point.X) / 2, (a.Point.Y + b.Point.Y) / 2),
+                colors.At(components), components);
+        }
     }
 
     /// <summary>The triangles read so far, as the points and colours a <see cref="PageMeshShading"/> holds.</summary>
@@ -368,10 +408,12 @@ internal static class MeshReader
         // The function as a gradient's stops, where the vertices carry its input, and its domain.
         private readonly PageGradientStop[] _ramp;
         private readonly double _low, _high;
+        private readonly ShadingColors _colors;
         private readonly ShadingWork _work;
 
         internal Triangles(ShadingColors colors)
         {
+            _colors = colors;
             _work = colors.Work;
             if (!colors.BlendsInput)
                 return;
@@ -415,7 +457,7 @@ internal static class MeshReader
         {
             if (_ramp == null)
             {
-                Emit(a, b, c);
+                Split(a, b, c, 0);
                 return;
             }
 
@@ -448,6 +490,36 @@ internal static class MeshReader
                 }
             }
         }
+
+        // A triangle whose corners carry components is cut into four where its colour halfway
+        // along a side is not halfway between the colours at its ends.
+        private void Split(Vertex a, Vertex b, Vertex c, int splits)
+        {
+            if (a.Components == null || splits == MaximumSplits || Stopped)
+            {
+                Emit(a, b, c);
+                return;
+            }
+
+            Vertex ab = Vertex.Halfway(a, b, _colors), bc = Vertex.Halfway(b, c, _colors), ca = Vertex.Halfway(c, a, _colors);
+            if (IsHalfway(a, b, ab) && IsHalfway(b, c, bc) && IsHalfway(c, a, ca))
+            {
+                Emit(a, b, c);
+                return;
+            }
+
+            Split(a, ab, ca, splits + 1);
+            Split(ab, b, bc, splits + 1);
+            Split(ca, bc, c, splits + 1);
+            Split(ab, bc, ca, splits + 1);
+        }
+
+        private static bool IsHalfway(Vertex a, Vertex b, Vertex middle) =>
+            Math.Abs((a.Red + b.Red) / 2 - middle.Red) <= Tolerance
+            && Math.Abs((a.Green + b.Green) / 2 - middle.Green) <= Tolerance
+            && Math.Abs((a.Blue + b.Blue) / 2 - middle.Blue) <= Tolerance;
+
+        private const double Tolerance = 1.0 / 255;
 
         // Where an input lies along the function's domain, from 0 to 1, which is how the stops are placed.
         private double OffsetOf(double input) =>
@@ -628,7 +700,9 @@ internal static class MeshReader
                 components[index] = _decode[4 + 2 * index] + value * (_decode[5 + 2 * index] - _decode[4 + 2 * index]) / top;
             }
 
-            vertex = _colors.BlendsInput ? new Vertex(default, components[0]) : new Vertex(default, _colors.At(components));
+            vertex = _colors.BlendsInput
+                ? new Vertex(default, components[0])
+                : new Vertex(default, _colors.At(components), components.ToArray());
             return true;
         }
 

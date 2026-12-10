@@ -271,8 +271,16 @@ Skia device composes the two into one shader, so the alpha applies once. Both ar
 
 **Meshes.** A patch of type 6 or 7 is cut 8 by 8 and each cell into two triangles. A type 6
 patch's four inner control points are worked out from its edges. A type 1 shading is its function
-on a grid of 64 by 64 over `/Domain`, under `/Matrix`. Colours are blended in RGB, and are 8 bits
-a channel. Where a mesh has a `/Function`, a vertex carries the function's input. The input runs
+on a grid of 64 by 64 over `/Domain`, under `/Matrix`. A device blends colours across a triangle
+in RGB, 8 bits a channel. Where a mesh has no `/Function`, a vertex carries its components as well
+as its colour, and a patch's grid is blended between its corners in the components, as
+ISO 32000-1 8.7.4.5.5 and 8.7.4.5.7 blend in the shading's colour space. In a space whose colour
+is not a straight line in its components (a tint transform that is not, Lab, DeviceCMYK), RGB
+across a triangle is not that blend, so a triangle whose colour halfway along a side is more than
+one part in 255 from halfway between its ends is cut into four at those halfway points, and each
+again, at most `MaximumSplits` (5) times. The pieces count against `MaximumTriangles` and the
+render's shading work, and each colour of a Separation or DeviceN against its tint work. Where a
+mesh has a `/Function`, a vertex carries the function's input. The input runs
 in a straight line across a triangle, so the triangle is cut along the lines where the input is
 that of one of the function's stops. A hard edge of the function is then a hard edge across the
 triangle.
@@ -387,7 +395,9 @@ jumps forwards, so one evaluation runs each instruction at most once.
 - **Exact patch colours.** A patch is a grid of flat triangles, so its colours are bilinear
   between its corners across each cell and not across the curved surface. The cut is always 8 by 8,
   whatever the patch's size on the device.
-- **Colour interpolation in the shading's own space.** Stops and mesh colours are blended in RGB.
+- **Colour interpolation in the shading's own space.** An axial or radial ramp's stops and a
+  type 1 grid's colours are blended in RGB. A mesh with no function blends in its own space, as
+  above, to within one part in 255.
 - **A tile-by-tile fallback** for a device that draws no shaders. Such a device paints a tiling
   pattern in one colour.
 - **Public constructors for the shader types.** A device's own tests take a shader from a render.

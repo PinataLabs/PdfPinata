@@ -460,6 +460,40 @@ public class GhostscriptFidelityTests
             nameof(PatchMeshes), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 1.9, shareOverThreshold: 0.013);
 
+    // A mesh with no function blends its components across a triangle and a patch, not the
+    // colours they make, which differ where the space is not a straight line in its components:
+    // a tint transform that squares the tint, and Lab.
+    [Test]
+    public void MeshesInASeparationAndALabSpace() =>
+        Fidelity.Of(PageWith(
+                "/Spot sh /Lab sh",
+                ("/Shading", "/Spot", In(SquaredSpot, Mesh(4, new MeshData()
+                    .Flag(0).Point(10, 10).Color(0)
+                    .Flag(0).Point(95, 20).Color(255)
+                    .Flag(0).Point(15, 140).Color(0)
+                    .Flag(1).Point(90, 135).Color(255), ("/Decode", "[0 65535 0 65535 0 1]")))),
+                ("/Shading", "/Lab", In("[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]", Mesh(6, new MeshData()
+                    .Flag(0)
+                    .Point(110, 10).Point(110, 55).Point(110, 100).Point(110, 140)
+                    .Point(135, 140).Point(165, 140).Point(190, 140)
+                    .Point(190, 100).Point(190, 55).Point(190, 10)
+                    .Point(165, 10).Point(135, 10)
+                    .Color(30, 228, 128).Color(90, 128, 0).Color(60, 0, 128).Color(95, 128, 255),
+                    ("/Decode", "[0 65535 0 65535 0 100 -128 127 -128 127]"))))),
+            nameof(MeshesInASeparationAndALabSpace), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 1.9, shareOverThreshold: 0.009);
+
+    private const string SquaredSpot =
+        "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.2 0.1 0.9] /N 2 >>]";
+
+    private static Func<PdfDocument, PdfDictionary> In(string space, Func<PdfDocument, PdfDictionary> mesh) =>
+        document =>
+        {
+            var shading = mesh(document);
+            shading.Elements["/ColorSpace"] = new PdfLiteral(space);
+            return shading;
+        };
+
     // What is blended across a triangle is the function's input, so its hard edges cross the
     // triangle as lines.
     [Test]
