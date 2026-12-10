@@ -1323,11 +1323,22 @@ internal sealed class Parser
             + "trailer nor a document catalog to rebuild it from.", reason);
     }
 
-    private PdfTrailer RecoveredTrailer()
+    /// <remarks>
+    /// What was found outside every stream is tried first, a catalog included, so that an
+    /// uncompressed embedded file's trailer or catalog cannot stand in for the file's own.
+    /// </remarks>
+    private PdfTrailer RecoveredTrailer() =>
+        NewestTrailer(inStream: false) ?? NewestCatalog(inStream: false)
+        ?? NewestTrailer(inStream: true) ?? NewestCatalog(inStream: true)
+        ?? TrailerFor(CompressedCatalog());
+
+    private PdfTrailer NewestTrailer(bool inStream)
     {
         var trailers = Candidates(ObjectMentions.CrossReferenceStream)
+            .Where(pair => pair.Value.InStream == inStream)
             .Select(pair => (pair.Value.Position, AfterKeyword: false))
-            .Concat(_rebuiltFrom.Trailers.Select(position => (Position: position, AfterKeyword: true)))
+            .Concat((inStream ? _rebuiltFrom.TrailersInStreams : _rebuiltFrom.Trailers)
+                .Select(position => (Position: position, AfterKeyword: true)))
             .OrderByDescending(candidate => candidate.Position);
         foreach (var (position, afterKeyword) in trailers)
         {
@@ -1341,7 +1352,15 @@ internal sealed class Parser
             return trailer;
         }
 
-        foreach (var (number, found) in Candidates(ObjectMentions.Catalog).OrderByDescending(pair => pair.Value.Position))
+        return null;
+    }
+
+    private PdfTrailer NewestCatalog(bool inStream)
+    {
+        var catalogs = Candidates(ObjectMentions.Catalog)
+            .Where(pair => pair.Value.InStream == inStream)
+            .OrderByDescending(pair => pair.Value.Position);
+        foreach (var (number, found) in catalogs)
         {
             var catalog = DictionaryAt(found.Position, false, new PdfDictionary(_document));
             if (catalog?.Elements.GetName("/Type") != "/Catalog")
@@ -1350,7 +1369,7 @@ internal sealed class Parser
             return TrailerFor(_document._irefTable[new PdfObjectID(number, found.Generation)]);
         }
 
-        return TrailerFor(CompressedCatalog());
+        return null;
     }
 
     private PdfTrailer TrailerFor(PdfReference catalog)

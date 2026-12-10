@@ -67,7 +67,8 @@ It records:
   `/Obj#53tm` is `/ObjStm`.
 
 **Streams.** Between `stream` and the next `endstream`, what the scan finds goes into a second
-record. That record counts only for numbers that no header outside a stream defines. This takes
+record. That record counts only for numbers that no header outside a stream defines, and what it
+adds is marked `InStream`. Its `trailer` keywords are kept apart, as `TrailersInStreams`. This takes
 care of two damages:
 
 - A stream whose data holds the text of other objects, an uncompressed embedded PDF for example,
@@ -91,7 +92,10 @@ more than the highest number.
 
 ## The trailer
 
-`Parser.RecoveredTrailer` tries these in order:
+`Parser.RecoveredTrailer` tries these in order. Steps 1 and 2 run first on what was found outside
+every stream and then again on what was found inside one, so that an uncompressed embedded file's
+trailer or catalog cannot stand in for the file's own. What is inside a stream is still tried,
+because the trailer of a file with a stream that has lost its `endstream` is found there.
 
 1. **The newest trailer that names a catalog.** The candidates are every `trailer` keyword and
    every object that mentions `/XRef`, newest by position first. Each is read as a dictionary
@@ -102,9 +106,11 @@ more than the highest number.
 2. **A catalog written in full.** The objects that mention `/Catalog`, newest first. The first
    whose `/Type` is `/Catalog` becomes `/Root` of a new trailer.
 3. **A catalog in an object stream.** This is for a file that has lost every trailer, as a file
-   cut short loses the cross-reference stream at its end. The object streams are recovered at once
-   (below), and their members are read until one is a catalog. This step can run before the
-   document is unlocked because, with no trailer, nothing says that the document is encrypted.
+   cut short loses the cross-reference stream at its end. It comes after the trailers found inside
+   streams because it reads object streams, which an `/Encrypt` in such a trailer would first
+   have to unlock. The object streams are recovered at once (below), and their members are read
+   until one is a catalog. This step can run before the document is unlocked because, with no
+   trailer, nothing says that the document is encrypted.
 
 If none of these finds a catalog, the open throws `PdfReaderException`, with the reason the table
 could not be read as its inner exception.
@@ -181,7 +187,9 @@ can abandon, through `Interruptibly.Run`.
 - A catalog in an object stream, found through the cross-reference stream's dictionary. An object
   written in full after the object stream that held it wins.
 - A stream that holds another object's header text does not replace the object. The objects after
-  a stream with no `endstream` are found.
+  a stream with no `endstream` are found. A file that has lost its trailer opens with its own
+  pages, not those of an uncompressed embedded file after its catalog, with or without a trailer
+  in the embedded file.
 - `/Catalog`, `/ObjStm` and `/XRef` written with `#hh` escapes are found.
 - `Append` is refused. A rebuilt file saved through `Modify` opens under `Strict`.
 - **Cost.** A `Lazy` open of a file with a 512 MiB stream between its page tree and its catalog

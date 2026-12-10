@@ -238,6 +238,26 @@ public class CrossReferenceRebuildTests
     }
 
     [Test, Timeout(10_000), MatrixDataSource]
+    public async Task AnEmbeddedFilesCatalogDoesNotStandInForTheFilesOwn(bool embeddedTrailer)
+    {
+        // The file has lost its trailer, and an uncompressed embedded file, written after the
+        // file's own catalog, has a catalog of its own and, in one case, a trailer naming it.
+        var embedded = "11 0 obj\n<< /Type /Catalog /Pages 12 0 R >>\nendobj\n"
+                       + "12 0 obj\n<< /Type /Pages /Kids [13 0 R] /Count 1 >>\nendobj\n"
+                       + "13 0 obj\n<< /Type /Page /Parent 12 0 R /MediaBox [0 0 500 500] >>\nendobj\n"
+                       + (embeddedTrailer ? "trailer\n<< /Size 14 /Root 11 0 R >>\n" : "")
+                       + "%%EOF\n";
+        var pdf = new SplicedPdf();
+        pdf.OnePage("0 0 1 rg 0 0 10 10 re f");
+        pdf.Object(5, SplicedPdf.Stream(embedded, "/Type /EmbeddedFile"));
+        var file = pdf.ToBytes();
+
+        var width = await Interruptibly.Run(() => Open(file, PdfDocumentOpenMode.Import).Pages[0].Width.Point);
+
+        width.Should().Be(200);
+    }
+
+    [Test, Timeout(10_000), MatrixDataSource]
     public async Task ACatalogOrObjectStreamWhoseTypeIsWrittenInEscapesIsFound(
         [Matrix("/Catalog", "/ObjStm")] string name)
     {

@@ -12,11 +12,12 @@ namespace PdfPinata.Pdf.IO;
 /// </summary>
 /// <remarks>
 /// The file is read once, a chunk at a time. What is found between a <c>stream</c> keyword and the
-/// next <c>endstream</c> counts only where nothing outside a stream says the same: a header written
-/// in a stream's data, an embedded file's for instance, does not take an object's number from the
-/// object that has it, and the objects after a stream that has lost its <c>endstream</c> are still
-/// found. Anything else that looks like a header is recorded, in a comment or a string as much as
-/// in the body of the file, and reading the object later is what decides.
+/// next <c>endstream</c> is marked as found there, and counts only where nothing outside a stream
+/// says the same: a header written in a stream's data, an embedded file's for instance, does not
+/// take an object's number from the object that has it, and the objects after a stream that has
+/// lost its <c>endstream</c> are still found. Anything else that looks like a header is recorded,
+/// in a comment or a string as much as in the body of the file, and reading the object later is
+/// what decides.
 /// </remarks>
 internal sealed class CrossReferenceScan
 {
@@ -31,6 +32,12 @@ internal sealed class CrossReferenceScan
     /// </summary>
     internal List<long> Trailers { get; } = [];
 
+    /// <summary>
+    /// Where every <c>trailer</c> keyword inside a stream's data begins: an embedded file's, or the
+    /// file's own after a stream that has lost its <c>endstream</c>.
+    /// </summary>
+    internal List<long> TrailersInStreams { get; } = [];
+
     internal static CrossReferenceScan Of(Stream stream)
     {
         var scan = new CrossReferenceScan();
@@ -38,9 +45,8 @@ internal sealed class CrossReferenceScan
         new Scanner(scan, inStreams, stream).Run();
 
         foreach (var pair in inStreams.Objects)
-            scan.Objects.TryAdd(pair.Key, pair.Value);
-        if (scan.Trailers.Count == 0)
-            scan.Trailers.AddRange(inStreams.Trailers);
+            scan.Objects.TryAdd(pair.Key, pair.Value with { InStream = true });
+        scan.TrailersInStreams.AddRange(inStreams.Trailers);
         return scan;
     }
 
@@ -247,7 +253,7 @@ internal sealed class CrossReferenceScan
     }
 }
 
-internal readonly record struct ScannedObject(long Position, int Generation, ObjectMentions Mentions);
+internal readonly record struct ScannedObject(long Position, int Generation, ObjectMentions Mentions, bool InStream = false);
 
 [Flags]
 internal enum ObjectMentions
