@@ -24,11 +24,15 @@ public class TintTransformColorSpaceTests
         Drawn.Saved(content, (document, resources) => Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", space));
 
     /// <summary>As <see cref="Page(string, string)"/>, with a calculator function as the space's last entry.</summary>
-    private static Drawn WithCalculator(string content, string entries, string program, string domain, string range) =>
+    private static Drawn WithCalculator(string content, string entries, string program, string domain, string range,
+        string attributes = null) =>
         Drawn.Saved(content, (document, resources) =>
         {
             var function = Drawn.Stream(document, program, ("/FunctionType", "4"), ("/Domain", domain), ("/Range", range));
-            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", new PdfArray(document, new PdfLiteral(entries), function.Reference));
+            var space = new PdfArray(document, new PdfLiteral(entries), function.Reference);
+            if (attributes != null)
+                space.Elements.Add(new PdfLiteral(attributes));
+            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", space);
         });
 
     private static PagePaint Filled(Drawn drawn) => drawn.Device.Fills.Single().Paint;
@@ -192,5 +196,78 @@ public class TintTransformColorSpaceTests
 
         Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
         drawn.Problems.Should().Equal("LimitReached /Separation");
+    }
+
+    // Two colorants, a and b, drawn as (1 - b, a, 0).
+    private const string SwapAndInvert = "{ 1 exch sub exch 0 }";
+
+    [Test]
+    public void DeviceNTintsAreMappedTogetherByTheTintTransform()
+    {
+        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/A /B] /DeviceRGB", SwapAndInvert,
+            "[0 1 0 1]", "[0 1 0 1 0 1]");
+
+        Filled(drawn).Should().Be(new PagePaint(0.75, 0.5, 0));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void SelectingADeviceNSpaceSetsEveryColorantToItsFullTint()
+    {
+        var drawn = WithCalculator("/Cs1 cs" + Fill, "/DeviceN [/A /B] /DeviceRGB", SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]");
+
+        Filled(drawn).Should().Be(new PagePaint(0, 1, 0));
+    }
+
+    [Test]
+    public void ADeviceNOfOnlyTheColorantNoneIsStillDrawnThroughItsTintTransformAsGhostscriptDrawsIt()
+    {
+        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/None /None] /DeviceRGB", SwapAndInvert,
+            "[0 1 0 1]", "[0 1 0 1 0 1]");
+
+        Filled(drawn).Should().Be(new PagePaint(0.75, 0.5, 0));
+    }
+
+    [Test]
+    public void AnNChannelSpaceIsDrawnThroughItsTintTransformAndNotItsAttributes()
+    {
+        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill,
+            "/DeviceN [/Cyan /Spot] /DeviceRGB", SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]",
+            "<< /Subtype /NChannel /Process << /ColorSpace /DeviceCMYK /Components [/Cyan /Magenta /Yellow /Black] >> " +
+            "/Colorants << /Spot [/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "] >> >>");
+
+        Filled(drawn).Should().Be(new PagePaint(0.75, 0.5, 0));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void ADeviceNColourIsReadAsOneTintForEachName()
+    {
+        var drawn = WithCalculator("/Cs1 cs 0.5 sc" + Fill + " 0.5 0.25 sc" + Fill, "/DeviceN [/A /B] /DeviceRGB",
+            SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]");
+
+        drawn.Device.Fills.Select(f => f.Paint).Should().Equal(new PagePaint(0, 1, 0), new PagePaint(0.75, 0.5, 0));
+        drawn.Problems.Should().Equal("WrongOperands sc");
+    }
+
+    [Test]
+    [Arguments("[/DeviceN /A /DeviceRGB " + WhiteToRedSquared + "]")]
+    [Arguments("[/DeviceN [] /DeviceRGB " + WhiteToRedSquared + "]")]
+    [Arguments("[/DeviceN [/A /B] /DeviceRGB]")]
+    public void ADeviceNThatIsNotNamesAnAlternateAndATintTransformIsReportedAndPaintsNothing(string space)
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill, space);
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Contain("InvalidValue /DeviceN");
+    }
+
+    [Test]
+    public void ATintTransformOfFewerInputsThanTheNamesIsReportedAndPaintsNothing()
+    {
+        var drawn = Page("/Cs1 cs 0.5 0.5 sc" + Fill, "[/DeviceN [/A /B] /DeviceRGB " + WhiteToRedSquared + "]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("InvalidValue /DeviceN");
     }
 }

@@ -462,7 +462,6 @@ public class ColorSpaceTests
     }
 
     [Test, Timeout(30_000)]
-    [Arguments("/DeviceN", "0.5")]
     [Arguments("/Lab", "50 0 0")]
     public async Task ASpaceThatIsNotResolvedIsReportedAndDrawnInTheFallbackColour(string family, string colour)
     {

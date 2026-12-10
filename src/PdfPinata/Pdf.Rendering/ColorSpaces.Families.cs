@@ -25,7 +25,7 @@ internal static partial class ColorSpaces
         "/CalRGB" => DeviceRgb,
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
-        "/Separation" => ResolveTintTransform(family, array, context, open),
+        "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
         _ => null
     };
 
