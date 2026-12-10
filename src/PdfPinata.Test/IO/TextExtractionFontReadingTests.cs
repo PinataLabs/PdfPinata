@@ -84,11 +84,36 @@ public class TextExtractionFontReadingTests
     }
 
     [Test]
-    public void APredefinedCMapsCodesAreSplitByTheCodespaceOfTheToUnicodeMap()
+    public void APredefinedCMapsCodesAreSplitByItsOwnCodespaceAndNotByTheToUnicodeMaps()
     {
-        // 90ms-RKSJ-H is not read, so the /ToUnicode map's codespace is what says how codes split.
+        // A /ToUnicode map written for 90ms-RKSJ-H often states one range of two bytes, which
+        // would read 4182 A0B1 E040 42. The CMap's own ranges read 41, 82A0, B1, E040 and 42.
+        var page = Page("BT /F1 10 Tf 10 50 Td <4182A0B1E04042> Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Composite(document, "/90ms-RKSJ-H",
+                "1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+                "5 beginbfchar <41> <0041> <42> <0042> <82A0> <3042> <B1> <FF71> <E040> <6F3E> endbfchar")));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("Aあｱ漾B");
+    }
+
+    [Test]
+    public void AUtf16CMapsSurrogatePairIsOneCodeOfFourBytes()
+    {
+        var page = Page("BT /F1 10 Tf 10 50 Td <0041D840DC0B0042> Tj ET",
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Composite(document, "/UniJIS-UTF16-H",
+                "1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+                "3 beginbfchar <0041> <0041> <0042> <0042> <D840DC0B> <D840DC0B> endbfchar")));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("A\U0002000BB");
+    }
+
+    [Test]
+    public void APredefinedCMapThisVersionDoesNotKnowIsSplitByTheCodespaceOfTheToUnicodeMap()
+    {
+        // UniJIS2004-UTF16-H is not one of ISO 32000-1 Table 118, so the /ToUnicode map's
+        // codespace is what says how codes split.
         var page = Page("BT /F1 10 Tf 10 50 Td <41814042> Tj ET",
-            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Composite(document, "/90ms-RKSJ-H")));
+            (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", Composite(document, "/UniJIS2004-UTF16-H")));
 
         PdfTextExtractor.ExtractText(page).Should().Be("AあB");
     }
@@ -160,13 +185,14 @@ public class TextExtractionFontReadingTests
     /// </summary>
     /// <param name="document">The document.</param>
     /// <param name="encoding">A CMap stream, or the name of a predefined CMap.</param>
-    private static PdfDictionary Composite(PdfDocument document, object encoding)
+    /// <param name="toUnicode">What the <c>/ToUnicode</c> map states, or null for the map above.</param>
+    private static PdfDictionary Composite(PdfDocument document, object encoding, string toUnicode = null)
     {
         var descendant = Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/CIDFontType2"), ("/BaseFont", "/NoSuchFont"),
             ("/CIDSystemInfo", "<< /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >>"));
-        var toUnicode = Drawn.Stream(document, CMap(MixedCodespace + " 3 beginbfchar <41> <0041> <42> <0042> <8140> <3042> endbfchar"));
+        var toUnicodeMap = Drawn.Stream(document, CMap(toUnicode ?? MixedCodespace + " 3 beginbfchar <41> <0041> <42> <0042> <8140> <3042> endbfchar"));
         var font = Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type0"), ("/BaseFont", "/NoSuchFont"),
-            ("/Encoding", encoding), ("/ToUnicode", toUnicode));
+            ("/Encoding", encoding), ("/ToUnicode", toUnicodeMap));
         font.Elements["/DescendantFonts"] = new PdfArray(document, descendant.Reference);
         return font;
     }

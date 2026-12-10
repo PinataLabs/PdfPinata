@@ -57,7 +57,8 @@ internal enum FontDataKind
 
     /// <summary>
     /// The codespace ranges of a CMap stream: a composite font's embedded <c>/Encoding</c>, or
-    /// its <c>/ToUnicode</c> where its <c>/Encoding</c> names a predefined CMap.
+    /// its <c>/ToUnicode</c> where its <c>/Encoding</c> names a predefined CMap this version does
+    /// not know the ranges of.
     /// </summary>
     CodeSpace
 }

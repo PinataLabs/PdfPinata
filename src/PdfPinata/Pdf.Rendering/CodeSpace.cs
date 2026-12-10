@@ -34,10 +34,37 @@ internal sealed class CodeSpace : IFontData
     internal static readonly CodeSpace TwoBytes = new(2);
 
     /// <summary>
-    /// The most ranges read from one CMap. The predefined CMaps state a handful each; past this a
+    /// The most ranges read from one CMap. The predefined CMaps state five at most; past this a
     /// stream is making every code a search through ranges no producer wrote.
     /// </summary>
     private const int MaximumRanges = 256;
+
+    /// <summary>
+    /// The codespace ranges of the predefined CMaps of ISO 32000-1 Table 118, by name, as Adobe's
+    /// CMap resources state them (github.com/adobe-type-tools/cmap-resources). A vertical CMap
+    /// takes its horizontal twin's by <c>usecmap</c>. <c>Identity-H</c> and <c>Identity-V</c>
+    /// are two bytes a code.
+    /// </summary>
+    private static readonly Dictionary<string, CodeSpace> Predefined = PredefinedCodeSpaces(
+        (["GB-EUC-H", "GB-EUC-V", "KSC-EUC-H", "KSC-EUC-V"], "00 80 A1A1 FEFE"),
+        (["GBpc-EUC-H", "GBpc-EUC-V"], "00 80 A1A1 FCFE FD FF"),
+        (["GBK-EUC-H", "GBK-EUC-V", "GBKp-EUC-H", "GBKp-EUC-V"], "00 80 8140 FEFE"),
+        (["GBK2K-H", "GBK2K-V"], "00 7F 81308130 FE39FE39 8140 FEFE"),
+        (["B5pc-H", "B5pc-V"], "00 80 A140 FCFE FD FF"),
+        (["HKscs-B5-H", "HKscs-B5-V"], "00 80 8740 FEFE"),
+        (["ETen-B5-H", "ETen-B5-V", "ETenms-B5-H", "ETenms-B5-V"], "00 80 A140 FEFE"),
+        (["CNS-EUC-H", "CNS-EUC-V"], "00 80 8EA1A1A1 8EA1FEFE 8EA2A1A1 8EA2FEFE 8EA3A1A1 8EA3FEFE A1A1 FEFE"),
+        (["83pv-RKSJ-H", "90pv-RKSJ-H"], "00 80 8140 9FFC A0 DF E040 FCFC FD FF"),
+        (["90ms-RKSJ-H", "90ms-RKSJ-V", "90msp-RKSJ-H", "90msp-RKSJ-V", "Add-RKSJ-H", "Add-RKSJ-V", "Ext-RKSJ-H", "Ext-RKSJ-V"],
+            "00 80 8140 9FFC A0 DF E040 FCFC"),
+        (["EUC-H", "EUC-V"], "00 80 8EA0 8EDF A1A1 FEFE"),
+        (["H", "V"], "2121 7E7E"),
+        (["KSCms-UHC-H", "KSCms-UHC-V", "KSCms-UHC-HW-H", "KSCms-UHC-HW-V"], "00 80 8141 FEFE"),
+        (["KSCpc-EUC-H"], "00 84 A141 FDFE FE FF"),
+        (["UniGB-UCS2-H", "UniGB-UCS2-V", "UniCNS-UCS2-H", "UniCNS-UCS2-V", "UniJIS-UCS2-H", "UniJIS-UCS2-V",
+            "UniJIS-UCS2-HW-H", "UniJIS-UCS2-HW-V", "UniKS-UCS2-H", "UniKS-UCS2-V"], "0000 D7FF E000 FFFF"),
+        (["UniGB-UTF16-H", "UniGB-UTF16-V", "UniCNS-UTF16-H", "UniCNS-UTF16-V", "UniJIS-UTF16-H", "UniJIS-UTF16-V",
+            "UniKS-UTF16-H", "UniKS-UTF16-V"], "0000 D7FF D800DC00 DBFFDFFF E000 FFFF"));
 
     private readonly int _fixedLength;
     private readonly Range[] _ranges;
@@ -65,6 +92,30 @@ internal sealed class CodeSpace : IFontData
 
     /// <inheritdoc/>
     public long ReadBytes => _readBytes;
+
+    /// <summary>The codespace of a predefined CMap, by its name with the slash, or null for one not known.</summary>
+    internal static CodeSpace OfPredefined(string name) =>
+        name is "/Identity-H" or "/Identity-V" ? TwoBytes
+        : name != null && name.Length > 1 && Predefined.TryGetValue(name.Substring(1), out var known) ? known
+        : null;
+
+    private static Dictionary<string, CodeSpace> PredefinedCodeSpaces(params (string[] Names, string Ranges)[] table)
+    {
+        var byName = new Dictionary<string, CodeSpace>(StringComparer.Ordinal);
+        foreach (var (names, written) in table)
+        {
+            var bounds = written.Split(' ');
+            var ranges = new Range[bounds.Length / 2];
+            for (var index = 0; index < ranges.Length; index++)
+                Range.TryParse(bounds[2 * index], bounds[2 * index + 1], out ranges[index]);
+
+            var codeSpace = new CodeSpace(ranges, 0);
+            foreach (var name in names)
+                byName.Add(name, codeSpace);
+        }
+
+        return byName;
+    }
 
     /// <summary>The codespace ranges of a CMap stream. One that cannot be decoded states none.</summary>
     internal static CodeSpace Read(PdfDictionary cmap)
@@ -109,6 +160,12 @@ internal sealed class CodeSpace : IFontData
     /// byte, and how many bytes it takes: 0 where fewer bytes are left than the code needs, which
     /// are no code.
     /// </summary>
+    /// <remarks>
+    /// The code is its bytes, big-endian, in 32 bits: so a code of four bytes whose first is 80 or
+    /// more is negative, as <see cref="ToUnicodeCMap"/> keys it, and UTF-16's surrogate pairs and
+    /// GB 18030's four-byte codes still read as the text <c>/ToUnicode</c> maps them to. No CID
+    /// is that large, and <see cref="RenderFont"/> takes such a code to have no glyph.
+    /// </remarks>
     internal int Next(string shown, int at, out int code)
     {
         code = 0;

@@ -38,8 +38,9 @@ internal sealed class RenderFont
     private readonly PdfDictionary _toUnicode;
     private readonly Core14Font? _core14;
 
-    // The CMap stream whose codespace says how a composite font's strings split, or null where
-    // they split one byte a code, or two.
+    // How a composite font's strings split: the codespace of a predefined CMap, or else the CMap
+    // stream it is read from, or neither where they split one byte a code, or two.
+    private readonly CodeSpace _predefinedCodes;
     private readonly PdfDictionary _codeSpace;
 
     private RenderFont(RenderFontCache cache, PdfDictionary font, bool isComposite, FontWidths widths, VerticalMetrics vertical)
@@ -53,23 +54,18 @@ internal sealed class RenderFont
         _core14 = !isComposite && !HasFontProgram(font) && Core14Metrics.TryResolve(font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/'), out var core14)
             ? core14
             : null;
-        _codeSpace = isComposite ? CodeSpaceOf(font.Elements["/Encoding"], _toUnicode) : null;
-    }
+        if (!isComposite)
+            return;
 
-    /// <summary>
-    /// The CMap stream a composite font's codespace is read from: its <c>/Encoding</c> where that
-    /// is a stream; for a predefined CMap other than <c>Identity-H</c> and <c>Identity-V</c>, which
-    /// this version does not hold, its <c>/ToUnicode</c>, which is written over the same codes;
-    /// and otherwise none, for codes of two bytes.
-    /// </summary>
-    private static PdfDictionary CodeSpaceOf(PdfItem encoding, PdfDictionary toUnicode)
-    {
+        var encoding = font.Elements["/Encoding"];
         if (PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap)
-            return cmap;
-
-        return PdfItemValues.TryGetName(encoding, out var name) && name is not ("/Identity-H" or "/Identity-V")
-            ? toUnicode
-            : null;
+            _codeSpace = cmap;
+        else if (PdfItemValues.TryGetName(encoding, out var name))
+        {
+            _predefinedCodes = CodeSpace.OfPredefined(name);
+            if (_predefinedCodes == null)
+                _codeSpace = _toUnicode;
+        }
     }
 
     private static bool HasFontProgram(PdfDictionary font) =>
@@ -82,9 +78,16 @@ internal sealed class RenderFont
 
     /// <summary>How a shown string splits into codes.</summary>
     /// <exception cref="FontDataNotReadException">The codespace is not kept, and the page has read all the font data it may.</exception>
-    internal CodeSpace Codes => _codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
+    /// <remarks>
+    /// A composite font's codespace is its <c>/Encoding</c>'s: an embedded CMap's own ranges, or
+    /// the ranges of a predefined CMap of ISO 32000-1 Table 118. For a predefined CMap this
+    /// version does not know, it is its <c>/ToUnicode</c>'s, which is written over the same codes;
+    /// and with no <c>/Encoding</c> at all, two bytes a code.
+    /// </remarks>
+    internal CodeSpace Codes => _predefinedCodes
+        ?? (_codeSpace != null ? _cache.Data(FontDataKind.CodeSpace, _codeSpace, CodeSpace.Read)
         : IsComposite ? CodeSpace.TwoBytes
-        : CodeSpace.OneByte;
+        : CodeSpace.OneByte);
 
     /// <summary>
     /// Whether the text is set in vertical writing, down the page: a composite font whose CMap is
@@ -175,7 +178,7 @@ internal sealed class RenderFont
 
         try
         {
-            if (Source != null && Source.TryGetAdvance(code, out width) && double.IsFinite(width))
+            if (Source != null && code >= 0 && Source.TryGetAdvance(code, out width) && double.IsFinite(width))
                 return true;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
@@ -253,7 +256,7 @@ internal sealed class RenderFont
     {
         try
         {
-            return Source?.GlyphNameOf(code);
+            return code >= 0 ? Source?.GlyphNameOf(code) : null;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
@@ -288,10 +291,11 @@ internal sealed class RenderFont
             return null;
         }
 
+        // A code of four bytes may be negative, and no glyph is.
         int glyph;
         try
         {
-            glyph = Source.GlyphOf(code);
+            glyph = code >= 0 ? Source.GlyphOf(code) : -1;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
