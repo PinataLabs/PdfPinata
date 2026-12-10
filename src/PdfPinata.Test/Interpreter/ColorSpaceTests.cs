@@ -281,11 +281,10 @@ public class ColorSpaceTests
     public async Task AnIndexedSpaceBasedOnAnUnsupportedSpaceIsReportedOnceAndDrawnInBlack()
     {
         var drawn = await Page("/Cs1 cs 0 sc" + Fill, d =>
-            Indexed(d, Array(d, Name("/Separation"), Name("/Spot"), Name("/DeviceRGB"), new PdfDictionary(d)), 0,
-                Bytes([255])));
+            Indexed(d, Array(d, Name("/NotASpace")), 0, Bytes([255])));
 
         Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
-        drawn.Problems.Should().Equal("UnsupportedColorSpace /Separation");
+        drawn.Problems.Should().Equal("UnsupportedColorSpace /NotASpace");
     }
 
     [Test, Timeout(30_000)]
@@ -463,7 +462,6 @@ public class ColorSpaceTests
     }
 
     [Test, Timeout(30_000)]
-    [Arguments("/Separation", "0.5")]
     [Arguments("/DeviceN", "0.5")]
     [Arguments("/Lab", "50 0 0")]
     public async Task ASpaceThatIsNotResolvedIsReportedAndDrawnInTheFallbackColour(string family, string colour)

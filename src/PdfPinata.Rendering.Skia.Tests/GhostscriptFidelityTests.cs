@@ -147,6 +147,24 @@ public class GhostscriptFidelityTests
                 HandWritten.Resource(document, page, category, name, make(document));
         });
 
+    private static Func<PdfDocument, PdfItem> Space(string definition) => _ => new PdfLiteral(definition);
+
+    // Separation colour: tints through an exponential tint transform into RGB and into grey, and
+    // the colorant /None, which leaves the grey under it as it was.
+    [Test]
+    public void SeparationFillsThroughAnExponentialTintTransform() =>
+        Fidelity.Of(PageWith(
+                "/Spot cs 0.25 sc 10 10 55 60 re f 0.5 sc 72 10 55 60 re f /Spot CS 6 w 0.8 SC 135 15 50 50 re S " +
+                "/Ink cs 0.6 sc 10 80 85 60 re f 0.5 g 105 80 85 60 re f /Gone cs 1 sc 115 90 65 40 re f",
+                ("/ColorSpace", "/Spot", Space(
+                    "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.9 0.1 0.3] /N 2 >>]")),
+                ("/ColorSpace", "/Ink", Space(
+                    "[/Separation /Ink /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 0.5 >>]")),
+                ("/ColorSpace", "/Gone", Space(
+                    "[/Separation /None /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>]"))),
+            nameof(SeparationFillsThroughAnExponentialTintTransform), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.3, shareOverThreshold: 0.001);
+
     private static Func<PdfDocument, PdfDictionary> Shading(params (string Key, object Value)[] entries) =>
         document => HandWritten.Object(document, entries);
 

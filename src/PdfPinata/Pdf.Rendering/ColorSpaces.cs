@@ -18,7 +18,7 @@ internal static partial class ColorSpaces
     /// <c>/Pattern</c>, or an entry of the <c>/ColorSpace</c> resources.
     /// </summary>
     /// <returns>The space, or null when the resources hold nothing by that name, which is reported.</returns>
-    internal static RenderColorSpace ResolveName(string name, ResourceScope resources, DiagnosticSink sink)
+    internal static RenderColorSpace ResolveName(string name, ResourceScope resources, RenderContext context)
     {
         var device = DeviceSpace(name);
         if (device != null)
@@ -30,11 +30,11 @@ internal static partial class ColorSpaces
         var definition = resources.LookupItem("/ColorSpace", name);
         if (definition == null)
         {
-            sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
+            context.Sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
             return null;
         }
 
-        return ResolveNested(definition, sink, []);
+        return ResolveNested(definition, context, []);
     }
 
     /// <summary>
@@ -45,37 +45,37 @@ internal static partial class ColorSpaces
     /// The space. Never null: a definition this version cannot resolve is reported and answered
     /// as an <see cref="UnsupportedColorSpace"/>.
     /// </returns>
-    internal static RenderColorSpace Resolve(PdfItem definition, DiagnosticSink sink) =>
-        ResolveNested(definition, sink, []);
+    internal static RenderColorSpace Resolve(PdfItem definition, RenderContext context) =>
+        ResolveNested(definition, context, []);
 
     /// <param name="definition">The definition.</param>
-    /// <param name="sink">Where a problem is reported.</param>
+    /// <param name="context">The render: where a problem is reported, and what reads a tint transform.</param>
     /// <param name="open">
     /// The arrays being resolved, outermost first: an Indexed space resolves its base and an
     /// ICCBased one its alternate, so a definition that names itself would otherwise never end.
     /// </param>
     /// <param name="consequence">What an unsupported space is reported to cost the colour it stands for.</param>
-    private static RenderColorSpace ResolveNested(PdfItem definition, DiagnosticSink sink, List<PdfItem> open,
+    private static RenderColorSpace ResolveNested(PdfItem definition, RenderContext context, List<PdfItem> open,
         string consequence = DrawnInBlack)
     {
         definition = PdfReference.Dereference(definition);
         if (PdfItemValues.TryGetName(definition, out var name))
-            return DeviceSpace(name) ?? (name == "/Pattern" ? PatternColorSpace.Plain : Unsupported(name, -1, sink, consequence));
+            return DeviceSpace(name) ?? (name == "/Pattern" ? PatternColorSpace.Plain : Unsupported(name, -1, context, consequence));
 
         if (definition is not PdfArray array || array.Elements.Count == 0
             || !PdfItemValues.TryGetName(array.Elements[0], out var family))
         {
-            sink.Report(PageRenderProblem.UnsupportedColorSpace, "",
+            context.Sink.Report(PageRenderProblem.UnsupportedColorSpace, "",
                 "A colour space is neither a name nor an array that opens with one.");
             return new UnsupportedColorSpace(-1, Fallback);
         }
 
         if (family == "/Pattern")
-            return PatternOver(array, sink);
+            return PatternOver(array, context);
 
         if (open.Count >= MaximumNesting || open.Exists(item => ReferenceEquals(item, array)))
         {
-            sink.Report(PageRenderProblem.InvalidValue, family,
+            context.Sink.Report(PageRenderProblem.InvalidValue, family,
                 "A colour space is defined in terms of itself, or nested too deeply to follow. It is drawn in black.");
             return new UnsupportedColorSpace(ComponentCountOf(family, array), Fallback);
         }
@@ -83,8 +83,8 @@ internal static partial class ColorSpaces
         open.Add(array);
         try
         {
-            return ResolveFamily(family, array, sink, open) ?? DeviceSpace(family)
-                   ?? Unsupported(family, ComponentCountOf(family, array), sink, consequence);
+            return ResolveFamily(family, array, context, open) ?? DeviceSpace(family)
+                   ?? Unsupported(family, ComponentCountOf(family, array), context, consequence);
         }
         finally
         {
@@ -96,7 +96,7 @@ internal static partial class ColorSpaces
     /// <c>[/Pattern base]</c>: the space of an uncoloured tiling pattern's colour. A base that is
     /// itself a pattern space is none, which also keeps a definition from naming itself.
     /// </summary>
-    private static PatternColorSpace PatternOver(PdfArray definition, DiagnosticSink sink)
+    private static PatternColorSpace PatternOver(PdfArray definition, RenderContext context)
     {
         if (definition.Elements.Count < 2)
             return PatternColorSpace.Plain;
@@ -107,12 +107,12 @@ internal static partial class ColorSpaces
               && PdfItemValues.TryGetName(inner.Elements[0], out var family) ? family : null;
         if (named == "/Pattern")
         {
-            sink.Report(PageRenderProblem.InvalidValue, "/Pattern",
+            context.Sink.Report(PageRenderProblem.InvalidValue, "/Pattern",
                 "A pattern colour space is not over another pattern colour space. It is read as having no underlying space.");
             return PatternColorSpace.Plain;
         }
 
-        return new PatternColorSpace(Resolve(underlying, sink));
+        return new PatternColorSpace(Resolve(underlying, context));
     }
 
     private static RenderColorSpace DeviceSpace(string name) => name switch
@@ -128,10 +128,10 @@ internal static partial class ColorSpaces
 
     private const string DrawnInBlack = "What it colours is drawn in black.";
 
-    private static UnsupportedColorSpace Unsupported(string family, int componentCount, DiagnosticSink sink,
+    private static UnsupportedColorSpace Unsupported(string family, int componentCount, RenderContext context,
         string consequence = DrawnInBlack)
     {
-        sink.Report(PageRenderProblem.UnsupportedColorSpace, family,
+        context.Sink.Report(PageRenderProblem.UnsupportedColorSpace, family,
             "This colour space is not resolved yet. " + consequence);
         return new UnsupportedColorSpace(componentCount, Fallback);
     }

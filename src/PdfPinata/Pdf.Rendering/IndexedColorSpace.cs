@@ -32,6 +32,8 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     internal override int ComponentCount => 1;
 
+    internal override bool PaintsNothing => _base.PaintsNothing;
+
     internal override PagePaint ToRgb(ReadOnlySpan<double> components)
     {
         var index = components[0];

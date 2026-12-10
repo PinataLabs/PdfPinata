@@ -50,11 +50,11 @@ internal static class PageImages
     /// <param name="name">The name the content draws it by, which is what a report is about.</param>
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
-    /// <param name="sink">Where a failure is reported.</param>
+    /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, DiagnosticSink sink)
+        PageDevice device, RenderContext context)
     {
-        var reader = new ImageReader(name, resources, device, sink);
+        var reader = new ImageReader(name, resources, device, context);
         return reader.Read(image, reader.DataOf(image, "The image"));
     }
 
@@ -72,23 +72,25 @@ internal static class PageImages
     /// <param name="image">The image, its dictionary as the text between <c>BI</c> and <c>ID</c>.</param>
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
-    /// <param name="sink">Where a failure is reported.</param>
+    /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
     internal static PageImage ReadInline(CInlineImage image, ResourceScope resources, PageDevice device,
-        DiagnosticSink sink)
+        RenderContext context)
     {
         var dictionary = InlineImageDictionary.Read(image.ImageDictionary);
         if (dictionary == null)
         {
-            sink.Report(PageRenderProblem.InvalidValue, "BI", "The inline image's dictionary cannot be read.");
+            context.Sink.Report(PageRenderProblem.InvalidValue, "BI", "The inline image's dictionary cannot be read.");
             return null;
         }
 
-        return new ImageReader("BI", resources, device, sink).Read(dictionary, image.Data);
+        return new ImageReader("BI", resources, device, context).Read(dictionary, image.Data);
     }
 
     /// <summary>One image read for one draw, and what its reports are about.</summary>
-    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, DiagnosticSink sink)
+    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context)
     {
+        private readonly DiagnosticSink _sink = context.Sink;
+
         internal byte[] DataOf(PdfDictionary image, string what)
         {
             if (image.Stream?.Value is { } data)
@@ -223,7 +225,7 @@ internal static class PageImages
                 definition = resources.LookupItem("/ColorSpace", name);
                 if (definition == null)
                 {
-                    sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
+                    _sink.Report(PageRenderProblem.MissingResource, name, "The resources hold no colour space of that name.");
                     return null;
                 }
             }
@@ -232,7 +234,7 @@ internal static class PageImages
                                                      && PdfItemValues.TryGetName(array.Elements[0], out var family)
                                                      && family == "/Indexed";
 
-            var space = ColorSpaces.Resolve(definition, sink);
+            var space = ColorSpaces.Resolve(definition, context);
             if (space is UnsupportedColorSpace || space.ComponentCount < 1)
             {
                 Report(PageRenderProblem.UnsupportedImage, "The image's colour space is not resolved yet, so it is not drawn.");
@@ -1000,6 +1002,6 @@ internal static class PageImages
             : length * 2 < needed ? " It is less than half of what its size needs, and is not drawn."
             : " The rest is drawn as if every sample were 0.";
 
-        private void Report(PageRenderProblem problem, string message) => sink.Report(problem, subject, message);
+        private void Report(PageRenderProblem problem, string message) => _sink.Report(problem, subject, message);
     }
 }

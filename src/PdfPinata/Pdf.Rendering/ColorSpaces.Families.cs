@@ -18,25 +18,74 @@ internal static partial class ColorSpaces
     /// and matrix are not applied, in the way a profile is not applied to an ICCBased space.
     /// Nothing is reported, because the colour is close and no more can be said of it.
     /// </remarks>
-    private static RenderColorSpace ResolveFamily(string family, PdfArray array, DiagnosticSink sink,
+    private static RenderColorSpace ResolveFamily(string family, PdfArray array, RenderContext context,
         List<PdfItem> open) => family switch
     {
         "/CalGray" => DeviceGray,
         "/CalRGB" => DeviceRgb,
-        "/Indexed" => ResolveIndexed(array, sink, open),
-        "/ICCBased" => ResolveIccBased(array, sink, open),
+        "/Indexed" => ResolveIndexed(array, context, open),
+        "/ICCBased" => ResolveIccBased(array, context, open),
+        "/Separation" => ResolveTintTransform(family, array, context, open),
         _ => null
     };
 
-    private static RenderColorSpace ResolveIndexed(PdfArray array, DiagnosticSink sink, List<PdfItem> open)
+    /// <summary>
+    /// <c>[/Separation name alternate tintTransform]</c> or
+    /// <c>[/DeviceN names alternate tintTransform attributes]</c>. A Separation of the colorant
+    /// <c>/None</c> paints nothing, and so does one of either family that cannot be read, as a
+    /// shading whose function cannot be read is not drawn.
+    /// </summary>
+    private static RenderColorSpace ResolveTintTransform(string family, PdfArray array, RenderContext context,
+        List<PdfItem> open)
+    {
+        var componentCount = ComponentCountOf(family, array);
+        if (array.Elements.Count < 4 || componentCount is < 1 or > PdfFunction.MaximumArity)
+        {
+            Invalid(context, family, family == "/Separation"
+                ? "A Separation space is [/Separation name alternate tintTransform]. This one has too few entries. It paints nothing."
+                : "A DeviceN space is [/DeviceN names alternate tintTransform], with 1 to 32 names. This one is not. It paints nothing.");
+            return new PaintsNothingColorSpace(componentCount > 0 ? componentCount : -1);
+        }
+
+        if (family == "/Separation" && PdfItemValues.TryGetName(array.Elements[1], out var colorant)
+                                    && colorant == "/None")
+            return new PaintsNothingColorSpace(1);
+
+        var alternate = ResolveNested(array.Elements[2], context, open,
+            "What is coloured in the space it is the alternate of is not drawn.");
+        if (alternate is UnsupportedColorSpace)
+            return new PaintsNothingColorSpace(componentCount);
+
+        if (alternate is IndexedColorSpace or PatternColorSpace)
+        {
+            Invalid(context, family, "The alternate space is neither an Indexed nor a Pattern space. It paints nothing.");
+            return new PaintsNothingColorSpace(componentCount);
+        }
+
+        // Null has been reported.
+        var tintTransform = context.Functions.Read(array.Elements[3], family);
+        if (tintTransform == null)
+            return new PaintsNothingColorSpace(componentCount);
+
+        if (tintTransform.InputCount != componentCount || tintTransform.OutputCount != alternate.ComponentCount)
+        {
+            Invalid(context, family,
+                "The tint transform takes a tint of each colorant and answers a colour of the alternate space. This one does not. It paints nothing.");
+            return new PaintsNothingColorSpace(componentCount);
+        }
+
+        return new TintTransformColorSpace(family, componentCount, alternate, tintTransform, context);
+    }
+
+    private static RenderColorSpace ResolveIndexed(PdfArray array, RenderContext context, List<PdfItem> open)
     {
         if (array.Elements.Count < 4)
         {
-            Invalid(sink, "/Indexed", "An Indexed space is [/Indexed base hival lookup]. This one has too few entries.");
+            Invalid(context, "/Indexed", "An Indexed space is [/Indexed base hival lookup]. This one has too few entries.");
             return new UnsupportedColorSpace(1, Fallback);
         }
 
-        var baseSpace = ResolveNested(array.Elements[1], sink, open);
+        var baseSpace = ResolveNested(array.Elements[1], context, open);
 
         // An unsupported base has been reported already, and what it cannot colour no table can.
         if (baseSpace is UnsupportedColorSpace)
@@ -44,14 +93,14 @@ internal static partial class ColorSpaces
 
         if (baseSpace is IndexedColorSpace || baseSpace.ComponentCount < 1)
         {
-            Invalid(sink, "/Indexed", "An Indexed space cannot be based on an Indexed or a Pattern space.");
+            Invalid(context, "/Indexed", "An Indexed space cannot be based on an Indexed or a Pattern space.");
             return new UnsupportedColorSpace(1, Fallback);
         }
 
         var table = TableOf(PdfReference.Dereference(array.Elements[3]));
         if (table == null)
         {
-            Invalid(sink, "/Indexed", "The lookup table is neither a string nor a stream that can be read. It is taken as empty.");
+            Invalid(context, "/Indexed", "The lookup table is neither a string nor a stream that can be read. It is taken as empty.");
             table = [];
         }
 
@@ -63,13 +112,13 @@ internal static partial class ColorSpaces
         }
         else
         {
-            Invalid(sink, "/Indexed", "The highest index is not a number. It is taken from the length of the lookup table.");
+            Invalid(context, "/Indexed", "The highest index is not a number. It is taken from the length of the lookup table.");
             highValue = Math.Clamp(table.Length / entrySize - 1, 0, IndexedColorSpace.MaximumHighValue);
         }
 
         if (table.Length < (highValue + 1) * entrySize)
         {
-            Invalid(sink, "/Indexed", "The lookup table is shorter than the highest index needs. What it lacks is taken as zeros.");
+            Invalid(context, "/Indexed", "The lookup table is shorter than the highest index needs. What it lacks is taken as zeros.");
         }
 
         return new IndexedColorSpace(baseSpace, highValue, table);
@@ -84,12 +133,12 @@ internal static partial class ColorSpaces
             : null;
     }
 
-    private static RenderColorSpace ResolveIccBased(PdfArray array, DiagnosticSink sink, List<PdfItem> open)
+    private static RenderColorSpace ResolveIccBased(PdfArray array, RenderContext context, List<PdfItem> open)
     {
         var profile = array.Elements.Count > 1 ? PdfReference.Dereference(array.Elements[1]) as PdfDictionary : null;
         if (profile == null)
         {
-            Invalid(sink, "/ICCBased", "An ICCBased space is [/ICCBased profile], and the profile is a stream. This one has none.");
+            Invalid(context, "/ICCBased", "An ICCBased space is [/ICCBased profile], and the profile is a stream. This one has none.");
             return new UnsupportedColorSpace(-1, Fallback);
         }
 
@@ -99,12 +148,12 @@ internal static partial class ColorSpaces
         var alternate = profile.Elements["/Alternate"];
         if (!PdfItemValues.IsNull(alternate))
         {
-            var space = ResolveNested(alternate, sink, open,
+            var space = ResolveNested(alternate, context, open,
                 "The profile's /N is used in its place when it names a device space.");
             if (space is not UnsupportedColorSpace)
             {
                 if (space is IndexedColorSpace || componentCount > 0 && space.ComponentCount != componentCount)
-                    Invalid(sink, "/ICCBased", "The alternate space cannot stand in for the profile. It is ignored.");
+                    Invalid(context, "/ICCBased", "The alternate space cannot stand in for the profile. It is ignored.");
                 else
                     return new IccBasedColorSpace(space);
             }
@@ -116,11 +165,11 @@ internal static partial class ColorSpaces
             case 3: return new IccBasedColorSpace(DeviceRgb);
             case 4: return new IccBasedColorSpace(DeviceCmyk);
             default:
-                Invalid(sink, "/ICCBased", "The profile's /N is not 1, 3 or 4, and it names no alternate that can be used.");
+                Invalid(context, "/ICCBased", "The profile's /N is not 1, 3 or 4, and it names no alternate that can be used.");
                 return new UnsupportedColorSpace(-1, Fallback);
         }
     }
 
-    private static void Invalid(DiagnosticSink sink, string family, string message) =>
-        sink.Report(PageRenderProblem.InvalidValue, family, message);
+    private static void Invalid(RenderContext context, string family, string message) =>
+        context.Sink.Report(PageRenderProblem.InvalidValue, family, message);
 }

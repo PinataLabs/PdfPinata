@@ -1,0 +1,196 @@
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using AwesomeAssertions;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+
+namespace PdfPinata.Test.Interpreter;
+
+/// <summary>
+/// Separation and DeviceN colour: tints mapped by the tint transform into the alternate space,
+/// as the RGB that reaches the device. Each space is written as PDF text, saved and read back.
+/// </summary>
+public class TintTransformColorSpaceTests
+{
+    private const string Fill = " 0 0 5 5 re f";
+
+    /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²).</summary>
+    private const string WhiteToRedSquared = "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 2 >>";
+
+    private static Drawn Page(string content, string space) =>
+        Drawn.Saved(content, (document, resources) => Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", space));
+
+    /// <summary>As <see cref="Page(string, string)"/>, with a calculator function as the space's last entry.</summary>
+    private static Drawn WithCalculator(string content, string entries, string program, string domain, string range) =>
+        Drawn.Saved(content, (document, resources) =>
+        {
+            var function = Drawn.Stream(document, program, ("/FunctionType", "4"), ("/Domain", domain), ("/Range", range));
+            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", new PdfArray(document, new PdfLiteral(entries), function.Reference));
+        });
+
+    private static PagePaint Filled(Drawn drawn) => drawn.Device.Fills.Single().Paint;
+
+    [Test]
+    public void ATintIsMappedByTheTintTransformIntoTheAlternate()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill + " 0 sc" + Fill, "[/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "]");
+
+        drawn.Device.Fills.Select(f => f.Paint).Should().Equal(new PagePaint(1, 0.75, 0.75), new PagePaint(1, 1, 1));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void SelectingASeparationSpaceSetsTheFullTintAndStrokingUsesItToo()
+    {
+        var drawn = Page("/Cs1 cs /Cs1 CS 0.5 SC" + Fill + " 0 0 m 5 5 l S", "[/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "]");
+
+        Filled(drawn).Should().Be(new PagePaint(1, 0, 0));
+        drawn.Device.Strokes.Single().Paint.Should().Be(new PagePaint(1, 0.75, 0.75));
+    }
+
+    [Test]
+    public void ACmykAlternateIsConvertedAsDeviceCmykIs()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill,
+            "[/Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>]");
+
+        Filled(drawn).Should().Be(new PagePaint(0.5, 1, 1));
+    }
+
+    [Test]
+    public void ACalculatorTintTransformIsRun()
+    {
+        var drawn = WithCalculator("/Cs1 cs 0.25 sc" + Fill, "/Separation /Spot /DeviceRGB",
+            "{ dup 1 exch sub 0 }", "[0 1]", "[0 1 0 1 0 1]");
+
+        Filled(drawn).Should().Be(new PagePaint(0.25, 0.75, 0));
+    }
+
+    [Test]
+    public void TheColorantAllIsDrawnThroughItsTintTransform()
+    {
+        var drawn = Page("/Cs1 cs 0.25 sc" + Fill,
+            "[/Separation /All /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>]");
+
+        Filled(drawn).Should().Be(new PagePaint(0.75, 0.75, 0.75));
+    }
+
+    [Test]
+    public void TheColorantNonePaintsNothingAndIsNotReported()
+    {
+        var drawn = Page("/Cs1 cs /Cs1 CS 1 sc 1 SC" + Fill + " 0 0 m 5 5 l S 1 0 0 rg" + Fill,
+            "[/Separation /None /DeviceRGB " + WhiteToRedSquared + "]");
+
+        Filled(drawn).Should().Be(new PagePaint(1, 0, 0));
+        drawn.Device.Strokes.Should().BeEmpty();
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void AnUncolouredPatternOverTheColorantNonePaintsNothing()
+    {
+        var drawn = Drawn.Saved("/Tinted cs 1 /T0 scn" + Fill, (document, resources) =>
+        {
+            Drawn.Add(document, resources, "/Pattern", "/T0",
+                TilingPatternTests.Tiling(document, "0 0 4 4 re f", ("/PaintType", "2")));
+            Drawn.AddText(document, resources, "/ColorSpace", "/Tinted",
+                "[/Pattern [/Separation /None /DeviceRGB " + WhiteToRedSquared + "]]");
+        });
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void AnUncolouredPatternIsPaintedInTheTintItIsGiven()
+    {
+        var drawn = Drawn.Saved("/Tinted cs 0.5 /T0 scn" + Fill, (document, resources) =>
+        {
+            Drawn.Add(document, resources, "/Pattern", "/T0",
+                TilingPatternTests.Tiling(document, "0 0 4 4 re f", ("/PaintType", "2")));
+            Drawn.AddText(document, resources, "/ColorSpace", "/Tinted",
+                "[/Pattern [/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "]]");
+        });
+
+        var cell = new RecordingDevice();
+        drawn.Device.Fills.Single().ShaderAs<PageTiling>().Cell.Replay(cell, PdfPinata.Drawing.XMatrix.Identity);
+        cell.Fills.Single().Paint.Should().Be(new PagePaint(1, 0.75, 0.75));
+    }
+
+    [Test]
+    public void AnIndexedSpaceOverASeparationLooksUpTints()
+    {
+        var drawn = Page("/Cs1 cs 1 sc" + Fill, "[/Indexed [/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "] 1 <00ff>]");
+
+        Filled(drawn).Should().Be(new PagePaint(1, 0, 0));
+    }
+
+    [Test]
+    public void ATintTransformThatCannotBeReadIsReportedAndPaintsNothing()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill, "[/Separation /Spot /DeviceRGB << /FunctionType 7 >>]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("InvalidValue /Separation");
+    }
+
+    [Test]
+    public void ATintTransformOfTheWrongShapeIsReportedAndPaintsNothing()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill,
+            "[/Separation /Spot /DeviceCMYK " + WhiteToRedSquared + "]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("InvalidValue /Separation");
+    }
+
+    [Test]
+    public void APatternAlternateIsReportedAndPaintsNothing()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill, "[/Separation /Spot /Pattern " + WhiteToRedSquared + "]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("InvalidValue /Separation");
+    }
+
+    [Test]
+    public void ASeparationWithTooFewEntriesIsReportedAndItsColoursAreStillReadAsOneTint()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill + " 1 0 0 rg" + Fill, "[/Separation /Spot /DeviceRGB]");
+
+        Filled(drawn).Should().Be(new PagePaint(1, 0, 0));
+        drawn.Problems.Should().Equal("InvalidValue /Separation");
+    }
+
+    [Test]
+    public void AnUnsupportedAlternateIsReportedOnceAndPaintsNothing()
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill, "[/Separation /Spot [/NotASpace] " + WhiteToRedSquared + "]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("UnsupportedColorSpace /NotASpace");
+        drawn.Result.Diagnostics.Single().Message.Should().NotContain("black");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task TintsPastWhatTheRenderSpendsAreReportedAndDrawnInBlack()
+    {
+        // Each evaluation is some 16 000 steps, so the render's work is spent after about 8 400.
+        var program = new StringBuilder("{");
+        for (var step = 0; step < 8_000; step++)
+            program.Append(" dup pop");
+        program.Append(" dup dup }");
+        var content = new StringBuilder("/Cs1 cs");
+        for (var colour = 0; colour < 9_000; colour++)
+            content.Append(" 0.5 sc");
+
+        var drawn = await Interruptibly.Run(() => WithCalculator(content + Fill, "/Separation /Spot /DeviceRGB",
+            program.ToString(), "[0 1]", "[0 1 0 1 0 1]"));
+
+        Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
+        drawn.Problems.Should().Equal("LimitReached /Separation");
+    }
+}

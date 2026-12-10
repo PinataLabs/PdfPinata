@@ -209,14 +209,13 @@ public class GraphicsStateTests
     {
         var drawn = Drawn.Page("1 0 0 rg /Cs1 cs 0.5 scn 0 0 5 5 re f", (document, resources) =>
         {
-            var separation = new PdfArray(document, new PdfName("/Separation"), new PdfName("/Spot"),
-                new PdfName("/DeviceRGB"), new PdfDictionary(document));
-            document.Internals.AddObject(separation);
-            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", separation);
+            var space = new PdfArray(document, new PdfName("/NotASpace"));
+            document.Internals.AddObject(space);
+            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", space);
         });
 
         drawn.Device.Fills.Single().Paint.Should().Be(new PagePaint(0, 0, 0));
-        drawn.Problems.Should().Equal("UnsupportedColorSpace /Separation");
+        drawn.Problems.Should().Equal("UnsupportedColorSpace /NotASpace");
     }
 
     [Test]
