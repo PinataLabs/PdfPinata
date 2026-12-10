@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Pdf.Filters;
@@ -18,17 +19,22 @@ namespace PdfPinata.Test.IO.Filters;
 /// <remarks>
 /// The decoder's loops are bounded by counts read from the data, and the arithmetic coder never
 /// runs out of data to decode, so a mistake here is a decode that never ends, not one that
-/// fails. Each test therefore runs its decodes through <see cref="Interruptibly"/> under a timeout.
+/// fails. Each test therefore runs its decodes through <see cref="Interruptibly"/> under a timeout,
+/// and stops between decodes once the timeout has passed, because a timeout does not stop the work:
+/// left running, it takes the processor from every test after it.
 /// </remarks>
 public class Jbig2RobustnessTests
 {
     private const int MutationsOfEach = 8;
 
-    /// <summary>The output each decode is held to. A cap this small also holds the work a decode may do to a fraction of a second.</summary>
+    /// <summary>
+    /// The output each decode is held to. It cuts the page, not the work: every region is still
+    /// decoded, and the budget a cap this small leaves is 2 to the 24th and 512 a byte of it.
+    /// </summary>
     private const int OutputLimit = 4096;
 
     [Test, Timeout(300_000)]
-    public async Task DataChangedAFewBytesAtATimeDecodesOrIsRefused()
+    public async Task DataChangedAFewBytesAtATimeDecodesOrIsRefused(CancellationToken cancellationToken)
     {
         var failures = await Interruptibly.Run(() =>
         {
@@ -39,6 +45,7 @@ public class Jbig2RobustnessTests
                 var random = new Random(seed * 7919 + 1);
                 for (var mutation = 0; mutation < MutationsOfEach; mutation++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (Failure(Mutated(seeds[seed].Data, random)) is { } failure)
                         failures.Add($"{seeds[seed].Name}, change {mutation}: {failure}");
                 }
@@ -51,7 +58,7 @@ public class Jbig2RobustnessTests
     }
 
     [Test, Timeout(300_000)]
-    public async Task DataCutShortAtEveryByteDecodesOrIsRefused()
+    public async Task DataCutShortAtEveryByteDecodesOrIsRefused(CancellationToken cancellationToken)
     {
         var failures = await Interruptibly.Run(() =>
         {
@@ -60,6 +67,7 @@ public class Jbig2RobustnessTests
             {
                 for (var length = 0; length < data.Length; length++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (Failure(data[..length]) is { } failure)
                         failures.Add($"{name}, cut to {length} bytes: {failure}");
                 }
