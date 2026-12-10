@@ -612,6 +612,66 @@ public class GhostscriptFidelityTests
             .ShouldBeWithin(meanChannelDifference: 0, shareOverThreshold: 0);
     }
 
+    [Test]
+    public void AJbig2ScanCodedAsAGenericRegion()
+    {
+        var document = HandWritten.Page("q 600 0 0 400 0 0 cm /Im1 Do Q", 600, 400, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", Asset("generic-tpgd.jb2"), image => Jbig2Scan(image, null)));
+
+        Fidelity.Of(document, nameof(AJbig2ScanCodedAsAGenericRegion))
+            .ShouldBeWithin(meanChannelDifference: 0, shareOverThreshold: 0);
+    }
+
+    [Test]
+    public void AJbig2ScanCodedAsSymbolsInGlobalSegments()
+    {
+        var document = HandWritten.Page("q 600 0 0 400 0 0 cm /Im1 Do Q", 600, 400, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", Asset("symbol.page.jb2"),
+                image => Jbig2Scan(image, Jbig2Globals(document, Asset("symbol.globals.jb2")))));
+
+        Fidelity.Of(document, nameof(AJbig2ScanCodedAsSymbolsInGlobalSegments))
+            .ShouldBeWithin(meanChannelDifference: 0, shareOverThreshold: 0);
+    }
+
+    [Test]
+    public void AJbig2ImageMaskIsPaintedInTheFillColour()
+    {
+        var document = HandWritten.Page("0 0 1 rg 0 0 600 400 re f 1 0 0 rg q 600 0 0 400 0 0 cm /Im1 Do Q", 600, 400, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", Asset("symbol.page.jb2"), image =>
+            {
+                Jbig2Scan(image, Jbig2Globals(document, Asset("symbol.globals.jb2")));
+                image.Elements.Remove("/ColorSpace");
+                image.Elements.SetBoolean("/ImageMask", true);
+            }));
+
+        Fidelity.Of(document, nameof(AJbig2ImageMaskIsPaintedInTheFillColour))
+            .ShouldBeWithin(meanChannelDifference: 0, shareOverThreshold: 0);
+    }
+
+    private static void Jbig2Scan(PdfDictionary image, PdfDictionary globals)
+    {
+        image.Elements.SetInteger("/Width", 600);
+        image.Elements.SetInteger("/Height", 400);
+        image.Elements.SetName("/ColorSpace", "/DeviceGray");
+        image.Elements.SetInteger("/BitsPerComponent", 1);
+        image.Elements.SetName("/Filter", "/JBIG2Decode");
+        if (globals == null)
+            return;
+
+        var parameters = new PdfDictionary(image.Owner);
+        parameters.Elements["/JBIG2Globals"] = globals.Reference;
+        image.Elements["/DecodeParms"] = parameters;
+    }
+
+    /// <summary>A stream object of the document holding global segments.</summary>
+    private static PdfDictionary Jbig2Globals(PdfDocument document, byte[] segments)
+    {
+        var globals = new PdfDictionary(document);
+        globals.CreateStream(segments);
+        document.Internals.AddObject(globals);
+        return globals;
+    }
+
     private static byte[] Asset(string name)
     {
         using var stream = typeof(GhostscriptFidelityTests).Assembly.GetManifestResourceStream("Assets/" + name)

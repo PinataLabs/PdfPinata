@@ -371,7 +371,7 @@ internal static class PageImages
                             return false;
                         continue;
 
-                    case "/JBIG2Decode" or "/JPXDecode":
+                    case "/JPXDecode":
                         ReportNotDecodedYet(what, name);
                         return false;
                 }

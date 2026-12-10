@@ -9,7 +9,7 @@ investigation turned up. All three are tracked the same way, because what a read
 first is the same in each case: is this the code as it stands, or the code as somebody hoped it
 would be?
 
-**52 done · 5 in progress · 12 not started · 69 total.**
+**53 done · 5 in progress · 12 not started · 70 total.**
 
 Read the relevant spec before extending that feature area.
 
@@ -43,6 +43,7 @@ decisions, not outstanding work.
 - [x] [imagesharp4-backend.md](imagesharp4-backend.md) — `PdfPinata.ImageSharp4` beside the 2.x package: one source, equal packages, which to choose, and why no 3.x, #305
 - [x] [import-size-and-annotations.md](import-size-and-annotations.md) — page-import defects found beyond issue #461
 - [x] [incremental-update-save.md](incremental-update-save.md) — appending to a PDF instead of rewriting it (G6)
+- [x] [jbig2-decoding.md](jbig2-decoding.md) — the `JBIG2Decode` filter, written in the core from ITU-T T.88: what it reads, its limits and what it leaves out, #385
 - [x] [line-breaking.md](line-breaking.md) — a line break between two runs of formatting decided by UAX #14, #284
 - [x] [migradoc-field-evaluation.md](migradoc-field-evaluation.md) — a field's value evaluable without a renderer (T18)
 - [x] [migradoc-footnotes.md](migradoc-footnotes.md) — footnotes rendered, having been dropped in silence

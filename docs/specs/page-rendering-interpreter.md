@@ -16,7 +16,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 7 | DeviceGray, DeviceRGB and DeviceCMYK | done |
 | 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces | done |
 | 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done; plug-in point only |
-| 10 | Images (#375), CCITTFax (#385) | done, but JBIG2 and JPX (#385) |
+| 10 | Images (#375), CCITTFax and JBIG2 (#385) | done, but JPX (#469) |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
 | 13 | Type 3 fonts (their advances are read; their glyphs are not drawn) | advance only |
@@ -685,6 +685,10 @@ The masks:
   the mask to the image would draw the text as blocks. A mask coarser than the image is stretched
   over it. Neither grows the image past 2^28 samples; past that the mask is made the image's
   size. A mask that cannot be read is reported, and the image is drawn without it.
+
+**JBIG2 is a filter like any other too** (#385), `Jbig2Decode`, and `PageImages` has no code for
+it: it goes through the path Flate takes, capped at the image's samples, and a damaged stream is
+drawn as far as it decoded and reported as `InvalidValue`. `jbig2-decoding.md` has the decoder.
 
 **CCITTFax is a filter like any other** (#385), `CcittFaxDecode` in `Pdf.Filters`, written from
 ITU-T T.4 and T.6, so a stream decodes through `Filtering` and `TryUnfilter` as well as here.
