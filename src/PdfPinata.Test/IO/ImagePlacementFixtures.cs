@@ -80,7 +80,7 @@ internal static class ImagePlacementFixtures
     }
 
     /// <summary>
-    ///   One page drawing an image after an inline image, which cannot be read over reliably.
+    ///   One page drawing an image after an inline image.
     /// </summary>
     internal static byte[] PageWithAnInlineImage()
     {

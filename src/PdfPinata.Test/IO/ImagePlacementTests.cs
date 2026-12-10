@@ -174,13 +174,13 @@ public class ImagePlacementTests
     }
 
     [Test]
-    public void APageHoldingAnInlineImageIsReadNoFurtherThanTheInlineImage()
+    public void AnImageDrawnAfterAnInlineImageIsReported()
     {
         var placements = PlacementsOf(PageWithAnInlineImage());
 
-        // Reading over an inline image is guesswork, and a transform picked up from the middle
-        // of image data would report the images after it the wrong way up.
-        placements.Should().BeEmpty();
+        placements.Should().ContainSingle();
+        placements[0].Name.Should().Be("/Im0");
+        placements[0].Orientation.Should().Be(PdfImageOrientation.Normal);
     }
 
     [Test]
