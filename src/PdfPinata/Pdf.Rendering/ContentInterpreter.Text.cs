@@ -295,6 +295,8 @@ internal sealed partial class ContentInterpreter
         {
             // Bytes left over at the end, too few for the code they begin, are no code and are dropped.
             var codes = font.Codes;
+            if (codes.Note != null)
+                _sink.Report(PageRenderProblem.LimitReached, state.FontName, codes.Note);
             for (int at = 0, length; (length = codes.Next(shown, at, out var code)) > 0; at += length)
             {
                 _shownCodes?.Add(code);

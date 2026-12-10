@@ -35,7 +35,8 @@ internal sealed class CodeSpace : IFontData
 
     /// <summary>
     /// The most ranges read from one CMap. The predefined CMaps state five at most; past this a
-    /// stream is making every code a search through ranges no producer wrote.
+    /// stream is making every code a search through ranges no producer wrote, and
+    /// <see cref="Note"/> says that the rest were not read.
     /// </summary>
     private const int MaximumRanges = 256;
 
@@ -93,6 +94,12 @@ internal sealed class CodeSpace : IFontData
     /// <inheritdoc/>
     public long ReadBytes => _readBytes;
 
+    /// <summary>
+    /// What about the codespace was not read, or null: a CMap stating more than
+    /// <see cref="MaximumRanges"/> ranges, whose codes past them split as a code in no range does.
+    /// </summary>
+    internal string Note { get; private init; }
+
     /// <summary>The codespace of a predefined CMap, by its name with the slash, or null for one not known.</summary>
     internal static CodeSpace OfPredefined(string name) =>
         name is "/Identity-H" or "/Identity-V" ? TwoBytes
@@ -135,24 +142,35 @@ internal sealed class CodeSpace : IFontData
 
         var text = PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length);
         var ranges = new List<Range>();
+        var dropped = false;
         var at = 0;
-        while (ranges.Count < MaximumRanges && (at = text.IndexOf("begincodespacerange", at, StringComparison.Ordinal)) >= 0)
+        while (!dropped && (at = text.IndexOf("begincodespacerange", at, StringComparison.Ordinal)) >= 0)
         {
             var end = text.IndexOf("endcodespacerange", at, StringComparison.Ordinal);
             if (end < 0)
                 break;
 
             var tokens = ToUnicodeCMap.HexTokens(text, at, end);
-            for (var index = 0; index + 1 < tokens.Count && ranges.Count < MaximumRanges; index += 2)
+            for (var index = 0; index + 1 < tokens.Count && !dropped; index += 2)
             {
-                if (Range.TryParse(tokens[index], tokens[index + 1], out var range))
+                if (!Range.TryParse(tokens[index], tokens[index + 1], out var range))
+                    continue;
+
+                if (ranges.Count == MaximumRanges)
+                    dropped = true;
+                else
                     ranges.Add(range);
             }
 
             at = end;
         }
 
-        return new CodeSpace(ranges.ToArray(), bytes.Length);
+        return new CodeSpace(ranges.ToArray(), bytes.Length)
+        {
+            Note = dropped
+                ? $"The CMap states more than {MaximumRanges} codespace ranges, and only the first {MaximumRanges} are read."
+                : null
+        };
     }
 
     /// <summary>

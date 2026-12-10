@@ -265,6 +265,24 @@ public class TextTests
     }
 
     [Test]
+    public void ACMapOfMoreCodespaceRangesThanAreReadIsReportedAndTheTextIsStillSet()
+    {
+        var glyphs = new SquareGlyphs();
+        // One range more than the 256 that are read.
+        var ranges = string.Concat(Enumerable.Range(0, 257).Select(_ => "<00> <FF> "));
+        var drawn = Drawn.Page("BT /F1 10 Tf <4142> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                $"begincmap 257 begincodespacerange {ranges}endcodespacerange endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 0x42);
+        drawn.Problems.Should().Equal("UnsupportedFeature /F1", "LimitReached /F1");
+    }
+
+    [Test]
     public void IdentityVSetsEachGlyphWithItsPositionVectorOnThePenAndMovesThePenDown()
     {
         // Nothing in /W2 or /DW2: each glyph is placed half its width, 0.5, to the left of the
