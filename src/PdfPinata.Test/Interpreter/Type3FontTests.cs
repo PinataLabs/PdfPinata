@@ -90,7 +90,7 @@ public class Type3FontTests
     }
 
     [Test]
-    public void AD1GlyphStrokesInTheTextsFillColourWhereTheModeFills()
+    public void AD1GlyphStrokesInTheTextsFillColour()
     {
         var drawn = Type3("0 0 1 rg 1 0 0 RG BT /T3 10 Tf (a) Tj ET", "100 0 0 0 100 100 d1 0 0 m 100 100 l S");
 
@@ -98,11 +98,11 @@ public class Type3FontTests
     }
 
     [Test]
-    public void AD1GlyphFillsInTheTextsStrokeColourWhereTheModeOnlyStrokes()
+    public void AD1GlyphIsPaintedInTheTextsFillColourEvenWhereTheModeOnlyStrokes()
     {
         var drawn = Type3("0 0 1 rg 1 0 0 RG BT /T3 10 Tf 1 Tr (a) Tj ET", "100 0 0 0 100 100 d1 " + Square);
 
-        drawn.Device.Fills.Single().Paint.Should().Be(new PagePaint(1, 0, 0));
+        drawn.Device.Fills.Single().Paint.Should().Be(new PagePaint(0, 0, 1));
     }
 
     [Test]

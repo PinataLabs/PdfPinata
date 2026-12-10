@@ -45,13 +45,14 @@ public class Type3FidelityTests
                 nameof(GlyphsThatBeginWithD0PaintInTheirOwnColours), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.3, shareOverThreshold: 0.001);
 
-    // A bitmap font's glyphs: image masks, which with d1 are painted in the text's colour, as are
-    // a path filled and a line stroked, whatever colour the glyph sets. Most of what differs is
+    // A bitmap font's glyphs: image masks, which with d1 are painted in the text's fill colour, as
+    // are a path filled and a line stroked, whatever colour the glyph sets, and whatever the
+    // render mode: the second line is set in mode 1, stroked in red. Most of what differs is
     // the mask's edge: eight samples drawn 48 pixels wide are blended here and stepped by
     // Ghostscript, as any image mask drawn that large is.
     [Test]
     public void GlyphsThatBeginWithD1ArePaintedInTheTextsColour() =>
-        Fidelity.Of(Page(string.Format(Lines, 30), "[0.001 0 0 0.001 0 0]", 1000,
+        Fidelity.Of(Page(string.Format(Lines, 30).Replace("0 -60 Td", "1 0 0 RG 1 Tr 0 -60 Td"), "[0.001 0 0 0.001 0 0]", 1000,
                 ("/a", "1000 0 0 0 1000 1000 d1 q 800 0 0 800 100 0 cm BI /W 8 /H 8 /IM true /BPC 1 /D [1 0] ID " +
                        "\u0018<~ÿÿ~<\u0018 EI Q"),
                 ("/b", "1000 0 0 0 1000 1000 d1 0 1 0 rg 100 0 800 800 re f"),

@@ -16,7 +16,7 @@ internal sealed partial class ContentInterpreter
     /// <para>
     /// A glyph that begins with <c>d1</c> is a shape painted in the text's colour, and the
     /// colour operators in it are passed over, as they are in an uncoloured tiling pattern's
-    /// cell: see <see cref="PaintShapeInOneColour"/>. One that begins with <c>d0</c>, or with
+    /// cell: see <see cref="PaintInTheFillColour"/>. One that begins with <c>d0</c>, or with
     /// neither, paints in the colours it sets. The bounding box of <c>d1</c> is not clipped to. It
     /// is a promise about where the glyph paints, made so that a reader may cache it, and
     /// producers write it as zeros.
@@ -87,7 +87,8 @@ internal sealed partial class ContentInterpreter
             var content = ContentOf(streamName, charProc);
             if (content == null)
             {
-                _sink.Report(PageRenderProblem.UnreadableContent, streamName, "The glyph's content could not be decoded, and nothing of it is drawn.");
+                _sink.Report(PageRenderProblem.UnreadableContent, state.FontName,
+                    "A glyph's content could not be decoded, and nothing of it is drawn.");
                 return;
             }
 
@@ -106,7 +107,7 @@ internal sealed partial class ContentInterpreter
             _states.Push();
             State.Ctm = glyphToDevice;
             if (BeginsWithD1(content.Sequence))
-                PaintShapeInOneColour();
+                PaintInTheFillColour();
             RunStream(content, _resources.ForForm(font.Type3.Font), streamName, glyphToDevice);
         }
         finally
@@ -118,27 +119,17 @@ internal sealed partial class ContentInterpreter
     }
 
     /// <summary>
-    /// Locks the colours for a glyph that is a shape, and makes the one it is painted in its
-    /// stroking colour as well as its filling colour: the text's fill colour where the render mode
-    /// fills, and its stroke colour where it only strokes. A shape is a mask painted in one
-    /// colour, so a line it strokes is that colour too, as Ghostscript paints it.
+    /// Locks the colours for a glyph that is a shape, and makes the text's fill colour its
+    /// stroking colour as well. A shape is a mask painted in one colour, so a line it strokes is
+    /// that colour too, and so is the whole glyph in a render mode that only strokes: that is how
+    /// Ghostscript paints it.
     /// </summary>
-    private void PaintShapeInOneColour()
+    private void PaintInTheFillColour()
     {
         var state = State;
-        if (state.RenderMode is TextRenderMode.Stroke or TextRenderMode.StrokeClip)
-        {
-            state.FillSpace = state.StrokeSpace;
-            state.FillColor = state.StrokeColor;
-            state.FillAlpha = state.StrokeAlpha;
-        }
-        else
-        {
-            state.StrokeSpace = state.FillSpace;
-            state.StrokeColor = state.FillColor;
-            state.StrokeAlpha = state.FillAlpha;
-        }
-
+        state.StrokeSpace = state.FillSpace;
+        state.StrokeColor = state.FillColor;
+        state.StrokeAlpha = state.FillAlpha;
         _colorsLocked = true;
     }
 

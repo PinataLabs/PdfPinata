@@ -176,8 +176,8 @@ glyph source is still asked first and wins. `DrawGlyph` hands each glyph of such
   where it has none, as ISO 32000-1 9.6.5 allows. That is `ResourceScope.ForForm`.
 - **`d0` and `d1`.** A glyph whose first operator is `d1` is a shape painted in one colour. Its
   colour operators are passed over, as in an uncoloured tiling pattern's cell, and its stroke
-  colour is made its fill colour. The colour is the text's fill colour, or its stroke colour where
-  the render mode only strokes. Ghostscript paints a `d1` glyph's lines this way. A glyph that
+  colour is made its fill colour. So the whole glyph is the text's fill colour, in every render
+  mode, mode 1 included. That is what Ghostscript paints. A glyph that
   begins with `d0`, or with neither, paints in the colours it sets. The bounding box `d1` gives is
   not clipped to. It is a promise made so that a reader can cache the glyph, and producers write
   it as zeros. pdf.js does clip to it.
