@@ -94,14 +94,11 @@ public class TintAndLabImageTests
     public async Task AColourAnImageRepeatsCostsTheRenderOneTintTransform()
     {
         const int Pixels = (int)(TintTransformColorSpaceTests.RenderWork / TintTransformColorSpaceTests.StepsPerColour) + 1_600;
-        var program = new StringBuilder("{");
-        for (var step = 0; step < TintTransformColorSpaceTests.StepsPerColour / 2; step++)
-            program.Append(" dup pop");
-        program.Append(" 1 exch sub exch 0 }");
+        var program = TintTransformColorSpaceTests.CostlyProgram("1 exch sub exch 0");
         var samples = Enumerable.Repeat(new byte[] { 255, 0 }, Pixels).SelectMany(sample => sample).ToArray();
 
         var drawn = await Interruptibly.Run(() => DrawnImage(samples, Pixels, "/DeviceN [/A /B] /DeviceRGB",
-            (program.ToString(), "[0 1 0 1]", "[0 1 0 1 0 1]")));
+            (program, "[0 1 0 1]", "[0 1 0 1 0 1]")));
 
         Samples(drawn).Chunk(4).Should().AllSatisfy(pixel => pixel.Should().Equal(255, 255, 0, 255));
         drawn.Result.IsComplete.Should().BeTrue();
@@ -132,16 +129,13 @@ public class TintAndLabImageTests
     [Test, Timeout(60_000)]
     public async Task AnImageOfOneColorantSpendsTheRenderOnlyTheTintsItUses()
     {
-        var program = new StringBuilder("{");
-        for (var step = 0; step < TintTransformColorSpaceTests.StepsPerColour / 2; step++)
-            program.Append(" dup pop");
-        program.Append(" dup 1 exch sub 0 }");
+        var program = TintTransformColorSpaceTests.CostlyProgram("dup 1 exch sub 0");
         var spend = new StringBuilder("/Cs1 cs");
         for (var colour = 0; colour < TintTransformColorSpaceTests.RenderWork / TintTransformColorSpaceTests.StepsPerColour - 20; colour++)
             spend.Append(" 0.5 sc");
 
         var drawn = await Interruptibly.Run(() => DrawnImage([255, 255, 255], 3, "/Separation /Spot /DeviceRGB",
-            (program.ToString(), "[0 1]", "[0 1 0 1 0 1]"), content: spend + " " + DrawIm1));
+            (program, "[0 1]", "[0 1 0 1 0 1]"), content: spend + " " + DrawIm1));
 
         Samples(drawn).Chunk(4).Should().AllSatisfy(pixel => pixel.Should().Equal(255, 0, 0, 255));
         drawn.Result.IsComplete.Should().BeTrue();

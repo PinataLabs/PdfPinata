@@ -23,6 +23,19 @@ public class TintTransformColorSpaceTests
     /// <summary>The steps of the costly calculator programs here: a <c>dup pop</c> is two.</summary>
     internal const int StepsPerColour = 16_000;
 
+    /// <summary>
+    /// A calculator program charged <see cref="StepsPerColour"/> steps more than <paramref name="body"/>,
+    /// which are never run. A render is charged a program's length, not what it executes, and running
+    /// a whole render's work took a test 41 seconds under coverage instrumentation.
+    /// </summary>
+    internal static string CostlyProgram(string body)
+    {
+        var program = new StringBuilder("{ false {");
+        for (var step = 0; step < StepsPerColour / 2; step++)
+            program.Append(" dup pop");
+        return program.Append(" } if ").Append(body).Append(" }").ToString();
+    }
+
     /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²).</summary>
     private const string WhiteToRedSquared = "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 2 >>";
 
@@ -201,16 +214,12 @@ public class TintTransformColorSpaceTests
     [Test, Timeout(60_000)]
     public async Task TintsPastWhatTheRenderSpendsAreReportedAndDrawnInBlack()
     {
-        var program = new StringBuilder("{");
-        for (var step = 0; step < StepsPerColour / 2; step++)
-            program.Append(" dup pop");
-        program.Append(" dup dup }");
         var content = new StringBuilder("/Cs1 cs");
         for (var colour = 0; colour < RenderWork / StepsPerColour + 600; colour++)
             content.Append(" 0.5 sc");
 
         var drawn = await Interruptibly.Run(() => WithCalculator(content + Fill, "/Separation /Spot /DeviceRGB",
-            program.ToString(), "[0 1]", "[0 1 0 1 0 1]"));
+            CostlyProgram("dup dup"), "[0 1]", "[0 1 0 1 0 1]"));
 
         Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
         drawn.Problems.Should().Equal("LimitReached /Separation");
