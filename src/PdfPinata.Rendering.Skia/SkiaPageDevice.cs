@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Runtime.InteropServices;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Rendering;
@@ -38,6 +39,16 @@ namespace PdfPinata.Rendering.Skia;
 /// It draws every shader page rendering hands over: gradients as Skia's own, a mesh and a tiling
 /// pattern's cell each as a picture that Skia repeats or does not.
 /// </para>
+/// <para>
+/// A transparency group is a layer of the canvas. An isolated one begins empty and a group that
+/// is not begins as a copy of what is under it, so that a blend mode inside it has that to blend
+/// with. That copy is laid back over what it was copied from, which is exact where what is under
+/// the group is opaque or nothing, as a page on its background is, and too heavy where it is
+/// partly transparent. A soft mask is drawn into a layer of its own and multiplied into the
+/// group's before that is laid down. Two groups are declined, and page rendering then asks for a
+/// plainer one: a knockout group, and a group that is not isolated and is itself laid down in a
+/// blend mode.
+/// </para>
 /// </remarks>
 [Experimental("PPEXP001")]
 public sealed class SkiaPageDevice : PageDevice, IDisposable
@@ -54,9 +65,13 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private readonly Dictionary<PagePath, SKPath> _repeatedPaths;
     private readonly Dictionary<PageShader, SKShader> _sharedShaders = [];
 
+    private readonly Stack<(int SaveCount, PageSoftMask Mask, SKRect? Bounds)> _groups = new();
+
     // The most samples one image may have, as the core limits one, so that a JPEG whose header
     // claims a vast size is refused before its pixels are allocated.
     private const long MaximumSamples = 1L << 28;
+
+    private const float AntiAliasingMargin = 2;
 
     /// <summary>Initializes a device over a canvas.</summary>
     /// <param name="canvas">What to draw onto. Its current matrix is where the page's device space begins.</param>
@@ -179,6 +194,121 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         _paint.Shader = null;
         return true;
     }
+
+    /// <inheritdoc />
+    public override bool TryBeginGroup(PageGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (group.IsKnockout || (!group.IsIsolated && group.BlendMode != PageBlendMode.Normal))
+            return false;
+
+        SKRect? bounds = group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
+        var saved = _canvas.SaveCount;
+        _canvas.SetMatrix(_base);
+        using var paint = new SKPaint
+        {
+            Color = SKColors.White.WithAlpha(Byte(group.Alpha)), BlendMode = BlendModeOf(group.BlendMode)
+        };
+        if (group.IsIsolated)
+        {
+            SaveLayer(bounds, paint);
+        }
+        else
+        {
+            // Without the bounds: SkiaSharp 4.156.4 draws nothing of a layer begun this way with any.
+            _canvas.SaveLayer(new SKCanvasSaveLayerRec { Paint = paint, Flags = SKCanvasSaveLayerRecFlags.InitializeWithPrevious });
+        }
+
+        _groups.Push((saved, group.SoftMask, bounds));
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override void EndGroup()
+    {
+        var (saved, mask, bounds) = _groups.Pop();
+        try
+        {
+            if (mask != null)
+                MultiplyBy(mask, bounds);
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+        }
+    }
+
+    private void MultiplyBy(PageSoftMask mask, SKRect? bounds)
+    {
+        var saved = _canvas.SaveCount;
+        _canvas.SetMatrix(_base);
+        using var filter = MaskFilterOf(mask);
+        using var paint = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter };
+        SaveLayer(bounds, paint);
+        try
+        {
+            if (mask.Kind == PageSoftMaskKind.Luminosity)
+                _canvas.DrawColor(Color(mask.Backdrop), SKBlendMode.Src);
+            mask.Group.Replay(this, mask.Transform);
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+        }
+    }
+
+    private void SaveLayer(SKRect? bounds, SKPaint paint)
+    {
+        if (bounds == null)
+            _canvas.SaveLayer(paint);
+        else
+            _canvas.SaveLayer(bounds.Value, paint);
+    }
+
+    private static readonly byte[] Unchanged = [.. Enumerable.Range(0, 256).Select(value => (byte)value)];
+
+    private static SKColorFilter MaskFilterOf(PageSoftMask mask)
+    {
+        var transfer = mask.Transfer.IsEmpty
+            ? null
+            : SKColorFilter.CreateTable(mask.Transfer.ToArray(), Unchanged, Unchanged, Unchanged);
+        if (mask.Kind != PageSoftMaskKind.Luminosity)
+            return transfer;
+
+        var luminosity = SKColorFilter.CreateColorMatrix(
+        [
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0.30f, 0.59f, 0.11f, 0, 0
+        ]);
+        if (transfer == null)
+            return luminosity;
+
+        using (luminosity)
+        using (transfer)
+            return SKColorFilter.CreateCompose(transfer, luminosity);
+    }
+
+    private static SKBlendMode BlendModeOf(PageBlendMode mode) => mode switch
+    {
+        PageBlendMode.Multiply => SKBlendMode.Multiply,
+        PageBlendMode.Screen => SKBlendMode.Screen,
+        PageBlendMode.Overlay => SKBlendMode.Overlay,
+        PageBlendMode.Darken => SKBlendMode.Darken,
+        PageBlendMode.Lighten => SKBlendMode.Lighten,
+        PageBlendMode.ColorDodge => SKBlendMode.ColorDodge,
+        PageBlendMode.ColorBurn => SKBlendMode.ColorBurn,
+        PageBlendMode.HardLight => SKBlendMode.HardLight,
+        PageBlendMode.SoftLight => SKBlendMode.SoftLight,
+        PageBlendMode.Difference => SKBlendMode.Difference,
+        PageBlendMode.Exclusion => SKBlendMode.Exclusion,
+        PageBlendMode.Hue => SKBlendMode.Hue,
+        PageBlendMode.Saturation => SKBlendMode.Saturation,
+        PageBlendMode.Color => SKBlendMode.Color,
+        PageBlendMode.Luminosity => SKBlendMode.Luminosity,
+        _ => SKBlendMode.SrcOver
+    };
 
     // The path stroked with the paint as it is set, which is a colour's or a shader's.
     private void DrawStroke(PagePath path, PageStroke stroke)
