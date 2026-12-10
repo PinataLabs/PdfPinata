@@ -52,7 +52,7 @@ internal sealed partial class ContentInterpreter
     /// <summary><c>scn</c> and <c>SCN</c> in a pattern colour space: the operands end in a pattern's name.</summary>
     private void SetPatternColor(COperator op, bool stroking, PatternColorSpace space)
     {
-        if (_colorsLocked)
+        if (_colorsLocked || _observer != null)
             return;
 
         var name = Operands.NameFromEnd(op, 0);

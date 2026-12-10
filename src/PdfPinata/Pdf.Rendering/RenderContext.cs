@@ -88,6 +88,9 @@ internal sealed class RenderContext
     /// <summary>Read from the document the first time content asks about a group.</summary>
     internal OptionalContent OptionalContent { get; set; }
 
+    /// <summary>What reads the content in place of drawing it, or null for a render.</summary>
+    internal ContentObserver Observer { get; init; }
+
     /// <summary>The device the page is drawn onto, which decodes for content that is recorded too.</summary>
     internal PageDevice Decoder { get; set; }
 

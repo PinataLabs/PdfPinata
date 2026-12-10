@@ -6,7 +6,7 @@ Gap **G7** of the competitive gap analysis.
 | item | what | status |
 |---|---|---|
 | 1 | `ToUnicodeCMap` — reads a font's `/ToUnicode` map | done |
-| 2 | `FontInfo` — code width, character mapping, glyph advances | done |
+| 2 | Code width, character mapping, glyph advances — `RenderFont`, since #388 | done |
 | 3 | `PdfTextExtractor.ExtractRuns` — text with position and size | done |
 | 4 | `PdfTextExtractor.ExtractText` — the page as a string | done |
 | 5 | Per-glyph bounding boxes | not done, **deliberately** |
@@ -32,10 +32,13 @@ extracted in reading order, which an untagged file cannot be at any price — se
 
 ## How it works
 
-A walker over the operator tree, keeping the state the specification describes:
+Since #388 the page is read by `ContentInterpreter`, the interpreter page rendering draws with, and
+`PdfTextExtractor` is a `ContentObserver` it tells about each show-text operator. It reads no image
+and no glyph outline while it does. `docs/specs/page-rendering.md`, item 18, has the design. The
+interpreter keeps the state the specification describes:
 
 ```text
- q / Q  ──► the graphics stack, so a transform is undone when its scope ends
+ q / Q  ──► the graphics stack: the transform, the font and the rest of the text state
  cm     ──► the current transformation matrix
  BT     ──► text matrix and line matrix both to identity
  Tf     ──► which font, and at what size
@@ -44,8 +47,12 @@ A walker over the operator tree, keeping the state the specification describes:
  Tj TJ  ──► show, and advance the pen by what was shown
 ```
 
-Each shown string is split into codes — one byte or two, as the font says — and each code is looked
-up in the font's `/ToUnicode` map. **Without that map extracted text is glyph numbers**: a font
+Each shown string is split into codes — one byte for a simple font, two for a Type 0 font — and
+`RenderFont.TextOf` turns each code into text. It asks the font's `/ToUnicode` map first. Without
+one, it takes the glyph name the font's `/Encoding` and `/Differences` give the code, or a standard
+14 font's own encoding, and then the embedded CFF or Type 1 program's own name for the glyph, and
+reads the name through the Adobe Glyph List. A simple font with none of these reads the code as
+Latin-1; a composite one reads it as nothing. **Without that map extracted text is glyph numbers**: a font
 embedded as Identity-H writes the index of the glyph in the font file, which bears no relation to the
 character, so the same word in two documents subsetting the same face is two different runs of
 numbers.
@@ -98,12 +105,10 @@ around this; the workaround is now explained where the next person will hit it.
   this is a smaller job than it was — but it is a separate one.
 - **Layout analysis.** Recursive XY-cut, Docstrum, nearest-neighbour; block and column detection;
   ALTO / PageXML / hOCR export. This is most of what PdfPig offers beyond the above.
-- **`/Encoding` with `/Differences`.** A simple font with no `/ToUnicode` falls back to reading its
-  codes as Latin-1, which is right for the standard encodings over the range that matters and wrong
-  for a font that remaps its glyphs by name. Doing it properly needs the Adobe glyph list.
-- **Extracting from a form XObject.** Only the page's own content stream is walked; text inside a
-  `Do`-invoked form is not followed into.
-- **Vertical writing mode.** The advance is applied along X unconditionally.
+- **Glyph names from a TrueType program.** An embedded TrueType font with no `/ToUnicode` and no
+  encoding name for a code still reads it as Latin-1; its `post` table's names are not read.
+- **Vertical writing mode.** The interpreter moves the pen down for a vertical font, as it draws
+  one, and a run's `Width` is the distance it moved. Nothing yet tests what a vertical run reports.
 
 ## Related
 

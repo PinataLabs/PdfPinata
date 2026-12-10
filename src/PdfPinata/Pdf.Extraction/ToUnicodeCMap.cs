@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using PdfPinata.Pdf.Internal;
+using PdfPinata.Pdf.Rendering;
 
 namespace PdfPinata.Pdf.Extraction;
 
@@ -22,53 +23,42 @@ namespace PdfPinata.Pdf.Extraction;
 /// read too, because other producers use it.
 /// </para>
 /// </remarks>
-internal sealed class ToUnicodeCMap
+internal sealed class ToUnicodeCMap : IFontData
 {
     private readonly Dictionary<int, string> _map = new();
+    private long _textBytes;
+    private int _readBytes;
 
     /// <summary>
-    /// How many bytes make one code. Two for Identity-H and anything else with a two-byte
-    /// codespace, one for a simple font.
-    /// </summary>
-    public int CodeLength { get; private set; } = 1;
-
-    /// <summary>
-    /// Parses a CMap, or answers null when there is nothing usable in it.
+    /// Parses a CMap. One with nothing usable in it maps no code.
     /// </summary>
     public static ToUnicodeCMap Parse(byte[] bytes)
     {
         if (bytes == null || bytes.Length == 0)
-            return null;
+            return new ToUnicodeCMap();
 
         var text = PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length);
         var cmap = new ToUnicodeCMap();
 
-        cmap.ReadCodespace(text);
         cmap.ReadCharMappings(text);
         cmap.ReadRangeMappings(text);
 
-        return cmap._map.Count > 0 ? cmap : null;
+        cmap._readBytes = bytes.Length;
+        foreach (var value in cmap._map.Values)
+            cmap._textBytes += 2L * value.Length;
+        return cmap;
     }
+
+    /// <inheritdoc/>
+    public long HeldBytes => 64 + 48L * _map.Count + _textBytes;
+
+    /// <inheritdoc/>
+    public long ReadBytes => _readBytes;
 
     /// <summary>
     /// What a code stands for, or null when the map does not say.
     /// </summary>
     public string this[int code] => _map.TryGetValue(code, out var value) ? value : null;
-
-    /// <summary>
-    /// The codespace range says how wide a code is. A two-byte codespace is written
-    /// <c>&lt;0000&gt;&lt;FFFF&gt;</c>, so the count of hexadecimal digits gives the width.
-    /// </summary>
-    private void ReadCodespace(string text)
-    {
-        var at = text.IndexOf("begincodespacerange", StringComparison.Ordinal);
-        if (at < 0)
-            return;
-
-        var tokens = HexTokens(text, at, text.IndexOf("endcodespacerange", at, StringComparison.Ordinal));
-        if (tokens.Count > 0)
-            CodeLength = Math.Max(1, tokens[0].Length / 2);
-    }
 
     /// <summary>
     /// <c>&lt;src&gt; &lt;dst&gt;</c> pairs between <c>beginbfchar</c> and <c>endbfchar</c>.

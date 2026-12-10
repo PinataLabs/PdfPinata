@@ -77,4 +77,16 @@ public static class PageRendering
 
         return interpreter.Result;
     }
+
+    /// <summary>
+    /// Reads a page's content into an observer, in user space, without drawing it. The page's
+    /// annotations are not read. What the content gets wrong is read past, as a render reads past
+    /// it, and is not reported.
+    /// </summary>
+    internal static void Read(PdfPage page, ContentObserver observer)
+    {
+        var fonts = page.Owner != null ? page.Owner.RenderFontCache : new RenderFontCache();
+        fonts.BeginPage();
+        new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
+    }
 }

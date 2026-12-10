@@ -7,10 +7,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// most once at a time, at most <see cref="MaximumDepth"/> deep and at most <see cref="Limit"/>
 /// times in all.
 /// </summary>
-/// <remarks>
-/// The limits are those of the text extractor's own guard, which stays where it is until
-/// extraction is moved onto this interpreter.
-/// </remarks>
 internal sealed class FormVisits
 {
     /// <summary>

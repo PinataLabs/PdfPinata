@@ -98,6 +98,10 @@ internal sealed partial class ContentInterpreter
     // transform not known here, so nothing is judged by its size in pixels.
     private readonly bool _isRecording;
 
+    // What reads the content in place of drawing it, or null for a render. While there is one,
+    // nothing is asked for that only drawing needs: see ContentObserver.
+    private readonly ContentObserver _observer;
+
     // The marked-content sequences open in the stream being drawn, innermost last, each whether it
     // is optional content that is switched off, and how many of them are.
     private Stack<bool> _marked = new();
@@ -125,6 +129,13 @@ internal sealed partial class ContentInterpreter
         _view = view;
     }
 
+    /// <summary>An interpreter that reads a page into an observer, in user space, and draws nothing.</summary>
+    internal ContentInterpreter(ContentObserver observer, XRect box, RenderFontCache fonts)
+        : this(new RenderContext(fonts, null) { Observer = observer }, NoDevice.Instance,
+            new GraphicsState { Ctm = XMatrix.Identity }, box, colorsLocked: false, isRecording: false)
+    {
+    }
+
     private ContentInterpreter(RenderContext context, PageDevice device, GraphicsState initial, XRect surface,
         bool colorsLocked, bool isRecording)
     {
@@ -135,6 +146,9 @@ internal sealed partial class ContentInterpreter
         _formContent = context.FormContent;
         _colorsLocked = colorsLocked;
         _isRecording = isRecording;
+        _observer = context.Observer;
+        if (_observer != null)
+            _shownCodes = [];
 
         var guarded = new GuardedDevice(device, _sink);
         context.Decoder ??= guarded;
@@ -163,7 +177,7 @@ internal sealed partial class ContentInterpreter
         {
             BeginPage();
 
-            if (_view.BoxIsAssumed)
+            if (_view is { BoxIsAssumed: true })
             {
                 _sink.Report(PageRenderProblem.InvalidValue, "page",
                     "The page states no box with any area. It is drawn as a US Letter page.");
@@ -277,6 +291,7 @@ internal sealed partial class ContentInterpreter
         _path = new PathInProgress();
         _pendingClip = null;
         _text = null;
+        _inlineProperties = default;
         _compatibilityDepth = 0;
         _floor = _states.Depth;
         _uncountedSaves = 0;
@@ -485,20 +500,20 @@ internal sealed partial class ContentInterpreter
 
             case OpCodeName.sh:
                 // A shading in hidden content paints nothing, so it is not read and nothing is reported.
-                if (!_device.Hidden)
+                if (!_device.Hidden && _observer == null)
                     PaintShading(op);
                 break;
 
-            case OpCodeName.BMC: PushMarkedContent(hidden: false); break;
+            case OpCodeName.BMC: BeginUnmarkedContent(op); break;
             case OpCodeName.BDC: BeginMarkedContent(op); break;
             case OpCodeName.EMC: EndMarkedContent(report: true); break;
+            case OpCodeName.Dictionary: _inlineProperties = (op, _sink.OperatorIndex); break;
 
             case OpCodeName.BX: _compatibilityDepth++; break;
             case OpCodeName.EX: _compatibilityDepth = Math.Max(0, _compatibilityDepth - 1); break;
 
             // Everything else says nothing about what is drawn: the rest of marked content, the rendering
-            // intent and the flatness, the glyph metrics of a Type 3 font, and the pseudo-operator
-            // the parser makes of a dictionary written in the content.
+            // intent and the flatness, and the glyph metrics of a Type 3 font.
         }
     }
 

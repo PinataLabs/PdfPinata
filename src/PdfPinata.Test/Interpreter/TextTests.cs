@@ -314,9 +314,23 @@ public class TextTests
     public void AFontThatStatesNoWidthsAndWhoseSourceKnowsNoneDoesNotAdvance()
     {
         var drawn = Text("BT /F2 10 Tf 20 50 Td (AB) Tj ET", more: (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F2", TestFonts.WithoutWidths(document)));
+        {
+            var font = TestFonts.WithoutWidths(document);
+            font.Elements.SetName("/BaseFont", "/NotOneOfTheFourteen");
+            Drawn.Add(document, resources, "/Font", "/F2", font);
+        });
 
         Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(20, 50));
+    }
+
+    [Test]
+    public void AStandardFontThatStatesNoWidthsAdvancesByAdobesMetrics()
+    {
+        var drawn = Text("BT /F2 10 Tf 20 50 Td (AB) Tj ET", more: (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F2", TestFonts.WithoutWidths(document)));
+
+        // A is 667 thousandths wide in Helvetica.
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(26.67, 50));
     }
 
     [Test]

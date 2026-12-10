@@ -1,6 +1,9 @@
 using System;
+using PdfPinata.Fonts;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Extraction;
+using AdobeGlyphList = PinataLabs.Typography.Unicode.AdobeGlyphList;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -29,13 +32,29 @@ internal sealed class RenderFont
 
     private const string NoGlyph = "The font has no glyph for a code the text shows.";
 
-    private RenderFont(RenderFontCache cache, bool isComposite, FontWidths widths, VerticalMetrics vertical)
+    // The font dictionary and its /ToUnicode stream, from which what a code says is read through
+    // the cache, and which of the standard 14 a simple font with no font program is.
+    private readonly PdfDictionary _font;
+    private readonly PdfDictionary _toUnicode;
+    private readonly Core14Font? _core14;
+
+    private RenderFont(RenderFontCache cache, PdfDictionary font, bool isComposite, FontWidths widths, VerticalMetrics vertical)
     {
         _cache = cache;
+        _font = font;
         IsComposite = isComposite;
         _widths = widths;
         _vertical = vertical;
+        _toUnicode = font.Elements.GetDictionary("/ToUnicode") is { Stream: not null } toUnicode ? toUnicode : null;
+        _core14 = !isComposite && !HasFontProgram(font) && Core14Metrics.TryResolve(font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/'), out var core14)
+            ? core14
+            : null;
     }
+
+    private static bool HasFontProgram(PdfDictionary font) =>
+        font.Elements.GetDictionary("/FontDescriptor") is { } descriptor
+        && (descriptor.Elements.ContainsKey("/FontFile") || descriptor.Elements.ContainsKey("/FontFile2")
+            || descriptor.Elements.ContainsKey("/FontFile3"));
 
     /// <summary>Whether this is a Type 0 font, whose codes are two bytes and name CIDs.</summary>
     internal bool IsComposite { get; }
@@ -81,7 +100,7 @@ internal sealed class RenderFont
         var vertical = isComposite && PdfItemValues.TryGetName(font.Elements["/Encoding"], out var cmap) && cmap == "/Identity-V"
             ? VerticalMetrics.Of(metricsOf)
             : null;
-        var renderFont = new RenderFont(cache, isComposite, FontWidths.Of(font, metricsOf), vertical);
+        var renderFont = new RenderFont(cache, font, isComposite, FontWidths.Of(font, metricsOf), vertical);
         if (isComposite)
             renderFont.EncodingNote = EncodingNoteOf(font);
 
@@ -106,7 +125,8 @@ internal sealed class RenderFont
 
     /// <summary>
     /// How far a code advances, in text space before the type size is applied: the font
-    /// dictionary's own width, or else what the glyph source knows, or else nothing.
+    /// dictionary's own width, or else what the glyph source knows, or else for a standard 14
+    /// font Adobe's width for the glyph its encoding names, or else nothing.
     /// </summary>
     /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
     internal double WidthOf(int code)
@@ -117,11 +137,83 @@ internal sealed class RenderFont
 
         try
         {
-            return Source != null && Source.TryGetAdvance(code, out var advance) && double.IsFinite(advance) ? advance : 0;
+            if (Source != null && Source.TryGetAdvance(code, out var advance) && double.IsFinite(advance))
+                return advance;
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
             return 0;
+        }
+
+        return _core14 is { } core14 && EncodedNameOf(code) is { } name && Core14Metrics.TryGetWidth(core14, name.AsSpan(), out var width)
+            ? width / 1000.0
+            : 0;
+    }
+
+    /// <summary>
+    /// What a code stands for, as text: what <c>/ToUnicode</c> maps it to; or else the character
+    /// of the glyph name its encoding gives it; or else the character of the font program's own
+    /// name for the glyph it draws. Failing all three, a single-byte code is read as Latin-1, and a
+    /// two-byte one stands for nothing.
+    /// </summary>
+    /// <remarks>
+    /// The order is the order the glyph is chosen in when the code is drawn: the encoding's name
+    /// first, then the program's encoding. A font program that cannot be read, or font data the
+    /// page may no longer read, leaves the code to the next way of reading it.
+    /// </remarks>
+    internal string TextOf(int code)
+    {
+        try
+        {
+            if (_toUnicode != null && _cache.Data(FontDataKind.ToUnicode, _toUnicode, ReadToUnicode)[code] is { } mapped)
+                return mapped;
+
+            var name = EncodedNameOf(code) ?? ProgramNameOf(code);
+            if (name != null && AdobeGlyphList.TryGetUnicode(name.AsSpan(), out var text))
+                return text;
+        }
+        catch (FontDataNotReadException)
+        {
+        }
+
+        return IsComposite ? "" : ((char)code).ToString();
+    }
+
+    /// <summary>A <c>/ToUnicode</c> stream's map. One that cannot be decoded maps no code.</summary>
+    private static ToUnicodeCMap ReadToUnicode(PdfDictionary toUnicode)
+    {
+        try
+        {
+            return ToUnicodeCMap.Parse(toUnicode.Stream.UnfilteredValue);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return ToUnicodeCMap.Parse(null);
+        }
+    }
+
+    /// <summary>
+    /// The glyph name a simple font's encoding gives a code: its <c>/Differences</c>, its named base
+    /// encoding, or a standard 14 font's own. Null for a composite font, or where none names it.
+    /// </summary>
+    private string EncodedNameOf(int code)
+    {
+        if (IsComposite)
+            return null;
+
+        var name = _cache.Data(FontDataKind.Encoding, _font, EncodedGlyphNames.Of).NameOf(code);
+        return name ?? (_core14 is { } core14 ? Core14Metrics.GlyphNameOf(core14, code) : null);
+    }
+
+    private string ProgramNameOf(int code)
+    {
+        try
+        {
+            return Source?.GlyphNameOf(code);
+        }
+        catch (Exception ex) when (IsAboutTheFont(ex))
+        {
+            return null;
         }
     }
 
