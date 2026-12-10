@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using PdfPinata;
@@ -82,12 +83,17 @@ internal sealed class RenderPageDemo : PdfDemo
         // Scale 1 is 72 DPI; 2 gives a picture twice the page's size in points. The region, in
         // points from the top left, leaves out the empty foot of the page.
         using var picture = new MemoryStream();
-        var options = new PageRenderOptions { Scale = 2, Region = new XRect(0, 0, 419.5, 360) };
-        var result = existing.Pages[0].ToImage(picture, SKEncodedImageFormat.Png, options: options);
+        var drawn = existing.Pages[0];
+        var options = new PageRenderOptions { Scale = 2, Region = new XRect(0, 0, drawn.Width.Point, 360) };
+        var result = drawn.ToImage(picture, SKEncodedImageFormat.Png, options: options);
 
         // Whatever the renderer cannot draw is skipped and listed rather than thrown.
         var left = result.IsComplete ? "nothing" : $"{result.Diagnostics.Count} thing(s)";
         // docs:end render
+
+        // The gallery shows this picture as the library's own drawing, so it must be all of it.
+        if (!result.IsComplete)
+            throw new InvalidOperationException($"The renderer left out {result.Diagnostics.Count} thing(s) of the page.");
 
         var document = new PdfDocument();
         var output = document.AddPage();
@@ -96,12 +102,12 @@ internal sealed class RenderPageDemo : PdfDemo
         {
             gfx.DrawString("A page drawn by PdfPinata.Rendering.Skia", heading, XBrushes.Black,
                 new XPoint(48, 64));
-            gfx.DrawString($"Rendered at 2x as a PNG of {picture.Length / 1024} KiB. Left out: {left}.",
+            gfx.DrawString($"Rendered at twice the size as a PNG. Left out: {left}.",
                 small, XBrushes.DimGray, new XPoint(48, 84));
 
             picture.Position = 0;
             using var image = XImage.FromStream(() => new MemoryStream(picture.ToArray()));
-            var frame = new XRect(48, 104, 500, 500 * image.PixelHeight / image.PixelWidth);
+            var frame = new XRect(48, 104, 500, 500.0 * image.PixelHeight / image.PixelWidth);
             gfx.DrawImage(image, frame);
             gfx.DrawRectangle(new XPen(XColors.LightGray, 0.75), frame);
         }
