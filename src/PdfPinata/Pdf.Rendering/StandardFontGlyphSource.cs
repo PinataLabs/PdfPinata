@@ -48,7 +48,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// The resolver is read when the first glyph is drawn and not before, so a page that shows such a
 /// font only as invisible text renders with none set. The face is kept by the document's
 /// <see cref="RenderFontCache"/> under the request, so every font dictionary drawn in one face
-/// shares it and its outlines.
+/// shares it and its outlines. It is kept by request and not by resolver: what a resolver answered,
+/// a face or none, stands for that document until the cache lets go of it, even if another
+/// resolver is set in between.
 /// </para>
 /// </remarks>
 internal sealed class StandardFontGlyphSource : PageGlyphSource
