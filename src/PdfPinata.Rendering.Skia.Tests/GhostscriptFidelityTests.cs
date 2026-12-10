@@ -149,8 +149,6 @@ public class GhostscriptFidelityTests
 
     private static Func<PdfDocument, PdfItem> Space(string definition) => _ => new PdfLiteral(definition);
 
-    // Separation colour: tints through an exponential tint transform into RGB and into grey, and
-    // the colorant /None, which leaves the grey under it as it was.
     [Test]
     public void SeparationFillsThroughAnExponentialTintTransform() =>
         Fidelity.Of(PageWith(
@@ -165,7 +163,6 @@ public class GhostscriptFidelityTests
             nameof(SeparationFillsThroughAnExponentialTintTransform), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.3, shareOverThreshold: 0.001);
 
-    // Lab colour under two white points, which draw alike, and one held to a narrow /Range.
     [Test]
     public void LabFills() =>
         Fidelity.Of(PageWith(
@@ -208,8 +205,6 @@ public class GhostscriptFidelityTests
             nameof(ADeviceNImageAndALabImage), new PageRenderOptions { Scale = 2, AntiAlias = false })
             .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
 
-    // An axial shading in a Separation space: the shading's function gives the tint, and the tint
-    // transform the colour. Beside it, the same over a shading pattern with a /Background.
     [Test]
     public void AShadingInASeparationSpace() =>
         Fidelity.Of(PageWith(

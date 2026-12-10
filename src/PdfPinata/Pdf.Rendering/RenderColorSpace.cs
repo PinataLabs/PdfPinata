@@ -27,7 +27,7 @@ internal abstract class RenderColorSpace
 
     /// <summary>
     /// Whether painting in the space leaves the page as it was: a Separation of the colorant
-    /// <c>/None</c> (ISO 32000-1 8.6.6.4).
+    /// <c>/None</c> (ISO 32000-1 8.6.6.4), or a Separation or DeviceN that cannot be read.
     /// </summary>
     internal virtual bool PaintsNothing => false;
 

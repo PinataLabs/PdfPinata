@@ -566,9 +566,7 @@ internal static class PageImages
                 }
             }
 
-            // A tint transform is charged to the render each time it is run, and a picture repeats
-            // its colours, so each sample's colour is kept to be found again.
-            var known = table == null && space is TintTransformColorSpace && count * samples.BitsPerComponent <= 64
+            var tintColourCache = table == null && space is TintTransformColorSpace && count * samples.BitsPerComponent <= 64
                 ? new Dictionary<ulong, int>()
                 : null;
 
@@ -584,18 +582,18 @@ internal static class PageImages
                     {
                         Array.Copy(table, raw[0] * 3, rgba, at, 3);
                     }
-                    else if (known != null)
+                    else if (tintColourCache != null)
                     {
                         var key = 0UL;
                         for (var component = 0; component < count; component++)
                             key = key << samples.BitsPerComponent | (ulong)raw[component];
 
-                        if (!known.TryGetValue(key, out var rgb))
+                        if (!tintColourCache.TryGetValue(key, out var rgb))
                         {
-                            Write(ToRgb(space, raw, decode, max, components), rgba, at);
-                            rgb = rgba[at] | rgba[at + 1] << 8 | rgba[at + 2] << 16;
-                            if (known.Count < MaximumKnownColours)
-                                known.Add(key, rgb);
+                            var colour = ToRgb(space, raw, decode, max, components);
+                            rgb = ToByte(colour.Red) | ToByte(colour.Green) << 8 | ToByte(colour.Blue) << 16;
+                            if (tintColourCache.Count < MaximumKnownColours)
+                                tintColourCache.Add(key, rgb);
                         }
 
                         rgba[at] = (byte)rgb;

@@ -16,25 +16,23 @@ namespace PdfPinata.Test.Interpreter;
 /// </summary>
 public class TintAndLabImageTests
 {
-    // Each space is written without its brackets: an image's /ColorSpace is the array they open,
-    // ended by a calculator function where there is one.
     private const string WhiteToRed = "/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>";
     private const string None = "/Separation /None /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>";
 
     private const string DrawIm1 = "q 10 0 0 10 0 0 cm /Im1 Do Q";
 
     /// <summary>
-    /// A page drawing an image of one row in <paramref name="space"/>, which the resources also
+    /// A page drawing an image of one row in <paramref name="spaceEntries"/>, which the resources also
     /// name <c>/Cs1</c>, saved and read back and drawn onto <paramref name="device"/>.
     /// </summary>
-    private static Drawn DrawnImage(byte[] samples, int width, string space,
+    private static Drawn DrawnImage(byte[] samples, int width, string spaceEntries,
         (string Program, string Domain, string Range)? calculator = null, RecordingDevice device = null,
         string content = DrawIm1, params (string Key, object Value)[] more)
     {
         device ??= new RecordingDevice();
         var page = Saved.Reopened(Drawn.PageOf(content, (document, resources) =>
         {
-            var array = new PdfArray(document, new PdfLiteral(space));
+            var array = new PdfArray(document, new PdfLiteral(spaceEntries));
             if (calculator is var (program, domain, range))
             {
                 array.Elements.Add(Drawn.Stream(document, program, ("/FunctionType", "4"), ("/Domain", domain),
@@ -82,7 +80,6 @@ public class TintAndLabImageTests
     [Test]
     public void ADeviceNImageMapsEachSamplesTintsTogether()
     {
-        // Two colorants, a and b, drawn as (1 - b, a, 0).
         var drawn = DrawnImage([255, 0, 0, 255], 2, "/DeviceN [/A /B] /DeviceRGB",
             ("{ 1 exch sub exch 0 }", "[0 1 0 1]", "[0 1 0 1 0 1]"));
 
@@ -93,14 +90,14 @@ public class TintAndLabImageTests
     [Test, Timeout(60_000)]
     public async Task AColourAnImageRepeatsCostsTheRenderOneTintTransform()
     {
-        // Some 16 000 steps a colour: 10 000 samples, each its own, would spend the render's work.
+        const int Pixels = (int)(TintTransformColorSpaceTests.RenderWork / TintTransformColorSpaceTests.StepsPerColour) + 1_600;
         var program = new StringBuilder("{");
-        for (var step = 0; step < 8_000; step++)
+        for (var step = 0; step < TintTransformColorSpaceTests.StepsPerColour / 2; step++)
             program.Append(" dup pop");
         program.Append(" 1 exch sub exch 0 }");
-        var samples = Enumerable.Repeat(new byte[] { 255, 0 }, 10_000).SelectMany(sample => sample).ToArray();
+        var samples = Enumerable.Repeat(new byte[] { 255, 0 }, Pixels).SelectMany(sample => sample).ToArray();
 
-        var drawn = await Interruptibly.Run(() => DrawnImage(samples, 10_000, "/DeviceN [/A /B] /DeviceRGB",
+        var drawn = await Interruptibly.Run(() => DrawnImage(samples, Pixels, "/DeviceN [/A /B] /DeviceRGB",
             (program.ToString(), "[0 1 0 1]", "[0 1 0 1 0 1]")));
 
         Samples(drawn).Chunk(4).Should().AllSatisfy(pixel => pixel.Should().Equal(255, 255, 0, 255));

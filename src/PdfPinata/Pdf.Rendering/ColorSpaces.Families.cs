@@ -77,11 +77,10 @@ internal static partial class ColorSpaces
 
         if (alternate is IndexedColorSpace or PatternColorSpace)
         {
-            Invalid(context, family, "The alternate space is neither an Indexed nor a Pattern space. It paints nothing.");
+            Invalid(context, family, "The alternate space is an Indexed or a Pattern space, which cannot be an alternate. It paints nothing.");
             return new PaintsNothingColorSpace(componentCount);
         }
 
-        // Null has been reported.
         var tintTransform = context.Functions.Read(array.Elements[3], family);
         if (tintTransform == null)
             return new PaintsNothingColorSpace(componentCount);

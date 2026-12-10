@@ -18,6 +18,12 @@ public class TintTransformColorSpaceTests
     private const string Fill = " 0 0 5 5 re f";
 
     /// <summary>White to red, squared: a tint t is (1, 1 - t², 1 - t²).</summary>
+    /// <summary>The work one render spends on colours, <c>ShadingWork.Maximum</c>.</summary>
+    internal const long RenderWork = 1L << 27;
+
+    /// <summary>The steps of the costly calculator programs here: a <c>dup pop</c> is two.</summary>
+    internal const int StepsPerColour = 16_000;
+
     private const string WhiteToRedSquared = "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 2 >>";
 
     private static Drawn Page(string content, string space) =>
@@ -182,13 +188,12 @@ public class TintTransformColorSpaceTests
     [Test, Timeout(60_000)]
     public async Task TintsPastWhatTheRenderSpendsAreReportedAndDrawnInBlack()
     {
-        // Each evaluation is some 16 000 steps, so the render's work is spent after about 8 400.
         var program = new StringBuilder("{");
-        for (var step = 0; step < 8_000; step++)
+        for (var step = 0; step < StepsPerColour / 2; step++)
             program.Append(" dup pop");
         program.Append(" dup dup }");
         var content = new StringBuilder("/Cs1 cs");
-        for (var colour = 0; colour < 9_000; colour++)
+        for (var colour = 0; colour < RenderWork / StepsPerColour + 600; colour++)
             content.Append(" 0.5 sc");
 
         var drawn = await Interruptibly.Run(() => WithCalculator(content + Fill, "/Separation /Spot /DeviceRGB",
@@ -198,13 +203,12 @@ public class TintTransformColorSpaceTests
         drawn.Problems.Should().Equal("LimitReached /Separation");
     }
 
-    // Two colorants, a and b, drawn as (1 - b, a, 0).
-    private const string SwapAndInvert = "{ 1 exch sub exch 0 }";
+    private const string OneMinusBThenA = "{ 1 exch sub exch 0 }";
 
     [Test]
     public void DeviceNTintsAreMappedTogetherByTheTintTransform()
     {
-        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/A /B] /DeviceRGB", SwapAndInvert,
+        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/A /B] /DeviceRGB", OneMinusBThenA,
             "[0 1 0 1]", "[0 1 0 1 0 1]");
 
         Filled(drawn).Should().Be(new PagePaint(0.75, 0.5, 0));
@@ -214,7 +218,7 @@ public class TintTransformColorSpaceTests
     [Test]
     public void SelectingADeviceNSpaceSetsEveryColorantToItsFullTint()
     {
-        var drawn = WithCalculator("/Cs1 cs" + Fill, "/DeviceN [/A /B] /DeviceRGB", SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]");
+        var drawn = WithCalculator("/Cs1 cs" + Fill, "/DeviceN [/A /B] /DeviceRGB", OneMinusBThenA, "[0 1 0 1]", "[0 1 0 1 0 1]");
 
         Filled(drawn).Should().Be(new PagePaint(0, 1, 0));
     }
@@ -222,7 +226,7 @@ public class TintTransformColorSpaceTests
     [Test]
     public void ADeviceNOfOnlyTheColorantNoneIsStillDrawnThroughItsTintTransformAsGhostscriptDrawsIt()
     {
-        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/None /None] /DeviceRGB", SwapAndInvert,
+        var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill, "/DeviceN [/None /None] /DeviceRGB", OneMinusBThenA,
             "[0 1 0 1]", "[0 1 0 1 0 1]");
 
         Filled(drawn).Should().Be(new PagePaint(0.75, 0.5, 0));
@@ -232,7 +236,7 @@ public class TintTransformColorSpaceTests
     public void AnNChannelSpaceIsDrawnThroughItsTintTransformAndNotItsAttributes()
     {
         var drawn = WithCalculator("/Cs1 cs 0.5 0.25 sc" + Fill,
-            "/DeviceN [/Cyan /Spot] /DeviceRGB", SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]",
+            "/DeviceN [/Cyan /Spot] /DeviceRGB", OneMinusBThenA, "[0 1 0 1]", "[0 1 0 1 0 1]",
             "<< /Subtype /NChannel /Process << /ColorSpace /DeviceCMYK /Components [/Cyan /Magenta /Yellow /Black] >> " +
             "/Colorants << /Spot [/Separation /Spot /DeviceRGB " + WhiteToRedSquared + "] >> >>");
 
@@ -244,7 +248,7 @@ public class TintTransformColorSpaceTests
     public void ADeviceNColourIsReadAsOneTintForEachName()
     {
         var drawn = WithCalculator("/Cs1 cs 0.5 sc" + Fill + " 0.5 0.25 sc" + Fill, "/DeviceN [/A /B] /DeviceRGB",
-            SwapAndInvert, "[0 1 0 1]", "[0 1 0 1 0 1]");
+            OneMinusBThenA, "[0 1 0 1]", "[0 1 0 1 0 1]");
 
         drawn.Device.Fills.Select(f => f.Paint).Should().Equal(new PagePaint(0, 1, 0), new PagePaint(0.75, 0.5, 0));
         drawn.Problems.Should().Equal("WrongOperands sc");
