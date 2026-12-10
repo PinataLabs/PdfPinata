@@ -183,8 +183,11 @@ can abandon, through `Interruptibly.Run`.
 - **Cost.** A `Lazy` open of a file with a 512 MiB stream between its page tree and its catalog
   allocates less than 4 MiB, never reads more than 80 KiB at once, and reads between one and two
   times the file. The backward search for `startxref` reads it once, and the scan reads it once.
-  The catalog is found, so the scan reached the end. Two million copies of `1 0 obj ` outside any
-  stream make one table entry and open in under a second.
+  The catalog is found, so the scan reached the end. A quarter of a million copies of `1 0 obj `
+  outside any stream make one table entry. The scan is linear: opening 2, 4, 8, 16 and 32 MiB of
+  them took 20, 18, 42, 69 and 128 ms in a Release build. The test is kept to 2 MiB because coverage
+  instrumentation makes it about five times slower, and CI's runner slower again. Two million
+  copies timed out at 30 seconds there.
 
 Two of the rules were checked by breaking the code that keeps them. When a header inside a stream
 was let override one outside, the stream test failed with "Expected pages to be 1, but found 0".

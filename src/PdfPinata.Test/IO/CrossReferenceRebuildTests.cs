@@ -296,8 +296,10 @@ public class CrossReferenceRebuildTests
     public async Task AFileOfNothingButHeadersIsScannedInOnePass()
     {
         // Every one of these is a header to the scan, and all but the last are for the same number,
-        // so the table it builds stays one entry long.
-        var junk = string.Concat(Enumerable.Repeat("1 0 obj ", 2 * 1024 * 1024));
+        // so the table it builds stays one entry long. A quarter of a million is two megabytes over
+        // 32 chunks: a scan that did work in proportion to the headers before each one would take
+        // tens of seconds, and with coverage instrumentation the linear one takes under a second.
+        var junk = string.Concat(Enumerable.Repeat("1 0 obj ", 256 * 1024));
         var pdf = new SplicedPdf();
         pdf.Append(junk + "\n");
         pdf.OnePage("0 0 1 rg 0 0 10 10 re f");
