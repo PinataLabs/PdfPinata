@@ -244,9 +244,25 @@ internal sealed class Jbig2Decoder
     {
         switch (segment.Type)
         {
+            case Jbig2SegmentType.SymbolDictionary:
+                _segments[segment.Number] = Jbig2SymbolDictionary.Decode(data, segment.Start, segment.End, SymbolsOf(segment),
+                    Last<Jbig2SymbolDictionary>(segment), TablesOf(segment), _budget);
+                break;
+
+            case Jbig2SegmentType.IntermediateTextRegion or Jbig2SegmentType.ImmediateTextRegion
+                or Jbig2SegmentType.ImmediateLosslessTextRegion:
+                Place(segment, Jbig2SegmentType.IntermediateTextRegion, ReadTextRegion(data, segment, out var textInfo), textInfo);
+                break;
+
             case Jbig2SegmentType.IntermediateGenericRegion or Jbig2SegmentType.ImmediateGenericRegion
                 or Jbig2SegmentType.ImmediateLosslessGenericRegion:
                 Place(segment, Jbig2SegmentType.IntermediateGenericRegion, ReadGenericRegion(data, segment, out var genericInfo), genericInfo);
+                break;
+
+            case Jbig2SegmentType.IntermediateRefinementRegion or Jbig2SegmentType.ImmediateRefinementRegion
+                or Jbig2SegmentType.ImmediateLosslessRefinementRegion:
+                Place(segment, Jbig2SegmentType.IntermediateRefinementRegion, ReadRefinementRegion(data, segment, out var refinementInfo),
+                    refinementInfo);
                 break;
 
             case Jbig2SegmentType.PageInformation:
@@ -260,6 +276,10 @@ internal sealed class Jbig2Decoder
             case Jbig2SegmentType.EndOfStripe:
                 if (_page != null && !_isHeightKnown)
                     EnsureRows(new Jbig2BitReader(data, segment.Start, segment.End).ReadBits(32) + 1L);
+                break;
+
+            case Jbig2SegmentType.Tables:
+                _segments[segment.Number] = Jbig2HuffmanTable.Read(data, segment.Start, segment.End);
                 break;
         }
     }
@@ -395,5 +415,193 @@ internal sealed class Jbig2Decoder
         }
 
         return region;
+    }
+
+    /// <summary>7.4.7. With no region to refine, what is refined is the page where the region is.</summary>
+    private Jbig2Bitmap ReadRefinementRegion(byte[] data, Segment segment, out RegionInfo info)
+    {
+        var reader = new Jbig2BitReader(data, segment.Start, segment.End);
+        info = ReadRegionInfo(reader);
+        var flags = reader.ReadBits(8);
+        var template = (int)flags & 1;
+        var adaptive = new sbyte[4];
+        if (template == 0)
+        {
+            for (var index = 0; index < 4; index++)
+                adaptive[index] = (sbyte)reader.ReadBits(8);
+        }
+
+        var region = _budget.NewBitmap(info.Width, info.Height);
+        var reference = Last<Jbig2Bitmap>(segment);
+        if (reference == null)
+        {
+            if (_page == null)
+                throw new InvalidDataException("JBIG2 data refines a page before it says what the page is.");
+            _budget.Charge(region.Pixels);
+            reference = _page.Extract(info.X, info.Y, region.Width, region.Height);
+        }
+
+        Jbig2RefinementRegion.Decode(new Jbig2ArithmeticDecoder(data, reader.Position, segment.End),
+            new byte[Jbig2RefinementRegion.ContextCount(template)], region, template, reference, 0, 0, (flags & 2) != 0, adaptive);
+        return region;
+    }
+
+    /// <summary>7.4.3.</summary>
+    private Jbig2Bitmap ReadTextRegion(byte[] data, Segment segment, out RegionInfo info)
+    {
+        var reader = new Jbig2BitReader(data, segment.Start, segment.End);
+        info = ReadRegionInfo(reader);
+        var flags = (int)reader.ReadBits(16);
+        var isHuffman = (flags & 1) != 0;
+        var refine = (flags & 2) != 0;
+        var refinementTemplate = (flags >> 15) & 1;
+        var tableFlags = isHuffman ? (int)reader.ReadBits(16) : 0;
+
+        var refinementAdaptive = new sbyte[4];
+        if (refine && refinementTemplate == 0)
+        {
+            for (var index = 0; index < 4; index++)
+                refinementAdaptive[index] = (sbyte)reader.ReadBits(8);
+        }
+
+        long instances = reader.ReadBits(32);
+        var symbols = SymbolsOf(segment);
+        var codeLength = 0;
+        while ((1L << codeLength) < symbols.Length)
+            codeLength++;
+
+        Jbig2TextTables tables = null;
+        if (isHuffman)
+        {
+            var referred = TablesOf(segment);
+            var next = 0;
+            tables = new Jbig2TextTables
+            {
+                FirstS = Select(tableFlags & 3, 6, 7, 0),
+                DeltaS = Select((tableFlags >> 2) & 3, 8, 9, 10),
+                DeltaT = Select((tableFlags >> 4) & 3, 11, 12, 13),
+                RefinementWidth = Select((tableFlags >> 6) & 3, 14, 15, 0),
+                RefinementHeight = Select((tableFlags >> 8) & 3, 14, 15, 0),
+                RefinementX = Select((tableFlags >> 10) & 3, 14, 15, 0),
+                RefinementY = Select((tableFlags >> 12) & 3, 14, 15, 0),
+                RefinementSize = Select((tableFlags >> 14) & 1, 1, 0, 0),
+                SymbolCodes = ReadSymbolCodes(reader, symbols.Length),
+            };
+
+            Jbig2HuffmanTable Select(int selection, int first, int second, int third)
+            {
+                var standard = selection switch { 0 => first, 1 => second, 2 => third, _ => 0 };
+                if (standard != 0)
+                    return Jbig2HuffmanTable.Standard(standard);
+                if (next >= referred.Count)
+                    throw new InvalidDataException("A JBIG2 text region uses a code table that it does not refer to.");
+                return referred[next++];
+            }
+        }
+
+        var region = _budget.NewBitmap(info.Width, info.Height);
+        region.Fill((flags & 0x200) != 0);
+
+        // The offset is five bits, signed.
+        var offset = (flags >> 10) & 0x1F;
+        new Jbig2TextRegion
+        {
+            Symbols = symbols,
+            SymbolCodeLength = codeLength,
+            Instances = instances,
+            Refine = refine,
+            LogStrips = (flags >> 2) & 3,
+            Corner = (Jbig2Corner)((flags >> 4) & 3),
+            Transposed = (flags & 0x40) != 0,
+            Combination = (Jbig2Combination)((flags >> 7) & 3),
+            DeltaSOffset = offset >= 16 ? offset - 32 : offset,
+            RefinementTemplate = refinementTemplate,
+            RefinementAdaptive = refinementAdaptive,
+            Arithmetic = isHuffman ? null : new Jbig2ArithmeticDecoder(data, reader.Position, segment.End),
+            Contexts = new Jbig2TextContexts(isHuffman ? 0 : codeLength, new byte[Jbig2RefinementRegion.ContextCount(refinementTemplate)]),
+            Reader = isHuffman ? reader : null,
+            Tables = tables,
+        }.Decode(region, _budget);
+        return region;
+    }
+
+    /// <summary>
+    /// The code of each symbol, 7.4.3.1.7: the lengths of the codes, themselves coded by run
+    /// length with a code whose own lengths come first, four bits each.
+    /// </summary>
+    private static Jbig2HuffmanTable ReadSymbolCodes(Jbig2BitReader reader, int count)
+    {
+        Span<int> runLengths = stackalloc int[35];
+        for (var index = 0; index < runLengths.Length; index++)
+            runLengths[index] = (int)reader.ReadBits(4);
+        var runCodes = Jbig2HuffmanTable.FromLengths(runLengths);
+
+        var lengths = new int[count];
+        for (var index = 0; index < count;)
+        {
+            var code = runCodes.DecodeValue(reader);
+            if (code < 32)
+            {
+                lengths[index++] = code;
+                continue;
+            }
+
+            var (run, length) = code switch
+            {
+                32 when index > 0 => (3 + (int)reader.ReadBits(2), lengths[index - 1]),
+                33 => (3 + (int)reader.ReadBits(3), 0),
+                34 => (11 + (int)reader.ReadBits(7), 0),
+                _ => throw new InvalidDataException("A JBIG2 text region's symbol codes repeat a length before giving one."),
+            };
+            if (run > count - index)
+                throw new InvalidDataException("A JBIG2 text region gives codes to more symbols than it has.");
+            lengths.AsSpan(index, run).Fill(length);
+            index += run;
+        }
+
+        reader.AlignToByte();
+        return Jbig2HuffmanTable.FromLengths(lengths);
+    }
+
+    /// <summary>The symbols of every symbol dictionary the segment refers to, in order: 7.4.3.2 and 7.4.2.2.</summary>
+    private Jbig2Bitmap[] SymbolsOf(Segment segment)
+    {
+        var symbols = new List<Jbig2Bitmap>();
+        foreach (var number in segment.Referred)
+        {
+            if (_segments.GetValueOrDefault(number) is not Jbig2SymbolDictionary dictionary)
+                continue;
+            if (symbols.Count + dictionary.Exported.Length > Jbig2Budget.MaximumSymbols)
+                throw new InvalidDataException($"A JBIG2 segment refers to more than the {Jbig2Budget.MaximumSymbols} symbols decoded.");
+            _budget.Charge(dictionary.Exported.Length * 8L);
+            symbols.AddRange(dictionary.Exported);
+        }
+
+        return [.. symbols];
+    }
+
+    private List<Jbig2HuffmanTable> TablesOf(Segment segment)
+    {
+        var tables = new List<Jbig2HuffmanTable>();
+        foreach (var number in segment.Referred)
+        {
+            if (_segments.GetValueOrDefault(number) is Jbig2HuffmanTable table)
+                tables.Add(table);
+        }
+
+        return tables;
+    }
+
+    /// <summary>The last segment of a kind that the segment refers to, or null.</summary>
+    private T Last<T>(Segment segment)
+        where T : class
+    {
+        for (var index = segment.Referred.Length - 1; index >= 0; index--)
+        {
+            if (_segments.GetValueOrDefault(segment.Referred[index]) is T found)
+                return found;
+        }
+
+        return null;
     }
 }

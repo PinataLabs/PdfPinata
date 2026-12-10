@@ -8,3 +8,17 @@ cd "$(dirname "$0")"
 # -p writes the stream a PDF embeds, with no file header. -d is typical prediction (TPGDON).
 jbig2 -p ../Ccitt/scan.pbm > generic.jb2
 jbig2 -p -d ../Ccitt/scan.pbm > generic-tpgd.jb2
+
+# -s is symbol coding: the symbol dictionary in a stream of global segments, and a text region.
+jbig2 -s -p -b symbol ../Ccitt/scan.pbm
+mv symbol.sym symbol.globals.jb2
+mv symbol.0000 symbol.page.jb2
+jbig2dec -e -t pbm -o symbol.pbm symbol.globals.jb2 symbol.page.jb2
+
+# Two pages sharing one stream of global segments.
+jbig2 -s -p -b pages ../Ccitt/text.pbm ../Ccitt/scan.pbm
+mv pages.sym pages.globals.jb2
+mv pages.0000 pages.1.jb2
+mv pages.0001 pages.2.jb2
+jbig2dec -e -t pbm -o pages.1.pbm pages.globals.jb2 pages.1.jb2
+jbig2dec -e -t pbm -o pages.2.pbm pages.globals.jb2 pages.2.jb2

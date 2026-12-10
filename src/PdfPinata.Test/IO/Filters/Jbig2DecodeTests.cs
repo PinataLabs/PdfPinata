@@ -13,8 +13,8 @@ namespace PdfPinata.Test.IO.Filters;
 /// <summary>
 /// JBIG2Decode (ISO 32000-1 7.4.7, ITU-T T.88), checked against data this library did not write
 /// and bitmaps it did not decode. Under <c>Assets/Jbig2</c>, the <c>.jb2</c> files are jbig2enc's
-/// encodings of the two bitmaps under <c>Assets/Ccitt</c>.
-/// <c>Generate.sh</c> makes them again.
+/// encodings of the two bitmaps under <c>Assets/Ccitt</c>, and each <c>.pbm</c> is what jbig2dec
+/// decodes the data beside it to. <c>Generate.sh</c> makes them all again.
 /// </summary>
 public class Jbig2DecodeTests
 {
@@ -77,6 +77,46 @@ public class Jbig2DecodeTests
     }
 
     [Test]
+    public void ATextRegionDrawsTheSymbolsOfTheGlobalSegments()
+    {
+        // jbig2enc's symbol coding: a symbol dictionary in /JBIG2Globals and a text region in the
+        // image's own stream. It is lossy, so what it decodes to is what jbig2dec says it does.
+        var decoded = Decode(Jbig2Data.Asset("symbol.page.jb2"), Globals(Jbig2Data.Asset("symbol.globals.jb2")));
+
+        decoded.Should().Equal(Expected("symbol.pbm"));
+    }
+
+    [Test]
+    public void TheGlobalSegmentsAreReadThroughTheirOwnFilter()
+    {
+        var globals = Globals(Jbig2Data.Asset("symbol.globals.jb2"));
+        globals.Elements.GetDictionary("/JBIG2Globals").Stream.Zip();
+
+        Decode(Jbig2Data.Asset("symbol.page.jb2"), globals).Should().Equal(Expected("symbol.pbm"));
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public void TwoPagesShareOneStreamOfGlobalSegments(int page)
+    {
+        var decoded = Decode(Jbig2Data.Asset($"pages.{page}.jb2"), Globals(Jbig2Data.Asset("pages.globals.jb2")));
+
+        decoded.Should().Equal(Expected($"pages.{page}.pbm"));
+    }
+
+    [Test]
+    public void WithoutItsGlobalSegmentsATextRegionHasNoSymbolsToDraw()
+    {
+        var limit = new DecodeLimit(long.MaxValue);
+
+        var decoded = Filtering.Jbig2Decode.Decode(Jbig2Data.Asset("symbol.page.jb2"), null, limit);
+
+        decoded.Should().OnlyContain(value => value == 0xFF);
+        limit.Damaged.Should().BeTrue();
+    }
+
+    [Test]
     public void ALimitCutsThePageToTheRowsThatFit()
     {
         var limit = new DecodeLimit(Scan.RowLength * 10 + 5);
@@ -135,6 +175,17 @@ public class Jbig2DecodeTests
     }
 
     [Test]
+    public void AStreamIsUnfilteredThroughIt()
+    {
+        var image = new PdfDictionary(new PdfDocument());
+        image.CreateStream(Jbig2Data.Asset("symbol.page.jb2"));
+        image.Elements.SetName("/Filter", "/JBIG2Decode");
+        image.Elements["/DecodeParms"] = Globals(Jbig2Data.Asset("symbol.globals.jb2"));
+
+        image.Stream.UnfilteredValue.Should().Equal(Expected("symbol.pbm"));
+    }
+
+    [Test]
     public void ItDoesNotEncode()
     {
         var encode = () => Filtering.Jbig2Decode.Encode([1, 2, 3]);
@@ -146,4 +197,20 @@ public class Jbig2DecodeTests
 
     private static byte[] Page(int width, int height, params byte[][] segments) =>
         [.. Jbig2Data.Segment(0, Jbig2Data.PageInformation, Jbig2Data.Page(width, height)), .. segments.SelectMany(segment => segment)];
+
+    /// <summary>Decode parameters whose <c>/JBIG2Globals</c> is a stream of <paramref name="segments"/>.</summary>
+    internal static PdfDictionary Globals(byte[] segments)
+    {
+        var document = new PdfDocument();
+        var globals = new PdfDictionary(document);
+        globals.CreateStream(segments);
+        document.Internals.AddObject(globals);
+
+        var parameters = new PdfDictionary(document);
+        parameters.Elements["/JBIG2Globals"] = globals.Reference;
+        return parameters;
+    }
+
+    /// <summary>A bitmap jbig2dec decoded, as the filter answers it: black is 0.</summary>
+    private static byte[] Expected(string name) => Pbm.Read(Path.Combine("..", "Jbig2", name)).Bits(blackIs1: false);
 }
