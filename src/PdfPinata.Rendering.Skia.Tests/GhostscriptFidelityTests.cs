@@ -165,6 +165,18 @@ public class GhostscriptFidelityTests
             nameof(SeparationFillsThroughAnExponentialTintTransform), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.3, shareOverThreshold: 0.001);
 
+    // Lab colour under two white points, which draw alike, and one held to a narrow /Range.
+    [Test]
+    public void LabFills() =>
+        Fidelity.Of(PageWith(
+                "/D65 cs 50 60 -30 sc 10 10 55 60 re f 75 -40 70 sc 72 10 55 60 re f 25 20 20 sc 135 10 55 60 re f " +
+                "/D50 cs 50 60 -30 sc 10 80 85 60 re f /Narrow cs 50 60 -30 sc 105 80 85 60 re f",
+                ("/ColorSpace", "/D65", Space("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>]")),
+                ("/ColorSpace", "/D50", Space("[/Lab << /WhitePoint [0.9642 1 0.8249] >>]")),
+                ("/ColorSpace", "/Narrow", Space("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-20 20 -20 20] >>]"))),
+            nameof(LabFills), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.1, shareOverThreshold: 0.001);
+
     private static Func<PdfDocument, PdfDictionary> Shading(params (string Key, object Value)[] entries) =>
         document => HandWritten.Object(document, entries);
 

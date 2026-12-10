@@ -350,17 +350,17 @@ public class ColorSpaceTests
     public async Task AnUnsupportedAlternateIsReportedAndTheComponentCountIsUsed()
     {
         var drawn = await Page("/Cs1 cs 0 1 0 sc" + Fill, d =>
-            Icc(d, Profile(d, 3, Array(d, Name("/Lab"), new PdfDictionary(d)))));
+            Icc(d, Profile(d, 3, Array(d, Name("/NotASpace")))));
 
         Filled(drawn).Should().Be(new PagePaint(0, 1, 0));
-        drawn.Problems.Should().Equal("UnsupportedColorSpace /Lab");
+        drawn.Problems.Should().Equal("UnsupportedColorSpace /NotASpace");
     }
 
     [Test, Timeout(30_000)]
     public async Task TheReportOnAnUnsupportedAlternateSaysWhatIsDrawnInsteadAndNotBlack()
     {
         var drawn = await Page("/Cs1 cs 0 1 0 sc" + Fill, d =>
-            Icc(d, Profile(d, 3, Array(d, Name("/Lab"), new PdfDictionary(d)))));
+            Icc(d, Profile(d, 3, Array(d, Name("/NotASpace")))));
 
         var message = drawn.Result.Diagnostics.Single().Message;
         message.Should().Contain("/N").And.NotContain("black");
@@ -369,7 +369,7 @@ public class ColorSpaceTests
     [Test, Timeout(30_000)]
     public async Task ASpaceThatIsUnsupportedOnItsOwnIsStillReportedAsDrawnInBlack()
     {
-        var drawn = await Page("/Cs1 cs 0 1 0 sc" + Fill, d => Array(d, Name("/Lab"), new PdfDictionary(d)));
+        var drawn = await Page("/Cs1 cs 0 1 0 sc" + Fill, d => Array(d, Name("/NotASpace")));
 
         drawn.Result.Diagnostics.Single().Message.Should().Contain("black");
     }
@@ -462,12 +462,11 @@ public class ColorSpaceTests
     }
 
     [Test, Timeout(30_000)]
-    [Arguments("/Lab", "50 0 0")]
-    public async Task ASpaceThatIsNotResolvedIsReportedAndDrawnInTheFallbackColour(string family, string colour)
+    public async Task ASpaceThatIsNotResolvedIsReportedAndDrawnInTheFallbackColour()
     {
-        var drawn = await Page("1 0 0 rg /Cs1 cs " + colour + " scn" + Fill, d => Array(d, Name(family), new PdfDictionary(d)));
+        var drawn = await Page("1 0 0 rg /Cs1 cs 0.5 scn" + Fill, d => Array(d, Name("/NotASpace"), new PdfDictionary(d)));
 
         Filled(drawn).Should().Be(new PagePaint(0, 0, 0));
-        drawn.Problems.Should().Equal("UnsupportedColorSpace " + family);
+        drawn.Problems.Should().Equal("UnsupportedColorSpace /NotASpace");
     }
 }

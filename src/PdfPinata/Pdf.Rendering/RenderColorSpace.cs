@@ -32,6 +32,12 @@ internal abstract class RenderColorSpace
     internal virtual bool PaintsNothing => false;
 
     /// <summary>
+    /// The least and the most a component may be: what an image's samples and an Indexed
+    /// table's bytes are spread over when nothing says otherwise.
+    /// </summary>
+    internal virtual (double Low, double High) RangeOf(int component) => (0, 1);
+
+    /// <summary>
     /// The colour as RGB. Never throws: the components are whatever the content gave, as many as
     /// <see cref="ComponentCount"/> where that is known, and may be out of range.
     /// </summary>

@@ -26,8 +26,27 @@ internal static partial class ColorSpaces
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
         "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
+        "/Lab" => ResolveLab(array, context),
         _ => null
     };
+
+    /// <summary>
+    /// <c>[/Lab dictionary]</c>. A <c>/Range</c> that is not two intervals is reported and taken
+    /// as the default, -100 to 100 for both a* and b*.
+    /// </summary>
+    private static LabColorSpace ResolveLab(PdfArray array, RenderContext context)
+    {
+        var dictionary = array.Elements.Count > 1 ? PdfReference.Dereference(array.Elements[1]) as PdfDictionary : null;
+        var range = PdfFunction.Intervals(dictionary?.Elements["/Range"]);
+        if (range?.Length != 4)
+        {
+            if (dictionary == null || !PdfItemValues.IsNull(dictionary.Elements["/Range"]))
+                Invalid(context, "/Lab", "A Lab space is [/Lab dictionary], whose /Range is two intervals. It is read as -100 to 100 for both.");
+            range = [-100, 100, -100, 100];
+        }
+
+        return new LabColorSpace(range[0], range[1], range[2], range[3]);
+    }
 
     /// <summary>
     /// <c>[/Separation name alternate tintTransform]</c> or

@@ -8,7 +8,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 /// <remarks>
 /// An index is rounded to the nearest whole number and held between 0 and the highest index, and
-/// what a table that is too short lacks is zeros, so every index has an answer. An image reads
+/// what a table that is too short lacks is zero bytes, so every index has an answer. A byte is
+/// spread over its component's range, which for a Lab base is not 0 to 1. An image reads
 /// its samples through <see cref="Lookup"/>, which takes the integer a sample already is.
 /// </remarks>
 internal sealed class IndexedColorSpace : RenderColorSpace
@@ -57,7 +58,8 @@ internal sealed class IndexedColorSpace : RenderColorSpace
             for (var component = 0; component < size; component++)
             {
                 var at = entry * size + component;
-                components[component] = at < _table.Length ? _table[at] / 255.0 : 0;
+                var (low, high) = _base.RangeOf(component);
+                components[component] = low + (at < _table.Length ? _table[at] : 0) * (high - low) / 255;
             }
 
             palette[entry] = _base.ToRgb(components);
