@@ -7,26 +7,28 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 [BobLd/PdfPig.Rendering.Skia](https://github.com/BobLd/PdfPig.Rendering.Skia) is the model for the
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
-The table is the plan. Items 1, 2 and 8 are built (#371), and item 4 (#373).
-`page-rendering-interpreter.md` sets them out as they were built: what crosses the seam, how broken
-content is read, how a glyph is chosen and decoded, and where each of the other items is added.
+The table was the plan, and is now the status. Every item is built but for three: transparency
+(item 13, #383), ICC colour management (item 14, #472) and JPX (item 15, #469). #370 stays open until
+the first two are done; "What is still open" at the end says what each needs.
+`page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
+broken content is read, how a glyph is chosen and decoded, and where each item was added.
 
 | item | what | status |
 |---|---|---|
 | 1 | Content-stream interpreter and device seam, in the core | done |
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
-| 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | v1 |
+| 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | done (#372) |
 | 4 | Embedded TrueType font programs | done |
 | 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is not drawn |
-| 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | v1 |
-| 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | v1 |
+| 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | done (#375) |
+| 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | done (#376) |
 | 8 | Diagnostics instead of exceptions | done |
-| 9 | `PdfPage.UserUnit` | v1 |
+| 9 | `PdfPage.UserUnit` | done (#377) |
 | 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | done (#379, #380), through `PinataLabs.Typography` |
 | 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
-| 13 | Blend modes, transparency groups, soft-mask groups | deferred; reported where they change what is drawn |
-| 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, still open |
+| 13 | Blend modes, transparency groups, soft-mask groups | open (#383); reported where they change what is drawn |
+| 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, open (#472) |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
@@ -583,18 +585,24 @@ that adds one must say why.
 above was waived for the first release: it ships as a pre-release, with the gaps in the table above
 named in the FAQ, and its API is experimental.
 
-## What was deliberately left out of v1
+## What is still open
 
-Items 10 to 17, but for items 11 and 12, which have since been done, are not oversights. Each is a separate issue, and each is a large piece of work on
-its own:
+Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
+but three have since been done. What is left, and what each needs:
 
-- **CFF and Type 1** needed parsers of their own. Both have since been done through
-  `PinataLabs.Typography` (#379, #380): see item 4.
-- **Transparency groups** are why the device seam is still experimental. Shadings and patterns
-  were the other reason, and have arrived as three `virtual` members (#382).
-- **ICC colour management** means choosing a CMS. Skia has none for CMYK.
-- **JPX** needs a codec that SkiaSharp does not have. JBIG2 needed one too, and the core now has
-  its own (`jbig2-decoding.md`).
+- **Transparency groups, blend modes and soft-mask groups (#383).** They are why the device seam
+  is still experimental. Shadings and patterns were the other reason, and arrived as three
+  `virtual` members (#382).
+- **ICC colour management (#472).** It means choosing a CMS, and Skia has none for CMYK. Until
+  then an ICCBased colour is drawn in its alternate space.
+- **JPX (#469).** It needs a codec SkiaSharp does not have, and is planned through
+  `PinataLabs.ImagePastel` (ImagePastel #395). JBIG2 needed one too, and the core now has its own
+  (`jbig2-decoding.md`).
+- **A composite font with no font program.** A simple one is drawn in the face the font resolver
+  serves (item 5), but a Type 0 font with no program needs a CID-keyed face and the CMap's
+  mapping from CID to character, and is reported as `UnsupportedFont`. No issue tracks it yet.
+
+The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 
 Moving the extraction walkers onto the interpreter (item 18) was kept out of v1, so that v1 did
 not also make the renderer depend on extraction behaving the same. It was done in #388.
