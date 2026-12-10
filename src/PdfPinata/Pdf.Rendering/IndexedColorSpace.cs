@@ -8,7 +8,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 /// <remarks>
 /// An index is rounded to the nearest whole number and held between 0 and the highest index, and
-/// what a table that is too short lacks is zeros, so every index has an answer. An image reads
+/// what a table that is too short lacks is read as zero bytes, so every index has an answer. A
+/// byte is spread over its component's range, which for a Lab base is not 0 to 1, so a missing
+/// byte is the low end of that range and not 0: a* and b* at the bottom of a Lab base's
+/// <c>/Range</c>, not neutral. An image reads
 /// its samples through <see cref="Lookup"/>, which takes the integer a sample already is.
 /// </remarks>
 internal sealed class IndexedColorSpace : RenderColorSpace
@@ -32,11 +35,18 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     internal override int ComponentCount => 1;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components)
-    {
-        var index = components[0];
-        return Lookup(double.IsNaN(index) ? 0 : (int)Math.Round(Math.Clamp(index, 0, HighValue), MidpointRounding.AwayFromZero));
-    }
+    internal override bool PaintsNothing => _base.PaintsNothing;
+
+    /// <summary>The space the table's colours are in.</summary>
+    internal RenderColorSpace Base => _base;
+
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => Lookup(EntryOf(components[0]));
+
+    /// <summary>The components in <see cref="Base"/> of the entry a colour in this space names.</summary>
+    internal void BaseComponents(double index, Span<double> into) => Entry(EntryOf(index), into);
+
+    private int EntryOf(double index) =>
+        double.IsNaN(index) ? 0 : (int)Math.Round(Math.Clamp(index, 0, HighValue), MidpointRounding.AwayFromZero);
 
     /// <summary>The colour at an index, which may be any integer: one outside the table is held to its ends.</summary>
     internal PagePaint Lookup(int index)
@@ -47,20 +57,24 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     private PagePaint[] BuildPalette()
     {
-        var size = _base.ComponentCount;
         var palette = new PagePaint[HighValue + 1];
-        var components = new double[size];
+        var components = new double[_base.ComponentCount];
         for (var entry = 0; entry < palette.Length; entry++)
         {
-            for (var component = 0; component < size; component++)
-            {
-                var at = entry * size + component;
-                components[component] = at < _table.Length ? _table[at] / 255.0 : 0;
-            }
-
+            Entry(entry, components);
             palette[entry] = _base.ToRgb(components);
         }
 
         return palette;
+    }
+
+    private void Entry(int entry, Span<double> into)
+    {
+        for (var component = 0; component < into.Length; component++)
+        {
+            var at = entry * into.Length + component;
+            var (low, high) = _base.RangeOf(component);
+            into[component] = low + (at < _table.Length ? _table[at] : 0) * (high - low) / 255;
+        }
     }
 }

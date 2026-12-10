@@ -186,7 +186,7 @@ internal sealed partial class ContentInterpreter
         if (_context.Images.TryGetValue(key, out var samples))
             return samples;
 
-        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _sink);
+        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context);
         var bytes = samples?.Data.Length ?? 0;
         if (!PageImages.NamesAResourceSpace(image))
         {
@@ -335,7 +335,7 @@ internal sealed partial class ContentInterpreter
     private void DrawInlineImage(COperator op)
     {
         if (op is CInlineImage image && !_device.Hidden)
-            DrawImage(PageImages.ReadInline(image, _resources, _device.Device, _sink));
+            DrawImage(PageImages.ReadInline(image, _resources, _device.Device, _context));
     }
 
     /// <summary>

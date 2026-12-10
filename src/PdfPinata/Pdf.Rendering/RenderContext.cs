@@ -43,6 +43,15 @@ internal sealed class RenderContext
     /// <summary>What reading shadings may cost the whole render.</summary>
     internal ShadingWork ShadingWork { get; } = new();
 
+    /// <summary>
+    /// What evaluating the tint transforms of Separation and DeviceN colour may cost the whole
+    /// render: as much as <see cref="ShadingWork"/>, and apart from it, so that a page heavy in
+    /// spot colours still draws its shadings, and one heavy in shadings its spot colours. Only
+    /// its work is spent; the streams of tint transforms are decoded against
+    /// <see cref="ShadingWork"/>, through <see cref="Functions"/>.
+    /// </summary>
+    internal ShadingWork TintWork { get; } = new();
+
     internal RenderFontCache Fonts { get; }
 
     internal Func<PdfDictionary, PageGlyphSource> GlyphSources { get; }

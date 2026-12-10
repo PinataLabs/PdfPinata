@@ -23,6 +23,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 14 | Transparency groups (#383) | reported, not applied |
 | 15 | Optional content (#386) | done: hidden content is not drawn and not reported |
 | 16 | Shadings and patterns (#382): `sh`, shading patterns, tiling patterns, PDF functions | done |
+| 17 | Separation, DeviceN and Lab colour (#384) | done; ICC profiles are still not applied |
 
 ---
 
@@ -270,8 +271,28 @@ Skia device composes the two into one shader, so the alpha applies once. Both ar
 
 **Meshes.** A patch of type 6 or 7 is cut 8 by 8 and each cell into two triangles. A type 6
 patch's four inner control points are worked out from its edges. A type 1 shading is its function
-on a grid of 64 by 64 over `/Domain`, under `/Matrix`. Colours are blended in RGB, and are 8 bits
-a channel. Where a mesh has a `/Function`, a vertex carries the function's input. The input runs
+on a grid of 64 by 64 over `/Domain`, under `/Matrix`. A device blends colours across a triangle
+in RGB, 8 bits a channel. Where a mesh has no `/Function`, a patch's grid is blended between its
+corners in the colour space's components, as ISO 32000-1 8.7.4.5.5 and 8.7.4.5.7 blend in the
+shading's colour space. An Indexed mesh's vertex is looked up as it is read and blended in the
+base space, as Ghostscript does, because halfway between two indices is not a colour between
+theirs. In DeviceGray and DeviceRGB, or an Indexed space over either, RGB across a triangle is
+that blend, and a vertex keeps its colour alone. In any other space (a tint transform, Lab,
+DeviceCMYK) a vertex keeps its components as well, and a side of a triangle whose colour halfway
+along is more than one part in 255 from halfway between its ends is cut there, and the triangle
+into two, three or four pieces. Each piece is cut again, at most `MaximumSplits` (5) times.
+Whether a side is cut depends on its two ends alone, so the triangles either side of it cut it
+alike. They can still disagree where one has reached `MaximumSplits` or the split budget, and a
+colour that bends and comes back to halfway is not seen.
+
+Cutting never takes the room of a triangle still to be read. Before a mesh is read, the most
+triangles its data can hold is worked out from its length: one per vertex of type 4, two per
+vertex of type 5, and 128 per patch of the shortest kind. What that leaves of `MaximumTriangles`
+is what cutting may add, and each triangle read may take an even share of what is still left.
+So a mesh that draws in full without cutting still draws in full, each part at least as close as
+its corners blended in RGB. The pieces count against the render's shading work too, and each
+colour of a Separation or DeviceN against its tint work. Where a
+mesh has a `/Function`, a vertex carries the function's input. The input runs
 in a straight line across a triangle, so the triangle is cut along the lines where the input is
 that of one of the function's stops. A hard edge of the function is then a hard edge across the
 triangle.
@@ -295,7 +316,9 @@ stitching looks up only those of each piece's that land inside the piece, so the
 long as the functions are many and not as long as the paths through them. Each function knows its `Cost`, the most work
 one evaluation can be: a step of a calculator program, a sample of a table or an output each count
 one. `RenderContext.ShadingWork` is charged that cost for every colour found through a function,
-and 64 for every triangle of a mesh, across every shading of the render. It also holds the bytes
+and 64 for every triangle of a mesh, across every shading of the render. A tint transform's
+evaluations are charged to `RenderContext.TintWork` instead, a budget as large, so that neither
+spot colours nor shadings can spend what the other is drawn with. It also holds the bytes
 the render decodes from the streams of functions and meshes, 128 MiB. Each stream is decoded only
 as far as it can be read: a sampled function to its table's size, a calculator program to one
 byte past 64 KiB, and a mesh to three whole vertices for each triangle it may be drawn as. Every
@@ -357,6 +380,7 @@ drawn.
 | Functions read | 4,096 dictionaries a render. One named again is not read again. | The function is not read. |
 | Calculator program | 64 KiB, braces 32 deep, a stack of 100. | Not read. A program that runs off its stack, divides by zero, or takes the root or the logarithm of a number out of range answers zeros and is not reported. |
 | Shading work | 2^27 for a render: a function's `Cost` for each colour, 64 for each triangle. About a second of the longest calculator program, or two million triangles. | The shading being read, and every one after it, is not drawn. |
+| Tint work | 2^27 for a render, apart from the shading work: a tint transform's `Cost` for each Separation or DeviceN colour worked out. | That colour, and every one after it in either family, is black and reported, `LimitReached` with the family as its subject. Shadings are still drawn. |
 | Shading bytes | 128 MiB decoded for a render from the streams of functions and meshes, which bounds the sample tables kept: eight of the largest. Each stream is decoded no further than it can be read. | No stream is decoded: a function or mesh not yet read is not drawn. A shading that decodes nothing is still drawn. |
 | Gradient stops | 256 | Never more are made. |
 | Mesh | 262,144 triangles | Reading stops and what was read is drawn. A lattice whose rows are longer than its data is `InvalidValue`. |
@@ -383,7 +407,9 @@ jumps forwards, so one evaluation runs each instruction at most once.
 - **Exact patch colours.** A patch is a grid of flat triangles, so its colours are bilinear
   between its corners across each cell and not across the curved surface. The cut is always 8 by 8,
   whatever the patch's size on the device.
-- **Colour interpolation in the shading's own space.** Stops and mesh colours are blended in RGB.
+- **Colour interpolation in the shading's own space.** An axial or radial ramp's stops and a
+  type 1 grid's colours are blended in RGB. A mesh with no function blends in its own space, as
+  above, to within one part in 255 where its triangles to spare allow.
 - **A tile-by-tile fallback** for a device that draws no shaders. Such a device paints a tiling
   pattern in one colour.
 - **Public constructors for the shader types.** A device's own tests take a shader from a render.
@@ -627,8 +653,18 @@ the `/ColorSpace` resources, and so may an XObject.
 unfiltered bytes: 1, 2, 4, 8 or 16 bits, high bits first, each row from a byte of its own. Each
 sample goes through `/Decode` to the number it stands for and through the space's `ToRgb`. An
 indexed image's default `/Decode` is 0 to 2^bits − 1, so the number an Indexed space is handed
-is the index itself. A space of one component and up to 8 bits has at most 256 colours, and they
-are worked out once.
+is the index itself, and a Lab image's spreads a* and b* over the space's `/Range`. A space of
+one component and up to 8 bits has at most 256 colours, kept in a table of that many by the
+sample, and each is worked out once, when a sample first reaches it. Any other image in a
+Separation or DeviceN space whose samples fit 64 bits together (components times bits per
+component, so up to eight colorants of 8 bits or four of 16) keeps each colour by its samples,
+up to `MaximumKnownColours`, worked out when a sample first reaches it and looked up when it
+repeats, because each tint transform it saves is work the render is charged for. A tint that no
+sample uses costs nothing, so an image of one tint drawn with little work left is not drawn black
+for the 255 it does not use. A colour drawn in black because that work is spent is not
+kept, so each sample drawn so is reported. A wider image keeps nothing and is charged a tint
+transform for every sample, so a large one can spend the render's tint work and be drawn in black
+from there on.
 
 **Data that stops short is drawn as far as it goes**: a sample past the end reads as 0, and the
 image is reported. Data of less than half the image is refused, so that a few bytes cannot stand
@@ -778,9 +814,10 @@ text with no font file, and so that a caller can supply a kind of font this libr
 
 - **`/Indexed`** is an `IndexedColorSpace`: one component, an index rounded to the nearest whole
   number and held between 0 and the highest index. The highest index is held to 0 to 255. The
-  lookup table is a string or a stream, and bytes it lacks are zeros, reported as `InvalidValue`
-  `/Indexed`. Each entry is `ComponentCount` bytes of the base, each read as byte / 255, through the
-  base's own `ToRgb`. A base that is itself Indexed, or unsupported, makes the space unsupported
+  lookup table is a string or a stream, and bytes it lacks are zero bytes, reported as `InvalidValue`
+  `/Indexed`; spread over the range like any other, each is the low end of its component's range,
+  which over Lab puts a\* and b\* at the bottom of `/Range` and not at 0. Each entry is `ComponentCount` bytes of the base, each spread over the base's
+  `RangeOf` that component, 0 to 1 for all but Lab, through the base's own `ToRgb`. A base that is itself Indexed, or unsupported, makes the space unsupported
   and drawn in black. An unsupported base has been reported already, and is not reported twice.
 - **`/ICCBased`** is an `IccBasedColorSpace` standing for another space. It is the `/Alternate`
   when there is one that is supported, is not Indexed and has as many components as `/N` where
@@ -788,6 +825,10 @@ text with no font file, and so that a caller can supply a kind of font this libr
   that cannot stand in is reported, and `/N` is used. With neither, the space is reported as
   `InvalidValue` `/ICCBased` and drawn in black. It is its own class and not the device space,
   because every component of an ICCBased colour starts at zero and DeviceCMYK starts black.
+  Everything else is the space it stands for: its `RangeOf`, and its `DrawnIn`, which is what an
+  image reader asks when it chooses how to read samples. So a Lab image or JPEG in an ICCBased
+  space with a Lab alternate is spread over the Lab `/Range` and drawn as Lab, as the same image
+  in the Lab space is. The ICCBased stream's own `/Range` is not read.
 - **A definition that names itself**, by a reference from its base or alternate back to it, or
   that nests more than eight deep, is reported as `InvalidValue` and drawn in black. The resolver
   keeps the arrays it is inside of and does not follow one into itself.
@@ -800,6 +841,42 @@ call and answers from it after, so calling it for every pixel costs an array rea
 is the highest index there is an entry for. The image's `/Decode` default for an Indexed space is
 `[0 2^n-1]`, which makes the index the sample itself. For any other space, pass the samples
 scaled by `/Decode` to `ToRgb` as before.
+
+## Separation, DeviceN and Lab colour (#384)
+
+Each was probed against Ghostscript 10.08 with no output intent, and drawn as it draws them
+except where this says otherwise.
+
+- **`/Separation` and `/DeviceN`** are a `TintTransformColorSpace`: the tints go through the tint
+  transform, read by `RenderContext.Functions`, into the alternate, and every colorant starts at
+  its full tint. The alternate is always what is drawn, because a device that draws RGB has no
+  plate for any colorant: `/All` needs nothing of its own, and an `/NChannel` space's attributes
+  are not read. Each evaluation is charged to `TintWork`, a budget of its own.
+- **`/None`**, the colorant of a Separation, paints nothing: `PaintsNothing` on the space makes
+  the interpreter's paint `RenderPaint.Nothing`, and an image, a stencil mask filled in it, a
+  shading and an uncoloured pattern over it are not drawn. None of that is reported. A DeviceN
+  whose colorants are all `/None` is still drawn through its tint transform, because Ghostscript
+  draws it. Ghostscript paints a *shading* in `/None` black; ISO 32000-1 8.6.6.4 says nothing is
+  painted, and nothing is.
+- **A Separation or DeviceN that cannot be read** paints nothing and is reported: too few
+  entries, more than 32 names, an alternate that is Indexed, a pattern, a Separation, a DeviceN
+  or unsupported (ISO 32000-1 8.6.6.4 allows a device or CIE-based space alone), or a tint
+  transform that cannot be read or does not take a tint of each colorant to a colour of the
+  alternate. Ghostscript keeps the colour that was set before; this paints nothing, as a shading
+  whose function cannot be read is not drawn.
+- **`/Lab`** is a `LabColorSpace`: L\*a\*b\* to XYZ under D50, then the sRGB matrix adapted to
+  D50 and sRGB's curve, each channel held to sRGB. The `/WhitePoint` is not read, because
+  Ghostscript draws Lab relative to its white and the same numbers are one colour under any white
+  point. L\* is held to 0 to 100 and a\* and b\* to `/Range`. Within one step in 255 of
+  Ghostscript.
+- **Where Lab bytes are spread** is the one place this follows the standard and not Ghostscript.
+  An image's samples and an Indexed table's bytes are spread over `/Range` (ISO 32000-1 8.9.5.2
+  and 8.6.6.3, and pdf.js). Ghostscript reads them as ICC's 8-bit Lab, -128 to 127, whatever
+  `/Range` says. The two agree only where the range is -128 to 127, which is what the fidelity
+  test draws.
+- **A JPEG in one of these spaces** is taken back from the device's RGB to its components, one
+  or three, and coloured as an image's samples are. Of four or more, the device has made RGB of
+  the inks already, and the image is reported as `UnsupportedImage` and not drawn.
 
 ## Embedded TrueType font programs (#373)
 

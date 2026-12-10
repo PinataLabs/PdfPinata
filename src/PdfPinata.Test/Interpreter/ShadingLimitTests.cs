@@ -224,21 +224,21 @@ public class ShadingLimitTests
     }
 
     /// <summary>
-    /// A calculator program of two inputs and three outputs about <paramref name="length"/> bytes
-    /// long, which a type 1 shading runs 65 by 65 times. What a render spends on a function is
-    /// the most it could cost, its length, so the program skips all but a few of its steps and
-    /// the test spends the render's work without waiting for it.
+    /// A calculator program of <paramref name="inputs"/> inputs and three outputs about
+    /// <paramref name="length"/> bytes long, which a type 1 shading runs 65 by 65 times. What a
+    /// render spends on a function is the most it could cost, its length, so the program skips all
+    /// but a few of its steps and the test spends the render's work without waiting for it.
     /// </summary>
-    private static string LongProgram(int length)
+    internal static string LongProgram(int length, int inputs = 2)
     {
-        var program = new StringBuilder("{ pop pop false { ");
+        var program = new StringBuilder("{ " + string.Concat(Enumerable.Repeat("pop ", inputs)) + "false { ");
         const string Step = "1 add 1 sub ", End = "} if 0.5 0.5 0.5 }";
         while (program.Length + Step.Length + End.Length <= length)
             program.Append(Step);
         return program.Append(End).ToString();
     }
 
-    private static PdfDictionary FunctionGrid(PdfDocument document, PdfDictionary function, int scale) =>
+    internal static PdfDictionary FunctionGrid(PdfDocument document, PdfDictionary function, int scale) =>
         Drawn.Object(document, ("/ShadingType", "1"), ("/ColorSpace", "/DeviceRGB"), ("/Domain", "[0 1 0 1]"),
             ("/Matrix", $"[{scale} 0 0 100 0 0]"), ("/Function", function));
 
