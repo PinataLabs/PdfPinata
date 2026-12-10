@@ -124,6 +124,26 @@ public class TintAndLabImageTests
             .Should().Be(spent.Result.Diagnostics.Single().Occurrences + Pixels);
     }
 
+    // About twenty evaluations of the tint transform are left when the image is drawn: enough for
+    // the one tint its samples use, and not for every tint eight bits could hold.
+    [Test, Timeout(60_000)]
+    public async Task AnImageOfOneColorantSpendsTheRenderOnlyTheTintsItUses()
+    {
+        var program = new StringBuilder("{");
+        for (var step = 0; step < TintTransformColorSpaceTests.StepsPerColour / 2; step++)
+            program.Append(" dup pop");
+        program.Append(" dup 1 exch sub 0 }");
+        var spend = new StringBuilder("/Cs1 cs");
+        for (var colour = 0; colour < TintTransformColorSpaceTests.RenderWork / TintTransformColorSpaceTests.StepsPerColour - 20; colour++)
+            spend.Append(" 0.5 sc");
+
+        var drawn = await Interruptibly.Run(() => DrawnImage([255, 255, 255], 3, "/Separation /Spot /DeviceRGB",
+            (program.ToString(), "[0 1]", "[0 1 0 1 0 1]"), content: spend + " " + DrawIm1));
+
+        Samples(drawn).Chunk(4).Should().AllSatisfy(pixel => pixel.Should().Equal(255, 0, 0, 255));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
     // Ghostscript reads a Lab image's a* and b* as ICC's 8-bit Lab, -128 to 127, whatever the
     // /Range; ISO 32000-1 8.9.5.2 spreads the samples over the /Range. The first image is of the
     // range where the two agree, and the second is held to the narrow range it names.

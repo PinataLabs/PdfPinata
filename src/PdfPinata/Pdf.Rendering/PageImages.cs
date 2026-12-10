@@ -556,7 +556,10 @@ internal static class PageImages
             var rgba = new byte[(long)samples.Width * samples.Height * 4];
 
             // One component of up to 8 bits has at most 256 colours, which are worked out once.
-            var table = count == 1 && samples.BitsPerComponent <= 8 ? new byte[(max + 1) * 3] : null;
+            // A tint's are worked out as the samples reach them, so that a tint no sample uses
+            // costs the render nothing.
+            var tints = space as TintTransformColorSpace;
+            var table = count == 1 && samples.BitsPerComponent <= 8 && tints == null ? new byte[(max + 1) * 3] : null;
             if (table != null)
             {
                 for (var value = 0; value <= max; value++)
@@ -566,8 +569,7 @@ internal static class PageImages
                 }
             }
 
-            var tints = table == null && count * samples.BitsPerComponent <= 64 ? space as TintTransformColorSpace : null;
-            var tintColourCache = tints != null ? new Dictionary<ulong, int>() : null;
+            var tintColourCache = tints != null && count * samples.BitsPerComponent <= 64 ? new Dictionary<ulong, int>() : null;
 
             var at = 0L;
             for (var y = 0; y < samples.Height; y++)
