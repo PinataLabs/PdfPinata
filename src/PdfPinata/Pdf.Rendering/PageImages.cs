@@ -134,7 +134,7 @@ internal static class PageImages
             byte[] rgba;
             if (isJpeg)
             {
-                rgba = space is TintTransformColorSpace or LabColorSpace
+                rgba = space.DrawnIn is TintTransformColorSpace or LabColorSpace
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
@@ -558,7 +558,7 @@ internal static class PageImages
             // One component of up to 8 bits has at most 256 colours, which are worked out once.
             // A tint's are worked out as the samples reach them, so that a tint no sample uses
             // costs the render nothing.
-            var tints = space as TintTransformColorSpace;
+            var tints = space.DrawnIn as TintTransformColorSpace;
             var table = count == 1 && samples.BitsPerComponent <= 8 && tints == null ? new byte[(max + 1) * 3] : null;
             if (table != null)
             {

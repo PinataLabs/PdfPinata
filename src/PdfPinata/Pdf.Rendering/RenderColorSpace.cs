@@ -32,6 +32,12 @@ internal abstract class RenderColorSpace
     internal virtual bool PaintsNothing => false;
 
     /// <summary>
+    /// The space whose colours these are: this one, or the one an ICCBased space is drawn in.
+    /// What a reader of samples asks of a space's kind, it asks of this.
+    /// </summary>
+    internal virtual RenderColorSpace DrawnIn => this;
+
+    /// <summary>
     /// The least and the most a component may be: what an image's samples and an Indexed
     /// table's bytes are spread over when nothing says otherwise.
     /// </summary>

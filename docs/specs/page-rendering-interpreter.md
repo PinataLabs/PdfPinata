@@ -803,6 +803,10 @@ text with no font file, and so that a caller can supply a kind of font this libr
   that cannot stand in is reported, and `/N` is used. With neither, the space is reported as
   `InvalidValue` `/ICCBased` and drawn in black. It is its own class and not the device space,
   because every component of an ICCBased colour starts at zero and DeviceCMYK starts black.
+  Everything else is the space it stands for: its `RangeOf`, and its `DrawnIn`, which is what an
+  image reader asks when it chooses how to read samples. So a Lab image or JPEG in an ICCBased
+  space with a Lab alternate is spread over the Lab `/Range` and drawn as Lab, as the same image
+  in the Lab space is. The ICCBased stream's own `/Range` is not read.
 - **A definition that names itself**, by a reference from its base or alternate back to it, or
   that nests more than eight deep, is reported as `InvalidValue` and drawn in black. The resolver
   keeps the arrays it is inside of and does not follow one into itself.

@@ -27,7 +27,7 @@ public class TintAndLabImageTests
     /// </summary>
     private static Drawn DrawnImage(byte[] samples, int width, string spaceEntries,
         (string Program, string Domain, string Range)? calculator = null, RecordingDevice device = null,
-        string content = DrawIm1, params (string Key, object Value)[] more)
+        string content = DrawIm1, string profileAlternate = null, params (string Key, object Value)[] more)
     {
         device ??= new RecordingDevice();
         var page = Saved.Reopened(Drawn.PageOf(content, (document, resources) =>
@@ -38,6 +38,9 @@ public class TintAndLabImageTests
                 array.Elements.Add(Drawn.Stream(document, program, ("/FunctionType", "4"), ("/Domain", domain),
                     ("/Range", range)).Reference);
             }
+
+            if (profileAlternate != null)
+                array.Elements.Add(Drawn.Stream(document, "", ("/N", "3"), ("/Alternate", profileAlternate)).Reference);
 
             Drawn.Add(document, resources, "/ColorSpace", "/Cs1", array);
             var image = Drawn.Stream(document, samples,
@@ -157,6 +160,27 @@ public class TintAndLabImageTests
         var rgba = Samples(drawn);
         new[] { rgba[0], rgba[1], rgba[2] }.Zip(new[] { red, green, blue }, (actual, wanted) => Math.Abs(actual - wanted))
             .Should().AllSatisfy(difference => difference.Should().BeLessThanOrEqualTo(1));
+    }
+
+    // The profile is not applied, so an ICCBased space with a Lab alternate is drawn as that Lab
+    // space is, its samples spread over the same /Range, whether the device decodes them or not.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ALabImageInAnIccBasedSpaceIsDrawnAsItsLabAlternate(bool isJpeg)
+    {
+        const string Lab = "/Lab << /WhitePoint [0.9505 1 1.089] /Range [-128 127 -128 127] >>";
+        byte[] sample = [0x80, 0xCC, 0x66];
+        var data = isJpeg ? new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 } : sample;
+        (string, object)[] filter = isJpeg ? [("/Filter", "/DCTDecode")] : [];
+        RecordingDevice Device() => new() { Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 0x80, 0xCC, 0x66, 255 }) };
+
+        var lab = DrawnImage(data, 1, Lab, device: Device(), more: filter);
+        var wrapped = DrawnImage(data, 1, "/ICCBased", device: Device(), profileAlternate: "[" + Lab + "]", more: filter);
+
+        Samples(wrapped).Should().Equal(Samples(lab));
+        Samples(wrapped).Should().NotEqual(sample.Append((byte)255));
+        wrapped.Result.IsComplete.Should().BeTrue();
     }
 
     [Test]
