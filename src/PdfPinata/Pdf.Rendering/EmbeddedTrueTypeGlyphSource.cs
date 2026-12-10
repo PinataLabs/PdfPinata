@@ -37,19 +37,25 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
     private readonly PdfDictionary _font;
     private readonly PdfDictionary _descendant;
     private readonly PdfDictionary _fontFile;
+    private readonly bool _withinFontFile3;
 
     /// <summary>Reads nothing: the font program is read when the first outline is asked for.</summary>
     /// <param name="font">The font dictionary a <c>Tf</c> names.</param>
     /// <param name="descendant">The descendant of a composite font, or null for a simple one.</param>
-    /// <param name="fontFile">The <c>/FontFile2</c> stream.</param>
+    /// <param name="fontFile">The <c>/FontFile2</c> stream, or a <c>/FontFile3</c> whose outlines are TrueType.</param>
     /// <param name="cache">What keeps everything read from the font.</param>
+    /// <param name="withinFontFile3">
+    /// Whether the stream is a <c>/FontFile3</c>, whose program <see cref="EmbeddedFontProgramGlyphSource"/>
+    /// reads and keeps.
+    /// </param>
     internal EmbeddedTrueTypeGlyphSource(PdfDictionary font, PdfDictionary descendant, PdfDictionary fontFile,
-        RenderFontCache cache)
+        RenderFontCache cache, bool withinFontFile3 = false)
     {
         _font = font;
         _descendant = descendant;
         _fontFile = fontFile;
         _cache = cache;
+        _withinFontFile3 = withinFontFile3;
     }
 
     public override PagePath GetOutline(int code)
@@ -84,25 +90,16 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
     /// </summary>
     private TrueTypeGlyphs Glyphs()
     {
-        var program = _cache.Data(FontDataKind.Program, _fontFile, FontProgram.Read);
+        var program = _withinFontFile3
+            ? EmbeddedFontProgramGlyphSource.TrueTypeProgramOf(_fontFile, _cache)
+            : _cache.Data(FontDataKind.Program, _fontFile, FontProgram.Read);
         return program.Glyphs ?? throw new InvalidDataException(program.Unreadable);
     }
 
-    /// <summary>
-    /// The glyph of a CID, through <c>/CIDToGIDMap</c>: <c>/Identity</c>, which is what an absent
-    /// entry means, or a stream of two bytes for each CID. A CID past the end of the stream, or
-    /// mapped to a glyph the font has not, has none. A CID mapped to glyph 0 draws glyph 0, as
-    /// viewers do: some files keep a real glyph there, such as a check box's tick.
-    /// </summary>
+    /// <summary>The glyph of a CID, through <c>/CIDToGIDMap</c>. One mapped to a glyph the font has not has none.</summary>
     private int GlyphOfCid(int cid, TrueTypeGlyphs glyphs)
     {
-        var glyph = cid;
-        if (PdfReference.Dereference(_descendant.Elements["/CIDToGIDMap"]) is PdfDictionary stream)
-        {
-            var map = _cache.Data(FontDataKind.CidToGidMap, stream, CidToGidMap.Read);
-            glyph = map.GlyphOf(cid);
-        }
-
+        var glyph = CidToGidMap.GlyphOf(_descendant, cid, _cache);
         return glyph < glyphs.GlyphCount ? glyph : -1;
     }
 
@@ -135,7 +132,7 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
     }
 
     /// <summary>A font program as the document keeps it: read, or why it cannot be.</summary>
-    private sealed class FontProgram : IFontData
+    internal sealed class FontProgram : IFontData
     {
         /// <summary>The font program, or null where it cannot be read.</summary>
         public TrueTypeGlyphs Glyphs { get; private init; }
@@ -166,6 +163,14 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
                 };
             }
 
+            return Of(bytes, decoded);
+        }
+
+        /// <summary>Reads a TrueType program from its decoded bytes.</summary>
+        /// <param name="bytes">The program.</param>
+        /// <param name="decoded">How many bytes were decoded to read it.</param>
+        public static FontProgram Of(byte[] bytes, long decoded)
+        {
             try
             {
                 return new FontProgram { ReadBytes = decoded, Glyphs = TrueTypeGlyphs.Read(bytes) };
@@ -174,34 +179,6 @@ internal sealed class EmbeddedTrueTypeGlyphSource : PageGlyphSource
             {
                 return new FontProgram { ReadBytes = decoded, Unreadable = ex.Message };
             }
-        }
-    }
-
-    /// <summary>A <c>/CIDToGIDMap</c> stream as the document keeps it: two bytes for each CID.</summary>
-    private sealed class CidToGidMap : IFontData
-    {
-        private byte[] _map;
-
-        public long HeldBytes => 64 + (_map?.Length ?? 0);
-
-        public long ReadBytes { get; private init; }
-
-        /// <summary>Reads the stream as far as the last CID there can be. One that cannot be decoded is kept as that.</summary>
-        public static CidToGidMap Read(PdfDictionary stream)
-        {
-            TryRead(stream, 2 * (FontWidths.MaximumCid + 1), out var map, out _, out var decoded);
-            return new CidToGidMap { _map = map, ReadBytes = decoded };
-        }
-
-        /// <summary>The glyph the stream maps a CID to, or -1 for a CID past its end.</summary>
-        /// <exception cref="InvalidDataException">The stream cannot be decoded.</exception>
-        public int GlyphOf(int cid)
-        {
-            if (_map == null)
-                throw new InvalidDataException("The font's /CIDToGIDMap stream cannot be decoded.");
-
-            var at = 2 * cid;
-            return at + 1 < _map.Length ? _map[at] << 8 | _map[at + 1] : -1;
         }
     }
 

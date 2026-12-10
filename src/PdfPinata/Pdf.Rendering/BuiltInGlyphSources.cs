@@ -64,7 +64,8 @@ internal static class BuiltInGlyphSources
         }
 
         // CFF, bare or in an OpenType file, and Type 1. Which of them a stream holds is found from
-        // its bytes when the first glyph is asked for, and not from which key names it.
+        // its bytes when the first glyph is asked for, and not from which key names it; an
+        // OpenType file whose outlines are TrueType is then handed to the TrueType source.
         var fontFile = descriptor?.Elements.GetDictionary("/FontFile3") ?? descriptor?.Elements.GetDictionary("/FontFile");
         if (fontFile != null)
         {

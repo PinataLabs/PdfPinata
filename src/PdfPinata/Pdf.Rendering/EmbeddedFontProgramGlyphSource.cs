@@ -5,6 +5,8 @@ using PdfPinata.Fonts.OpenType;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
 using AdobeGlyphList = PinataLabs.Typography.Unicode.AdobeGlyphList;
+using FontProgramFormat = PinataLabs.Typography.FontProgramFormat;
+using GlyphPaintType = PinataLabs.Typography.GlyphPaintType;
 using GlyphNameEncodings = PinataLabs.Typography.Unicode.GlyphNameEncodings;
 using IGlyphOutlineSink = PinataLabs.Typography.IGlyphOutlineSink;
 using NamedEncoding = PinataLabs.Typography.Unicode.SimpleFontEncoding;
@@ -34,10 +36,14 @@ namespace PdfPinata.Pdf.Rendering;
 /// <see cref="RenderFontCache"/>.
 /// </para>
 /// <para>
-/// <b>A glyph is filled whatever the font program's <c>PaintType</c> says</b>, so a font meant
-/// to be stroked draws solid. And a <c>/FontFile3</c> of subtype <c>/OpenType</c> whose outlines
-/// are TrueType is read here too, by glyph name and not by the <c>cmap</c> rules of
-/// ISO 32000-1 9.6.6.4. Both are left to #457.
+/// <b>A <c>/FontFile3</c> whose outlines are TrueType is read as a <c>/FontFile2</c>.</b> An
+/// OpenType file with a <c>glyf</c> table is that, and its glyphs are chosen by the <c>cmap</c>
+/// rules of ISO 32000-1 9.6.6.4 and the <c>/CIDToGIDMap</c>, as Ghostscript chooses them, by
+/// <see cref="EmbeddedTrueTypeGlyphSource"/>.
+/// </para>
+/// <para>
+/// <b>A Type 1 program of <c>PaintType</c> 2 is stroked, and a CFF one is filled</b>, because
+/// that is what Ghostscript does with each.
 /// </para>
 /// </remarks>
 internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
@@ -53,6 +59,7 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     private readonly PdfDictionary _font;
     private readonly PdfDictionary _descendant;
     private readonly PdfDictionary _fontFile;
+    private PageGlyphSource _trueType;
 
     /// <summary>Reads nothing: the font program is read when the first outline is asked for.</summary>
     /// <param name="font">The font dictionary a <c>Tf</c> names.</param>
@@ -77,13 +84,22 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     /// <summary>
     /// The glyph of a simple font's code by its name, and of a composite font's CID by
     /// ISO 32000-1 9.7.4.2: through the charset of a CID-keyed program, and as the glyph of the
-    /// same number in any other.
+    /// same number in any other. A <c>CIDFontType2</c> font's CID goes through its
+    /// <c>/CIDToGIDMap</c> first, whatever the program, and what that gives is looked up the
+    /// same way, as Ghostscript reads it.
     /// </summary>
     internal override int GlyphOf(int code)
     {
-        var program = Program();
+        if (HoldsTrueTypeOutlines(out var program))
+            return TrueType.GlyphOf(code);
+
         if (_descendant != null)
-            return program.TryGetGlyphIdForCid(code, out var ofCid) ? ofCid : -1;
+        {
+            var cid = _descendant.Elements.GetNameOrEmpty("/Subtype") == "/CIDFontType2"
+                ? CidToGidMap.GlyphOf(_descendant, code, _cache)
+                : code;
+            return cid >= 0 && program.TryGetGlyphIdForCid(cid, out var ofCid) ? ofCid : -1;
+        }
 
         var codes = _cache.Data(FontDataKind.SimpleGlyphs, _font, static font => new SimpleFontCodes(font));
         return codes.GlyphOf(code, program);
@@ -91,7 +107,9 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
 
     internal override PagePath OutlineOfGlyph(int glyph)
     {
-        var program = Program();
+        if (HoldsTrueTypeOutlines(out var program))
+            return TrueType.OutlineOfGlyph(glyph);
+
         var sink = new PathSink(program.FontMatrix);
         bool written;
         try
@@ -109,20 +127,56 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         return sink.ToPath();
     }
 
+    /// <summary>
+    /// A Type 1 program's <c>/StrokeWidth</c>, in ems through its <c>/FontMatrix</c>, where its
+    /// <c>/PaintType</c> is 2. A CFF program of PaintType 2 is filled, as Ghostscript fills it.
+    /// </summary>
+    internal override bool TryGetCentrelineWidth(out double width)
+    {
+        width = 0;
+        if (HoldsTrueTypeOutlines(out var program) || program.Format != FontProgramFormat.Type1 || program.PaintType != GlyphPaintType.Stroked)
+            return false;
+
+        var matrix = program.FontMatrix;
+        width = program.StrokeWidth * Math.Sqrt(Math.Abs((double)matrix.M11 * matrix.M22 - (double)matrix.M12 * matrix.M21));
+        return double.IsFinite(width);
+    }
+
     /// <summary>The font program's stream: a glyph's outline is the same for every font dictionary over it.</summary>
     internal override object OutlineOwner => ReferenceIdentity.KeyOf(_fontFile);
 
+    /// <summary>The source that chooses and draws the glyphs of a program with TrueType outlines.</summary>
+    private PageGlyphSource TrueType =>
+        _trueType ??= new EmbeddedTrueTypeGlyphSource(_font, _descendant, _fontFile, _cache, withinFontFile3: true);
+
     /// <summary>
-    /// The font program, read where the document does not hold it. One that cannot be read throws
+    /// The TrueType program of a <c>/FontFile3</c> whose outlines are TrueType, read from the entry
+    /// this source keeps for the stream, so the stream is decoded and charged once.
+    /// </summary>
+    internal static EmbeddedTrueTypeGlyphSource.FontProgram TrueTypeProgramOf(PdfDictionary fontFile, RenderFontCache cache) =>
+        cache.Data(FontDataKind.OutlineProgram, fontFile, OutlineProgram.Read).TrueType
+        ?? throw new InvalidDataException("The embedded font program's outlines are not TrueType.");
+
+    /// <summary>
+    /// Whether the stream's outlines are TrueType, whose glyphs are <see cref="TrueType"/>'s, and
+    /// else the font program, read where the document does not hold it. One that cannot be read throws
     /// for every glyph asked for, with the same message, and is not read again while that is kept.
     /// </summary>
-    private TypographyFontProgram Program()
+    private bool HoldsTrueTypeOutlines(out TypographyFontProgram program)
     {
-        var program = _cache.Data(FontDataKind.OutlineProgram, _fontFile, OutlineProgram.Read);
-        return program.Program ?? throw new InvalidDataException(program.Unreadable);
+        var read = _cache.Data(FontDataKind.OutlineProgram, _fontFile, OutlineProgram.Read);
+        program = read.Program;
+        if (read.TrueType != null)
+            return true;
+        if (program == null)
+            throw new InvalidDataException(read.Unreadable);
+        return false;
     }
 
-    /// <summary>A font program as the document keeps it: read, or why it cannot be.</summary>
+    /// <summary>
+    /// A font program as the document keeps it: read, or why it cannot be, or read as a TrueType
+    /// program where its outlines are TrueType.
+    /// </summary>
     private sealed class OutlineProgram : IFontData
     {
         /// <summary>What the objects of a program are taken to cost beside what it says it retains.</summary>
@@ -134,7 +188,11 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         /// <summary>Why it cannot be read, where it cannot.</summary>
         public string Unreadable { get; private init; }
 
-        public long HeldBytes => Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unreadable.Length;
+        /// <summary>The program of an OpenType file whose outlines are TrueType, read as a <c>/FontFile2</c>.</summary>
+        public EmbeddedTrueTypeGlyphSource.FontProgram TrueType { get; private init; }
+
+        public long HeldBytes => TrueType?.HeldBytes
+                                 ?? (Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unreadable.Length);
 
         /// <summary>What the stream decoded to, which for one past the limit is the limit and not what is held.</summary>
         public long ReadBytes { get; private init; }
@@ -160,6 +218,11 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
                 };
             }
 
+            // Told by the sfnt version, so that a program the TrueType source draws is read as
+            // that source reads one and not held to what a PostScript program may retain.
+            if (HasTrueTypeVersion(bytes))
+                return new OutlineProgram { ReadBytes = decoded, TrueType = EmbeddedTrueTypeGlyphSource.FontProgram.Of(bytes, decoded) };
+
             try
             {
                 var program = TypographyFontProgram.Load(bytes, new TypographyFontProgramOptions { MaxRetainedBytes = limit });
@@ -170,6 +233,10 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
                 return new OutlineProgram { ReadBytes = decoded, Unreadable = "The embedded font program cannot be read: " + ex.Message };
             }
         }
+
+        /// <summary>Whether a font file begins with the sfnt version of TrueType outlines: 0x00010000, or <c>true</c>.</summary>
+        private static bool HasTrueTypeVersion(byte[] head) =>
+            head is [0, 1, 0, 0, ..] or [(byte)'t', (byte)'r', (byte)'u', (byte)'e', ..];
     }
 
     /// <summary>

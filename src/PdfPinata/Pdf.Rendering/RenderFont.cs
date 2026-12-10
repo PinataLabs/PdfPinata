@@ -189,6 +189,24 @@ internal sealed class RenderFont
     }
 
     /// <summary>
+    /// Whether the font's glyphs are lines to stroke rather than shapes to fill, and the width of
+    /// the pen, in text space before the type size is applied.
+    /// </summary>
+    /// <exception cref="FontDataNotReadException">The font program is not kept, and the page has read all the font data it may.</exception>
+    internal bool TryGetCentrelineWidth(out double width)
+    {
+        try
+        {
+            return Source.TryGetCentrelineWidth(out width);
+        }
+        catch (Exception ex) when (IsAboutTheFont(ex))
+        {
+            width = 0;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether an exception from a glyph source says the font could not be read, which is
     /// recorded, and not that the process is out of memory, a seam is unset or the page has read
     /// all the font data it may, which are not.

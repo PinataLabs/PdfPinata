@@ -150,8 +150,9 @@ everything else read from a font to one budget for the document:
 `PinataLabs.Typography`'s `FontProgram`, which the core has referenced since it began to subset
 CFF fonts (#453). It is managed code, so the reason above for not handing bytes to Skia does not
 apply: the same page draws the same on every machine. `EmbeddedFontProgramGlyphSource` adapts it,
-and keeps the PDF's side: which glyph a code or a CID means. `typography-font-programs.md` has the
-decision, the mapping rules and what is left.
+and keeps the PDF's side: which glyph a code or a CID means, and whether a glyph is stroked. A
+`/FontFile3` whose outlines are TrueType is handed on to the TrueType source.
+`typography-font-programs.md` has the decision, the mapping rules and what is left.
 
 ## Item 5 — standard 14 fonts
 

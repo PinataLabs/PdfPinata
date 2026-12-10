@@ -139,6 +139,7 @@ uses the document's `RenderFontCache` as the TrueType source does.
 | simple, with a base encoding | The name that StandardEncoding, WinAnsiEncoding, MacRomanEncoding or MacExpertEncoding gives the code, from `PinataLabs.Typography.Unicode`'s `GlyphNameEncodings`, then as above. |
 | simple, with no base encoding | The encoding the program carries (`TryGetBuiltInEncoding`), as ISO 32000-1 9.6.6.2 says for an embedded font. A program that carries none is read by StandardEncoding. |
 | composite | `TryGetGlyphIdForCid`: through the charset of a CID-keyed program, and as the glyph of the same number in any other (ISO 32000-1 9.7.4.2). |
+| composite, `CIDFontType2` | The CID through `/CIDToGIDMap` first, then what the map gives as above. Ghostscript does this whatever the program, so a CID-keyed program's charset is asked about what the map gives. |
 
 A name the program lacks is tried under the name `AdobeGlyphList` prefers for its character and
 under its `uniXXXX` form, so `mu` finds a glyph the program calls `uni00B5`, and the reverse. A code that still has no glyph is reported as
@@ -188,17 +189,36 @@ composites. Their mean channel differences are 0.4 to 1.3 and their shares over 
 0.0% to 0.7%. With the source taken out the same pages measure 9 to 13 and 4% to 6%. `src/PdfPinata.Rendering.Skia.Tests/Assets/FontPrograms/README.md` says where each font
 program came from and under what licence.
 
-**What is left, for #457.**
+**What #457 added.** Three cases where the source read a program as no other renderer does. Each
+was settled by what Ghostscript 10.8 draws, and each has a page in `FontProgramFidelityTests`
+whose font program is written by a script in `tools/FontProgramSamples`.
 
-- **A font whose `PaintType` is 2 is filled.** A `PagePath` from a glyph source is filled by the
-  interpreter, and nothing carries the stroke width.
-- **`/CIDToGIDMap` is not applied** to a `CIDFontType2` descendant whose program is CFF.
-- **A `/FontFile3 /OpenType` program with TrueType outlines is read by this source**, so a simple
-  font finds its glyphs by name and not by the `cmap` rules of ISO 32000-1 9.6.6.4.
-- **A code with no glyph draws nothing.** The program's `.notdef` glyph is not drawn in its
-  place, which matches the TrueType source and has not been compared with Ghostscript.
+- **A Type 1 program of `PaintType` 2 is stroked, and a CFF one is filled.** Ghostscript strokes
+  the first and fills the second, so the source answers a pen only for Type 1
+  (`PageGlyphSource.TryGetCentrelineWidth`): the program's `/StrokeWidth` through its
+  `/FontMatrix`, in ems. The interpreter strokes such a glyph where render mode 0 or 4 would fill
+  it, in the fill colour, with that pen and the graphics state's caps and joins. Modes 2 and 6, which
+  fill and stroke, fill the outline and stroke it with the graphics state's line, as Ghostscript
+  does. A glyph shown in a clip mode is clipped to its outline as before, which has not been
+  compared with Ghostscript.
+- **`/CIDToGIDMap` is applied to a `CIDFontType2` font whatever its program.** The map moved out
+  of the TrueType source into `CidToGidMap`, which both sources read.
+- **A `/FontFile3` whose outlines are TrueType is read as a `/FontFile2` is.** The stream is
+  decoded once, through every filter and predictor, and its sfnt version (`0x00010000` or `true`)
+  decides it before Typography loads anything. Such a program is read by the TrueType source's own
+  reader and kept in the one cache entry for the stream, charged once against the page's
+  allowance and not held to the retention limit of a PostScript program. Every glyph is then
+  handed to an `EmbeddedTrueTypeGlyphSource` built with `withinFontFile3`, which takes its program
+  from that entry rather than decoding the stream again, and has the `cmap` rules of
+  ISO 32000-1 9.6.6.4 and the map.
 
-`MacExpertEncoding`, which #457 lists, is read.
+What remains is the rasterizers. The stroked page is 1.5 from Ghostscript where a filled page is
+0.4, because Ghostscript puts about 15% more ink in a thin stroke than Skia, whichever pen it is
+drawn with. The TrueType page is 1.9, which is also what the same program embedded as a
+`/FontFile2` measures.
+
+**What is left.** A code with no glyph draws nothing. The program's `.notdef` glyph is not drawn in
+its place, which matches the TrueType source and has not been compared with Ghostscript.
 
 ## What it does not replace yet
 
