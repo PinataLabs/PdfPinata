@@ -91,6 +91,12 @@ internal sealed class RenderContext
     /// </summary>
     internal long ContentBytesLeft { get; set; } = ContentInterpreter.MaximumContentLength;
 
+    /// <summary>
+    /// How many more bytes of Type 3 glyph content the render runs. See
+    /// <see cref="ContentInterpreter.MaximumGlyphContentBytes"/>.
+    /// </summary>
+    internal long GlyphContentBytesLeft { get; set; } = ContentInterpreter.MaximumGlyphContentBytes;
+
     /// <summary>Which optional content the caller switched on or off, or null for the document's own default.</summary>
     internal PageOptionalContent OptionalContentSelection { get; init; }
 
