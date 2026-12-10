@@ -57,6 +57,14 @@ internal sealed partial class ContentInterpreter
     internal const long MaximumContentLength = 128L * 1024 * 1024;
 
     /// <summary>
+    /// How many operators of Type 3 glyphs a render runs, counted each time a glyph is drawn.
+    /// A glyph is a handful of operators for a bitmap font and a few hundred for an outline one,
+    /// so this is thousands of pages of such text; and it is what bounds a few bytes of text that
+    /// show a long glyph a million times, or glyphs that show glyphs.
+    /// </summary>
+    internal const long MaximumGlyphOperators = 1L << 22;
+
+    /// <summary>
     /// How many bytes of decoded images one render keeps to draw again: 1 GiB, which is one image
     /// of <see cref="PageImages.MaximumSamples"/>.
     /// </summary>
@@ -91,8 +99,9 @@ internal sealed partial class ContentInterpreter
     private readonly XMatrix _surfaceTransform;
 
     // Set for the cell of an uncoloured tiling pattern, whose colour is the one it is painted
-    // in: every operator that sets a colour is passed over (ISO 32000-1 8.7.3.3).
-    private readonly bool _colorsLocked;
+    // in: every operator that sets a colour is passed over (ISO 32000-1 8.7.3.3). Set too while
+    // a Type 3 glyph that begins with d1 is drawn, which is painted in the text's colour.
+    private bool _colorsLocked;
 
     // Whether this instance records. What it draws is then placed on a device later, under a
     // transform not known here, so nothing is judged by its size in pixels.

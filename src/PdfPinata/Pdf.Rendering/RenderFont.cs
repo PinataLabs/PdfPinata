@@ -103,7 +103,13 @@ internal sealed class RenderFont
     /// </summary>
     internal PageGlyphSource Source { get; private set; }
 
-    /// <summary>Why the font has no <see cref="Source"/>, where it has none.</summary>
+    /// <summary>The glyphs of a Type 3 font, which are content streams and not outlines, or null.</summary>
+    internal Type3Glyphs Type3 { get; private set; }
+
+    /// <summary>Whether the font has glyphs this version can draw: a <see cref="Source"/>, or <see cref="Type3"/>.</summary>
+    internal bool HasGlyphs => Source != null || Type3 != null;
+
+    /// <summary>Why the font has no glyphs it can draw, where it has none.</summary>
     internal string UnsupportedReason { get; private set; }
 
     /// <summary>
@@ -141,7 +147,12 @@ internal sealed class RenderFont
             return renderFont;
         }
 
-        if (renderFont.Source == null)
+        if (renderFont.Source == null && font.Elements.GetNameOrEmpty("/Subtype") == "/Type3")
+        {
+            renderFont.Type3 = Type3Glyphs.Of(font, out var why);
+            renderFont.UnsupportedReason = why;
+        }
+        else if (renderFont.Source == null)
         {
             renderFont.Source = BuiltInGlyphSources.Select(font, descendant, cache, out var why);
             renderFont.UnsupportedReason = why;
@@ -252,6 +263,17 @@ internal sealed class RenderFont
 
         var name = _cache.Data(FontDataKind.Encoding, _font, EncodedGlyphNames.Of).NameOf(code);
         return name ?? (_core14 is { } core14 ? Core14Metrics.GlyphNameOf(core14, code) : null);
+    }
+
+    /// <summary>
+    /// The content stream that draws a code of a Type 3 font, chosen by the glyph name its
+    /// <c>/Encoding</c> gives the code, and that name; or null where there is none.
+    /// </summary>
+    /// <exception cref="FontDataNotReadException">The encoding is not kept, and the page has read all the font data it may.</exception>
+    internal PdfDictionary CharProcOf(int code, out string glyphName)
+    {
+        glyphName = EncodedNameOf(code);
+        return glyphName == null ? null : Type3.CharProcOf(glyphName);
     }
 
     private string ProgramNameOf(int code)

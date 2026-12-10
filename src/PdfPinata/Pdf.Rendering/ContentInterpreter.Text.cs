@@ -231,7 +231,7 @@ internal sealed partial class ContentInterpreter
 
         // Invisible text asks for no outlines, so a font that has none is no loss to it: the
         // text under a scanned page is drawn this way, and is no problem to report.
-        if (font.Source == null && State.RenderMode != TextRenderMode.Invisible)
+        if (!font.HasGlyphs && State.RenderMode != TextRenderMode.Invisible)
             _sink.Report(PageRenderProblem.UnsupportedFont, State.FontName, font.UnsupportedReason);
 
         var start = text.TextMatrix;
@@ -289,7 +289,7 @@ internal sealed partial class ContentInterpreter
     private void ShowString(TextObject text, RenderFont font, string shown)
     {
         var state = State;
-        var draws = _observer == null && state.RenderMode != TextRenderMode.Invisible && font.Source != null;
+        var draws = _observer == null && state.RenderMode != TextRenderMode.Invisible && font.HasGlyphs;
 
         try
         {
@@ -360,6 +360,12 @@ internal sealed partial class ContentInterpreter
     /// <param name="y">How far it is up. Both are 0 but in vertical writing.</param>
     private void DrawGlyph(TextObject text, RenderFont font, int code, double x, double y)
     {
+        if (font.Type3 != null)
+        {
+            DrawType3Glyph(text, font, code, x, y);
+            return;
+        }
+
         var state = State;
         PagePath outline;
         string why;
@@ -385,10 +391,7 @@ internal sealed partial class ContentInterpreter
         }
 
         // The outline is in text space before the type size: this takes it to user space.
-        var glyphToUser = XMatrix.Multiply(
-            new XMatrix(state.FontSize * state.HorizontalScaling, 0, 0, state.FontSize,
-                x * state.FontSize * state.HorizontalScaling, y * state.FontSize + state.Rise),
-            text.TextMatrix);
+        var glyphToUser = TextToUser(text, x, y);
         var glyphToDevice = XMatrix.Multiply(glyphToUser, state.Ctm);
         if (outline.IsEmpty || !IsFinite(glyphToDevice))
             return;
@@ -418,6 +421,20 @@ internal sealed partial class ContentInterpreter
 
         if (mode >= TextRenderMode.FillClip)
             AddToClip(text, outline, glyphToDevice);
+    }
+
+    /// <summary>
+    /// What takes a glyph placed <paramref name="x"/> and <paramref name="y"/> from the pen, in
+    /// text space before the type size, to user space: the type size, the horizontal scaling, the
+    /// rise and the text matrix.
+    /// </summary>
+    private XMatrix TextToUser(TextObject text, double x, double y)
+    {
+        var state = State;
+        return XMatrix.Multiply(
+            new XMatrix(state.FontSize * state.HorizontalScaling, 0, 0, state.FontSize,
+                x * state.FontSize * state.HorizontalScaling, y * state.FontSize + state.Rise),
+            text.TextMatrix);
     }
 
     /// <summary>

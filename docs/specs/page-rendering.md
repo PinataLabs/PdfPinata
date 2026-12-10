@@ -23,7 +23,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 8 | Diagnostics instead of exceptions | done |
 | 9 | `PdfPage.UserUnit` | v1 |
 | 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | done (#379, #380), through `PinataLabs.Typography` |
-| 11 | Type 3 fonts | deferred; their advances are read (#371) |
+| 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | deferred; reported where they change what is drawn |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, still open |
@@ -32,7 +32,7 @@ content is read, how a glyph is chosen and decoded, and where each of the other 
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
 | 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | done (#388); see Item 18 below |
 | 19 | A `RenderPage` demo in SampleApp and on the docs site | done (#389): the demo's output is a PDF holding the PNG this package drew from a page it read back, so the gallery's Ghostscript thumbnail shows our own render |
-| 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JPX are listed as not drawn on the FAQ |
+| 20 | Publish `PdfPinata.Rendering.Skia` (#378) | done as a pre-release; the fidelity bar below was waived for it, and items 10, 11, 13, 14 and JPX were listed as not drawn on the FAQ |
 
 ---
 
@@ -155,6 +155,59 @@ apply: the same page draws the same on every machine. `EmbeddedFontProgramGlyphS
 and keeps the PDF's side: which glyph a code or a CID means, and whether a glyph is stroked. A
 `/FontFile3` whose outlines are TrueType is handed on to the TrueType source.
 `typography-font-programs.md` has the decision, the mapping rules and what is left.
+
+## Item 11 — Type 3 fonts (#381)
+
+A Type 3 glyph is a content stream of the font's `/CharProcs`, not an outline, so it has no
+`PageGlyphSource`. `RenderFont` reads a Type 3 font into `Type3Glyphs`: the `/CharProcs`
+dictionary and the `/FontMatrix`. `BuiltInGlyphSources.Select` never sees one. A caller's own
+glyph source is still asked first and wins. `DrawGlyph` hands each glyph of such a font to
+`ContentInterpreter.DrawType3Glyph`, which runs it as `DrawForm` runs a form:
+
+- **Which glyph.** The code's glyph name comes from `/Encoding` and its `/Differences`, as for any
+  simple font. The stream is the `/CharProcs` entry of that name. A code with no such entry is
+  reported as `MissingGlyph`, and the text still advances by its width.
+- **Where.** The glyph runs under `/FontMatrix` × the type size, horizontal scaling and rise × the
+  text matrix × the CTM (ISO 32000-1 9.4.4 and 9.6.5). A matrix that is not six numbers is read as
+  a thousandth, which is how `FontWidths` reads the widths, so a glyph is drawn the size it
+  advances by. A singular matrix makes the font one that cannot be drawn (`UnsupportedFont`). A
+  glyph whose transform is too large for a double is reported as `InvalidValue` and is not drawn.
+- **With what resources.** The font's `/Resources`, or those of the stream that shows the text
+  where it has none, as ISO 32000-1 9.6.5 allows. That is `ResourceScope.ForForm`.
+- **`d0` and `d1`.** A glyph whose first operator is `d1` is a shape painted in one colour. Its
+  colour operators are passed over, as in an uncoloured tiling pattern's cell, and its stroke
+  colour is made its fill colour. The colour is the text's fill colour, or its stroke colour where
+  the render mode only strokes. Ghostscript paints a `d1` glyph's lines this way. A glyph that
+  begins with `d0`, or with neither, paints in the colours it sets. The bounding box `d1` gives is
+  not clipped to. It is a promise made so that a reader can cache the glyph, and producers write
+  it as zeros. pdf.js does clip to it.
+- **Render modes.** Modes 0 to 2 run the glyph as written. The glyph's own operators say whether it
+  fills or strokes, which is how pdf.js draws it. Mode 3 runs nothing. **A Type 3 glyph is not
+  added to the clip.** It can paint images and shadings as well as paths, and has no outline to
+  clip to. So modes 4 to 6 draw what modes 0 to 2 draw, and mode 7 draws nothing. Both report
+  `UnsupportedFeature`. The text object then has no glyph outlines to clip to, so it clips
+  nothing, as `EndText` already does for a font with no outlines.
+- **Hidden content.** A glyph is not run while optional content hides it. Its stream would start
+  with nothing hidden, as every stream of its own does.
+
+**What bounds it.** A glyph runs inside the same `FormVisits` as forms. No glyph is entered inside
+itself, and glyphs and forms nest at most 32 deep together. So a glyph that shows itself, or draws
+a form that shows it, draws once and reports `LimitReached`. A glyph is not counted against the
+4,096 forms a page may enter, because a page of text reaches that. The render counts the operators
+the glyphs run instead: each glyph is charged its operators plus one, before it runs, against
+`ContentInterpreter.MaximumGlyphOperators` (2^22). That bounds a few bytes of text that show a
+long glyph thousands of times, and glyphs that each show the next twice. Past the budget, glyphs
+are not drawn and the font is reported as `LimitReached`. A glyph's stream is decoded and parsed
+once per render, with the forms' content, against `MaximumContentLength`.
+
+**Per-glyph caching was measured and not added.** A page of 5,000 glyphs drawn at twice the size
+took about 35 ms in Release when each glyph was a filled path, and about 200 ms when each was a
+16-by-16 inline image mask. Most of that is decoding the inline image and drawing it, for each
+glyph. A cache of each glyph as a picture would mostly save that decoding. It is worth adding if a
+real document shows the cost, not before.
+
+**Text extraction is unchanged.** An observer never draws, so it never runs a glyph. Text shown
+inside a glyph is not read, and the code shown is read once, by its `/ToUnicode` or its glyph name.
 
 ## Item 5 — standard 14 fonts
 
@@ -491,7 +544,7 @@ named in the FAQ, and its API is experimental.
 
 ## What was deliberately left out of v1
 
-Items 10 to 17, but for item 12, which has since been done, are not oversights. Each is a separate issue, and each is a large piece of work on
+Items 10 to 17, but for items 11 and 12, which have since been done, are not oversights. Each is a separate issue, and each is a large piece of work on
 its own:
 
 - **CFF and Type 1** needed parsers of their own. Both have since been done through
