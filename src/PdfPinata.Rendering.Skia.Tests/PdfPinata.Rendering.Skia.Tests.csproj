@@ -46,6 +46,8 @@
     <EmbeddedResource Include="..\PdfPinata.Test\Assets\Jbig2\generic-tpgd.jb2;..\PdfPinata.Test\Assets\Jbig2\symbol.globals.jb2;..\PdfPinata.Test\Assets\Jbig2\symbol.page.jb2" LogicalName="Assets/%(Filename)%(Extension)" />
     <!-- An OpenType face with PostScript outlines. Assets/FontPrograms has the other font programs, and says what each is. -->
     <EmbeddedResource Include="..\PdfPinata.Test\Assets\Fonts\SourceCodePro-Regular.otf" LogicalName="Assets/%(Filename)%(Extension)" />
+    <!-- What WithFontResolver serves as Arial, for the standard 14 fonts. -->
+    <EmbeddedResource Include="..\PdfPinata.Test\Assets\Fonts\LiberationSans-*.ttf" LogicalName="Assets/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

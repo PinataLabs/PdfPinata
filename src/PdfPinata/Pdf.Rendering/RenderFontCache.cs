@@ -60,7 +60,13 @@ internal enum FontDataKind
     /// its <c>/ToUnicode</c> where its <c>/Encoding</c> names a predefined CMap this version does
     /// not know the ranges of.
     /// </summary>
-    CodeSpace
+    CodeSpace,
+
+    /// <summary>
+    /// The face the font resolver serves for one of the standard 14 fonts, which a font with no font
+    /// program is drawn in. It is read from no object of the file, so it is kept under the request.
+    /// </summary>
+    SubstituteFace
 }
 
 /// <summary>
@@ -224,10 +230,10 @@ internal sealed class RenderFontCache
     /// The data is not kept and the page has read all it may. Nothing is kept of that: the next page may read it.
     /// </exception>
     internal T Data<TSource, T>(FontDataKind kind, TSource source, Func<TSource, T> read)
-        where TSource : PdfObject
+        where TSource : class
         where T : class, IFontData
     {
-        var key = new FontDataKey(kind, ReferenceIdentity.KeyOf(source));
+        var key = new FontDataKey(kind, source is PdfObject pdfObject ? ReferenceIdentity.KeyOf(pdfObject) : source);
         if (_data.TryGetValue(key, out var node))
         {
             if (node != _recent.First)
@@ -273,6 +279,7 @@ internal sealed class RenderFontCache
         FontDataKind.Encoding => "encoding",
         FontDataKind.ToUnicode => "/ToUnicode",
         FontDataKind.CodeSpace => "codespace",
+        FontDataKind.SubstituteFace => "substitute face",
         _ => kind.ToString()
     };
 

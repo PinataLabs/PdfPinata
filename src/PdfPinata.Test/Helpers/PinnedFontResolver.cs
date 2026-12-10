@@ -86,6 +86,13 @@ internal sealed class PinnedFontResolver : IFontResolver
     public const string UnservedFamilyName = "NoSuchFamily";
 
     /// <summary>
+    ///   Not served either, so that page rendering's tests can draw a standard 14 font the resolver
+    ///   has no face for. Nothing else in the suite asks for it: a field's <c>/DA</c> asks for no
+    ///   family for ZapfDingbats.
+    /// </summary>
+    public const string UnservedStandardFamilyName = "ZapfDingbats";
+
+    /// <summary>
     ///   Families served from the start for the tests of the font a field's <c>/DA</c> names (issue
     ///   #353), each with a face that is not the one every other family gets, so that a test can
     ///   tell the family it asked for from the one it did not. Constants here rather than
@@ -138,7 +145,8 @@ internal sealed class PinnedFontResolver : IFontResolver
 
     public FontResolverInfo ResolveTypeface(string familyName, bool isBold, bool isItalic)
     {
-        if (string.Equals(familyName, UnservedFamilyName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(familyName, UnservedFamilyName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(familyName, UnservedStandardFamilyName, StringComparison.OrdinalIgnoreCase))
             return null;
 
         if (Registered.TryGetValue(familyName, out var testFaceName))

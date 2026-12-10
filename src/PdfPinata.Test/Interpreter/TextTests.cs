@@ -562,16 +562,16 @@ public class TextTests
         Text("BT /F1 10 Tf 3 Tr (AB) Tj ET", glyphs).Result.IsComplete.Should().BeTrue();
         glyphs.Asked.Should().BeEmpty();
 
-        var undrawable = Drawn.Page("BT /F1 10 Tf 3 Tr (AB) Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Simple(document, 65, 600, 500)));
+        var undrawable = Drawn.Page("BT /F1 10 Tf 3 Tr <0041> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
         undrawable.Result.IsComplete.Should().BeTrue();
     }
 
     [Test]
     public void AFontWithNoGlyphSourceIsReportedOnceAndItsTextIsNotDrawn()
     {
-        var drawn = Drawn.Page("BT /F1 10 Tf (AB) Tj (A) Tj 7 Tr (A) Tj ET 0 0 5 5 re f", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Simple(document, 65, 600, 500)));
+        var drawn = Drawn.Page("BT /F1 10 Tf <00410042> Tj <0041> Tj 7 Tr <0041> Tj ET 0 0 5 5 re f", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
 
         drawn.Device.Body.Should().Equal("fill nonzero M0,100 L5,100 L5,95 L0,95 Z rgb(0,0,0)");
         drawn.Problems.Should().Equal("UnsupportedFont /F1");
@@ -637,14 +637,15 @@ public class TextTests
             Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Simple(document, 65, 600)),
             _ => null);
 
-        drawn.Problems.Should().Equal("UnsupportedFont /F1");
+        drawn.Device.Fills.Should().ContainSingle("the library draws a font with no program in the resolver's face");
+        drawn.Problems.Should().BeEmpty();
     }
 
     [Test]
     public void FontsReadWithTheCallersSourcesAreNotKeptForALaterRenderOfTheDocument()
     {
-        var page = Drawn.PageOf("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Simple(document, 65, 600)));
+        var page = Drawn.PageOf("BT /F1 10 Tf <0041> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
 
         var withSquares = new RecordingDevice();
         PageRendering.Render(page, withSquares, glyphSources: _ => new SquareGlyphs());
@@ -659,8 +660,8 @@ public class TextTests
     [Test]
     public void AFontThatCannotBeDrawnIsReportedByEveryRenderThatShowsIt()
     {
-        var page = Drawn.PageOf("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Simple(document, 65, 600)));
+        var page = Drawn.PageOf("BT /F1 10 Tf <0041> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
 
         var first = PageRendering.Render(page, new RecordingDevice());
         var second = PageRendering.Render(page, new RecordingDevice());

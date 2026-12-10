@@ -209,7 +209,7 @@ internal static class Core14Metrics
         return true;
     }
 
-    static bool TryPick(string family, bool bold, bool italic, out Core14Font font)
+    internal static bool TryPick(string family, bool bold, bool italic, out Core14Font font)
     {
         font = family switch
         {

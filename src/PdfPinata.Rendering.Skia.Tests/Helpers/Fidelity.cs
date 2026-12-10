@@ -65,15 +65,16 @@ internal sealed class Fidelity
     /// <summary>
     /// Saves <paramref name="document"/>, reads it back, renders its first page with
     /// <paramref name="options"/>, and rasterizes the same bytes with Ghostscript at the same
-    /// resolution, cut to the same region.
+    /// resolution, cut to the same region. With <paramref name="withFontResolver"/>, the page is
+    /// rendered by <see cref="WithFontResolver"/>, at the scale <paramref name="options"/> gives.
     /// </summary>
-    public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null)
+    public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false)
     {
         options ??= new PageRenderOptions();
         var bytes = Saved.Bytes(document);
 
         Raster actual;
-        using (var bitmap = Saved.Open(bytes).Pages[0].ToSKBitmap(options))
+        using (var bitmap = withFontResolver ? WithFontResolver.Render(bytes, options.Scale) : Saved.Open(bytes).Pages[0].ToSKBitmap(options))
             actual = Raster.Of(bitmap);
 
         var expected = Ghostscript.Rasterize(bytes, 72 * options.Scale);
