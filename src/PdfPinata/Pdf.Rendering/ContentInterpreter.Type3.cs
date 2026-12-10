@@ -91,18 +91,18 @@ internal sealed partial class ContentInterpreter
                 return;
             }
 
-            // Its operators and one for the glyph, so that a glyph of none shown a million times
-            // is counted as well.
-            var cost = content.Sequence.Count + 1L;
-            if (cost > _context.GlyphOperatorsLeft)
+            // Its bytes and one for the glyph, so that an empty glyph shown a million times is
+            // counted as well.
+            var cost = content.Length + 1L;
+            if (cost > _context.GlyphContentBytesLeft)
             {
-                _context.GlyphOperatorsLeft = 0;
+                _context.GlyphContentBytesLeft = 0;
                 _sink.Report(PageRenderProblem.LimitReached, state.FontName,
-                    $"The render has run the {MaximumGlyphOperators} operators of Type 3 glyphs it runs. The glyphs after them are not drawn.");
+                    $"The render has run the {MaximumGlyphContentBytes} bytes of Type 3 glyph content it runs. The glyphs after them are not drawn.");
                 return;
             }
 
-            _context.GlyphOperatorsLeft -= cost;
+            _context.GlyphContentBytesLeft -= cost;
             _states.Push();
             State.Ctm = glyphToDevice;
             if (BeginsWithD1(content.Sequence))

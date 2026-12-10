@@ -57,12 +57,13 @@ internal sealed partial class ContentInterpreter
     internal const long MaximumContentLength = 128L * 1024 * 1024;
 
     /// <summary>
-    /// How many operators of Type 3 glyphs a render runs, counted each time a glyph is drawn.
-    /// A glyph is a handful of operators for a bitmap font and a few hundred for an outline one,
-    /// so this is some 700,000 glyphs of the one and 14,000 of the other; and it is what bounds a
-    /// few bytes of text that show a long glyph a million times, or glyphs that show glyphs.
+    /// How many bytes of Type 3 glyph content a render runs, counted each time a glyph is drawn:
+    /// 64 MiB, half of <see cref="MaximumContentLength"/>. A glyph's cost is the length of its
+    /// decoded stream rather than its operator count, because one operator can carry a string
+    /// of a million codes or an inline image, and running it walks every byte. It bounds a few
+    /// bytes of text that show a long glyph a million times, and glyphs that show glyphs.
     /// </summary>
-    internal const long MaximumGlyphOperators = 1L << 22;
+    internal const long MaximumGlyphContentBytes = 1L << 26;
 
     /// <summary>
     /// How many bytes of decoded images one render keeps to draw again: 1 GiB, which is one image
@@ -370,14 +371,18 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal sealed class ParsedContent
     {
-        private ParsedContent(CSequence sequence, List<ContentFault> faults, bool leftUnread)
+        private ParsedContent(CSequence sequence, List<ContentFault> faults, bool leftUnread, int length)
         {
             Sequence = sequence;
+            Length = length;
             Faults = faults;
             LeftUnread = leftUnread;
         }
 
         internal CSequence Sequence { get; }
+
+        /// <summary>How many bytes the content decoded to.</summary>
+        internal int Length { get; }
 
         internal List<ContentFault> Faults { get; }
 
@@ -388,7 +393,7 @@ internal sealed partial class ContentInterpreter
         {
             var faults = new List<ContentFault>();
             var sequence = ContentReader.ReadPastFaults(content, faults, MaximumFaults, out var leftUnread);
-            return new ParsedContent(sequence, faults, leftUnread);
+            return new ParsedContent(sequence, faults, leftUnread, content.Length);
         }
     }
 

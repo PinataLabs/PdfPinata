@@ -193,9 +193,11 @@ glyph source is still asked first and wins. `DrawGlyph` hands each glyph of such
 **What bounds it.** A glyph runs inside the same `FormVisits` as forms. No glyph is entered inside
 itself, and glyphs and forms nest at most 32 deep together. So a glyph that shows itself, or draws
 a form that shows it, draws once and reports `LimitReached`. A glyph is not counted against the
-4,096 forms a page may enter, because a page of text reaches that. The render counts the operators
-the glyphs run instead: each glyph is charged its operators plus one, before it runs, against
-`ContentInterpreter.MaximumGlyphOperators` (2^22). That bounds a few bytes of text that show a
+4,096 forms a page may enter, because a page of text reaches that. The render counts the content
+the glyphs run instead: each glyph is charged the length of its decoded stream plus one, before it
+runs, against `ContentInterpreter.MaximumGlyphContentBytes` (64 MiB). Bytes rather than operators,
+because one `Tj` can carry a million codes and one `BI` an image, and an operator count charges
+either as one. That bounds a few bytes of text that show a
 long glyph thousands of times, and glyphs that each show the next twice. Past the budget, glyphs
 are not drawn and the font is reported as `LimitReached`. A glyph's stream is decoded and parsed
 once per render, with the forms' content, against `MaximumContentLength`.

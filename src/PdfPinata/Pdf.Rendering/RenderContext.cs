@@ -92,10 +92,10 @@ internal sealed class RenderContext
     internal long ContentBytesLeft { get; set; } = ContentInterpreter.MaximumContentLength;
 
     /// <summary>
-    /// How many more operators of Type 3 glyphs the render runs. See
-    /// <see cref="ContentInterpreter.MaximumGlyphOperators"/>.
+    /// How many more bytes of Type 3 glyph content the render runs. See
+    /// <see cref="ContentInterpreter.MaximumGlyphContentBytes"/>.
     /// </summary>
-    internal long GlyphOperatorsLeft { get; set; } = ContentInterpreter.MaximumGlyphOperators;
+    internal long GlyphContentBytesLeft { get; set; } = ContentInterpreter.MaximumGlyphContentBytes;
 
     /// <summary>Which optional content the caller switched on or off, or null for the document's own default.</summary>
     internal PageOptionalContent OptionalContentSelection { get; init; }

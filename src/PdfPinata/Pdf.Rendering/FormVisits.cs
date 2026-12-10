@@ -35,8 +35,8 @@ internal sealed class FormVisits
     /// Whether a Type 3 glyph's content stream may be run now. If so, it has been entered. It is
     /// held to the same depth as forms, and to the same rule that nothing is entered inside itself,
     /// so a glyph that shows itself, or draws a form that does, stops there. It is not counted
-    /// against <see cref="Limit"/>, which a page of text would reach: the operators the glyphs run
-    /// are counted instead, against <see cref="ContentInterpreter.MaximumGlyphOperators"/>.
+    /// against <see cref="Limit"/>, which a page of text would reach: the bytes of content the glyphs
+    /// run are counted instead, against <see cref="ContentInterpreter.MaximumGlyphContentBytes"/>.
     /// </summary>
     internal bool TryEnterGlyph(PdfDictionary charProc) =>
         _active.Count < MaximumDepth && _active.Add(charProc);

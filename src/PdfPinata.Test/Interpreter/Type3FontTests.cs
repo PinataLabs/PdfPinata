@@ -197,7 +197,7 @@ public class Type3FontTests
     }
 
     [Test]
-    public void GlyphsThatShowEachOtherTwiceStopAtTheOperatorBudget()
+    public void GlyphsThatShowEachOtherTwiceStopAtTheContentBudget()
     {
         // Each glyph shows the next twice, so the last of 22 would be shown two million times.
         var glyphs = Enumerable.Range(0, 22)
@@ -217,19 +217,31 @@ public class Type3FontTests
             Drawn.Add(document, resources, "/Font", "/G", font);
         });
 
-        // Each run of a glyph is charged its operators and one: about 2^24 in all, four times the budget.
+        // Each run of a glyph is charged its 30-odd bytes and one, some 2^22 times: twice the budget.
         drawn.Problems.Should().Contain("LimitReached /G");
     }
 
     [Test]
-    public void ALongGlyphShownManyTimesStopsAtTheOperatorBudget()
+    public void ALongGlyphShownManyTimesStopsAtTheContentBudget()
     {
         var glyph = "100 0 d0" + string.Concat(Enumerable.Repeat(" 0 Tc", 4000));
         var shown = "(" + new string('a', 2000) + ")";
 
         var drawn = Type3($"BT /T3 1 Tf {shown} Tj {shown} Tj ET", glyph);
 
-        // 4,000 glyphs of 4,002 operators is about 16 million: the budget runs out a quarter of the way.
+        // 4,000 glyphs of 20,008 bytes is about 80 million: the budget runs out five sixths of the way.
+        drawn.Problems.Should().Equal("LimitReached /T3");
+    }
+
+    [Test]
+    public void AGlyphOfFewOperatorsAndALongStringShownManyTimesStopsAtTheContentBudget()
+    {
+        // Six operators, but showing the glyph walks 100,000 invisible codes. 1,000 of them is
+        // 10^8 codes, which an operator count would have charged as 7,000.
+        var glyph = "100 0 d0 BT /T3 1 Tf 3 Tr (" + new string('b', 100_000) + ") Tj ET";
+
+        var drawn = Type3("BT /T3 1 Tf (" + new string('a', 1000) + ") Tj ET", glyph);
+
         drawn.Problems.Should().Equal("LimitReached /T3");
     }
 
