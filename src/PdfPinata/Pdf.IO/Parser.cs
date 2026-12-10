@@ -1327,12 +1327,13 @@ internal sealed class Parser
     {
         var trailers = Candidates(ObjectMentions.CrossReferenceStream)
             .Select(pair => (pair.Value.Position, AfterKeyword: false))
-            .Concat(_rebuiltFrom.LastTrailer is { } last ? [(Position: last, AfterKeyword: true)] : [])
+            .Concat(_rebuiltFrom.Trailers.Select(position => (Position: position, AfterKeyword: true)))
             .OrderByDescending(candidate => candidate.Position);
         foreach (var (position, afterKeyword) in trailers)
         {
             var trailer = DictionaryAt(position, afterKeyword, new PdfTrailer(_document));
-            if (trailer?.Elements[PdfTrailer.Keys.Root] is not PdfReference)
+            if (trailer?.Elements[PdfTrailer.Keys.Root] is not PdfReference
+                || (!afterKeyword && trailer.Elements.GetName("/Type") != "/XRef"))
                 continue;
 
             foreach (var key in KeysOfLostSections)
@@ -1475,6 +1476,7 @@ internal sealed class Parser
                 else
                 {
                     table.Add(new PdfReference(new PdfObjectID(member), -1));
+                    LargestSize = Math.Max(LargestSize, member + 1);
                 }
 
                 recovered.Entries.Add(new PdfCrossReferenceStream.CrossReferenceStreamEntry

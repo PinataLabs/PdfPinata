@@ -58,7 +58,8 @@ It records:
   is not a header. Each number keeps its last header, as a `ScannedObject` of position, generation
   and mentions. So memory grows with the number of distinct object numbers, and the cap above
   bounds it.
-- **The last `trailer` keyword.**
+- **Every `trailer` keyword.** Not the last alone: a linearized file's last trailer has only
+  `/Size`, and the trailer that names its catalog is its first.
 - **Mentions.** `/ObjStm`, `/XRef` and `/Catalog`, as whole names, are noted against the header
   they follow. These are the candidates that are read after the scan. Nothing else is read.
 
@@ -89,10 +90,10 @@ more than the highest number.
 
 `Parser.RecoveredTrailer` tries these in order:
 
-1. **The newest trailer that names a catalog.** The candidates are the last `trailer` keyword and
+1. **The newest trailer that names a catalog.** The candidates are every `trailer` keyword and
    every object that mentions `/XRef`, newest by position first. Each is read as a dictionary
    only, and a cross-reference stream's data is not read. The first one whose `/Root` is a
-   reference is taken. `/Prev`, `/XRefStm`, and the stream's own `/Type`, `/W`, `/Index`, `/Length`,
+   reference is taken, provided an object's dictionary also says `/Type /XRef`. `/Prev`, `/XRefStm`, and the stream's own `/Type`, `/W`, `/Index`, `/Length`,
    `/Filter` and `/DecodeParms` are removed, because they describe sections that are gone. `/Info`,
    `/ID` and `/Encrypt` stay.
 2. **A catalog written in full.** The objects that mention `/Catalog`, newest first. The first
@@ -149,6 +150,13 @@ read ended without a trailer and without throwing, it is a `PdfReaderException` 
 - **The `endstream` heuristics other readers use.** pdf.js, for example, scans `obj` to `endobj`.
   The two-record rule above covers the damage those heuristics are for, without parsing.
 - **Signing a rebuilt file.** Signing appends a revision, and `Append` is refused.
+- **Free entries.** The scan cannot know that a revision freed an object, so a freed object whose
+  header is still in the file comes back. It is reached only through a reference that the newer
+  revision kept, and `Modify` drops it on save when nothing reaches it.
+- **`/Encrypt` without a trailer.** A file that lost every trailer and every cross-reference stream
+  dictionary, as an encrypted single-revision file cut short does, gives no `/Encrypt`. Its object
+  streams cannot be decoded, and the open fails saying that no catalog was found. Finding the
+  encryption dictionary by its `/Filter` would be a guess, as finding `/Info` would.
 
 ## Verification
 
@@ -165,6 +173,8 @@ can abandon, through `Interruptibly.Run`.
   object stream, reads back.
 - An incremental update whose section is lost: the page it redefined is the one read, eager and
   `Lazy`.
+- A linearized-shaped file whose last trailer has only `/Size`: the earlier trailer's `/Info` is
+  read.
 - A catalog in an object stream, found through the cross-reference stream's dictionary. An object
   written in full after the object stream that held it wins.
 - A stream that holds another object's header text does not replace the object. The objects after

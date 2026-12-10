@@ -6,7 +6,7 @@ namespace PdfPinata.Pdf.IO;
 
 /// <summary>
 /// What one forward pass over a file finds in it when its cross-reference sections cannot be
-/// read: where the last header of each object number is, where the last <c>trailer</c> keyword is,
+/// read: where the last header of each object number is, where the <c>trailer</c> keywords are,
 /// and which objects name a type the rebuild goes looking for. No object is parsed and no body is
 /// kept, so the memory it takes grows with the number of objects and not with the file.
 /// </summary>
@@ -25,7 +25,11 @@ internal sealed class CrossReferenceScan
     /// <summary>Each object number's last header in the file, which is the newest definition of it.</summary>
     internal Dictionary<int, ScannedObject> Objects { get; } = [];
 
-    internal long? LastTrailer { get; private set; }
+    /// <summary>
+    /// Where every <c>trailer</c> keyword begins. All of them, not the last alone: a linearized
+    /// file's last trailer has only <c>/Size</c>, and the one naming its catalog is its first.
+    /// </summary>
+    internal List<long> Trailers { get; } = [];
 
     internal static CrossReferenceScan Of(Stream stream)
     {
@@ -35,7 +39,8 @@ internal sealed class CrossReferenceScan
 
         foreach (var pair in inStreams.Objects)
             scan.Objects.TryAdd(pair.Key, pair.Value);
-        scan.LastTrailer ??= inStreams.LastTrailer;
+        if (scan.Trailers.Count == 0)
+            scan.Trailers.AddRange(inStreams.Trailers);
         return scan;
     }
 
@@ -117,7 +122,7 @@ internal sealed class CrossReferenceScan
                     return at + 6;
 
                 case (byte)'t' when Matches(at, "trailer") && StartsToken(at) && EndsToken(at + 7):
-                    Found.LastTrailer = _bufferStart + at;
+                    Found.Trailers.Add(_bufferStart + at);
                     _current = -1;
                     return at + 7;
 

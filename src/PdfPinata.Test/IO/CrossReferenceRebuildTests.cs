@@ -170,6 +170,23 @@ public class CrossReferenceRebuildTests
         width.Should().Be(300);
     }
 
+    [Test, Timeout(10_000)]
+    public async Task ATrailerNamingTheCatalogIsFoundBehindALaterOneThatDoesNot()
+    {
+        // The shape of a linearized file: its first trailer names the catalog and the information
+        // dictionary, and the trailer of the main table at its end has only /Size.
+        var pdf = new SplicedPdf();
+        pdf.OnePage("0 0 1 rg 0 0 10 10 re f");
+        pdf.Object(5, "<< /Title (" + Title + ") >>");
+        pdf.Append("trailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\n");
+        pdf.Append("trailer\n<< /Size 6 >>\n%%EOF\n");
+        var file = pdf.ToBytes();
+
+        var title = await Interruptibly.Run(() => Open(file, PdfDocumentOpenMode.Import).Info.Title);
+
+        title.Should().Be(Title);
+    }
+
     [Test, Timeout(10_000), MatrixDataSource]
     public async Task ACatalogInAnObjectStreamIsFoundThroughTheCrossReferenceStreamsDictionary(
         [Matrix(PdfDocumentOpenMode.Import, PdfDocumentOpenMode.Lazy)] PdfDocumentOpenMode mode)
