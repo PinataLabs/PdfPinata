@@ -173,10 +173,16 @@ SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBit
 API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
 
 - Type 3 fonts.
-- The standard 14 fonts when the file does not embed them.
+- Composite (Type 0) fonts when the file does not embed them.
 - Transparency groups and blend modes.
 - ICC profiles, which are not applied: an ICCBased colour is drawn in its alternate space.
 - JPX images.
+
+A font the file does not embed is drawn in the face `GlobalFontSettings.FontResolver` serves for
+it: Arial for Helvetica, Times New Roman for Times, Courier New for Courier, and Symbol and
+ZapfDingbats by name. Its widths come from the file or from Adobe's metrics, so the text stays where
+it was laid out. A page that draws such a font with no resolver set throws the resolver's own
+`InvalidOperationException`; a page whose fonts are all embedded needs none.
 
 What it cannot draw is skipped and listed in the `PageRenderResult`. If you need a complete
 rasterization today, use a rasterizer such as Ghostscript or PDFium.

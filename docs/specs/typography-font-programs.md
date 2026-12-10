@@ -328,7 +328,7 @@ seam, as the glyph sources are, or the item waits for a decision of its own.
 | #380 Type 1 font programs | most of it, unverified | eexec, the charstring engine and the built-in encoding come from the package. |
 | #370 page rendering | indirectly | The umbrella over #379 and #380. |
 | #388 text extraction on the interpreter | a little | Built-in encodings and glyph names help map a code with no `/ToUnicode`. `PinataLabs.Typography.Unicode` holds the Adobe Glyph List and the encodings. |
-| #374 standard 14 through the resolver | a little | Its TrueType prerequisite is done. `FontProgram` would also let a resolver serve an OpenType CFF face. |
+| #374 standard 14 through the resolver | a little, done | `FontProgram` reads the face the resolver serves, TrueType or OpenType CFF, and finds a glyph by name or through its `cmap`. |
 
 **No benefit:** #368, #381, #383, #384, #385, #389, #423, #445 and #350, which are not about font
 programs.
