@@ -83,9 +83,15 @@ public static class PageRendering
     /// annotations are not read. What the content gets wrong is read past, as a render reads past
     /// it, and is not reported.
     /// </summary>
+    /// <remarks>
+    /// Each read keeps the fonts it reads to itself, and not in the document's
+    /// <see cref="RenderFontCache"/>, which is not synchronised: text extraction and image placement
+    /// may read the pages of one document on several threads at once, and did before they read
+    /// through this interpreter.
+    /// </remarks>
     internal static void Read(PdfPage page, ContentObserver observer)
     {
-        var fonts = page.Owner != null ? page.Owner.RenderFontCache : new RenderFontCache();
+        var fonts = new RenderFontCache();
         fonts.BeginPage();
         new ContentInterpreter(observer, PageView.Of(page).Box, fonts).RunPage(page, includeAnnotations: false);
     }

@@ -99,7 +99,8 @@ internal enum FontDataKind
 /// </para>
 /// <para>
 /// Nothing here is synchronised. One page of a document is rendered at a time, as
-/// <see cref="PageRendering.Render"/> says.
+/// <see cref="PageRendering.Render"/> says. <see cref="PageRendering.Read"/> makes one of these
+/// for each read, so that the pages of one document can be read on several threads at once.
 /// </para>
 /// </remarks>
 internal sealed class RenderFontCache

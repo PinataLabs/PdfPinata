@@ -407,8 +407,14 @@ renderer chooses a glyph: `/ToUnicode` first; then the glyph name the encoding g
 (`/Differences`, then the named base encoding, then for a standard 14 font its own encoding),
 through the Adobe Glyph List; then the font program's own name for the glyph the renderer would
 draw, for CFF and Type 1 through `PinataLabs.Typography`. A single-byte code still unnamed is read
-as Latin-1, as before, and a two-byte one is dropped. The `/ToUnicode` map is kept by the document's
+as Latin-1, as before, and a two-byte one is dropped. The `/ToUnicode` map is kept by the
 `RenderFontCache` under its stream, like every other piece of font data.
+
+**Each read has a `RenderFontCache` of its own**, not the document's. The document's cache is not
+synchronised, and the old walkers kept their fonts per call, so
+`Parallel.ForEach(document.Pages, page => PdfTextExtractor.ExtractText(page))` worked and has to
+keep working. A read therefore reads each font it meets once per call, as the old walkers did.
+`ParallelTextExtractionTests` pins it.
 
 **What moved and what was deleted.** `PdfTextExtractor.Walker`, its `FormVisits` and the
 extraction-only `FontInfo` are deleted, and so is the walk inside `PdfImagePlacementReader`, which
@@ -427,7 +433,10 @@ numbers is skipped by both readers now, where placement used the identity.
 ## Concurrency
 
 **One render at a time per `PdfDocument`.** Lazy reading and the object model are not thread-safe,
-and the font cache is per document. Separate documents render in parallel. The XML comment on
+and the font cache is per document. Separate documents render in parallel. Rendering is still
+single-threaded per document. Text extraction and image placement are not bound by this: each call
+reads with a font cache of its own (item 18), so the pages of one document may be read on several
+threads at once, as they could before #388. The XML comment on
 `Render` says so. Tests that render one shared document from several tests need a
 `[NotInParallel]` key (see CLAUDE.md, "Tests in one class run at the same time").
 
