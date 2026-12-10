@@ -8,8 +8,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 /// <remarks>
 /// An index is rounded to the nearest whole number and held between 0 and the highest index, and
-/// what a table that is too short lacks is zero bytes, so every index has an answer. A byte is
-/// spread over its component's range, which for a Lab base is not 0 to 1. An image reads
+/// what a table that is too short lacks is read as zero bytes, so every index has an answer. A
+/// byte is spread over its component's range, which for a Lab base is not 0 to 1, so a missing
+/// byte is the low end of that range and not 0: a* and b* at the bottom of a Lab base's
+/// <c>/Range</c>, not neutral. An image reads
 /// its samples through <see cref="Lookup"/>, which takes the integer a sample already is.
 /// </remarks>
 internal sealed class IndexedColorSpace : RenderColorSpace

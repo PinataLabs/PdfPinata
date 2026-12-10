@@ -789,8 +789,9 @@ text with no font file, and so that a caller can supply a kind of font this libr
 
 - **`/Indexed`** is an `IndexedColorSpace`: one component, an index rounded to the nearest whole
   number and held between 0 and the highest index. The highest index is held to 0 to 255. The
-  lookup table is a string or a stream, and bytes it lacks are zeros, reported as `InvalidValue`
-  `/Indexed`. Each entry is `ComponentCount` bytes of the base, each spread over the base's
+  lookup table is a string or a stream, and bytes it lacks are zero bytes, reported as `InvalidValue`
+  `/Indexed`; spread over the range like any other, each is the low end of its component's range,
+  which over Lab puts a\* and b\* at the bottom of `/Range` and not at 0. Each entry is `ComponentCount` bytes of the base, each spread over the base's
   `RangeOf` that component, 0 to 1 for all but Lab, through the base's own `ToRgb`. A base that is itself Indexed, or unsupported, makes the space unsupported
   and drawn in black. An unsupported base has been reported already, and is not reported twice.
 - **`/ICCBased`** is an `IccBasedColorSpace` standing for another space. It is the `/Alternate`

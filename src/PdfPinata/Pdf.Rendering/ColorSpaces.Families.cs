@@ -137,7 +137,7 @@ internal static partial class ColorSpaces
 
         if (table.Length < (highValue + 1) * entrySize)
         {
-            Invalid(context, "/Indexed", "The lookup table is shorter than the highest index needs. What it lacks is taken as zeros.");
+            Invalid(context, "/Indexed", "The lookup table is shorter than the highest index needs. What it lacks is taken as zero bytes, the low end of each component's range.");
         }
 
         return new IndexedColorSpace(baseSpace, highValue, table);

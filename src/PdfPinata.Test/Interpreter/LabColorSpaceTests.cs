@@ -89,6 +89,20 @@ public class LabColorSpaceTests
     }
 
     [Test]
+    public void AByteAShortTableOverLabLacksIsTheBottomOfTheRangeAndNotZero()
+    {
+        const string Space = "/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>";
+
+        var shortTable = Page("/Cs1 cs 0 sc" + Fill, "[/Indexed [" + Space + "] 0 <80>]");
+        var zeroBytes = Page("/Cs1 cs 0 sc" + Fill, "[/Indexed [" + Space + "] 0 <800000>]");
+        var zeroAB = Page("/Cs1 cs 50.2 0 0 sc" + Fill, "[" + Space + "]");
+
+        shortTable.Device.Fills.Single().Paint.Should().Be(zeroBytes.Device.Fills.Single().Paint)
+            .And.NotBe(zeroAB.Device.Fills.Single().Paint);
+        shortTable.Problems.Should().Equal("InvalidValue /Indexed");
+    }
+
+    [Test]
     public void AnIccBasedSpaceDrawsInItsLabAlternate()
     {
         var drawn = Drawn.Saved("/Cs1 cs 50 60 -30 sc" + Fill, (document, resources) =>
