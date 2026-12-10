@@ -287,7 +287,7 @@ public class TransparencyTests
     }
 
     [Test]
-    public void AGroupADeviceThrowsAtIsDrawnUngroupedAndNotEnded()
+    public void AGroupADeviceThrowsAtIsDeclinedAndNotEnded()
     {
         var page = Drawn.PageOf("/GS1 gs /Fm1 Do", (document, resources) =>
         {
@@ -307,7 +307,8 @@ public class TransparencyTests
 
         device.Fills.Should().Be(1);
         device.Ended.Should().Be(0);
-        result.Diagnostics.Select(d => d.Problem).Should().Equal(PageRenderProblem.OperatorFailed);
+        device.FillAlpha.Should().Be(0.5);
+        result.Diagnostics.Select(d => d.Problem).Should().Equal(PageRenderProblem.OperatorFailed, PageRenderProblem.UnsupportedFeature);
     }
 
     [Test]
@@ -331,6 +332,7 @@ public class TransparencyTests
     {
         public bool ThrowsAtBegin { get; init; } = true;
         public int Fills { get; private set; }
+        public double FillAlpha { get; private set; }
         public int Ended { get; private set; }
 
         public override void Save()
@@ -345,7 +347,11 @@ public class TransparencyTests
         {
         }
 
-        public override void Fill(PagePath path, XMatrix transform, XFillMode fillMode, PagePaint paint) => Fills++;
+        public override void Fill(PagePath path, XMatrix transform, XFillMode fillMode, PagePaint paint)
+        {
+            Fills++;
+            FillAlpha = paint.Alpha;
+        }
 
         public override void Stroke(PagePath path, XMatrix transform, PageStroke stroke, PagePaint paint)
         {
@@ -450,6 +456,7 @@ public class TransparencyTests
     [Test]
     [Arguments("/Identity", null)]
     [Arguments("<< /FunctionType 2 /Domain [0 1 0 1] /C0 [0] /C1 [1] /N 1 >>", "InvalidValue /TR")]
+    [Arguments("<< /FunctionType 2 /Domain [0 1] /C0 [0 0] /C1 [1 1] /N 1 >>", "InvalidValue /TR")]
     [Arguments("<< /FunctionType 9 >>", "InvalidValue /TR")]
     public void ATransferFunctionThatIsNoneOrCannotBeUsedLeavesTheMaskAsItIs(string transfer, string problem)
     {

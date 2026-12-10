@@ -25,9 +25,6 @@ internal sealed class GuardedDevice : PageDevice
     /// <summary>For each save the interpreter made, whether the device made it.</summary>
     private readonly Stack<bool> _saved = new();
 
-    /// <summary>For each group the interpreter began, whether the device began it.</summary>
-    private readonly Stack<bool> _groups = new();
-
     internal GuardedDevice(PageDevice device, DiagnosticSink sink)
     {
         _device = device;
@@ -187,27 +184,19 @@ internal sealed class GuardedDevice : PageDevice
 
     public override bool TryBeginGroup(PageGroup group)
     {
-        var began = false;
         try
         {
-            began = _device.TryBeginGroup(group);
-            if (!began)
-                return false;
+            return _device.TryBeginGroup(group);
         }
         catch (Exception ex) when (!Unrecoverable.Is(ex))
         {
             Report(ex);
+            return false;
         }
-
-        _groups.Push(began);
-        return true;
     }
 
     public override void EndGroup()
     {
-        if (_groups.Count == 0 || !_groups.Pop())
-            return;
-
         try
         {
             _device.EndGroup();

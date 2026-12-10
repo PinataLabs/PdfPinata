@@ -444,7 +444,8 @@ in force bounds the group too. Saves inside a group are restored inside it, and 
 and takes the mask from it, so the core still holds no rasterizer.
 
 **A device that answers false has begun nothing**, and `EndGroup` is not called for it. The base
-answers false to every group.
+answers false to every group. A device that throws from `TryBeginGroup` has declined the group
+too, and what it threw is reported as `OperatorFailed`.
 
 ### One mechanism for three features
 

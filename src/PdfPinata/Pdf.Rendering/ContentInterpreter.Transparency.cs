@@ -195,16 +195,16 @@ internal sealed partial class ContentInterpreter
         if (function == null)
             return null;
 
-        if (function.InputCount != 1)
+        if (function.InputCount != 1 || function.OutputCount != 1)
         {
             _sink.Report(PageRenderProblem.InvalidValue, "/TR",
-                "A soft mask's transfer function takes one number. The mask is used as it is.");
+                "A soft mask's transfer function takes one number and gives one. The mask is used as it is.");
             return null;
         }
 
         var table = new byte[256];
         Span<double> input = stackalloc double[1];
-        Span<double> output = stackalloc double[function.OutputCount];
+        Span<double> output = stackalloc double[1];
         for (var value = 0; value < table.Length; value++)
         {
             input[0] = value / 255.0;
