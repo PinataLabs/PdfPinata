@@ -1323,17 +1323,11 @@ internal sealed class Parser
             + "trailer nor a document catalog to rebuild it from.", reason);
     }
 
-    /// <summary>
-    /// The newest trailer the scan found, a <c>trailer</c> dictionary or a cross-reference stream's,
-    /// that names a catalog; or else one made for the newest catalog, written in full or else in an
-    /// object stream; or else null.
-    /// </summary>
     private PdfTrailer RecoveredTrailer()
     {
         var trailers = Candidates(ObjectMentions.CrossReferenceStream)
             .Select(pair => (pair.Value.Position, AfterKeyword: false))
-            .Append((Position: _rebuiltFrom.LastTrailer, AfterKeyword: true))
-            .Where(candidate => candidate.Position >= 0)
+            .Concat(_rebuiltFrom.LastTrailer is { } last ? [(Position: last, AfterKeyword: true)] : [])
             .OrderByDescending(candidate => candidate.Position);
         foreach (var (position, afterKeyword) in trailers)
         {
@@ -1382,7 +1376,7 @@ internal sealed class Parser
         RecoverCompressedObjects();
         foreach (var members in CrossReferenceStreams.SelectMany(stream => stream.Entries).GroupBy(entry => (int)entry.Field2))
         {
-            var objectStream = ObjectStreamIfAny(
+            var objectStream = ObjectStreamWithoutKeepingIt(
                 _document._irefTable[new PdfObjectID(members.Key, _rebuiltFrom.Objects[members.Key].Generation)]);
             foreach (var entry in members)
             {
@@ -1412,11 +1406,6 @@ internal sealed class Parser
     private IEnumerable<KeyValuePair<int, ScannedObject>> Candidates(ObjectMentions mention) =>
         _rebuiltFrom.Objects.Where(pair => (pair.Value.Mentions & mention) != 0);
 
-    /// <summary>
-    /// Reads the dictionary after a <c>trailer</c> keyword, or the dictionary an object's header
-    /// introduces, into <paramref name="into"/>, leaving any stream after it unread; or answers null
-    /// when what is there is not one.
-    /// </summary>
     private T DictionaryAt<T>(long position, bool afterKeyword, T into) where T : PdfDictionary
     {
         var depth = _stack.SP;
@@ -1451,12 +1440,12 @@ internal sealed class Parser
     /// <summary>
     /// Claims, for a table rebuilt by scanning, the objects held in the object streams the scan
     /// found, in the newest place each is defined, and keeps where they are as a cross-reference
-    /// stream's type 2 entries would. Does nothing for a table read from the file's own sections.
+    /// stream's type 2 entries would.
     /// </summary>
     /// <remarks>
     /// Run once the document can be decrypted, because an object stream's index is in its data.
     /// An object defined both in full and in an object stream is read from whichever is later in
-    /// the file. A candidate that is not an object stream, or cannot be read, is passed over.
+    /// the file.
     /// </remarks>
     internal void RecoverCompressedObjects()
     {
@@ -1469,7 +1458,7 @@ internal sealed class Parser
         var claimed = new HashSet<int>();
         foreach (var (number, found) in Candidates(ObjectMentions.ObjectStream).OrderByDescending(pair => pair.Value.Position))
         {
-            var objectStream = ObjectStreamIfAny(table[new PdfObjectID(number, found.Generation)]);
+            var objectStream = ObjectStreamWithoutKeepingIt(table[new PdfObjectID(number, found.Generation)]);
             for (var index = 0; index < (objectStream?.Count ?? 0); index++)
             {
                 var member = objectStream.ObjectNumberAt(index);
@@ -1502,11 +1491,7 @@ internal sealed class Parser
             CrossReferenceStreams.Add(recovered);
     }
 
-    /// <summary>
-    /// The object stream <paramref name="reference"/> names, decoded, or null when it is not one;
-    /// the table's entry is left holding what it held, so that the stream is not kept.
-    /// </summary>
-    private PdfObjectStream ObjectStreamIfAny(PdfReference reference)
+    private PdfObjectStream ObjectStreamWithoutKeepingIt(PdfReference reference)
     {
         var held = reference.ValueIfRead;
         try
@@ -1523,7 +1508,6 @@ internal sealed class Parser
         }
     }
 
-    /// <summary>The scan the table was rebuilt from, or null when the file's own sections were read.</summary>
     private CrossReferenceScan _rebuiltFrom;
 
     private bool _compressedObjectsRecovered;

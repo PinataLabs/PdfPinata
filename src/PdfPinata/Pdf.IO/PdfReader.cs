@@ -417,7 +417,6 @@ public static class PdfReader
             parser.DeferEntryChecks(accuracy);
         ReadTrailers(document, parser, accuracy);
 
-        // An appended revision's /Prev would point back at the very sections that could not be read.
         if (openmode == PdfDocumentOpenMode.Append && document._crossReferenceRebuildReason != null)
             throw new PdfReaderException(PSSR.AppendNeedsReadableCrossReference, document._crossReferenceRebuildReason);
 
@@ -517,10 +516,6 @@ public static class PdfReader
         document._irefTable.IsUnderConstruction = false;
     }
 
-    /// <summary>
-    /// Reads the file's own cross-reference sections, or under Moderate, when they cannot be read,
-    /// rebuilds the table by scanning the file and records why.
-    /// </summary>
     private static PdfTrailer ReadTrailerOrRebuild(PdfDocument document, Parser parser, PdfReadAccuracy accuracy)
     {
         PdfTrailer trailer = null;

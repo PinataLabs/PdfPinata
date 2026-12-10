@@ -90,7 +90,6 @@ public class PdfObjectStream : PdfDictionary
         }
     }
 
-    /// <summary>How many objects the stream's header lists.</summary>
     internal int Count => _header.Length;
 
     /// <summary>

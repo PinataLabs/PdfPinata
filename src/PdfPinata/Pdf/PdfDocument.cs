@@ -1680,10 +1680,6 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal readonly Dictionary<PdfObjectID, Exception> _unreadableObjects = [];
 
-    /// <summary>
-    /// Why the cross-reference table was rebuilt by scanning the file, or null when it was read
-    /// from the file. See <see cref="PdfInternals.CrossReferenceRebuildReason"/>.
-    /// </summary>
     internal Exception _crossReferenceRebuildReason;
 
     internal DateTime _creation;

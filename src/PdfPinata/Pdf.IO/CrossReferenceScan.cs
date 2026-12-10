@@ -25,8 +25,7 @@ internal sealed class CrossReferenceScan
     /// <summary>Each object number's last header in the file, which is the newest definition of it.</summary>
     internal Dictionary<int, ScannedObject> Objects { get; } = [];
 
-    /// <summary>Where the last <c>trailer</c> keyword begins, or -1 when the file has none.</summary>
-    internal long LastTrailer { get; private set; } = -1;
+    internal long? LastTrailer { get; private set; }
 
     internal static CrossReferenceScan Of(Stream stream)
     {
@@ -36,8 +35,7 @@ internal sealed class CrossReferenceScan
 
         foreach (var pair in inStreams.Objects)
             scan.Objects.TryAdd(pair.Key, pair.Value);
-        if (scan.LastTrailer < 0)
-            scan.LastTrailer = inStreams.LastTrailer;
+        scan.LastTrailer ??= inStreams.LastTrailer;
         return scan;
     }
 
@@ -50,8 +48,8 @@ internal sealed class CrossReferenceScan
     {
         private const int ChunkSize = 64 * 1024;
 
-        // How far back a header's numbers may begin before its "obj", and how far past the start of
-        // a token the longest token reaches. Both are kept across a chunk boundary.
+        // Kept across a chunk boundary: how far back a header's numbers may begin before its "obj",
+        // and how far past the start of a token the longest token reaches.
         private const int Lookback = 64;
         private const int Lookahead = 16;
 
@@ -100,7 +98,6 @@ internal sealed class CrossReferenceScan
             return next;
         }
 
-        /// <summary>Looks at the token that may begin at <paramref name="at"/>, and answers where to go on from.</summary>
         private int Examine(int at)
         {
             switch (_buffer[at])
@@ -134,9 +131,8 @@ internal sealed class CrossReferenceScan
         }
 
         /// <summary>
-        /// Notes a name the rebuild looks for against the header it follows. Inside a stream's data
-        /// only a header found there has names noted, so that the data of a stream is not taken for
-        /// what its own object is.
+        /// <c>_current</c> is forgotten at <c>stream</c>, so that names in a stream's data are noted
+        /// only against a header found in that data, and never against the stream's own object.
         /// </summary>
         private void Mention(int at)
         {
@@ -156,10 +152,6 @@ internal sealed class CrossReferenceScan
         private ObjectMentions NameAt(int at, string name, ObjectMentions mention) =>
             Matches(at, name) && EndsToken(at + name.Length) ? mention : ObjectMentions.None;
 
-        /// <summary>
-        /// Reads back from an <c>obj</c> keyword over two unsigned integers, each after white space,
-        /// and records the object they name at the first digit of the first.
-        /// </summary>
         private void TryRecordHeader(int obj)
         {
             var index = obj - 1;
@@ -168,8 +160,6 @@ internal sealed class CrossReferenceScan
             if (!TryReadNumberBackwards(ref index, 10, out var number))
                 return;
 
-            // The byte before the object number has to end whatever came before, and has to be
-            // there to be looked at, unless the number begins the file.
             var startsTheFile = index < 0 && _bufferStart == 0;
             if (!startsTheFile && (index < 0 || IsRegular(_buffer[index])))
                 return;
@@ -181,10 +171,6 @@ internal sealed class CrossReferenceScan
             Found.Objects[_current] = new ScannedObject(_bufferStart + index + 1, (int)generation, ObjectMentions.None);
         }
 
-        /// <summary>
-        /// Moves <paramref name="index"/> back over white space and then over a run of at most
-        /// <paramref name="maximumDigits"/> digits, which must not be empty, and answers its value.
-        /// </summary>
         private bool TryReadNumberBackwards(ref int index, int maximumDigits, out long value)
         {
             value = 0;
@@ -230,10 +216,8 @@ internal sealed class CrossReferenceScan
     }
 }
 
-/// <summary>Where an object's header was found, the generation it gives, and what the scan saw it name.</summary>
 internal readonly record struct ScannedObject(long Position, int Generation, ObjectMentions Mentions);
 
-/// <summary>The names the scan notes against the object they appear in, as candidates to read.</summary>
 [Flags]
 internal enum ObjectMentions
 {

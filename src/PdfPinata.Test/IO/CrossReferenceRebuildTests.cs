@@ -103,8 +103,8 @@ public class CrossReferenceRebuildTests
     public async Task AnEncryptedDamagedFileOpensWithItsPassword(PdfCrossReferenceFormat format,
         [Matrix(Damage.NoStartxref, Damage.JunkPrepended)] Damage damage)
     {
-        // A cross-reference stream's file keeps the information dictionary in an encrypted object
-        // stream, so the title reads back only if the members were recovered after decryption.
+        // In the cross-reference stream format the information dictionary is in an encrypted object
+        // stream, so there the title reads back only if the members were recovered after decryption.
         var file = Damaged(Saved(format, document =>
         {
             document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
@@ -269,7 +269,10 @@ public class CrossReferenceRebuildTests
         stream.LargestRead.Should().BeLessThanOrEqualTo(80 * 1024);
         // The backward search for startxref and the scan each read the file once, and only the scan
         // finds the catalog, which is past the stream.
-        stream.BytesRead.Should().BeInRange(stream.Length, 2 * stream.Length + 1024 * 1024);
+        var searchForStartxref = stream.Length;
+        var scan = stream.Length;
+        const long objectsRead = 1024 * 1024;
+        stream.BytesRead.Should().BeInRange(scan, searchForStartxref + scan + objectsRead);
     }
 
     [Test, Timeout(30_000)]
