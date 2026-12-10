@@ -167,6 +167,19 @@ public class TintTransformColorSpaceTests
     }
 
     [Test]
+    [Arguments("[/Separation /Inner /DeviceRGB " + WhiteToRedSquared + "]")]
+    [Arguments("[/Separation /None /DeviceRGB " + WhiteToRedSquared + "]")]
+    [Arguments("[/DeviceN [/A] /DeviceRGB]")]
+    public void ASeparationOrDeviceNAlternateIsReportedAndPaintsNothing(string alternate)
+    {
+        var drawn = Page("/Cs1 cs 0.5 sc" + Fill,
+            "[/Separation /Spot " + alternate + " << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>]");
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Contain("InvalidValue /Separation");
+    }
+
+    [Test]
     public void ASeparationWithTooFewEntriesIsReportedAndItsColoursAreStillReadAsOneTint()
     {
         var drawn = Page("/Cs1 cs 0.5 sc" + Fill + " 1 0 0 rg" + Fill, "[/Separation /Spot /DeviceRGB]");

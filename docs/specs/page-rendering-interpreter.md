@@ -822,7 +822,8 @@ except where this says otherwise.
   draws it. Ghostscript paints a *shading* in `/None` black; ISO 32000-1 8.6.6.4 says nothing is
   painted, and nothing is.
 - **A Separation or DeviceN that cannot be read** paints nothing and is reported: too few
-  entries, more than 32 names, an alternate that is Indexed, a pattern or unsupported, or a tint
+  entries, more than 32 names, an alternate that is Indexed, a pattern, a Separation, a DeviceN
+  or unsupported (ISO 32000-1 8.6.6.4 allows a device or CIE-based space alone), or a tint
   transform that cannot be read or does not take a tint of each colorant to a colour of the
   alternate. Ghostscript keeps the colour that was set before; this paints nothing, as a shading
   whose function cannot be read is not drawn.

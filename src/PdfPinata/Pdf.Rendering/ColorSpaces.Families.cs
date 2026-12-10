@@ -75,9 +75,10 @@ internal static partial class ColorSpaces
         if (alternate is UnsupportedColorSpace)
             return new PaintsNothingColorSpace(componentCount);
 
-        if (alternate is IndexedColorSpace or PatternColorSpace)
+        if (alternate is IndexedColorSpace or PatternColorSpace or TintTransformColorSpace || alternate.PaintsNothing)
         {
-            Invalid(context, family, "The alternate space is an Indexed or a Pattern space, which cannot be an alternate. It paints nothing.");
+            Invalid(context, family,
+                "The alternate space is an Indexed, a Pattern, a Separation or a DeviceN space, which cannot be an alternate. It paints nothing.");
             return new PaintsNothingColorSpace(componentCount);
         }
 
