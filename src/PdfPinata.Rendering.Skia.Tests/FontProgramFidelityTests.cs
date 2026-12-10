@@ -126,6 +126,51 @@ public class FontProgramFidelityTests
             new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 2.6, shareOverThreshold: 0.017);
 
+    // The same program behind a PNG predictor, which yields nothing until a whole row is decoded:
+    // the sfnt version that says the outlines are TrueType is read from the program decoded in full.
+    [Test]
+    public void AnOpenTypeProgramWithTrueTypeOutlinesBehindAPredictorIsStillMappedThroughTheCmap() =>
+        Fidelity.Of(Page(string.Format(Lines, "(Hamburgefonstiv)", "(0123456789)"), document =>
+            {
+                var font = FontProgramFonts.SimpleOpenTypeTrueType(document,
+                    FlateWithUpPredictor(Asset("truetype-outlines-sample.otf"), Columns), new PdfName("/WinAnsiEncoding"));
+                var file = font.Elements.GetDictionary("/FontDescriptor")!.Elements.GetDictionary("/FontFile3")!;
+                file.Elements.SetName("/Filter", "/FlateDecode");
+                var parms = new PdfDictionary(document);
+                parms.Elements.SetInteger("/Predictor", 12);
+                parms.Elements.SetInteger("/Columns", Columns);
+                file.Elements["/DecodeParms"] = parms;
+                return font;
+            }),
+            nameof(AnOpenTypeProgramWithTrueTypeOutlinesBehindAPredictorIsStillMappedThroughTheCmap),
+            new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 2.6, shareOverThreshold: 0.017);
+
+    private const int Columns = 16;
+
+    /// <summary><paramref name="data" />, padded to whole rows, each row PNG Up-predicted, then deflated.</summary>
+    private static byte[] FlateWithUpPredictor(byte[] data, int columns)
+    {
+        var rows = (data.Length + columns - 1) / columns;
+        var padded = new byte[rows * columns];
+        data.CopyTo(padded, 0);
+        var predicted = new byte[rows * (columns + 1)];
+        for (var row = 0; row < rows; row++)
+        {
+            predicted[row * (columns + 1)] = 2;
+            for (var column = 0; column < columns; column++)
+            {
+                var above = row == 0 ? 0 : padded[(row - 1) * columns + column];
+                predicted[row * (columns + 1) + 1 + column] = (byte)(padded[row * columns + column] - above);
+            }
+        }
+
+        var deflated = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(deflated, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+            zlib.Write(predicted);
+        return deflated.ToArray();
+    }
+
     /// <summary>Source Code Pro's glyph of each character the tests show, by character: a <c>/CIDToGIDMap</c> whose CIDs are characters.</summary>
     private static ushort[] SourceCodeProGlyphs()
     {

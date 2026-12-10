@@ -146,7 +146,16 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     internal override object OutlineOwner => ReferenceIdentity.KeyOf(_fontFile);
 
     /// <summary>The source that chooses and draws the glyphs of a program with TrueType outlines.</summary>
-    private PageGlyphSource TrueType => _trueType ??= new EmbeddedTrueTypeGlyphSource(_font, _descendant, _fontFile, _cache);
+    private PageGlyphSource TrueType =>
+        _trueType ??= new EmbeddedTrueTypeGlyphSource(_font, _descendant, _fontFile, _cache, withinFontFile3: true);
+
+    /// <summary>
+    /// The TrueType program of a <c>/FontFile3</c> whose outlines are TrueType, read from the entry
+    /// this source keeps for the stream, so the stream is decoded and charged once.
+    /// </summary>
+    internal static EmbeddedTrueTypeGlyphSource.FontProgram TrueTypeProgramOf(PdfDictionary fontFile, RenderFontCache cache) =>
+        cache.Data(FontDataKind.OutlineProgram, fontFile, OutlineProgram.Read).TrueType
+        ?? throw new InvalidDataException("The embedded font program's outlines are not TrueType.");
 
     /// <summary>
     /// Whether the stream's outlines are TrueType, whose glyphs are <see cref="TrueType"/>'s, and
@@ -157,7 +166,7 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     {
         var read = _cache.Data(FontDataKind.OutlineProgram, _fontFile, OutlineProgram.Read);
         program = read.Program;
-        if (read.HasTrueTypeOutlines)
+        if (read.TrueType != null)
             return true;
         if (program == null)
             throw new InvalidDataException(read.Unreadable);
@@ -165,8 +174,8 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
     }
 
     /// <summary>
-    /// A font program as the document keeps it: read, or why it cannot be, or that its outlines
-    /// are TrueType.
+    /// A font program as the document keeps it: read, or why it cannot be, or read as a TrueType
+    /// program where its outlines are TrueType.
     /// </summary>
     private sealed class OutlineProgram : IFontData
     {
@@ -179,10 +188,11 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         /// <summary>Why it cannot be read, where it cannot.</summary>
         public string Unreadable { get; private init; }
 
-        /// <summary>Whether the program is an OpenType file whose outlines are TrueType.</summary>
-        public bool HasTrueTypeOutlines { get; private init; }
+        /// <summary>The program of an OpenType file whose outlines are TrueType, read as a <c>/FontFile2</c>.</summary>
+        public EmbeddedTrueTypeGlyphSource.FontProgram TrueType { get; private init; }
 
-        public long HeldBytes => Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * (Unreadable?.Length ?? 0);
+        public long HeldBytes => TrueType?.HeldBytes
+                                 ?? (Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unreadable.Length);
 
         /// <summary>What the stream decoded to, which for one past the limit is the limit and not what is held.</summary>
         public long ReadBytes { get; private init; }
@@ -195,11 +205,6 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
         /// </summary>
         public static OutlineProgram Read(PdfDictionary fontFile)
         {
-            // Told from the sfnt version alone, so that a program the TrueType source draws is
-            // neither decoded twice nor held to what a PostScript program may retain.
-            if (EmbeddedTrueTypeGlyphSource.TryRead(fontFile, 4, out var head, out _, out var peeked) && HasTrueTypeVersion(head))
-                return new OutlineProgram { ReadBytes = peeked, HasTrueTypeOutlines = true };
-
             var limit = RenderFontCache.ProgramByteLimit;
             var read = EmbeddedTrueTypeGlyphSource.TryRead(fontFile, (int)limit, out var bytes, out var truncated, out var decoded);
             if (!read)
@@ -212,6 +217,11 @@ internal sealed class EmbeddedFontProgramGlyphSource : PageGlyphSource
                     Unreadable = $"The embedded font program is larger than {limit >> 20} MiB, and is not read."
                 };
             }
+
+            // Told by the sfnt version, so that a program the TrueType source draws is read as
+            // that source reads one and not held to what a PostScript program may retain.
+            if (HasTrueTypeVersion(bytes))
+                return new OutlineProgram { ReadBytes = decoded, TrueType = EmbeddedTrueTypeGlyphSource.FontProgram.Of(bytes, decoded) };
 
             try
             {

@@ -203,10 +203,14 @@ whose font program is written by a script in `tools/FontProgramSamples`.
   compared with Ghostscript.
 - **`/CIDToGIDMap` is applied to a `CIDFontType2` font whatever its program.** The map moved out
   of the TrueType source into `CidToGidMap`, which both sources read.
-- **A `/FontFile3` whose outlines are TrueType is read as a `/FontFile2` is.** Typography reports
-  the program's `Format` when it loads it, and for TrueType the source keeps only that and hands
-  every glyph to an `EmbeddedTrueTypeGlyphSource` over the same stream, which has the `cmap` rules
-  of ISO 32000-1 9.6.6.4 and the map. The stream is decoded twice the first time, once by each.
+- **A `/FontFile3` whose outlines are TrueType is read as a `/FontFile2` is.** The stream is
+  decoded once, through every filter and predictor, and its sfnt version (`0x00010000` or `true`)
+  decides it before Typography loads anything. Such a program is read by the TrueType source's own
+  reader and kept in the one cache entry for the stream, charged once against the page's
+  allowance and not held to the retention limit of a PostScript program. Every glyph is then
+  handed to an `EmbeddedTrueTypeGlyphSource` built with `withinFontFile3`, which takes its program
+  from that entry rather than decoding the stream again, and has the `cmap` rules of
+  ISO 32000-1 9.6.6.4 and the map.
 
 What remains is the rasterizers. The stroked page is 1.5 from Ghostscript where a filled page is
 0.4, because Ghostscript puts about 15% more ink in a thin stroke than Skia, whichever pen it is
