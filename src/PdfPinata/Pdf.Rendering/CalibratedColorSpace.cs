@@ -8,15 +8,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// white point, adapted to D50 and then drawn as <see cref="XyzToSrgb"/> draws it.
 /// </summary>
 /// <remarks>
-/// <para>
 /// The white point is adapted to D50 by the Bradford transform, so the white a file names is
 /// drawn white, as an ICC profile and Ghostscript draw it. The <c>/BlackPoint</c> is not read:
 /// Ghostscript ignores it, and a calibrated colour is not rescaled by it here either.
-/// </para>
-/// <para>
-/// CalGray is the one-component case: its gamma gives Y, and its colour is the white point
-/// scaled by that Y.
-/// </para>
 /// </remarks>
 internal sealed class CalibratedColorSpace : RenderColorSpace
 {
@@ -31,16 +25,16 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
 
     private readonly double[] _gamma;
 
-    // Linear sRGB of the three components once each is raised to its gamma, row by row.
     private readonly double[] _linear;
 
-    /// <param name="componentCount">1 for CalGray and 3 for CalRGB.</param>
-    /// <param name="whitePoint">The white point's X, Y and Z.</param>
-    /// <param name="gamma">The gamma of each component: one for CalGray and three for CalRGB.</param>
-    /// <param name="matrix">
-    /// For CalRGB the nine numbers of <c>/Matrix</c>, which are the XYZ of A, B and C in turn.
-    /// Ignored for CalGray.
-    /// </param>
+    // An image asks for a colour per pixel, and each would cost six powers. A space asked this
+    // often is answered from tables instead; a flat fill never reaches it.
+    private const int UsesBeforeTables = 2048;
+    private const int TableSteps = 1024;
+    private int _uses;
+    private double[][] _tables;
+
+    // For CalRGB, matrix is the nine numbers of /Matrix: the XYZ of A, B and C in turn. CalGray ignores it.
     internal CalibratedColorSpace(int componentCount, ReadOnlySpan<double> whitePoint, double[] gamma, double[] matrix)
     {
         ComponentCount = componentCount;
@@ -67,22 +61,58 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
+    /// <summary>
+    /// Whether a white point can be adapted to D50: the Bradford response of each of its cones is
+    /// above zero, which a white with a very small X or Z is not.
+    /// </summary>
+    internal static bool CanAdapt(ReadOnlySpan<double> white)
     {
-        var a = Raised(components[0], _gamma[0]);
-        var b = ComponentCount == 3 ? Raised(components[1], _gamma[1]) : 0;
-        var c = ComponentCount == 3 ? Raised(components[2], _gamma[2]) : 0;
-
-        return new PagePaint(
-            XyzToSrgb.Encode(_linear[0] * a + _linear[1] * b + _linear[2] * c),
-            XyzToSrgb.Encode(_linear[3] * a + _linear[4] * b + _linear[5] * c),
-            XyzToSrgb.Encode(_linear[6] * a + _linear[7] * b + _linear[8] * c));
+        var response = Apply(Bradford, white[0], white[1], white[2]);
+        return response[0] > 0 && response[1] > 0 && response[2] > 0;
     }
 
-    private static double Raised(double component, double gamma) =>
-        Math.Pow(XyzToSrgb.Clip(component, 0, 1), gamma);
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
+    {
+        var tables = _tables;
+        if (tables == null && ++_uses > UsesBeforeTables)
+            _tables = tables = BuildTables();
 
-    /// <summary>The Bradford adaptation of XYZ under a white point to XYZ under D50.</summary>
+        var a = Raised(components[0], 0, tables);
+        var b = ComponentCount == 3 ? Raised(components[1], 1, tables) : 0;
+        var c = ComponentCount == 3 ? Raised(components[2], 2, tables) : 0;
+        var encode = tables == null ? XyzToSrgb.Encode : (Func<double, double>)XyzToSrgb.EncodeFromTable;
+
+        return new PagePaint(
+            encode(_linear[0] * a + _linear[1] * b + _linear[2] * c),
+            encode(_linear[3] * a + _linear[4] * b + _linear[5] * c),
+            encode(_linear[6] * a + _linear[7] * b + _linear[8] * c));
+    }
+
+    private double Raised(double component, int index, double[][] tables)
+    {
+        component = XyzToSrgb.Clip(component, 0, 1);
+        if (tables == null)
+            return Math.Pow(component, _gamma[index]);
+
+        var position = component * TableSteps;
+        var step = Math.Min((int)position, TableSteps - 1);
+        var table = tables[index];
+        return table[step] + (table[step + 1] - table[step]) * (position - step);
+    }
+
+    private double[][] BuildTables()
+    {
+        var tables = new double[ComponentCount][];
+        for (var index = 0; index < tables.Length; index++)
+        {
+            tables[index] = new double[TableSteps + 1];
+            for (var step = 0; step <= TableSteps; step++)
+                tables[index][step] = Math.Pow((double)step / TableSteps, _gamma[index]);
+        }
+
+        return tables;
+    }
+
     private static double[] AdaptationTo(ReadOnlySpan<double> white)
     {
         var source = Apply(Bradford, white[0], white[1], white[2]);

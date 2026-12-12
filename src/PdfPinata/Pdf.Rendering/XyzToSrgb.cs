@@ -12,7 +12,6 @@ internal static class XyzToSrgb
     internal const double WhiteY = 1;
     internal const double WhiteZ = 0.8249;
 
-    /// <summary>Linear sRGB of an XYZ under D50, row by row.</summary>
     internal static readonly double[] Matrix =
     [
         3.1338561, -1.6168667, -0.4906146,
@@ -20,11 +19,32 @@ internal static class XyzToSrgb
         0.0719453, -0.2289914, 1.4052427
     ];
 
-    /// <summary>The colour as sRGB. A colour outside sRGB is held to it a channel at a time.</summary>
     internal static PagePaint ToPaint(double x, double y, double z) => new(
         Encode(Matrix[0] * x + Matrix[1] * y + Matrix[2] * z),
         Encode(Matrix[3] * x + Matrix[4] * y + Matrix[5] * z),
         Encode(Matrix[6] * x + Matrix[7] * y + Matrix[8] * z));
+
+    private const int EncodeSteps = 4096;
+
+    private static readonly Lazy<double[]> EncodeTable = new(() =>
+    {
+        var table = new double[EncodeSteps + 1];
+        for (var step = 0; step <= EncodeSteps; step++)
+            table[step] = Encode((double)step / EncodeSteps);
+        return table;
+    });
+
+    /// <summary>
+    /// <see cref="Encode"/> read from a table of 4096 steps and interpolated, which is within a
+    /// thousandth of a level of it and is what a run of colours is encoded by.
+    /// </summary>
+    internal static double EncodeFromTable(double linear)
+    {
+        var table = EncodeTable.Value;
+        var position = Clip(linear, 0, 1) * EncodeSteps;
+        var step = Math.Min((int)position, EncodeSteps - 1);
+        return table[step] + (table[step + 1] - table[step]) * (position - step);
+    }
 
     internal static double Encode(double linear)
     {
@@ -32,7 +52,6 @@ internal static class XyzToSrgb
         return linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - 0.055;
     }
 
-    /// <summary>The value held between low and high, and low for NaN.</summary>
     internal static double Clip(double value, double low, double high) =>
         double.IsNaN(value) ? low : Math.Clamp(value, low, high);
 }

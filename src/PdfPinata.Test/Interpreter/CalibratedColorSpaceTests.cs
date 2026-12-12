@@ -127,7 +127,7 @@ public class CalibratedColorSpaceTests
     [Arguments("[/CalRGB << /WhitePoint [0 1 1.089] >>]", "/CalRGB")]
     [Arguments("[/CalRGB << /WhitePoint [0.9505 1 -1] >>]", "/CalRGB")]
     [Arguments("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 0 2.2] >>]", "/CalRGB")]
-    [Arguments("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma 2.2 >>]", "/CalRGB")]
+    [Arguments("[/CalRGB << /WhitePoint [0.0001 1 5] >>]", "/CalRGB")]
     [Arguments("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Matrix [1 0 0 0 1 0 0 0] >>]", "/CalRGB")]
     [Arguments("[/CalGray << /Gamma 2.2 >>]", "/CalGray")]
     [Arguments("[/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 0 >>]", "/CalGray")]
@@ -139,6 +139,35 @@ public class CalibratedColorSpaceTests
         var expected = family == "/CalGray" ? new PagePaint(0.25, 0.25, 0.25) : new PagePaint(0.1, 0.2, 0.3);
         drawn.Device.Fills.Single().Paint.Should().Be(expected);
         drawn.Problems.Should().Equal("InvalidValue " + family);
+    }
+
+    [Test]
+    public void ACalRgbGammaOfOneNumberIsTheSameForEachComponent()
+    {
+        var number = Page("/Cs1 cs 0.2 0.6 0.8 sc" + Fill, "[/CalRGB << " + SrgbLike.Replace("[2.2 2.2 2.2]", "2.2") + " >>]");
+        var array = Page("/Cs1 cs 0.2 0.6 0.8 sc" + Fill, "[/CalRGB << " + SrgbLike + " >>]");
+
+        number.Device.Fills.Single().Paint.Should().Be(array.Device.Fills.Single().Paint);
+        number.Problems.Should().BeEmpty();
+    }
+
+    // A space asked for many colours is answered from tables, which are within a level of the
+    // powers a flat fill is worked out by.
+    [Test]
+    public void ACalRgbImageOfManyPixelsIsTheColourAFlatFillIs()
+    {
+        const int Pixels = 5000;
+        var samples = Enumerable.Repeat(new byte[] { 51, 153, 204 }, Pixels).SelectMany(sample => sample).ToArray();
+
+        var rgba = Image(samples, Pixels, "[/CalRGB << " + SrgbLike + " >>]").Device.Images.Single().Image.Data.ToArray();
+
+        var fill = Page("/Cs1 cs 0.2 0.6 0.8 sc" + Fill, "[/CalRGB << " + SrgbLike + " >>]").Device.Fills.Single().Paint;
+        foreach (var pixel in new[] { 0, Pixels - 1 })
+        {
+            ((double)rgba[pixel * 4]).Should().BeApproximately(fill.Red * 255, 1);
+            ((double)rgba[pixel * 4 + 1]).Should().BeApproximately(fill.Green * 255, 1);
+            ((double)rgba[pixel * 4 + 2]).Should().BeApproximately(fill.Blue * 255, 1);
+        }
     }
 
     private static Drawn Image(byte[] samples, int width, string space)
