@@ -153,9 +153,15 @@ Three places, each for a reason.
 
 - **ICCBased** goes through its own profile. A profile that is sRGB, or a gray profile with
   sRGB's curve, is not converted through at all: see the fast path below.
+- **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK`** come first. Where the resources name one,
+  colour painted in that device space is drawn in it instead (ISO 32000-1 8.6.5.6), with or
+  without colour management: see "Default colour spaces" below. What follows is for a device
+  space no default stands in for.
 - **DeviceCMYK** goes through the first `/OutputIntents` entry that has a `/DestOutputProfile`,
-  when that profile is CMYK. Otherwise it goes through `PageColorManagement.DefaultCmykProfile`,
-  and where that is null it is complement and multiply, as with no colour management.
+  when that profile is CMYK. The entries are the page's own where one of them names a profile
+  (ISO 32000-2 14.11.5), and the document's otherwise. Otherwise it goes through
+  `PageColorManagement.DefaultCmykProfile`, and where that is null it is complement and multiply,
+  as with no colour management.
 - **DeviceRGB and DeviceGray** go through the output intent's profile when it has three
   components or one, and is not sRGB. Otherwise they are drawn as they are.
 - **Indexed, Separation and DeviceN** over one of those go through it: a palette's entries and a
@@ -192,7 +198,38 @@ space is drawn in its alternate and the render reports `LimitReached`. A convert
 last 4096 single colours it was asked for, because a page sets the same few over and over. An
 image is converted 4096 samples at a time, an 8-bit image of one component as one run of its 256
 levels, and a palette as one run of its entries. An image and a shading are kept once for each
-intent they are drawn under, and only where their colours depend on it.
+intent they are drawn under, and only where their colours depend on it. They, tiling patterns and
+soft masks are also kept apart for each set of default colour spaces they are drawn under.
+
+### Default colour spaces
+
+A resource dictionary's `/ColorSpace` may name `/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK`.
+Colour painted in that device space is then drawn in the space it names: what `g`, `rg` and `k`
+set, `cs` of a device space, an image or an inline image in one, a shading's `/ColorSpace`, the
+base of an Indexed space and the alternate of a Separation or a DeviceN space, even where the
+default is a Separation or a DeviceN space itself. That is the list Ghostscript 10.08 substitutes
+for, each measured with a `/DefaultCMYK` of FOGRA39 against
+Ghostscript's own default CMYK profile.
+
+- **The nearest resources that name a default win.** A form or a pattern cell with no
+  `/Resources`, or with resources that name no default, is drawn in the default of whatever drew
+  it; one whose resources name its own is drawn in that, and the page after it is not. The
+  standard names the current resource dictionary alone. Ghostscript inherits outward, through
+  forms, pattern cells and annotation appearances alike, and page rendering does as Ghostscript
+  does.
+- **What is not substituted.** The alternate of an ICCBased space is the fallback for its
+  profile, and a device name inside a default is the device space itself, so a default never
+  stands in for itself. A transparency group's `/CS` is the space it is composed in and not colour
+  that is painted. A JPX image that names no `/ColorSpace` is coloured by its codestream, and one
+  that names a device space is substituted as any image is. The initial colour of a page is
+  DeviceGray's black.
+- **A default that cannot stand in is passed over.** One with another number of components, or
+  an Indexed or a Pattern space, or one that paints nothing, is reported as `InvalidValue` with the
+  subject `/DefaultGray`, `/DefaultRGB` or `/DefaultCMYK`, and the device space is drawn.
+  Ghostscript draws a gray profile named as `/DefaultCMYK` as DeviceCMYK too.
+- **With no colour management**, a default of an ICCBased space is drawn in its alternate, as
+  any ICCBased space is, so most pages look as they did. A default of a Separation or a DeviceN
+  space changes colour either way.
 
 ### When a profile cannot be applied
 
@@ -253,6 +290,12 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | a DeviceCMYK image | 0.115 | 19.6 |
 | an ICCBased image in Adobe RGB | 0.046 | 11.4 |
 | an axial shading in DeviceCMYK | 1.125 | |
+| twelve DeviceCMYK fills, `/DefaultCMYK` of FOGRA39, no default profile | 0.056 | 30.0 with the default not read |
+| a DeviceCMYK image, the same | 0.115 | 19.6 with the default not read |
+| twelve DeviceRGB fills, `/DefaultRGB` of Adobe RGB | 0.083 | 6.04 with the default not read |
+| a DeviceRGB image, the same | 0.046 | 11.4 with the default not read |
+| a form's own `/DefaultRGB`, and the page after it | 0.250 | 5.94 with no default read |
+| twelve DeviceCMYK fills through the page's own output intent, no default profile | 0.056 | 30.0 with the page's intent not read |
 
 The shading's 1.1 is faint bands along its whole length. Page rendering converts a shading's
 colours at its stops and the device blends between them in RGB, where Ghostscript converts the
@@ -278,14 +321,11 @@ bring that down and was left out: the first thing wanted was the right colours.
   are gone before a profile could be applied. A JPEG of four components in a managed space is
   drawn as it was and the render reports `UnsupportedFeature`. One of one or three components is
   converted, because the device's RGB is its components.
-- **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` resources**, which let a page say what its
-  device colours mean.
 - **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
 - **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
   13 says. Colour management changes what colours go into the group, not what space they are
   blended in.
-- **A page's own `/OutputIntents`** (PDF 2.0). The document's are read.
 
 ## Item 4 — embedded TrueType
 
@@ -985,8 +1025,7 @@ have since been done, some of them in part. What is left, and what each needs:
   isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
   Transparency, has each.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
-  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
-  `/DefaultRGB` and `/DefaultCMYK` resources; and a sampled lattice, so
+  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; and a sampled lattice, so
   that a CMYK image does not cost 240 ns a sample.
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.

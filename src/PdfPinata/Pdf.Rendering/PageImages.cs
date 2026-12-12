@@ -20,7 +20,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// <c>/Mask</c> and the <c>/SMask</c> applied. A <c>/DCTDecode</c> stream is handed to
 /// <see cref="PageDevice.DecodeImage"/>, because this library carries no imaging dependency. What
 /// the device answers is RGB already, and goes through the same masks as any other image. An
-/// image's colour space is resolved through <see cref="ColorSpaces.Resolve"/>.
+/// image's colour space is resolved through <see cref="ColorSpaces.Resolve(PdfItem, ResourceScope, RenderContext)"/>.
 /// </remarks>
 internal static partial class PageImages
 {
@@ -278,7 +278,7 @@ internal static partial class PageImages
                                                      && PdfItemValues.TryGetName(array.Elements[0], out var family)
                                                      && family == "/Indexed";
 
-            var space = ColorSpaces.Resolve(definition, context);
+            var space = ColorSpaces.Resolve(definition, resources, context);
             if (space.PaintsNothing)
                 return null;
 

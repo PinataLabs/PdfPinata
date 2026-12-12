@@ -40,7 +40,7 @@ internal sealed partial class ContentInterpreter
         }
 
         // Null has been reported.
-        var read = _context.ShadingOf(shading, name, State.Intent);
+        var read = _context.ShadingOf(shading, name, _resources, State.Intent);
         if (read == null || _surface.IsEmpty || !IsUsable(State.Ctm, name))
             return;
 
@@ -110,7 +110,7 @@ internal sealed partial class ContentInterpreter
                 }
 
                 // Null has been reported.
-                var read = _context.ShadingOf(shading, name, State.Intent);
+                var read = _context.ShadingOf(shading, name, _resources, State.Intent);
                 return read == null
                     ? RenderPaint.Nothing
                     : new RenderPaint(new ShadedPaint(read.OverBackground, toDevice, read.Box));
@@ -151,7 +151,9 @@ internal sealed partial class ContentInterpreter
                 return RenderPaint.Nothing;
         }
 
-        var tiling = _context.TilingOf(pattern, tint) ?? RecordTiling(name, pattern, box, xStep, yStep, tint);
+        var cellResources = _resources.ForForm(pattern);
+        var tiling = _context.TilingOf(pattern, tint, cellResources.Defaults)
+                     ?? RecordTiling(name, pattern, cellResources, box, xStep, yStep, tint);
         if (tiling == null)
             return RenderPaint.Nothing;
 
@@ -188,8 +190,8 @@ internal sealed partial class ContentInterpreter
     /// Records a tiling pattern's cell, in pattern space, and makes of it the tile that repeats.
     /// Null where the cell cannot be drawn, which is reported.
     /// </summary>
-    private PageTiling RecordTiling(string name, PdfDictionary pattern, XRect box, double xStep, double yStep,
-        PagePaint? tint)
+    private PageTiling RecordTiling(string name, PdfDictionary pattern, ResourceScope cellResources, XRect box,
+        double xStep, double yStep, PagePaint? tint)
     {
         // A cell counts as a form does: it is content that draws content, and it may paint with itself.
         if (!_context.Forms.TryEnter(pattern))
@@ -209,7 +211,7 @@ internal sealed partial class ContentInterpreter
                 return null;
             }
 
-            cell = Record(_context, content, _resources.ForForm(pattern), _sink.Stream + name, XMatrix.Identity, box,
+            cell = Record(_context, content, cellResources, _sink.Stream + name, XMatrix.Identity, box,
                 lockedColor: tint);
         }
         finally
@@ -222,7 +224,7 @@ internal sealed partial class ContentInterpreter
         var tiling = new PageTiling(Periodic(cell, box, xStep, yStep, name), new XRect(box.X, box.Y, xStep, yStep),
             tint ?? cell.MeanColor, kept);
         if (kept)
-            _context.Keep(pattern, tint, tiling);
+            _context.Keep(pattern, tint, cellResources.Defaults, tiling);
         return tiling;
     }
 

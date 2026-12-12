@@ -17,12 +17,16 @@ namespace PdfPinata.Pdf.Rendering;
 /// </para>
 /// <para>
 /// With colour management, each device space is decided the first time content names it
-/// (ISO 32000-1 14.11.5). DeviceCMYK is drawn through the document's output intent where that is
-/// a CMYK profile, or else through <see cref="PageColorManagement.DefaultCmykProfile"/>, or else
+/// (ISO 32000-1 14.11.5). DeviceCMYK is drawn through the output intent where that is a CMYK
+/// profile, or else through <see cref="PageColorManagement.DefaultCmykProfile"/>, or else
 /// plainly. DeviceRGB and DeviceGray are drawn through the output intent where it has as many
-/// components and is not the RGB a device paints already, and plainly otherwise. The
-/// <c>/DefaultGray</c>, <c>/DefaultRGB</c> and <c>/DefaultCMYK</c> resources would come before the
-/// output intent and are not read yet.
+/// components and is not the RGB a device paints already, and plainly otherwise. The output intent
+/// is the page's own where it names one (ISO 32000-2 14.11.5), and the document's otherwise.
+/// </para>
+/// <para>
+/// These are the device spaces themselves. Where the resources name a <c>/DefaultGray</c>,
+/// <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>, colour in a device space is drawn in that instead,
+/// and <see cref="ColorSpaces.Device"/> is what answers it.
 /// </para>
 /// <para>
 /// What a profile cannot do is a fact about the document, kept in its
@@ -39,6 +43,7 @@ internal sealed class RenderColor
     internal static readonly RenderColor None = new();
 
     private readonly RenderColorCache _cache;
+    private readonly PdfPage _page;
     private readonly DiagnosticSink _sink;
     private readonly HashSet<object> _reported;
     private readonly Dictionary<object, ReadProfile> _unkept;
@@ -55,10 +60,12 @@ internal sealed class RenderColor
     }
 
     /// <param name="cache">The document's profiles, bound to the colour management of this render.</param>
+    /// <param name="page">The page rendered, whose output intent is used, or null for the document's.</param>
     /// <param name="sink">Where a profile that is not applied is reported.</param>
-    internal RenderColor(RenderColorCache cache, DiagnosticSink sink)
+    internal RenderColor(RenderColorCache cache, PdfPage page, DiagnosticSink sink)
     {
         _cache = cache;
+        _page = page;
         _sink = sink;
         _reported = new HashSet<object>(ReferenceIdentity.Instance);
         _unkept = new Dictionary<object, ReadProfile>(ReferenceIdentity.Instance);
@@ -81,7 +88,10 @@ internal sealed class RenderColor
         _ => PlainCmyk
     };
 
-    /// <summary>The device space of a name, or null for any other name.</summary>
+    /// <summary>
+    /// The device space of a name itself, or null for any other name. What content painting in it
+    /// is drawn in is <see cref="ColorSpaces.Device"/>, which reads the resources' defaults.
+    /// </summary>
     internal RenderColorSpace DeviceSpace(string name) => name switch
     {
         "/DeviceGray" => DeviceGray,
@@ -175,7 +185,7 @@ internal sealed class RenderColor
     private RenderColorSpace DeviceSpaceOf(int componentCount)
     {
         var plain = Plain(componentCount);
-        var profile = Named(_cache.OutputIntent, "/OutputIntents", " The document is drawn as one that has no output intent.")
+        var profile = Named(_cache.OutputIntentOf(_page), "/OutputIntents", " The page is drawn as one that has no output intent.")
             is { } intent && intent.ComponentCount == componentCount
                 ? intent
                 : componentCount == 4 ? Named(_cache.DefaultCmyk, "DefaultCmyk", Plainly) : null;

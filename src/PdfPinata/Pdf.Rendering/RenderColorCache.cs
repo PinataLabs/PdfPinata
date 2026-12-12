@@ -33,7 +33,7 @@ internal sealed class RenderColorCache
     private readonly PdfDocument _document;
     private readonly Dictionary<object, ReadProfile> _byStream = new(ReferenceIdentity.Instance);
     private readonly List<ProfileConversions> _profiles = [];
-    private ReadProfile? _outputIntent;
+    private readonly Dictionary<object, ReadProfile> _outputIntents = new(ReferenceIdentity.Instance);
     private ReadProfile? _defaultCmyk;
 
     /// <param name="management">What converts.</param>
@@ -47,11 +47,42 @@ internal sealed class RenderColorCache
     internal PageColorManagement Management { get; }
 
     /// <summary>
-    /// The profile of the first entry of the catalog's <c>/OutputIntents</c> that has a
-    /// <c>/DestOutputProfile</c> (ISO 32000-1 14.11.5), read once. Neither a profile nor a reason
-    /// where the document has none.
+    /// The profile of the first entry of a page's <c>/OutputIntents</c> that has a
+    /// <c>/DestOutputProfile</c> (ISO 32000-2 14.11.5), or of the catalog's where the page's name
+    /// none (ISO 32000-1 14.11.5). Each array is read once, so pages that share one share the
+    /// profile. Neither a profile nor a reason where neither names one.
     /// </summary>
-    internal ReadProfile OutputIntent => _outputIntent ??= ReadOutputIntent();
+    /// <param name="page">The page, or null for the document's alone.</param>
+    internal ReadProfile OutputIntentOf(PdfPage page)
+    {
+        try
+        {
+            var read = OutputIntentIn(page?.Elements["/OutputIntents"]);
+            return read.Profile != null || read.WhyNot != null
+                ? read
+                : OutputIntentIn(_document?.Catalog.Elements["/OutputIntents"]);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return new ReadProfile("The output intents could not be read: " + ex.Message);
+        }
+    }
+
+    private ReadProfile OutputIntentIn(PdfItem item)
+    {
+        if (PdfReference.Dereference(item) is not PdfArray intents)
+            return default;
+
+        var key = ReferenceIdentity.KeyOf(intents);
+        if (!_outputIntents.TryGetValue(key, out var read))
+        {
+            read = ReadOutputIntent(intents);
+            if (_outputIntents.Count < MaximumProfiles)
+                _outputIntents.Add(key, read);
+        }
+
+        return read;
+    }
 
     /// <summary>
     /// <see cref="PageColorManagement.DefaultCmykProfile"/>, asked for once. Neither a profile nor
@@ -117,26 +148,20 @@ internal sealed class RenderColorCache
             : new ReadProfile(whyNot);
     }
 
-    private ReadProfile ReadOutputIntent()
+    /// <remarks>
+    /// The profile is kept by its stream as an ICCBased one is, so arrays of many pages that name one
+    /// stream, or streams of the same bytes, share its converters.
+    /// </remarks>
+    private ReadProfile ReadOutputIntent(PdfArray intents)
     {
-        try
+        foreach (var item in intents.Elements)
         {
-            if (PdfReference.Dereference(_document?.Catalog.Elements["/OutputIntents"]) is not PdfArray intents)
-                return default;
-
-            foreach (var item in intents.Elements)
-            {
-                if (PdfReference.Dereference(item) is PdfDictionary intent
-                    && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
-                    return Read(stream, "/OutputIntents");
-            }
-
-            return default;
+            if (PdfReference.Dereference(item) is PdfDictionary intent
+                && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
+                return Of(ReferenceIdentity.KeyOf(stream), () => Read(stream, "/OutputIntents"), out _);
         }
-        catch (Exception ex) when (!Unrecoverable.Is(ex))
-        {
-            return new ReadProfile("The document's output intents could not be read: " + ex.Message);
-        }
+
+        return default;
     }
 
     private ReadProfile ReadDefaultCmyk()
