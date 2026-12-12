@@ -8,7 +8,7 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
 The table was the plan, and is now the status. Every item is built.
-Transparency (item 13, #383) is built but for knockout groups, and ICC colour management (item 14,
+Transparency (item 13, #383) is built, knockout groups included, and ICC colour management (item 14,
 #472) and JPX images (item 15, #469) are built as things a caller asks for; "What is still open" at the end says what each
 leaves.
 `page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
@@ -28,7 +28,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | done (#379, #380), through `PinataLabs.Typography` |
 | 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
-| 13 | Blend modes, transparency groups, soft-mask groups | done (#383), see Item 13 below; a knockout group is composed as one that does not knock out, and reported |
+| 13 | Blend modes, transparency groups, soft-mask groups | done (#383), knockout groups included; see Item 13 below |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management done (#472), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 14 below |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX done (#469), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 15 below |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
@@ -861,19 +861,28 @@ ask about.
   mode or under a soft mask is a group of that one object, which ISO 32000-1 11.6.3 says is the
   same thing. So a device has one thing to compose, and a device written before groups still
   compiles and draws.
-- **A group is drawn through, not recorded.** The plan was to record a form as a tiling cell is
-  recorded and lay the picture down. A group's content can be a whole page, and a picture keeps
-  65,536 calls, so the content is drawn straight onto the device between the two calls. Only a
-  soft mask is recorded, because it is drawn again for everything painted under it.
+- **A group is drawn through, not recorded, unless it has to be drawn more than once.** The plan
+  was to record a form as a tiling cell is recorded and lay the picture down. A group's content
+  can be a whole page, and a picture keeps 65,536 calls, so the content is drawn straight onto
+  the device between the two calls. A soft mask is recorded, because it is drawn again for
+  everything painted under it, and so are the two kinds of group below.
 - **Most groups cost nothing.** A group laid down opaque, as Normal and unmasked, is the same
   picture as its content drawn straight onto the page, and is drawn so. cairo makes every form a
   group, so this is the common case.
 - **Isolation is asked for only where it shows**, which is where the group's own content paints
   in a blend mode. The interpreter looks through the group's resources for one. A group that has
   none is handed over as isolated whatever it says, because Skia composes that exactly.
-- **Knockout is not composed.** Skia has no layer whose every draw replaces the last. The Skia
-  device declines such a group, the interpreter composes it without knockout, and the render
-  reports `UnsupportedFeature` with the subject `/K`.
+- **A knockout group, and a group that is not isolated and is laid down in a blend mode or
+  through a mask, are recorded and handed to the device whole**, through a third member,
+  `TryDrawGroup(group, content, transform)`. Neither can be composed from one pass over its
+  content: Skia has no layer whose every draw replaces the last, and no way to take a copied
+  backdrop back out of a layer. The device replays the picture as often as it needs. The
+  alternatives were a pair of calls round every object of a knockout group, which every device
+  would have had to pair up and which says nothing of the second kind, and recording inside the
+  Skia device, which would have left the core's pictures (a tiling cell, a soft mask) without
+  knockout. A group of more than 262,144 calls is composed as before and reported.
+- **A group that is not isolated is put back in place of what it copied, not over it** (#481).
+  Laid over, the copy was counted twice wherever it was partly transparent.
 - **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
   group that asks to be blended in DeviceCMYK or DeviceGray is blended in the RGB its colours
   were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That holds with
@@ -882,6 +891,7 @@ ask about.
 
 What the comparison with Ghostscript measured when it was written, at 144 DPI
 (`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.
+`GroupCompositionFidelityTests` has the groups composed from their content, in the second table.
 
 | test | mean channel difference |
 |---|---|
@@ -901,6 +911,23 @@ What the comparison with Ghostscript measured when it was written, at 144 DPI
 | Type 3 glyphs multiplied under a mask | 0.273 |
 | a tiling pattern multiplied, and one whose cell holds a group | 0.219 |
 | a highlight annotation whose appearance multiplies | 0.212 |
+
+| test (`GroupCompositionFidelityTests`) | mean channel difference |
+|---|---|
+| an isolated knockout group whose objects overlap at an alpha | 0.615 |
+| an isolated knockout group whose objects name blend modes | 0.444 |
+| a knockout group that is not isolated, whose objects blend | 0.296 |
+| a knockout group that is not isolated, laid down in a blend mode at an alpha | 0.460 |
+| a knockout group at an alpha beside one that does not knock out | 0.640 |
+| a knockout group whose objects are a group, a shading, an image and a stencil | 0.219 |
+| a knockout group in a tiling pattern's cell | 0.201 |
+| a knockout group a soft mask is drawn from | 0.387 |
+| a group that is not isolated laid down in Screen, Multiply, Difference and Luminosity | 0.276, 0.421, 0.533, 0.388 |
+| a group that is not isolated laid down through a soft mask | 0.400 |
+| a group that is not isolated over a partly transparent backdrop inside an isolated group (#481) | 0.287 |
+
+The two that stroke across a knockout group have 0.0021 and 0.0030 of their pixels over 64, all
+along the stroke's anti-aliased edge, and the others none.
 
 What remains is anti-aliasing, and in the third row the image, which Ghostscript does not
 smooth. **One case is left out of the comparison**: a tiling pattern whose cell holds
@@ -949,10 +976,11 @@ stable package may not depend on a pre-release, so the work was built against th
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
 have since been done, some of them in part. What is left, and what each needs:
 
-- **Knockout groups (#383).** The rest of transparency is drawn (item 13). A knockout group is
-  composed as a group that does not knock out, and reported. Composing it needs each object
-  drawn on a layer of its own and laid over the group with a blend that replaces, which costs a
-  layer for every object of the group.
+- **Shape apart from opacity in a knockout group (#383).** Knockout groups are drawn (item 13).
+  An image's or a pattern cell's alpha is taken for shape, `/AIS` and `/TK` are not read, and a
+  group that is not isolated inside a knockout group that is not isolated either is composed
+  isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
+  Transparency, has each.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
   the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
   `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; and a sampled lattice, so
