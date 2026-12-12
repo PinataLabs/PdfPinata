@@ -83,6 +83,9 @@ internal static partial class PageImages
         private const uint EnumeratedGray = 17;
         private const uint EnumeratedSycc = 18;
 
+        /// <summary>How many resolution levels the JPX image read had lost.</summary>
+        internal int Reduced { get; private set; }
+
         private PageImage ReadJpx(PdfDictionary image, byte[] encoded, int width, int height)
         {
             if (PdfItemValues.TryGetBoolean(image.Elements["/ImageMask"], out var isStencil) && isStencil)
@@ -103,6 +106,11 @@ internal static partial class PageImages
             if (!TryUnfilter(image, encoded, ImageSamples.LengthOf(width, height, 4, 16), "The image", out var data, out _)
                 || DecodeJpx(data, _reduction, "The image") is not { } decoded)
                 return null;
+
+            // A decoder may lose fewer levels than it was allowed: the size it answers says how many.
+            while (Reduced < _reduction
+                   && ((width - 1 >> Reduced) + 1 > decoded.Width || (height - 1 >> Reduced) + 1 > decoded.Height))
+                Reduced++;
 
             var smaskInData = PdfItemValues.TryGetInteger(image.Elements["/SMaskInData"], out var value) ? value : 0;
             var usesOpacity = smaskInData is 1 or 2 && PdfReference.Dereference(image.Elements["/SMask"]) is not PdfDictionary;
@@ -220,7 +228,7 @@ internal static partial class PageImages
                 return false;
 
             var definitions = decoded.ChannelDefinitions;
-            var colourChannels = new List<int>();
+            var colourChannels = new List<(int Channel, int Association)>();
             int? opacity = null;
             var isPremultiplied = false;
             if (definitions.Count > 0)
@@ -240,31 +248,32 @@ internal static partial class PageImages
                     }
                     else if (definition.Type == PageJpxChannelType.Color && definition.Association is >= 1 and < 65535)
                     {
-                        colourChannels.Add(definition.Channel);
+                        colourChannels.Add((definition.Channel, definition.Association));
                     }
                 }
-
-                // A colour's association is its place in the colour space.
-                colourChannels.Sort((first, second) => AssociationOf(definitions, first).CompareTo(AssociationOf(definitions, second)));
             }
+
+            // A colour's association is its place in the colour space.
+            var colours = colourChannels.OrderBy(colour => colour.Association).Select(colour => colour.Channel).ToList();
 
             var withOpacity = smaskInData is 1 or 2;
             if (!overridden)
             {
-                var count = colourChannels.Count > 0 ? colourChannels.Count
+                var count = colours.Count > 0 ? colours.Count
                     : withOpacity && opacity == null && channels.Length is 2 or 4 ? channels.Length - 1
                     : channels.Length - (opacity != null ? 1 : 0);
-                space = FileSpaceOf(image, decoded, count, isExact: colourChannels.Count > 0, out var isSycc);
+                space = FileSpaceOf(image, decoded, count, isExact: colours.Count > 0, out var isSycc);
                 if (space == null)
                     return false;
 
-                plan = Planned(space, channels, colourChannels, opacity, isPremultiplied, withOpacity);
+                plan = Planned(space, channels, colours, opacity, isPremultiplied, withOpacity);
                 if (plan != null)
                     plan = plan with { IsSycc = isSycc };
                 return plan != null;
             }
 
-            plan = Planned(space, channels, colourChannels, opacity, isPremultiplied, withOpacity);
+            // A /ColorSpace reads the colours in the order they are encoded, whatever cdef says of them.
+            plan = Planned(space, channels, [], opacity, isPremultiplied, withOpacity);
             return plan != null;
         }
 
@@ -309,17 +318,6 @@ internal static partial class PageImages
             }
 
             return new JpxPlan(space, [.. colours], alpha, isPremultiplied);
-        }
-
-        private static int AssociationOf(IReadOnlyList<PageJpxChannelDefinition> definitions, int channel)
-        {
-            foreach (var definition in definitions)
-            {
-                if (definition.Channel == channel)
-                    return definition.Association;
-            }
-
-            return int.MaxValue;
         }
 
         /// <summary>

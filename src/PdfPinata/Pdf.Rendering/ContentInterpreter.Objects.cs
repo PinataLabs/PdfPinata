@@ -217,14 +217,19 @@ internal sealed partial class ContentInterpreter
             return kept.Samples;
 
         var samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, reduction,
-            out var isIntentSensitive);
+            out var isIntentSensitive, out var reduced);
+
+        // A larger draw that could not be decoded keeps, and draws, the smaller one that could.
+        if (samples == null && isKept && kept.Samples != null)
+            return kept.Samples;
+
         if (!PageImages.NamesAResourceSpace(image)
             && TryReserveImageBytes(samples?.Data.Length ?? 0, isKept ? kept.Samples?.Data.Length ?? 0 : 0))
         {
             // An image the intent does not change is kept once, and one it does once for each intent,
             // so what is replaced is always what was found.
             PageRenderingIntent? under = isIntentSensitive ? intent : null;
-            _context.Images.Keep(key, under, new KeptImage(samples, reduction));
+            _context.Images.Keep(key, under, new KeptImage(samples, reduced));
         }
 
         return samples;

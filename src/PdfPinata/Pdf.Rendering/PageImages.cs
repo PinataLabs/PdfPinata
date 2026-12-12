@@ -63,12 +63,18 @@ internal static partial class PageImages
     /// <param name="intent">The rendering intent the image is drawn under, which <see cref="IntentOf"/> answers.</param>
     /// <param name="reduction">How many resolution levels a JPX image may lose, which <see cref="JpxReductionFor"/> answers.</param>
     /// <param name="isIntentSensitive">Whether another intent would have given other colours.</param>
+    /// <param name="reduced">
+    /// How many resolution levels the JPX image answered had lost, which a decoder may make fewer
+    /// than <paramref name="reduction"/>; 0 for any other image.
+    /// </param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, RenderContext context, PageRenderingIntent intent, int reduction, out bool isIntentSensitive)
+        PageDevice device, RenderContext context, PageRenderingIntent intent, int reduction, out bool isIntentSensitive,
+        out int reduced)
     {
         var reader = new ImageReader(name, resources, device, context, intent, reduction);
         var read = reader.Read(image, reader.DataOf(image, "The image"));
         isIntentSensitive = reader.IsIntentSensitive;
+        reduced = reader.Reduced;
         return read;
     }
 

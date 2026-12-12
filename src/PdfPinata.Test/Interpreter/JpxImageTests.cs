@@ -158,6 +158,17 @@ public class JpxImageTests
     }
 
     [Test]
+    public void AColourSpaceInTheDictionaryReadsTheColoursInTheOrderTheyAreEncodedWhateverTheChannelDefinitionsSay()
+    {
+        var image = DrawnImage(new PageJpxImage(1, 1, Components(8, [30], [20], [10]))
+        {
+            ChannelDefinitions = [Colour(0, 3), Colour(1, 2), Colour(2, 1)]
+        }, ("/ColorSpace", "/DeviceRGB"));
+
+        image.Data.ToArray().Should().Equal(30, 20, 10, 255);
+    }
+
+    [Test]
     [Arguments(1, PageJpxChannelType.Opacity, new byte[] { 200, 100, 50, 51 })]
     [Arguments(1, PageJpxChannelType.PremultipliedOpacity, new byte[] { 255, 255, 250, 51 })]
     [Arguments(2, PageJpxChannelType.Opacity, new byte[] { 255, 255, 250, 51 })]
@@ -445,6 +456,37 @@ public class JpxImageTests
 
         asked.Should().Equal(6, 0);
         drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(1, 64, 64, 64);
+    }
+
+    [Test]
+    public void AnImageTheDecoderDidNotReduceIsNotDecodedAgainForALargerDraw()
+    {
+        var asked = new List<int>();
+        var page = "q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q";
+
+        var drawn = Drawn.Page(page, Resources((_, image) => Set(image, ("/Width", 64), ("/Height", 64), ("/ColorSpace", "/DeviceGray"))),
+            jpxDecoder: new Fake(request =>
+            {
+                asked.Add(request.MaximumReduction);
+                return Image(64, 64, [new PageJpxComponent(64, 64, 1, 1, 8, false, new int[64 * 64])]);
+            }));
+
+        asked.Should().Equal(6);
+        drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(64, 64);
+    }
+
+    [Test]
+    public void ALargerDrawThatCannotBeDecodedDrawsTheSmallerOneKept()
+    {
+        var page = "q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q q 1 0 0 1 0 0 cm /Im1 Do Q";
+
+        var drawn = Drawn.Page(page, Resources((_, image) => Set(image, ("/Width", 64), ("/Height", 64), ("/ColorSpace", "/DeviceGray"))),
+            jpxDecoder: new Fake(
+                _ => Image(1, 1, [new PageJpxComponent(1, 1, 1, 1, 8, false, new int[1])]),
+                _ => throw new InvalidOperationException("Out of memory.")));
+
+        drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(1, 1, 1);
+        drawn.Problems.Should().Equal("UnsupportedImage /Im1");
     }
 
     [Test]

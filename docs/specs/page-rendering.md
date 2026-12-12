@@ -553,7 +553,8 @@ Without it, the image is drawn by its number of components.
 ### How 8.9.5 is applied
 
 - **The image's `/ColorSpace` overrides the file's colour**, Indexed included. The file's palette
-  is then not applied: its components are read as they are, and an Indexed space indexes them.
+  is then not applied: its components are read as they are, in the order they are encoded
+  whatever `cdef` says of them, and an Indexed space indexes them.
 - **With no `/ColorSpace`**, the file's palette and component mapping are applied, and the colour
   boxes are tried in descending precedence, the first of equal ones first: an ICC profile through
   colour management, then the enumerated sRGB (16), greyscale (17), sYCC (18, turned to RGB by
@@ -584,8 +585,10 @@ Without it, the image is drawn by its number of components.
   device size the current transform gives the image and asks for the most resolution levels that
   can be discarded with each side still at least that size. The render's image cache keeps the
   level an image was decoded at, so a later draw of the same image at a larger size decodes it
-  again, and a smaller one uses what is kept. The level is kept with the samples, so an image kept
-  for two rendering intents keeps one for each. A tiling cell is recorded once and drawn at sizes the
+  again, and a smaller one uses what is kept. What is kept is the level the decoder answered, which
+  may be fewer than it was allowed, and it is kept with the samples, so an image kept for two
+  rendering intents keeps one for each. A larger draw that cannot be decoded draws the smaller
+  image kept, and keeps it. A tiling cell is recorded once and drawn at sizes the
   recording does not know, so an image in one is decoded at full size.
 - **The decoder clamps the reduction** to the fewest levels any component's coding style in the
   main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A
