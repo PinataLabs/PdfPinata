@@ -220,10 +220,11 @@ internal sealed partial class ContentInterpreter
             out var isIntentSensitive, out var reduced);
 
         // A larger draw that could not be decoded draws the smaller one that could, and is not tried
-        // again at its size or larger.
+        // again at its size or larger. A failed read does not say whether the intent matters, so the
+        // samples stay where they were kept.
         if (samples == null && isKept && kept.Samples != null)
         {
-            _context.Images.Keep(key, isIntentSensitive ? intent : null, kept with { FailsAt = Math.Max(kept.FailsAt, reduction) });
+            _context.Images.Keep(key, kept.Under, kept with { FailsAt = Math.Max(kept.FailsAt, reduction) });
             return kept.Samples;
         }
 
@@ -233,7 +234,7 @@ internal sealed partial class ContentInterpreter
             // An image the intent does not change is kept once, and one it does once for each intent,
             // so what is replaced is always what was found.
             PageRenderingIntent? under = isIntentSensitive ? intent : null;
-            _context.Images.Keep(key, under, new KeptImage(samples, reduced));
+            _context.Images.Keep(key, under, new KeptImage(samples, reduced, under));
         }
 
         return samples;

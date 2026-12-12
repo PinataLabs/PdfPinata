@@ -500,6 +500,27 @@ public class JpxImageTests
     }
 
     [Test]
+    public void ALargerDrawThatCannotBeDecodedLeavesWhatIsKeptForEachIntentAsItWas()
+    {
+        const string small = "q 1 0 0 1 0 0 cm /Im1 Do Q ";
+        const string large = "q 64 0 0 64 0 0 cm /Im1 Do Q ";
+        var page = small + "/Perceptual ri " + small + large + "/RelativeColorimetric ri " + small;
+        var profile = FakeProfile.Bytes(FakeProfile.Rgb);
+
+        var drawn = Drawn.Page(page,
+            Resources((_, image) => Set(image, ("/Width", 64), ("/Height", 64))),
+            jpxDecoder: new Fake(request => request.MaximumReduction == 0
+                ? throw new InvalidOperationException("Out of memory.")
+                : WithProfile(Image(1, 1, Components(8, [51], [102], [153])), profile)),
+            colorManagement: new FakeColorManagement());
+
+        var images = drawn.Device.Images.Select(call => call.Image.Data.ToArray()).ToArray();
+        images[3].Should().Equal(images[0]);
+        images[2].Should().Equal(images[1]);
+        images[1].Should().NotEqual(images[0]);
+    }
+
+    [Test]
     public void AStencilMaskCannotBeJpx()
     {
         var drawn = Draw(Image(1, 1, Components(1, [0])), ("/ImageMask", true));

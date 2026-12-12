@@ -202,8 +202,9 @@ internal sealed class RenderContext
 /// How many resolution levels a JPX image was decoded without, which serves a later draw only as
 /// large again or smaller; 0 for any other image.
 /// </param>
+/// <param name="Under">The rendering intent it is kept for, or null where it is kept for all.</param>
 /// <param name="FailsAt">
 /// The fewest levels a decode of it at a larger size has failed at, so that a draw needing as many
 /// or more is not tried again and draws these samples; -1 where none has.
 /// </param>
-internal sealed record KeptImage(PageImage Samples, int Reduction, int FailsAt = -1);
+internal sealed record KeptImage(PageImage Samples, int Reduction, PageRenderingIntent? Under, int FailsAt = -1);
