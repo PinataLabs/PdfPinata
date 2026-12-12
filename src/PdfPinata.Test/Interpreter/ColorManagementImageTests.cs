@@ -201,6 +201,110 @@ public class ColorManagementImageTests
         management.Runs.Should().Equal(4096);
     }
 
+    // ----- Images of more samples than a lattice has points --------------------------------------
+
+    private const int CmykLatticePoints = 21 * 21 * 21 * 21;
+
+    // 450 by 450 samples, past the 21 to the fourth a CMYK lattice has: cyan and black by turns.
+    private static Action<PdfDocument, PdfDictionary> LargeCmykImage(string name = "/Im1", Func<PdfDocument, PdfItem> space = null) =>
+        (document, resources) =>
+        {
+            var image = Drawn.Stream(document, Repeated([255, 0, 0, 0, 0, 0, 0, 255], 450 * 450 / 2),
+                ("/Subtype", "/Image"), ("/Width", "450"), ("/Height", "450"), ("/BitsPerComponent", "8"));
+            image.Elements["/ColorSpace"] = (space ?? Named("/DeviceCMYK"))(document);
+            Drawn.Add(document, resources, "/XObject", name, image);
+        };
+
+    [Test]
+    public void ACmykImageOfMoreSamplesThanTheLatticeHasPointsCostsTheConverterTheLatticeAndNoMore()
+    {
+        var management = WithDefaultCmyk();
+
+        var drawn = Drawn.Saved(DrawIm1, LargeCmykImage(), colorManagement: management);
+
+        management.Runs.Sum().Should().Be(CmykLatticePoints);
+        management.Runs.Should().OnlyContain(run => run <= 4096);
+        PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void ASecondLargeImageOfTheSameProfileIsAnsweredFromTheLatticeTheFirstSampled()
+    {
+        var management = WithDefaultCmyk();
+
+        var drawn = Drawn.Saved(DrawIm1 + " /Im2 Do", (document, resources) =>
+        {
+            LargeCmykImage()(document, resources);
+            LargeCmykImage("/Im2")(document, resources);
+        }, colorManagement: management);
+
+        management.Runs.Sum().Should().Be(CmykLatticePoints);
+        drawn.Device.Images.Should().HaveCount(2);
+    }
+
+    [Test]
+    public void ALargeImageWhoseLatticeWouldTakeTheDocumentsLatticesPastTheirMemoryIsConvertedExactly()
+    {
+        var management = new FakeColorManagement();
+
+        // Eight images in eight profiles, where the lattices of seven are all a document keeps.
+        var drawn = Drawn.Saved(string.Concat(Enumerable.Range(0, 8).Select(index => $"/Im{index} Do ")), (document, resources) =>
+        {
+            for (var index = 0; index < 8; index++)
+                LargeCmykImage("/Im" + index, IccBased(FakeProfile.Bytes(FakeProfile.Cmyk, (byte)index)))(document, resources);
+        }, colorManagement: management);
+
+        management.Runs.Sum().Should().Be(7 * CmykLatticePoints + 450 * 450);
+        drawn.Device.Images.Select(call => call.Image.Data.ToArray().Take(8)).Should()
+            .AllSatisfy(pixels => pixels.Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255));
+    }
+
+    [Test]
+    public void AnRgbImageOfMoreSamplesThanTheLatticeHasPointsCostsTheConverterTheLatticeAndNoMore()
+    {
+        var management = new FakeColorManagement();
+
+        var drawn = Drawn.Saved(DrawIm1, Image(Repeated([255, 0, 0, 0, 0, 255], 200 * 200 / 2), 200, 200, IccBased(RgbProfile)),
+            colorManagement: management);
+
+        // The probe that says whether the profile is the output space, and then the lattice.
+        management.Runs.Sum().Should().Be(125 + 33 * 33 * 33);
+        PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
+    }
+
+    [Test]
+    public void ALargeImageInAProfileTheDocumentKeepsForOneRenderIsConvertedExactly()
+    {
+        var management = new FakeColorManagement();
+
+        // A fill in each of the 32 profiles a document keeps, then an image in one more.
+        var drawn = Drawn.Saved(string.Concat(Enumerable.Range(0, 32).Select(index => $"/Cs{index} cs 0 0 0 0 sc 0 0 1 1 re f ")) + DrawIm1,
+            (document, resources) =>
+            {
+                for (var index = 0; index < 32; index++)
+                    FakeProfile.AddSpace(document, resources, FakeProfile.Bytes(FakeProfile.Cmyk, (byte)(index + 1)), name: "/Cs" + index);
+                LargeCmykImage(space: IccBased(FakeProfile.Bytes(FakeProfile.Cmyk, 200)))(document, resources);
+            }, colorManagement: management);
+
+        management.Runs.Sum().Should().Be(32 + 450 * 450);
+        PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
+    }
+
+    [Test]
+    public void ALargeImageWhoseConverterThrowsWhileTheLatticeIsSampledIsDrawnWholeWithNoColourManagement()
+    {
+        var management = new FakeColorManagement { DefaultCmyk = FakeProfile.Of(FakeProfile.Cmyk, 9), ThrowsAfterRuns = 1 };
+
+        var drawn = Drawn.Saved(DrawIm1, LargeCmykImage(), colorManagement: management);
+
+        var pixels = PixelsOf(drawn);
+        pixels.Take(8).Should().Equal(0, 255, 255, 255, 0, 0, 0, 255);
+        pixels.Skip(pixels.Length - 4).Should().Equal(0, 0, 0, 255);
+        drawn.Problems.Should().Equal("UnsupportedColorProfile DefaultCmyk");
+        management.Runs.Should().Equal(4096);
+    }
+
     [Test]
     public void TheMatteOfASoftMaskIsConvertedUnderTheImagesIntent()
     {

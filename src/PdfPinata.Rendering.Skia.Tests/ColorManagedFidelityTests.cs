@@ -83,6 +83,23 @@ public class ColorManagedFidelityTests
                 image.Elements["/ColorSpace"] = space(document);
             }));
 
+    // The 16 by 16 samples each drawn as a block of `block` by `block`, so that the image has more
+    // samples than a lattice has points and the same colours in the same shares as the image above.
+    private static PdfDocument LargeImagePage(byte[] samples, int components, int block, System.Func<PdfDocument, PdfItem> space)
+    {
+        var side = 16 * block;
+        var large = Enumerable.Range(0, side * side).SelectMany(pixel =>
+            samples.Skip((pixel / side / block * 16 + pixel % side / block) * components).Take(components)).ToArray();
+        return HandWritten.Page($"q {side} 0 0 {side} 0 0 cm /Im1 Do Q", side, side, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", large, image =>
+            {
+                image.Elements.SetInteger("/Width", side);
+                image.Elements.SetInteger("/Height", side);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements["/ColorSpace"] = space(document);
+            }));
+    }
+
     // What the comparisons below are worth: rendered with no colour management, the same pages
     // measured 30.0 for the fills, 19.6 for the CMYK image and 11.4 for the RGB one.
     [Test]
@@ -171,6 +188,28 @@ public class ColorManagedFidelityTests
 
         Fidelity.Of(document, nameof(AnIccBasedImageInAnRgbThatIsNotSrgb), Managed)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // 448 by 448 samples, past the 21 to the fourth points of a CMYK lattice. Measured 0.145 and
+    // 0, where the same colours converted one at a time measure 0.115, which is the limit's base.
+    [Test]
+    public void ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPoints()
+    {
+        var document = LargeImagePage(CmykSamples(), 4, 28, _ => new PdfName("/DeviceCMYK"));
+
+        Fidelity.Of(document, nameof(ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPoints), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.115 + 0.05, shareOverThreshold: 0);
+    }
+
+    // 208 by 208 samples, past the 33 cubed points of an RGB lattice. Measured 0.092 and 0, where
+    // the same colours converted one at a time measure 0.046, which is the limit's base.
+    [Test]
+    public void AnIccBasedImageInAnRgbThatIsNotSrgbOfMoreSamplesThanTheLatticeHasPoints()
+    {
+        var document = LargeImagePage(RgbSamples(), 3, 13, document => Profiles.IccBased(document, Profiles.AdobeRgb, 3));
+
+        Fidelity.Of(document, nameof(AnIccBasedImageInAnRgbThatIsNotSrgbOfMoreSamplesThanTheLatticeHasPoints), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.046 + 0.05, shareOverThreshold: 0);
     }
 
     // Measured 1.125 and 0. The difference is faint vertical bands the whole way along: page

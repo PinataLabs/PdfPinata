@@ -158,7 +158,7 @@ internal sealed class RenderColor
             return null;
         }
 
-        return profile.IsOutputSpace(_cache.Management) ? Plain(profile.ComponentCount) : new ManagedColorSpace(profile, stand, this);
+        return profile.IsOutputSpace(_cache) ? Plain(profile.ComponentCount) : new ManagedColorSpace(profile, stand, this);
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ internal sealed class RenderColor
     /// </summary>
     internal ColorConversion ConversionOf(ProfileConversions profile, PageRenderingIntent intent)
     {
-        var conversion = profile.For(intent, _cache.Management, out var failure);
+        var conversion = profile.For(intent, _cache, out var failure);
         if (conversion == null)
         {
             ReportOnce(profile, profile.Subject, failure + profile.Subject switch
@@ -190,7 +190,7 @@ internal sealed class RenderColor
                 ? intent
                 : componentCount == 4 ? Named(_cache.DefaultCmyk, "DefaultCmyk", Plainly) : null;
 
-        return profile == null || profile.IsOutputSpace(_cache.Management) ? plain : new ManagedColorSpace(profile, plain, this);
+        return profile == null || profile.IsOutputSpace(_cache) ? plain : new ManagedColorSpace(profile, plain, this);
     }
 
     private ProfileConversions Named(ReadProfile read, string subject, string consequence)

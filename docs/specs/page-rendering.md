@@ -290,6 +290,8 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | a DeviceCMYK image | 0.115 | 19.6 |
 | an ICCBased image in Adobe RGB | 0.046 | 11.4 |
 | an axial shading in DeviceCMYK | 1.125 | |
+| the DeviceCMYK image's colours in 448 by 448 samples, through the lattice | 0.145 | |
+| the Adobe RGB image's colours in 208 by 208 samples, through the lattice | 0.092 | |
 | twelve DeviceCMYK fills, `/DefaultCMYK` of FOGRA39, no default profile | 0.056 | 30.0 with the default not read |
 | a DeviceCMYK image, the same | 0.115 | 19.6 with the default not read |
 | twelve DeviceRGB fills, `/DefaultRGB` of Adobe RGB | 0.083 | 6.04 with the default not read |
@@ -309,11 +311,62 @@ limits were brought down to 21 and 16.
 
 ### What it costs
 
-It is opt-in because it is not free. Measured before it was built, with the FOGRA39 profile: a
-converter takes about 47 ms to make, a colour converted alone costs about 300 ns, and a run costs
-about 240 ns a colour. So a CMYK image of twelve million samples takes about 2.9 seconds to
-convert, where complement and multiply is a few tens of milliseconds. A sampled lattice would
-bring that down and was left out: the first thing wanted was the right colours.
+It is opt-in because it is not free. The engine converts about 200 ns a colour for FOGRA39 and
+about 140 ns for Adobe RGB, in runs of 4096, and takes 20 to 30 ms to make a converter, the first
+in a process the most. Converted exactly, a CMYK image of twelve million samples is about 2.4
+seconds of that, some 90% of what the page took to render.
+
+**An image of more samples than a lattice has points is answered from one.** `ColorLattice`
+samples the conversion once on an even grid, 33 points a side for three components and 21 for
+four, and answers between the points by tetrahedral interpolation, of four components between two
+tetrahedral interpolations at the black levels either side. It is in the core, beside
+`ColorConversion`, and samples whatever `PageColorConverter` it is handed, so a caller's own
+colour management gets it too. Fills, palettes, shadings, images of one component (whose 256
+colours are one run) and images of fewer samples are converted exactly.
+
+- **It is interpolated in linear light.** Interpolating the sRGB the converter answers put errors
+  of up to 24 levels of 255 into dark and out-of-gamut colours, because sRGB's curve bends hardest
+  near black and a colour outside sRGB is answered on its straight foot continued below zero.
+  Decoding each point to linear light first, by that same curve continued, brought FOGRA39 at 17
+  points a side to 4 levels at most.
+- **Black is the dimension taken in a straight line.** Each of the four was tried; black was the
+  closest, then cyan.
+- **21 points a side for CMYK, where Little CMS samples 17.** The grid was chosen by what
+  Ghostscript makes of it. The DeviceCMYK image of `ColorManagedFidelityTests`, blown up past the
+  lattice's points, measured 0.198 from Ghostscript through 17 points a side, 0.145 through 21 and
+  0.134 through 25, where the same colours converted exactly measure 0.115. 21 is the smallest
+  within 0.05 of exact, at half the memory of 25.
+- **Against the converter itself**, over 512 by 512 colours picked at random, the lattice is at
+  most 3 levels of 255 from it and 0.133 on average for FOGRA39, and at most 2 and 0.078 for Adobe
+  RGB. `IccColorManagementTests` pins both. Neither reaches 1 level at most: halving the error of
+  CMYK took 25 points a side, and it fell slowly with more. FOGRA39's own table is 9 points a
+  side behind curves, and its creases falling between this grid's points is the likely reason,
+  though that was not measured.
+- **It is built where it pays.** Sampling FOGRA39's 194,481 points costs about 53 ms and keeps
+  2.3 MB; Adobe RGB's 35,937 cost about 23 ms and keep 0.4 MB. Converting as many colours exactly
+  costs about the same, so an image of more samples than the lattice has points is where it is
+  built. It is kept with the conversion, so every later image of that profile and intent in the
+  document uses it, and a document's lattices keep 16 MB at most, some seven of CMYK; an image
+  past that is converted exactly.
+- **A converter that throws while it is sampled** leaves the image coloured the other way whole,
+  as one that throws on an image's run does.
+
+Measured with a Release build on a 32-thread Windows machine that was busy with other work, the
+two builds run alternately, five times each, the median given and the range after it. The page
+is one image drawn on 400 by 300 points, rendered at 72 DPI, its samples a gradient with noise.
+
+| page | before | after |
+|---|---|---|
+| 12 MP DeviceCMYK, first render in a process | 3,661 ms (3,567 to 3,693) | 1,471 ms (1,425 to 1,487) |
+| the same, rendered again | 3,413 ms (3,386 to 3,708) | 1,028 ms (972 to 1,064) |
+| 12 MP ICCBased Adobe RGB, rendered again | 2,346 ms (2,180 to 2,648) | 858 ms (805 to 941) |
+| 1 MP DeviceCMYK, rendered again | 294 ms (286 to 322) | 163 ms (147 to 179) |
+| 12 MP DeviceCMYK with no colour management | about 480 ms | about 480 ms |
+
+What is left is work for each sample, on one thread: in a profile of the 12 MP page, 45% is the
+interpolation and about a third is reading the samples and decoding them through `/Decode`, which
+now goes through a table of each component's 256 values. Neither is threaded; a render draws a page
+on the thread that called it.
 
 ### What was left out
 
@@ -1025,8 +1078,8 @@ have since been done, some of them in part. What is left, and what each needs:
   isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
   Transparency, has each.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
-  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; and a sampled lattice, so
-  that a CMYK image does not cost 240 ns a sample.
+  the inks of a CMYK JPEG, which needs the device to answer them and not RGB. A large image goes
+  through a sampled lattice (item 14, "What it costs").
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
 - **A composite font with no font program.** A simple one is drawn in the face the font resolver
