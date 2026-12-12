@@ -271,12 +271,19 @@ internal sealed partial class ContentInterpreter
 
         var straight = !knocksOut && state.FillAlpha >= 1 && state.BlendMode == PageBlendMode.Normal
                        && state.SoftMask == null && !(isolated && blends);
+
+        // Read before the group is begun: a lazy reference in /CS can throw, and a group the
+        // device began would then never be ended.
+        var foreignSpace = !straight && BlendsOutsideRgb(attributes);
         if (!straight && !TryCompose(new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut,
                 state.SoftMask, bounds: null)))
             return false;
 
-        if (!straight)
-            ReportBlendingSpace(attributes);
+        if (foreignSpace)
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
+                "A transparency group's blending colour space is not applied. The group is composed in RGB.");
+        }
 
         state.FillAlpha = state.StrokeAlpha = 1;
         state.BlendMode = PageBlendMode.Normal;
@@ -286,14 +293,10 @@ internal sealed partial class ContentInterpreter
 
     // A group is composed in the device's RGB, so one whose /CS is gray or CMYK blends and
     // averages in a space other than its own.
-    private void ReportBlendingSpace(PdfDictionary attributes)
+    private bool BlendsOutsideRgb(PdfDictionary attributes)
     {
         var stated = attributes.Elements["/CS"];
-        if (PdfItemValues.IsNull(stated) || ColorSpaces.Resolve(stated, _context).ComponentCount == 3)
-            return;
-
-        _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
-            "A transparency group's blending colour space is not applied. The group is composed in RGB.");
+        return !PdfItemValues.IsNull(stated) && ColorSpaces.Resolve(stated, _context).ComponentCount != 3;
     }
 
     private void EndFormGroup(bool composed)
