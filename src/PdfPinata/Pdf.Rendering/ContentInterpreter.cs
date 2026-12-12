@@ -162,8 +162,8 @@ internal sealed partial class ContentInterpreter
 
         var guarded = new GuardedDevice(device, _sink);
         context.Decoder ??= guarded;
-        _device = new PaintRouter(guarded, _sink);
         _states = new StateStack(guarded, initial);
+        _device = new PaintRouter(guarded, _states, context);
 
         var box = new PagePathBuilder();
         box.AddRectangle(surface.X, surface.Y, surface.Width, surface.Height);

@@ -1,3 +1,4 @@
+using System;
 using PdfPinata.Drawing;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -19,15 +20,25 @@ namespace PdfPinata.Pdf.Rendering;
 /// call in the shader's fallback colour, and the render reports
 /// <see cref="PageRenderProblem.UnsupportedFeature"/>.
 /// </para>
+/// <para>
+/// The blend mode and the soft mask of the graphics state are lowered here too. Each belongs to
+/// one object at a time (ISO 32000-1 11.6.3), so a call painted under either is made inside a
+/// group of its own, isolated and bounded by what the call draws, which the device lays down in
+/// that mode through that mask. A device that declines the group is handed the call alone.
+/// </para>
 /// </remarks>
 internal sealed class PaintRouter
 {
     private readonly DiagnosticSink _sink;
+    private readonly StateStack _states;
+    private readonly RenderContext _context;
 
-    internal PaintRouter(GuardedDevice device, DiagnosticSink sink)
+    internal PaintRouter(GuardedDevice device, StateStack states, RenderContext context)
     {
         Device = device;
-        _sink = sink;
+        _states = states;
+        _context = context;
+        _sink = context.Sink;
     }
 
     /// <summary>The device, for what is no paint: saves, restores and decoding.</summary>
@@ -51,16 +62,20 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
+        var grouped = BeginObject(path, transform, 0);
         if (paint.Shaded == null)
         {
             Device.Fill(path, transform, fillMode, paint.Color);
-            return;
+        }
+        else
+        {
+            var boxed = Begin(paint.Shaded);
+            if (!Device.TryFill(path, transform, fillMode, ShaderOf(paint)) && Declined(paint, out var fallback))
+                Device.Fill(path, transform, fillMode, fallback);
+            End(boxed);
         }
 
-        var boxed = Begin(paint.Shaded);
-        if (!Device.TryFill(path, transform, fillMode, ShaderOf(paint)) && Declined(paint, out var fallback))
-            Device.Fill(path, transform, fillMode, fallback);
-        End(boxed);
+        EndObject(grouped);
     }
 
     internal void Stroke(PagePath path, XMatrix transform, PageStroke stroke, RenderPaint paint)
@@ -68,16 +83,20 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
+        var grouped = BeginObject(path, transform, FarthestReachOf(stroke));
         if (paint.Shaded == null)
         {
             Device.Stroke(path, transform, stroke, paint.Color);
-            return;
+        }
+        else
+        {
+            var boxed = Begin(paint.Shaded);
+            if (!Device.TryStroke(path, transform, stroke, ShaderOf(paint)) && Declined(paint, out var fallback))
+                Device.Stroke(path, transform, stroke, fallback);
+            End(boxed);
         }
 
-        var boxed = Begin(paint.Shaded);
-        if (!Device.TryStroke(path, transform, stroke, ShaderOf(paint)) && Declined(paint, out var fallback))
-            Device.Stroke(path, transform, stroke, fallback);
-        End(boxed);
+        EndObject(grouped);
     }
 
     internal void DrawImage(PageImage image, XMatrix transform, RenderPaint paint)
@@ -86,25 +105,96 @@ internal sealed class PaintRouter
             return;
 
         // Only a stencil mask is painted with the fill colour. Any other image takes its alpha.
-        if (image.Format != PageImageFormat.Alpha8)
+        var stencil = image.Format == PageImageFormat.Alpha8;
+        if (stencil && paint.IsNothing)
+            return;
+
+        var grouped = IsComposed && BeginObject(DeviceBounds.Of(0, 0, image.Width, image.Height, transform));
+        if (!stencil)
         {
             Device.DrawImage(image, transform, new PagePaint(0, 0, 0, paint.Color.Alpha));
-            return;
         }
-
-        if (paint.IsNothing)
-            return;
-
-        if (paint.Shaded == null)
+        else if (paint.Shaded == null)
         {
             Device.DrawImage(image, transform, paint.Color);
-            return;
+        }
+        else
+        {
+            var boxed = Begin(paint.Shaded);
+            if (!Device.TryDrawStencil(image, transform, ShaderOf(paint)) && Declined(paint, out var fallback))
+                Device.DrawImage(image, transform, fallback);
+            End(boxed);
         }
 
-        var boxed = Begin(paint.Shaded);
-        if (!Device.TryDrawStencil(image, transform, ShaderOf(paint)) && Declined(paint, out var fallback))
-            Device.DrawImage(image, transform, fallback);
-        End(boxed);
+        EndObject(grouped);
+    }
+
+    /// <summary>Whether the graphics state has a blend mode or a soft mask to paint under.</summary>
+    private bool IsComposed => _states.Current.BlendMode != PageBlendMode.Normal || _states.Current.SoftMask != null;
+
+    /// <summary>
+    /// How far from its path a pen can paint: a miter reaches its limit times half the width,
+    /// and a square cap less than one and a half times it.
+    /// </summary>
+    private static double FarthestReachOf(PageStroke stroke) => stroke.Width / 2 * Math.Max(stroke.MiterLimit, 1.5);
+
+    private bool BeginObject(PagePath path, XMatrix transform, double grow) =>
+        IsComposed && BeginObject(DeviceBounds.Of(path, transform, grow));
+
+    /// <summary>
+    /// Begins the group one object is painted in, and answers whether there is one to end.
+    /// </summary>
+    private bool BeginObject(XRect? bounds)
+    {
+        var state = _states.Current;
+        var mask = state.SoftMask;
+        if (mask != null && !TrySpend(mask))
+            mask = null;
+
+        if (state.BlendMode == PageBlendMode.Normal && mask == null)
+            return false;
+
+        if (Device.TryBeginGroup(new PageGroup(state.BlendMode, 1, isIsolated: true, isKnockout: false, mask, bounds)))
+            return true;
+
+        if (state.BlendMode != PageBlendMode.Normal)
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/BM",
+                "The device does not compose transparency. What is painted in a blend mode is drawn as Normal.");
+        }
+
+        if (mask != null)
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/SMask",
+                "The device does not compose transparency. What is painted under a soft mask is drawn unmasked.");
+        }
+
+        return false;
+    }
+
+    private void EndObject(bool grouped)
+    {
+        if (grouped)
+            Device.EndGroup();
+    }
+
+    /// <summary>
+    /// Charges the render for drawing a soft mask once more. False, which is reported, where it
+    /// has drawn as much out of soft masks as it draws.
+    /// </summary>
+    internal bool TrySpend(PageSoftMask mask)
+    {
+        var work = mask.Group.Work + 1;
+        if (work > _context.SoftMaskWorkLeft)
+        {
+            _context.SoftMaskWorkLeft = 0;
+            _sink.Report(PageRenderProblem.LimitReached, "/SMask",
+                "The render has drawn as much out of soft masks as it draws. What is painted under one from here on is drawn unmasked.");
+            return false;
+        }
+
+        _context.SoftMaskWorkLeft -= work;
+        return true;
     }
 
     private static PageShaderPaint ShaderOf(RenderPaint paint) =>

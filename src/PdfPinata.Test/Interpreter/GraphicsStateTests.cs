@@ -279,7 +279,7 @@ public class GraphicsStateTests
     }
 
     [Test]
-    public void ABlendModeAndASoftMaskAreReportedBecauseTheyAreNotApplied()
+    public void ABlendModeIsReportedWhereTheDeviceComposesNoneAndASoftMaskThatNamesNoGroupWhereItIsSet()
     {
         var drawn = Drawn.Page("/GS1 gs 0 0 5 5 re f", (document, resources) =>
         {
@@ -290,7 +290,7 @@ public class GraphicsStateTests
         });
 
         drawn.Device.Fills.Should().ContainSingle("what cannot be blended is still drawn");
-        drawn.Problems.Should().Equal("UnsupportedFeature /BM", "UnsupportedFeature /SMask");
+        drawn.Problems.Should().Equal("InvalidValue /SMask", "UnsupportedFeature /BM");
     }
 
     [Test]

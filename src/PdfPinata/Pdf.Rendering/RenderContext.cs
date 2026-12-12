@@ -25,6 +25,18 @@ internal sealed class RenderContext
     /// <summary>How many colours one uncoloured tiling pattern is kept in.</summary>
     internal const int MaximumTints = 32;
 
+    /// <summary>
+    /// How deep the groups a render composes may nest, counting each soft mask being read as one.
+    /// A device draws each on a layer the size of the clip, so this bounds the layers alive at once.
+    /// </summary>
+    internal const int MaximumGroupDepth = 8;
+
+    /// <summary>
+    /// How many calls a render replays out of soft masks. A mask is drawn again for everything
+    /// painted under it, so a mask of many calls over a page of many objects is their product.
+    /// </summary>
+    internal const long MaximumSoftMaskWork = 1L << 24;
+
     private readonly Dictionary<object, ReadShading> _shadings = new(ReferenceIdentity.Instance);
     private readonly Dictionary<object, List<(PagePaint? Tint, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
 
@@ -96,6 +108,21 @@ internal sealed class RenderContext
     /// <see cref="ContentInterpreter.MaximumGlyphContentBytes"/>.
     /// </summary>
     internal long GlyphContentBytesLeft { get; set; } = ContentInterpreter.MaximumGlyphContentBytes;
+
+    /// <summary>How many groups are being composed, and soft masks read, one inside another.</summary>
+    internal int GroupDepth { get; set; }
+
+    /// <summary>How many more calls the render replays out of soft masks.</summary>
+    internal long SoftMaskWorkLeft { get; set; } = MaximumSoftMaskWork;
+
+    /// <summary>
+    /// Each soft mask dictionary as it was read the first time a <c>gs</c> set it, or null where
+    /// it could not be. No more than <see cref="MaximumShaders"/> are kept.
+    /// </summary>
+    internal Dictionary<object, ContentInterpreter.ReadSoftMask> SoftMasks { get; } = new(ReferenceIdentity.Instance);
+
+    /// <summary>Whether each form's content may paint in a blend mode, as far as its resources say.</summary>
+    internal Dictionary<object, bool> BlendModeUse { get; } = new(ReferenceIdentity.Instance);
 
     /// <summary>Which optional content the caller switched on or off, or null for the document's own default.</summary>
     internal PageOptionalContent OptionalContentSelection { get; init; }

@@ -19,7 +19,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// as the ellipse the content asked for.
 /// </para>
 /// <para>
-/// <b>The only state a device keeps is its clip.</b> <see cref="Clip"/> narrows it, and
+/// <b>The only state a device keeps is its clip, and the groups it has begun.</b> <see cref="Clip"/> narrows it, and
 /// <see cref="Save"/> and <see cref="Restore"/> bracket it. Every <see cref="Save"/> is matched by
 /// a <see cref="Restore"/> before <see cref="PageRendering.Render"/> returns, however unbalanced
 /// the content's own <c>q</c> and <c>Q</c> are, so a device may map the two onto a canvas's own
@@ -38,9 +38,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>An abstract class and not an interface</b>, so that it can grow. Shadings and patterns
 /// arrived as <see cref="TryFill"/>, <see cref="TryStroke"/> and <see cref="TryDrawStencil"/>, and
-/// blend modes and transparency groups arrive the same way: as new <c>virtual</c> members whose
-/// base body says the device cannot draw them, as <see cref="DecodeImage"/> does, so that a
-/// device written before them goes on compiling and drawing. An interface could only do that with
+/// blend modes, transparency groups and soft masks as <see cref="TryBeginGroup"/> and
+/// <see cref="EndGroup"/>: new <c>virtual</c> members whose base body says the device cannot
+/// draw them, as <see cref="DecodeImage"/> does, so that a device written before them goes on
+/// compiling and drawing. An interface could only do that with
 /// a default member, which the netstandard2.1 runtime this library keeps for Unity does not take.
 /// </para>
 /// <para>
@@ -155,4 +156,56 @@ public abstract class PageDevice
     /// <param name="paint">The shader, with its own transform to device space, and the alpha.</param>
     /// <returns>True when the mask was drawn, as <see cref="TryFill"/> answers.</returns>
     public virtual bool TryDrawStencil(PageImage mask, XMatrix transform, PageShaderPaint paint) => false;
+
+    /// <summary>
+    /// Begins a transparency group: everything drawn until the matching <see cref="EndGroup"/> is
+    /// drawn apart from what is under it, and laid onto that once, as a whole.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A device that draws onto layers begins one here. The group is drawn on nothing where it is
+    /// isolated, and otherwise over a copy of what is under it, so that a blend mode used inside
+    /// it has that to blend with. Inside it every call is as it would be outside: each fill is
+    /// laid over the last at its own alpha.
+    /// </para>
+    /// <para>
+    /// The clip in force bounds the group. Every <see cref="Save"/> made inside it is restored
+    /// before <see cref="EndGroup"/>, and groups nest.
+    /// </para>
+    /// </remarks>
+    /// <param name="group">How the group is to be laid down when it ends.</param>
+    /// <returns>
+    /// True when the group has begun. False, which is what this base implementation answers, says
+    /// the device cannot compose this group and has begun nothing: <see cref="EndGroup"/> is then
+    /// not called for it. Page rendering asks again for a plainer group, without knockout and
+    /// then isolated, and where that is declined too it draws the content straight onto what is
+    /// under it. Either way the render reports <see cref="PageRenderProblem.UnsupportedFeature"/>.
+    /// </returns>
+    public virtual bool TryBeginGroup(PageGroup group) => false;
+
+    /// <summary>
+    /// Ends the group the last unmatched <see cref="TryBeginGroup"/> began and lays it down:
+    /// through its soft mask, at its alpha, in its blend mode.
+    /// </summary>
+    public virtual void EndGroup()
+    {
+    }
+
+    /// <summary>
+    /// How many times a <see cref="PagePicture"/> drawn onto this device left out part of what it
+    /// holds: a group begun plainer than it asked, or a shader drawn in one colour.
+    /// </summary>
+    /// <remarks>
+    /// A device replays a pattern's cell or a soft mask inside its own <see cref="TryFill"/> or
+    /// <see cref="EndGroup"/>, whose answers say nothing of the picture, so this count is how page
+    /// rendering learns of it and reports <see cref="PageRenderProblem.UnsupportedFeature"/>.
+    /// </remarks>
+    protected internal int IncompleteReplays { get; private set; }
+
+    /// <summary>
+    /// Counts one more <see cref="IncompleteReplays"/>. <see cref="PagePicture.Replay"/> calls it on
+    /// the device it draws onto. A device that replays a picture onto another device of its own,
+    /// such as one recording a cell, calls it when that device's count has grown.
+    /// </summary>
+    protected internal void NoteIncompleteReplay() => IncompleteReplays++;
 }
