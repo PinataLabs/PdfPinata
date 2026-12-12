@@ -65,19 +65,31 @@ internal sealed class RenderColorCache
     /// False where the document already keeps <see cref="MaximumProfiles"/> others, so that the
     /// caller is the one to keep what this answers.
     /// </param>
-    internal ReadProfile Of(PdfDictionary stream, out bool isKept)
+    internal ReadProfile Of(PdfDictionary stream, out bool isKept) =>
+        Of(ReferenceIdentity.KeyOf(stream), () => Read(stream, "/ICCBased"), out isKept);
+
+    /// <summary>The profile a JPX image's <c>colr</c> box holds.</summary>
+    /// <param name="image">The image dictionary, which the profile is kept under.</param>
+    /// <param name="data">The profile's bytes.</param>
+    /// <param name="isKept">As <see cref="Of(PdfDictionary, out bool)"/> answers it.</param>
+    internal ReadProfile OfJpx(PdfDictionary image, ReadOnlyMemory<byte> data, out bool isKept) =>
+        Of(ReferenceIdentity.KeyOf(image), () => PageColorProfile.TryRead(data, out var profile, out var whyNot)
+            ? new ReadProfile(new ProfileConversions(profile, "/JPXDecode"))
+            : new ReadProfile(whyNot), out isKept);
+
+    private ReadProfile Of(object key, Func<ReadProfile> readProfile, out bool isKept)
     {
         isKept = true;
-        var key = ReferenceIdentity.KeyOf(stream);
         if (_byStream.TryGetValue(key, out var read))
             return read;
 
-        read = Read(stream, "/ICCBased");
+        read = readProfile();
         if (read.Profile != null)
         {
-            // Two streams of the same bytes are one profile, and share its converters.
+            // Two streams of the same bytes, named in the same place, are one profile, and share its converters.
             var data = read.Profile.Profile.Data;
-            var same = _profiles.Find(kept => kept.Profile.Data.Span.SequenceEqual(data.Span));
+            var subject = read.Profile.Subject;
+            var same = _profiles.Find(kept => kept.Subject == subject && kept.Profile.Data.Span.SequenceEqual(data.Span));
             if (same != null)
                 read = new ReadProfile(same);
             else if (_profiles.Count < MaximumProfiles)

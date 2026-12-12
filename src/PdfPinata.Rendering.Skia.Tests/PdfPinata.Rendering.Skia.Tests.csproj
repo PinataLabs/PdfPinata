@@ -39,12 +39,14 @@
     <Compile Include="..\PdfPinata.Test\Helpers\RasterizingAttribute.cs" Link="Helpers\Linked\RasterizingAttribute.cs" />
     <!-- Every page is saved and read back before it is drawn, which is where a reader meets it. -->
     <Compile Include="..\PdfPinata.Test\Helpers\Saved.cs" Link="Helpers\Linked\Saved.cs" />
+    <!-- A damaged JPX image must not hang the render, and a test can only say so on a thread of its own. -->
+    <Compile Include="..\PdfPinata.Test\Helpers\Interruptibly.cs" Link="Helpers\Linked\Interruptibly.cs" />
     <!-- The font dictionaries a CFF or Type 1 font program is embedded in, as the interpreter's tests write them. -->
     <Compile Include="..\PdfPinata.Test\Interpreter\FontProgramFonts.cs" Link="Helpers\Linked\FontProgramFonts.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Assets\**" LogicalName="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\**" Exclude="Assets\**\*.py" LogicalName="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\PdfPinata.Test\Assets\Ccitt\group4-scan.pdf;..\PdfPinata.Test\Assets\Ccitt\g4-blackis1.bin" LogicalName="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\PdfPinata.Test\Assets\Jbig2\generic-tpgd.jb2;..\PdfPinata.Test\Assets\Jbig2\symbol.globals.jb2;..\PdfPinata.Test\Assets\Jbig2\symbol.page.jb2" LogicalName="Assets/%(Filename)%(Extension)" />
     <!-- An OpenType face with PostScript outlines. Assets/FontPrograms has the other font programs, and says what each is. -->

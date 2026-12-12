@@ -50,6 +50,14 @@ public sealed class PageRenderOptions
     /// </summary>
     public PageColorManagement ColorManagement { get; init; }
 
+    /// <summary>
+    /// What decodes JPEG 2000 (<c>/JPXDecode</c>) images: <c>JpxDecoder.Default</c> of the
+    /// PdfPinata.Rendering.ImagePastel package, or a caller's own. Null, the default, leaves JPX
+    /// images out of the page and lists them in the result. It is independent of
+    /// <see cref="ColorManagement"/>: a JPX image is drawn in its own colours with either.
+    /// </summary>
+    public PageJpxDecoder JpxDecoder { get; init; }
+
     /// <summary>Whether edges are smoothed. On by default.</summary>
     public bool AntiAlias { get; init; } = true;
 }

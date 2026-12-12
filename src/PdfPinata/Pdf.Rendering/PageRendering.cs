@@ -42,6 +42,11 @@ public static class PageRendering
     /// that cannot be applied is drawn that way too, and reported as
     /// <see cref="PageRenderProblem.UnsupportedColorProfile"/>.
     /// </param>
+    /// <param name="jpxDecoder">
+    /// What decodes JPEG 2000 (<c>/JPXDecode</c>) images, or null. Page rendering applies the
+    /// image dictionary's colour space and masks to what it answers. Null, the default, leaves
+    /// every JPX image out of the page and reports it as <see cref="PageRenderProblem.UnsupportedImage"/>.
+    /// </param>
     /// <returns>What was left out of the page, and why. Never null.</returns>
     /// <remarks>
     /// <para>
@@ -62,7 +67,8 @@ public static class PageRendering
     /// </exception>
     public static PageRenderResult Render(PdfPage page, PageDevice device, PageView view = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, bool annotations = true,
-        PageOptionalContent optionalContent = null, PageColorManagement colorManagement = null)
+        PageOptionalContent optionalContent = null, PageColorManagement colorManagement = null,
+        PageJpxDecoder jpxDecoder = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(device);
@@ -75,7 +81,7 @@ public static class PageRendering
         fonts.BeginPage();
         var colors = colorManagement == null ? null
             : page.Owner?.RenderColorCacheFor(colorManagement) ?? new RenderColorCache(colorManagement, null);
-        var interpreter = new ContentInterpreter(device, view, fonts, glyphSources, optionalContent, colors);
+        var interpreter = new ContentInterpreter(device, view, fonts, glyphSources, optionalContent, colors, jpxDecoder);
         try
         {
             interpreter.RunPage(page, annotations);

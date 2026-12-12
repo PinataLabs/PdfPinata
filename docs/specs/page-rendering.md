@@ -7,9 +7,9 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 [BobLd/PdfPig.Rendering.Skia](https://github.com/BobLd/PdfPig.Rendering.Skia) is the model for the
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
-The table was the plan, and is now the status. Every item is built but for JPX (item 15, #469).
+The table was the plan, and is now the status. Every item is built.
 Transparency (item 13, #383) is built but for knockout groups, and ICC colour management (item 14,
-#472) is built as something a caller asks for; "What is still open" at the end says what each
+#472) and JPX images (item 15, #469) are built as things a caller asks for; "What is still open" at the end says what each
 leaves.
 `page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
 broken content is read, how a glyph is chosen and decoded, and where each item was added.
@@ -30,7 +30,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | done (#383), see Item 13 below; a knockout group is composed as one that does not knock out, and reported |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management done (#472), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 14 below |
-| 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
+| 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX done (#469), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 15 below |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
 | 18 | `PdfTextExtractor` and `PdfImagePlacementReader` on the new interpreter | done (#388); see Item 18 below |
@@ -450,7 +450,7 @@ DCT is the one filter decoded outside the core, by `SKCodec` in the Skia package
 carries no imaging dependency. The device decodes it *for* the core, through
 `PageDevice.DecodeImage`, and hands the samples back, so the `/Decode` array and the masks are
 applied in one place and a device draws only finished samples. CCITTFax and JBIG2 are decoded in
-the core, by the `CCITTFaxDecode` and `JBIG2Decode` filters (#385); JPX is item 15. An image the
+the core, by the `CCITTFaxDecode` and `JBIG2Decode` filters (#385); JPX by a decoder the caller gives (item 15). An image the
 renderer cannot
 decode is skipped and reported. `page-rendering-interpreter.md` says how it was built (#375).
 
@@ -513,6 +513,134 @@ byte is what sets it low: parsing 128 MiB of operators already builds a graph se
 size, so a higher cap would only move the exhaustion from the inflater to the parser. A stream cut by
 it is drawn as far as it goes and reported as `UnreadableContent`. A stream filtered through
 ASCIIHex, ASCII85 or RunLength is held to the same cap, so that no chain of filters gets past it.
+
+## Item 15 — JPX images (#469)
+
+A `/JPXDecode` image is drawn when the render is given a JPX decoder, and is skipped and reported
+as `UnsupportedImage` when it is not. `PageRendering.Render` takes a `PageJpxDecoder`, and
+`PageRenderOptions.JpxDecoder` hands one to the Skia entry points. `PdfPinata.Rendering.ImagePastel`
+supplies `JpxDecoder`, over `PinataLabs.ImagePastel`'s managed decoder, `Jpeg2000RawDecoder`
+(ImagePastel #395, in 3.0.0). The core and `PdfPinata.Rendering.Skia` reference no decoder.
+
+### Where the line is drawn, and why
+
+**The decoder answers raw components, and the core does all of ISO 32000-1 8.9.5.** The seam is one
+method, `Decode(data, request)`, and its answer, `PageJpxImage`, carries what the file says without
+applying any of it: each component's samples, size, sampling, depth and sign; the image's origin on
+the reference grid; and, for a JP2 file, its colour boxes (`colr`), palette (`pclr`), component
+mapping (`cmap`) and channel definitions (`cdef`). Every decision about what those mean in a PDF is
+in `PageImages.Jpx.cs`. Two designs were drawn up and compared:
+
+| | raw components through a mirrored type (built) | the core reads the JP2 boxes, the seam decodes a codestream |
+|---|---|---|
+| where 8.9.5 lives | the core, tested with a fake decoder | the core |
+| a parser of hostile box data in the core | none | one, beside the decoder's own |
+| public types | eight small ones | two |
+| a decoder written for another codec | answers the same type | has to cut the codestream out of the file first |
+
+The first won because the core then holds no second parser of untrusted box structure, and the
+whole policy is unit-tested against a decoder that answers whatever a test says
+(`PdfPinata.Test/Interpreter/JpxImageTests.cs`, 46 tests), with no codec in the test.
+
+**It is a seam of its own and not a member of `PageColorManagement`.** The two are separate costs a
+caller chooses separately: colour management slows every CMYK and ICC colour of a page, and a JPX
+decoder costs nothing until a page has a JPX image. One object would make a caller who wants JPX
+images take colour conversion too, or make the package's one class answer "no" to half of
+itself. They meet in one place: a JP2 file's embedded ICC profile goes through the render's
+colour management where it has one (`RenderColor.JpxProfile`), kept like any other profile.
+Without it, the image is drawn by its number of components.
+
+### How 8.9.5 is applied
+
+- **The image's `/ColorSpace` overrides the file's colour**, Indexed included. The file's palette
+  is then not applied: its components are read as they are, in the order they are encoded
+  whatever `cdef` says of them, and an Indexed space indexes them.
+- **With no `/ColorSpace`**, the file's palette and component mapping are applied, and the colour
+  boxes are tried in descending precedence, the first of equal ones first: an ICC profile through
+  colour management, then the enumerated sRGB (16), greyscale (17), sYCC (18, turned to RGB by
+  BT.601) and CMYK (12). A box of another kind is passed over and reported. Where a `cdef` box
+  says which channels are colours, a box must name that many; where none does, a box may name
+  fewer, and the channels past them are not drawn, so grey with an unmarked opacity is grey. With
+  no box that can be used, one component is grey, three are RGB and four are CMYK, through the
+  render's device spaces, and an ICC profile colour management cannot apply is drawn so too.
+- **`/SMaskInData` 1 or 2** makes the opacity channel the image's soft mask. Where the `cdef` box or
+  `/SMaskInData` 2 says the colours are stored multiplied by it, they are divided by it first, or a
+  half-clear red would be drawn dark. An `/SMask` dictionary wins over `/SMaskInData`, as 8.9.5.2
+  says, and having both is reported. With no `/SMaskInData` the opacity channel is not applied, as
+  the standard says and Ghostscript does.
+- **An `/SMask` or `/Mask` applies as to any image**, and an `/SMask` that is itself JPX is decoded
+  for its first component, losing as many levels as the image it masks. A colour-key `/Mask` is compared with the decoded samples.
+- **`/Decode` is ignored**, as 8.9.5.2 says, and so is `/BitsPerComponent`. Each component is
+  scaled from its own depth; a component of more than eight bits is kept at 16.
+- **Signed components are offset** to be unsigned, and **sub-sampled components** are read at the
+  image's full size by the reference-grid arithmetic of ITU-T T.800 B.2.
+
+### Bounds
+
+- **The image-sample limit is the decoder's.** `PageJpxRequest.MaximumSamples` is the render's limit
+  on the samples of one image, counted over every component, and an answer that has more is
+  refused. `JpxDecoder` also caps what ImagePastel allocates at 1 GiB, which its constructor can
+  change. The filtered data is itself bounded before it is decoded, as for any image.
+- **An image is decoded no larger than it is drawn.** `PageImages.JpxReductionFor` takes the
+  device size the current transform gives the image and asks for the most resolution levels that
+  can be discarded with each side still at least that size. The render's image cache keeps the
+  level an image was decoded at, so a later draw of the same image at a larger size decodes it
+  again, and a smaller one uses what is kept. What is kept is the level the decoder answered, which
+  may be fewer than it was allowed, and it is kept with the samples, so an image kept for two
+  rendering intents keeps one for each. A larger draw that cannot be decoded draws the smaller
+  image kept, keeps it, and is not tried again at that size or larger. A tiling cell is recorded once and drawn at sizes the
+  recording does not know, so an image in one is decoded at full size.
+- **The decoder clamps the reduction** to the fewest levels any component's coding style in the
+  main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A
+  tile-part header may give fewer still; then the decode is tried once more at full size.
+- **Hostile data is reported and never ends the render.** What the decoder throws, a null answer
+  and an answer that breaks the seam's own rules are each reported as `UnsupportedImage`, and the
+  rest of the page is drawn. `JpxFidelityTests.ADamagedImageIsReportedAndTheRestOfThePageDrawn`
+  runs five damaged files on a thread of their own (`Interruptibly`), so one that made the decoder
+  loop would fail the test rather than hang the run.
+
+### Comparing with Ghostscript
+
+Ghostscript 10.08 differs from 8.9.5 in three ways the tests go around rather than copy:
+
+- It reads a JPX image that has a `/ColorSpace` but no `/BitsPerComponent` as one bit a sample. The
+  test files say `/BitsPerComponent 8`, which 8.9.5 says to ignore.
+- It does not let a `/ColorSpace` override a JP2 file's colour box. So the override test draws a
+  file whose box says sRGB under `/DeviceCMYK`, and compares its pixels with the same inks drawn
+  from a raw codestream, which Ghostscript does draw right.
+- It does not draw a raw codestream with no `/ColorSpace`, which the standard allows.
+
+What the comparison measured, at 72 DPI, each 16 by 16 image drawn a sample to a pixel, so that
+nothing is resampled (`JpxFidelityTests`). No pixel was over the threshold in any of them.
+
+| test | mean channel difference |
+|---|---|
+| a JP2 file in sRGB | 0.000 |
+| a raw codestream under `/DeviceRGB` | 0.000 |
+| four components under `/DeviceCMYK`, with colour management | 0.115 |
+| a JP2 file whose box says CMYK, with colour management | 0.115 |
+| `/DeviceCMYK` over a box that says sRGB, against the same inks raw | 0.115 |
+| `/SMaskInData 1` | 0.000 |
+
+The CMYK rows are what `ColorManagedFidelityTests` measures for an ICCBased CMYK image of the same
+inks: two FOGRA39 transforms, ImagePastel's and Ghostscript's, rounding differently.
+
+**The test images are made by `Assets/Jpx/generate.py`**, with Python's `imagecodecs` 2026.11.11,
+which bundles OpenJPEG, and `numpy`. Each is lossless, so a decoder answers exactly the samples the
+script wrote, and the script checks that by decoding each file it writes. Running it again writes
+the same bytes. ImageMagick was tried first and cannot write a four-component JP2 file. OpenJPEG
+gives a 16 by 16 image one decomposition level whatever it is asked, which is why the test of the
+reduction has a 32 by 32 image of its own, with two.
+
+### What was left out
+
+- A colour box with a vendor method, or an enumerated space other than the five above, such as
+  CIELab (14), is reported, and the next box or the fallback by component count is used.
+- A palette column that is signed is read as unsigned.
+- A colour-key `/Mask` is compared with the samples after they are scaled to eight bits or sixteen,
+  not at the component's own depth.
+- The retry at full size covers a tile-part header that gives fewer levels than the main header; it
+  is not tested, for want of a file that does so.
 
 ## Item 7 — the Skia surface
 
@@ -819,7 +947,7 @@ stable package may not depend on a pre-release, so the work was built against th
 ## What is still open
 
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
-but one have since been done. What is left, and what each needs:
+have since been done, some of them in part. What is left, and what each needs:
 
 - **Knockout groups (#383).** The rest of transparency is drawn (item 13). A knockout group is
   composed as a group that does not knock out, and reported. Composing it needs each object
@@ -829,9 +957,8 @@ but one have since been done. What is left, and what each needs:
   the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
   `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; and a sampled lattice, so
   that a CMYK image does not cost 240 ns a sample.
-- **JPX (#469).** It needs a codec SkiaSharp does not have, and is planned through
-  `PinataLabs.ImagePastel` (ImagePastel #395). JBIG2 needed one too, and the core now has its own
-  (`jbig2-decoding.md`).
+- **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
+  colour boxes, signed palette columns, and a colour key compared at the component's own depth.
 - **A composite font with no font program.** A simple one is drawn in the face the font resolver
   serves (item 5), but a Type 0 font with no program needs a CID-keyed face and the CMap's
   mapping from CID to character, and is reported as `UnsupportedFont`. No issue tracks it yet.

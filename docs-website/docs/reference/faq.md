@@ -175,7 +175,7 @@ API is marked experimental (`PPEXP001`) and will change. It does not draw everyt
 - Composite (Type 0) fonts when the file does not embed them.
 - Knockout transparency groups, which are drawn as groups that do not knock out. Blend modes,
   other transparency groups and soft masks are drawn.
-- JPX images.
+- JPEG 2000 (JPX) images, unless a JPX decoder is given. See below.
 
 ICC colour management is opt-in. By default an ICCBased colour is drawn in its alternate space and
 DeviceCMYK by a simple formula, which is fast and is not what a press prints. The
@@ -184,6 +184,12 @@ output intent through their profiles:
 `page.ToSKBitmap(new PageRenderOptions { ColorManagement = IccColorManagement.Default })`. It
 carries the FOGRA39 coated profile for DeviceCMYK where a document does not say, and costs time on
 CMYK images. A CMYK JPEG is still drawn without a profile.
+
+JPEG 2000 (JPX) images are opt-in in the same way, because the decoder is not part of the core
+package. The same `PdfPinata.Rendering.ImagePastel` package supplies one:
+`page.ToSKBitmap(new PageRenderOptions { JpxDecoder = JpxDecoder.Default })`. It is a separate
+option from colour management, so a page can have its JPX images without having its colours
+converted, or both.
 
 A font the file does not embed is drawn in the face `GlobalFontSettings.FontResolver` serves for
 it: Arial for Helvetica, Times New Roman for Times, Courier New for Courier, and Symbol and

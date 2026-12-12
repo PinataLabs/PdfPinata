@@ -16,7 +16,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 7 | DeviceGray, DeviceRGB and DeviceCMYK | done |
 | 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces | done |
 | 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done |
-| 10 | Images (#375), CCITTFax and JBIG2 (#385) | done, but JPX (#469) |
+| 10 | Images (#375), CCITTFax and JBIG2 (#385), JPX (#469) | done; JPX is opt-in, through a `PageJpxDecoder` |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
 | 13 | Type 3 fonts (#381): each glyph's `/CharProcs` stream run under `/FontMatrix`, `d0` and `d1` | done; `page-rendering.md` item 11 |
@@ -907,6 +907,15 @@ that is left is handed to `PageDevice.DecodeImage`; one followed by another filt
 because what a JPEG decoder answers is not bytes a filter reads. The JPEG's own size is the image's
 size. An image in a space this version cannot resolve is reported and not drawn, rather than drawn
 as a block of fallback colour.
+
+**JPX is not a filter either** (#469). A last `/JPXDecode` is handed, with the bytes the filters
+before it left, to the render's `PageJpxDecoder`, which answers the codestream's components and the
+JP2 file's boxes unapplied; one followed by another filter is reported, as for DCT. `PageImages.Jpx.cs`
+applies ISO 32000-1 8.9.5 to that answer and writes the same neutral samples every other image
+becomes, so the masks and the device are as for any image. With no decoder the image is reported.
+The image cache above keeps, beside each JPX image, how many resolution levels it was decoded
+without (`KeptImage.Reduction`), and a later draw that needs more of them decodes it
+again and keeps that. `page-rendering.md`, item 15, has the rules and what the decoder is asked.
 
 ## Fonts are kept on the document
 
