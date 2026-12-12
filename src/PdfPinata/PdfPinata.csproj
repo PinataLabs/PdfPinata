@@ -46,7 +46,20 @@ PdfPinata is a partial port of PdfSharp.Xamarin for .NET Core Additionally Migra
   </ItemGroup>
 
   <!--
-    THIRD-PARTY-NOTICES.md names what the package carries from elsewhere: the sRGB profile above.
+    The CIDs of the predefined CMaps and the characters of Adobe's four CJK orderings, which page
+    rendering needs for a composite font whose file names a CMap and embeds neither it nor a font
+    program. 116 KB, from Adobe's CMap resources under the BSD 3-Clause licence; see
+    ../assets/cmap/LICENSE.txt, and tools/CidMapGenerator, which writes it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\assets\cmap\cid-maps.bin">
+      <LogicalName>PdfPinata.cid-maps.bin</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!--
+    THIRD-PARTY-NOTICES.md names what the package carries from elsewhere: the sRGB profile and the
+    CMap data above.
   -->
   <ItemGroup>
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
