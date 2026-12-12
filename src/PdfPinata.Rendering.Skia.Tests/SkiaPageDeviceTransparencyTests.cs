@@ -34,12 +34,13 @@ public class SkiaPageDeviceTransparencyTests
         HandWritten.Stream(document, content,
             entries.Concat([("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", (object)"[0 0 200 150]")]).ToArray());
 
-    private static (SKColor Pixel, PageRenderResult Result) Drawn(PdfPage page, PageRenderOptions options = null)
+    private static (SKColor Pixel, PageRenderResult Result) Drawn(PdfPage page, PageRenderOptions options = null, (int X, int Y)? at = null)
     {
         using var bitmap = new SKBitmap(200, 150);
         using var canvas = new SKCanvas(bitmap);
         var result = page.Render(canvas, options);
-        return (bitmap.GetPixel(100, 75), result);
+        var (x, y) = at ?? (100, 75);
+        return (bitmap.GetPixel(x, y), result);
     }
 
     private static void ShouldBe(SKColor pixel, int red, int green, int blue)
@@ -156,52 +157,168 @@ public class SkiaPageDeviceTransparencyTests
         ShouldBe(pixel, 255, 0, 0);
     }
 
+    private const string Knockout = "<< /S /Transparency /K true >>";
+    private const string HalfAndMultiply = "<< /ExtGState << /Half << /ca 0.5 >> /Mul << /BM /Multiply >> >> >>";
+
+    // Green and then blue, each at half, over the same rectangle.
+    private const string GreenThenBlue = "/Half gs 0 1 0 rg 50 50 100 50 re f 0 0 1 rg 50 50 100 50 re f";
+
     [Test]
-    public void AKnockoutGroupIsComposedAsAGroupThatDoesNotKnockOutAndReported()
+    [Arguments("<< /S /Transparency /K true >>")]
+    [Arguments("<< /S /Transparency /I true /K true >>")]
+    public void TheLastObjectOfAKnockoutGroupReplacesTheOnesBeforeIt(string group)
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                GreenThenBlue, ("/Group", group), ("/Resources", HalfAndMultiply)))));
+
+        ShouldBe(pixel, 128, 0, 128);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AKnockoutGroupLaidDownAtAnAlphaIsThatMuchOfItsLastObject()
     {
         var (pixel, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
         {
             State(document, page, "/GS1", ("/ca", "0.5"));
             HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
-                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency /K true >>"), ("/Resources", "<< >>")));
+                GreenThenBlue, ("/Group", Knockout), ("/Resources", HalfAndMultiply)));
         }));
 
-        ShouldBe(pixel, 128, 128, 0);
-        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /K");
+        ShouldBe(pixel, 191, 0, 64);
+        result.Diagnostics.Should().BeEmpty();
     }
 
+    // Each object multiplies with the red under the group, and not with the object before it.
     [Test]
-    public void AGroupThatIsNotIsolatedAndIsLaidDownInABlendModeIsComposedIsolatedAndReported()
+    public void AnObjectOfAKnockoutGroupThatIsNotIsolatedBlendsWithWhatIsUnderTheGroup()
     {
-        var (_, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
+        var (pixel, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 0 1 rg 50 50 100 50 re f /Mul gs 0.8 0.5 0.2 rg 50 50 100 50 re f",
+                ("/Group", Knockout), ("/Resources", HalfAndMultiply)))));
+
+        ShouldBe(pixel, 204, 0, 0);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // Under an isolated knockout group there is nothing, so a group inside it has nothing to
+    // blend with whether it is isolated or not.
+    [Test]
+    public void AGroupThatIsAnObjectOfAnIsolatedKnockoutGroupIsDrawnTheSameIsolatedOrNot()
+    {
+        SKColor Of(string inner) => Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 0 0 200 150 re f /Half gs /Inner Do", ("/Group", "<< /S /Transparency /I true /K true >>"),
+                ("/Resources", HandWritten.Object(document,
+                    ("/ExtGState", "<< /Half << /ca 0.5 >> >>"),
+                    ("/XObject", HandWritten.Object(document, ("/Inner", Form(document,
+                        "/Half gs 0 0 1 rg 50 50 100 50 re f 1 1 0 rg 50 50 100 50 re f",
+                        ("/Group", inner), ("/Resources", HalfAndMultiply))))))))))).Pixel;
+
+        var isolated = Of("<< /S /Transparency /I true >>");
+
+        // The inner group is three quarters opaque, laid down at half, which leaves five eighths
+        // of the red page showing through a quarter of yellow and an eighth of blue.
+        ShouldBe(isolated, 223, 64, 32);
+        Of(Group).Should().Be(isolated);
+    }
+
+    // Multiplied with the red inside the group the fill is dark red, and screened onto the red
+    // the group leaves it red. Composed isolated, the fill would be screened as its own orange.
+    [Test]
+    public void AGroupThatIsNotIsolatedAndIsLaidDownInABlendModeIsToldApartFromWhatIsUnderIt()
+    {
+        var (pixel, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
         {
             State(document, page, "/GS1", ("/BM", "/Screen"));
             HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
-                "/Mul gs 0.8 0.5 0.2 rg 50 50 100 50 re f", ("/Group", Group),
-                ("/Resources", "<< /ExtGState << /Mul << /BM /Multiply >> >> >>")));
+                "/Mul gs 0.8 0.5 0.2 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", HalfAndMultiply)));
         }));
 
+        ShouldBe(pixel, 255, 0, 0);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // #481. Half green over half blue is three quarters opaque, and the page shows through the
+    // rest. Laid over the blue it was drawn over, the blue was counted twice.
+    [Test]
+    public void AGroupThatIsNotIsolatedOverAPartlyTransparentBackdropCountsTheBackdropOnce()
+    {
+        const string states = "<< /ExtGState << /Half << /ca 0.5 >> /Whole << /ca 1 >> >> >>";
+        var (pixel, result) = Drawn(Page(Red + "/Outer Do", (document, page) =>
+        {
+            var inner = Form(document, "/Half gs 0 1 0 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", states));
+            HandWritten.Resource(document, page, "/XObject", "/Outer", Form(document,
+                "/Half gs 0 0 1 rg 50 50 100 50 re f /Whole gs /Inner Do", ("/Group", "<< /S /Transparency /I true >>"),
+                ("/Resources", HandWritten.Object(document,
+                    ("/ExtGState", "<< /Half << /ca 0.5 >> /Whole << /ca 1 >> >>"),
+                    ("/XObject", HandWritten.Object(document, ("/Inner", inner)))))));
+        }));
+
+        ShouldBe(pixel, 64, 128, 64);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AKnockoutGroupInAPatternCellKnocksOut()
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Pattern cs /T0 scn 0 0 200 150 re f", (document, page) =>
+        {
+            var group = Form(document, "/Half gs 0 1 0 rg 0 0 10 10 re f 0 0 1 rg 0 0 10 10 re f", ("/Group", Knockout),
+                ("/BBox", "[0 0 10 10]"), ("/Resources", HalfAndMultiply));
+            HandWritten.Resource(document, page, "/Pattern", "/T0", HandWritten.Stream(document, "/Fm0 Do",
+                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"),
+                ("/XStep", "10"), ("/YStep", "10"),
+                ("/Resources", HandWritten.Object(document, ("/XObject", HandWritten.Object(document, ("/Fm0", group)))))));
+        }));
+
+        ShouldBe(pixel, 128, 0, 128);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // A knockout group, a plain one at an alpha inside it, and so on down: the device composes
+    // two knockout groups one inside another from their content and declines the third.
+    [Test]
+    public void AKnockoutGroupNestedDeeperThanTheDeviceComposesIsComposedWithoutKnockoutAndReported()
+    {
+        var (_, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+        {
+            var form = Form(document, GreenThenBlue, ("/Group", Knockout), ("/Resources", HalfAndMultiply));
+            for (var depth = 0; depth < 4; depth++)
+            {
+                form = Form(document, "/Half gs 1 1 0 rg 0 0 60 60 re f /Fm0 Do",
+                    ("/Group", depth % 2 == 0 ? "<< /S /Transparency /I true >>" : Knockout),
+                    ("/Resources", HandWritten.Object(document,
+                        ("/ExtGState", "<< /Half << /ca 0.5 >> >>"),
+                        ("/XObject", HandWritten.Object(document, ("/Fm0", form))))));
+            }
+
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", form);
+        }));
+
+        result.IsComplete.Should().BeFalse();
         result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Group");
     }
 
     [Test]
-    public void AKnockoutGroupInAPatternCellIsComposedWithoutKnockoutAndReported()
+    public void APictureComposesAKnockoutGroupAsABitmapDoes()
     {
-        var (pixel, result) = Drawn(Page(Red + "/Pattern cs /T0 scn 0 0 200 150 re f", (document, page) =>
+        var page = Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
         {
-            var group = Form(document, "0 1 0 rg 0 0 10 10 re f", ("/Group", "<< /S /Transparency /K true >>"),
-                ("/BBox", "[0 0 10 10]"), ("/Resources", "<< >>"));
-            HandWritten.Resource(document, page, "/Pattern", "/T0", HandWritten.Stream(document, "/Half gs /Fm0 Do",
-                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"),
-                ("/XStep", "10"), ("/YStep", "10"),
-                ("/Resources", HandWritten.Object(document,
-                    ("/XObject", HandWritten.Object(document, ("/Fm0", group))),
-                    ("/ExtGState", "<< /Half << /ca 0.5 >> >>")))));
-        }));
+            State(document, page, "/GS1", ("/BM", "/Screen"), ("/ca", "0.5"));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                GreenThenBlue + " /Mul gs 0.8 0.5 0.2 rg 0 0 200 20 re f", ("/Group", Knockout), ("/Resources", HalfAndMultiply)));
+        });
 
-        ShouldBe(pixel, 128, 128, 0);
-        result.IsComplete.Should().BeFalse();
-        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Group");
+        using var picture = page.ToSKPicture();
+        using var bitmap = new SKBitmap(200, 150);
+        using (var canvas = new SKCanvas(bitmap))
+            canvas.DrawPicture(picture);
+
+        bitmap.GetPixel(100, 75).Should().Be(Drawn(page).Pixel);
+        bitmap.GetPixel(100, 140).Should().Be(Drawn(page, at: (100, 140)).Pixel);
     }
 
     [Test]
