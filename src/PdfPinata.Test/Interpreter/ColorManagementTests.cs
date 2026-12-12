@@ -522,6 +522,64 @@ public class ColorManagementTests
         drawn.Result.IsComplete.Should().BeTrue();
     }
 
+    private static void AddTintedPattern(PdfDocument document, PdfDictionary resources)
+    {
+        Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", "[/Pattern /DeviceCMYK]");
+        var cell = Drawn.Stream(document, "0 0 5 5 re f", ("/PatternType", "1"), ("/PaintType", "2"),
+            ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"), ("/XStep", "10"), ("/YStep", "10"));
+        Drawn.Add(document, resources, "/Pattern", "/P1", cell);
+    }
+
+    private static PagePaint TintOfCell(Drawn drawn, int fill)
+    {
+        var cell = new RecordingDevice();
+        drawn.Device.Fills.ElementAt(fill).ShaderAs<PageTiling>().Cell.Replay(cell, XMatrix.Identity).Should().BeTrue();
+        return Filled(new Drawn(drawn.Result, cell));
+    }
+
+    [Test]
+    public void AnUncolouredPatternIsPaintedInItsTintUnderTheIntentInForceWhenItIsPainted()
+    {
+        var drawn = Drawn.Saved(
+            "/Cs1 cs 0.1 0.2 0.3 0.4 /P1 scn 0 0 50 50 re f /Saturation ri 0 0 50 50 re f " +
+            "/Cs1 CS 0.4 0.3 0.2 0.1 /P1 SCN /Perceptual ri 0 0 m 5 5 l S",
+            AddTintedPattern, colorManagement: WithDefaultCmyk());
+
+        IsColour(TintOfCell(drawn, 0), 0.4, 0.1, Default);
+        IsColour(TintOfCell(drawn, 1), 0.4, 0.1, FakeColorManagement.BlueOf(PageRenderingIntent.Saturation));
+        var stroke = new RecordingDevice();
+        drawn.Device.Strokes.Single().ShaderAs<PageTiling>().Cell.Replay(stroke, XMatrix.Identity).Should().BeTrue();
+        IsColour(Filled(new Drawn(drawn.Result, stroke)), 0.1, 0.4, FakeColorManagement.BlueOf(PageRenderingIntent.Perceptual));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void AnUncolouredPatternSelectedOutsideAFormIsRepaintedWhereTheFormChangesTheIntent()
+    {
+        var drawn = Drawn.Saved("/Cs1 cs 0.1 0.2 0.3 0.4 /P1 scn /F1 Do", (document, resources) =>
+        {
+            AddTintedPattern(document, resources);
+            var form = Drawn.Form(document, "/AbsoluteColorimetric ri 0 0 50 50 re f");
+            form.Elements["/Resources"] = new PdfLiteral("<< >>");
+            Drawn.Add(document, resources, "/XObject", "/F1", form);
+        }, colorManagement: WithDefaultCmyk());
+
+        IsColour(TintOfCell(drawn, 0), 0.4, 0.1, FakeColorManagement.BlueOf(PageRenderingIntent.AbsoluteColorimetric));
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void AnUncolouredPatternInAnUnmanagedSpaceKeepsNoSelectionAndIsNotPaintedAgain()
+    {
+        var drawn = Drawn.Saved("/Cs1 cs 0.1 0.2 0.3 /P1 scn /Saturation ri 0 0 50 50 re f", (document, resources) =>
+        {
+            AddTintedPattern(document, resources);
+            Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", "[/Pattern /DeviceRGB]");
+        }, colorManagement: WithDefaultCmyk());
+
+        IsColour(TintOfCell(drawn, 0), 0.1, 0.2, 0.3);
+    }
+
     // ----- What a document keeps ----------------------------------------------------------------
 
     [Test]

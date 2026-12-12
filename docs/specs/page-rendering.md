@@ -174,11 +174,13 @@ The rendering intent is the graphics state's, set by `ri` and by `/RI` of an `/E
 and restored by `q` and `Q`, and relative colorimetric at the start. An image's own `/Intent`
 replaces it for that image, and for the `/Matte` of its soft mask. A colour set under one intent
 and painted under another is converted under the one in force when it is painted, so a colour of
-a profile's space keeps its components; a colour of any other space keeps nothing, as before. A pattern is
-the exception: the tint of an uncoloured tiling pattern and the colours of a shading pattern are
-converted when the pattern is selected, and an `ri` between `scn` and the paint does not convert
-them again. Converting them again would mean selecting the pattern again under the resources and
-the space it was selected in, which may be a form's that has since ended, and no file seen does it.
+a profile's space keeps its components; a colour of any other space keeps nothing, as before. The
+tint of an uncoloured tiling pattern is the same: the graphics state keeps what `scn` selected, the
+pattern, its tint and the resources it was read under, and an `ri` paints the pattern again in the
+tint converted under the new intent. The resources are kept because the form that held them may
+have ended. Ghostscript converts the tint when it paints, which is how this was checked. It draws
+a shading pattern's colours under no intent but the default, whichever `ri` precedes the paint,
+so there is nothing to follow, and a shading pattern's colours are converted when it is selected.
 
 ### The fast path, and what is kept
 
@@ -290,6 +292,7 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | a DeviceCMYK image | 0.115 | 19.6 |
 | an ICCBased image in Adobe RGB | 0.046 | 11.4 |
 | an axial shading in DeviceCMYK | 1.125 | |
+| an uncoloured tiling pattern's tint, selected before `/AbsoluteColorimetric ri` | 0.083 | |
 | the DeviceCMYK image's colours in 448 by 448 samples, through the lattice | 0.145 | |
 | the Adobe RGB image's colours in 208 by 208 samples, through the lattice | 0.092 | |
 | twelve DeviceCMYK fills, `/DefaultCMYK` of FOGRA39, no default profile | 0.056 | 30.0 with the default not read |
@@ -299,6 +302,7 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | a form's own `/DefaultRGB`, and the page after it | 0.250 | 5.94 with no default read |
 | twelve DeviceCMYK fills through the page's own output intent, no default profile | 0.056 | 30.0 with the page's intent not read |
 
+The tint's page measured 13.167 before the pattern was painted again under the new intent.
 The shading's 1.1 is faint bands along its whole length. Page rendering converts a shading's
 colours at its stops and the device blends between them in RGB, where Ghostscript converts the
 inks of each band it paints.

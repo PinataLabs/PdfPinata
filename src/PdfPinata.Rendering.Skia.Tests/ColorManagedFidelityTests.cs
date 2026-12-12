@@ -227,6 +227,28 @@ public class ColorManagedFidelityTests
             .ShouldBeWithin(meanChannelDifference: 1.5, shareOverThreshold: 0);
     }
 
+    // Measured mean 0.083 and share 0, against 13.167 before the pattern was painted again. The
+    // tint is selected under the default intent and the page then asks for absolute colorimetric,
+    // which Ghostscript draws it under: it converts an uncoloured pattern's colour when it paints.
+    // Four of the twelve inks of the fills above.
+    [Test]
+    public void AnUncolouredTilingPatternSelectedBeforeTheIntentChanges()
+    {
+        var document = HandWritten.Page(
+            string.Join(" ", new[] { "1 0 0 0", "0 1 1 0", "1 1 1 1", "0.2 0.1 0.6 0" }.Select((ink, index) =>
+                $"/Cs1 cs {ink} /P1 scn /AbsoluteColorimetric ri {index * 20} 0 20 20 re f /RelativeColorimetric ri")),
+            80, 20, (document, page) =>
+            {
+                HandWritten.Resource(document, page, "/ColorSpace", "/Cs1", new PdfLiteral("[/Pattern /DeviceCMYK]"));
+                HandWritten.Resource(document, page, "/Pattern", "/P1", HandWritten.Stream(document, "0 0 20 20 re f",
+                    ("/PatternType", "1"), ("/PaintType", "2"), ("/TilingType", "1"), ("/BBox", "[0 0 20 20]"),
+                    ("/XStep", "20"), ("/YStep", "20"), ("/Resources", "<< >>")));
+            });
+
+        Fidelity.Of(document, nameof(AnUncolouredTilingPatternSelectedBeforeTheIntentChanges), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
     private static void SetDefault(PdfDocument document, PdfPage page, string name, byte[] profile, int components) =>
         HandWritten.Resource(document, page, "/ColorSpace", name, Profiles.IccBased(document, profile, components));
 

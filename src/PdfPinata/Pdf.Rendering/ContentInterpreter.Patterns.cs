@@ -62,15 +62,17 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
-        SetColor(stroking, space, PatternNamed(name, op, space));
+        var paint = PatternNamed(name, op, space, out var selection);
+        SetColor(stroking, space, paint, pattern: selection);
     }
 
     /// <summary>
     /// The paint a pattern's name stands for. A pattern that cannot be painted with has been
     /// reported and is the pattern that paints nothing.
     /// </summary>
-    private RenderPaint PatternNamed(string name, COperator op, PatternColorSpace space)
+    private RenderPaint PatternNamed(string name, COperator op, PatternColorSpace space, out TilingSelection selection)
     {
+        selection = null;
         var pattern = _resources.Lookup("/Pattern", name);
         if (pattern == null)
         {
@@ -93,7 +95,7 @@ internal sealed partial class ContentInterpreter
         switch (type)
         {
             case 1:
-                return TilingNamed(name, pattern, op, space, toDevice);
+                return TilingNamed(name, pattern, op, space, toDevice, out selection);
 
             case 2:
                 if (pattern.Elements.GetDictionary("/ExtGState") != null)
@@ -121,10 +123,14 @@ internal sealed partial class ContentInterpreter
         }
     }
 
-    /// <summary>A tiling pattern, as the picture of one tile and the rectangle it repeats by.</summary>
+    /// <summary>
+    /// A tiling pattern, as the picture of one tile and the rectangle it repeats by. The selection
+    /// is answered where the pattern's colour depends on the rendering intent, and null otherwise.
+    /// </summary>
     private RenderPaint TilingNamed(string name, PdfDictionary pattern, COperator op, PatternColorSpace space,
-        XMatrix toDevice)
+        XMatrix toDevice, out TilingSelection selection)
     {
+        selection = null;
         PdfItemValues.TryGetInteger(pattern.Elements["/PaintType"], out var paintType);
         if (paintType is not (1 or 2) || !TryReadBox(pattern, out var box) || !(box.Width > 0 && box.Height > 0)
             || !PdfItemValues.TryGetNumber(pattern.Elements["/XStep"], out var xStep)
@@ -140,20 +146,31 @@ internal sealed partial class ContentInterpreter
         xStep = Math.Abs(xStep);
         yStep = Math.Abs(yStep);
 
-        PagePaint? tint = null;
+        double[] components = null;
         if (paintType == 2)
         {
             if (space.Underlying is { PaintsNothing: true })
                 return RenderPaint.Nothing;
 
-            tint = TintOf(op, space);
-            if (tint == null)
+            components = TintOf(op, space);
+            if (components == null)
                 return RenderPaint.Nothing;
         }
 
-        var cellResources = _resources.ForForm(pattern);
-        var tiling = _context.TilingOf(pattern, tint, cellResources.Defaults)
-                     ?? RecordTiling(name, pattern, cellResources, box, xStep, yStep, tint);
+        var chosen = new TilingSelection(name, pattern, space.Underlying, components, toDevice, box, xStep, yStep, _resources);
+        if (components != null && space.Underlying.IsIntentSensitive)
+            selection = chosen;
+        return PaintTiling(chosen, State.Intent);
+    }
+
+    /// <summary>A selected tiling pattern as paint, its colour, if it has one, converted under the intent.</summary>
+    private RenderPaint PaintTiling(TilingSelection selection, PageRenderingIntent intent)
+    {
+        var (name, pattern, _, components, toDevice, box, xStep, yStep, resources) = selection;
+        PagePaint? tint = components == null ? null : selection.Underlying.ToRgb(components, intent);
+
+        var cellResources = resources.ForForm(pattern);
+        var tiling = _context.TilingOf(pattern, tint, cellResources.Defaults) ?? RecordTiling(selection, cellResources, tint);
         if (tiling == null)
             return RenderPaint.Nothing;
 
@@ -168,10 +185,10 @@ internal sealed partial class ContentInterpreter
     }
 
     /// <summary>
-    /// The colour an uncoloured pattern is painted in: the operands before the pattern's name,
-    /// in the space the pattern space is over. Null, which is reported, where there is none.
+    /// The components of the colour an uncoloured pattern is painted in: the operands before the
+    /// pattern's name, in the space the pattern space is over. Null, which is reported, where there are none.
     /// </summary>
-    private PagePaint? TintOf(COperator op, PatternColorSpace space)
+    private double[] TintOf(COperator op, PatternColorSpace space)
     {
         var underlying = space.Underlying;
         var count = underlying == null ? 0 : underlying.ComponentCount < 0 ? op.Operands.Count - 1 : underlying.ComponentCount;
@@ -183,16 +200,16 @@ internal sealed partial class ContentInterpreter
             return null;
         }
 
-        return underlying.ToRgb(components, State.Intent);
+        return components;
     }
 
     /// <summary>
     /// Records a tiling pattern's cell, in pattern space, and makes of it the tile that repeats.
     /// Null where the cell cannot be drawn, which is reported.
     /// </summary>
-    private PageTiling RecordTiling(string name, PdfDictionary pattern, ResourceScope cellResources, XRect box,
-        double xStep, double yStep, PagePaint? tint)
+    private PageTiling RecordTiling(TilingSelection selection, ResourceScope cellResources, PagePaint? tint)
     {
+        var (name, pattern, _, _, _, box, xStep, yStep, _) = selection;
         // A cell counts as a form does: it is content that draws content, and it may paint with itself.
         if (!_context.Forms.TryEnter(pattern))
         {
