@@ -35,12 +35,19 @@ internal sealed class GuardedDevice : PageDevice
     /// Sends every call to another device from here on, and answers the one they went to, which
     /// the caller puts back the same way. A group that is composed whole is recorded through this.
     /// </summary>
+    /// <remarks>
+    /// A device that records in this one's place and is asked to decode asks <see cref="Target"/>
+    /// as it was before, and never this guard, which would only ask the recorder again.
+    /// </remarks>
     internal PageDevice Redirect(PageDevice device)
     {
         var before = _device;
         _device = device;
         return before;
     }
+
+    /// <summary>The device every call goes to now.</summary>
+    internal PageDevice Target => _device;
 
     /// <summary>
     /// Whether the content being drawn is in optional content that is switched off. Nothing is

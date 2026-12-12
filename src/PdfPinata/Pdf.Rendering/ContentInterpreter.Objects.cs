@@ -93,9 +93,11 @@ internal sealed partial class ContentInterpreter
                 return;
             }
 
+            var entered = _context.Forms.Entered;
             if (!TryRunForm(name, form, content, transform, whole: true))
             {
                 _states.PopTo(depth);
+                _context.Forms.RewindTo(entered);
                 TryRunForm(name, form, content, transform, whole: false);
             }
         }

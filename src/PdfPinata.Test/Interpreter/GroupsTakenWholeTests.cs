@@ -178,15 +178,16 @@ public class GroupsTakenWholeTests
         drawn.Result.IsComplete.Should().BeFalse();
     }
 
-    // The group draws more than is kept of one, by a form of 600 squares drawn 500 times.
+    // The group draws more than is kept of one, by a form of 100 squares drawn 3,000 times. Run
+    // twice, the forms of the run that is thrown away are not counted against the 4,096 a render draws.
     [Test]
     public void AGroupThatDrawsMoreThanIsKeptIsComposedAsItIsDrawnAndReported()
     {
         var device = new CountingDevice();
         var page = Drawn.SavedPageOf("/Fm1 Do", (document, resources) =>
         {
-            var squares = Form(document, string.Concat(Enumerable.Repeat(Square + " ", 600)));
-            var content = string.Concat(Enumerable.Repeat("/Squares Do ", 500));
+            var squares = Form(document, string.Concat(Enumerable.Repeat(Square + " ", 100)));
+            var content = string.Concat(Enumerable.Repeat("/Squares Do ", 3000));
             Drawn.Add(document, resources, "/XObject", "/Fm1", Form(document, content, ("/Group", Knockout),
                 ("/Resources", Drawn.Object(document, ("/XObject", Drawn.Object(document, ("/Squares", squares)))))));
         });

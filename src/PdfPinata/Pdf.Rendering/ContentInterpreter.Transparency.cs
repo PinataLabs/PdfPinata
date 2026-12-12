@@ -155,6 +155,8 @@ internal sealed partial class ContentInterpreter
                 return null;
             }
 
+            // The content is recorded as it is drawn, whatever the /K of the mask's own group
+            // says, which is what Ghostscript does. A knockout group inside it knocks out.
             var group = Record(_context, content, _resources.ForForm(form), _sink.Stream + "/SMask",
                 matrix, box, lockedColor: null);
             return kind == "/Luminosity"
@@ -314,7 +316,9 @@ internal sealed partial class ContentInterpreter
             || _context.GroupDepth >= RenderContext.MaximumGroupDepth)
             return null;
 
-        return new PictureRecorder(_context.Decoder, PictureRecorder.MaximumGroupCalls);
+        // The render's decoder is this interpreter's guard, which is about to send every call to
+        // the recorder, so the recorder decodes through what the guard sends them to now.
+        return new PictureRecorder(_device.Device.Target, PictureRecorder.MaximumGroupCalls);
     }
 
     /// <summary>
