@@ -134,8 +134,8 @@ internal sealed partial class ContentInterpreter
 
     internal ContentInterpreter(PageDevice device, PageView view, RenderFontCache fonts,
         Func<PdfDictionary, PageGlyphSource> glyphSources, PageOptionalContent optionalContent = null,
-        RenderColorCache colors = null)
-        : this(new RenderContext(fonts, glyphSources, colors) { OptionalContentSelection = optionalContent }, device,
+        RenderColorCache colors = null, PageJpxDecoder jpxDecoder = null)
+        : this(new RenderContext(fonts, glyphSources, colors) { OptionalContentSelection = optionalContent, JpxDecoder = jpxDecoder }, device,
             view.Transform, view.Box, lockedColor: null, isRecording: false)
     {
         _view = view;

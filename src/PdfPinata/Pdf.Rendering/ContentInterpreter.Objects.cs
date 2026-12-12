@@ -189,6 +189,11 @@ internal sealed partial class ContentInterpreter
     /// do not make a tile of one sample decode at each of its thousand draws.
     /// </para>
     /// <para>
+    /// A JPX image is decoded no larger than it is drawn, which <see cref="PageImages.JpxReductionFor"/>
+    /// works out from the current transform, and what is kept of it serves a later draw only as
+    /// large again or smaller. A larger draw decodes it again and keeps that instead.
+    /// </para>
+    /// <para>
     /// An image whose <c>/ColorSpace</c> names a space of the resources is not kept: two forms can
     /// draw it with different resources, and so in different colours.
     /// </para>
@@ -204,14 +209,23 @@ internal sealed partial class ContentInterpreter
         // Only a render with colour management has colours the intent changes, so only it reads
         // the image's own /Intent before it knows whether the image is kept.
         var intent = _color.IsManaged ? PageImages.IntentOf(image, State.Intent) : default;
-        if (_context.Images.TryGet(key, intent, out var samples))
+
+        // A recorded cell or group may be drawn larger than it is recorded, so it is decoded whole.
+        var reduction = _isRecording ? 0 : PageImages.JpxReductionFor(image, State.Ctm);
+        if (_context.Images.TryGet(key, intent, out var samples)
+            && (!_context.ImageReductions.TryGetValue(key, out var keptAt) || keptAt <= reduction))
             return samples;
 
-        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, out var isIntentSensitive);
+        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, reduction,
+            out var isIntentSensitive);
         var bytes = samples?.Data.Length ?? 0;
         if (!PageImages.NamesAResourceSpace(image))
         {
             PageRenderingIntent? under = isIntentSensitive ? intent : null;
+            if (reduction > 0)
+                _context.ImageReductions[key] = reduction;
+            else
+                _context.ImageReductions.Remove(key);
             if (bytes <= SmallImageBytes)
             {
                 if (_context.SmallImageBytesKept + bytes <= MaximumSmallImageBytesKept)

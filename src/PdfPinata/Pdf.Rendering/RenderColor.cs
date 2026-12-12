@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -101,25 +102,36 @@ internal sealed class RenderColor
     /// already the RGB a device paints; or null where the profile is not applied, which is this
     /// render having no colour management or the profile being unusable, and that is reported.
     /// </returns>
-    internal RenderColorSpace IccBased(PdfDictionary stream, RenderColorSpace stand)
-    {
-        if (_cache == null)
-            return null;
+    internal RenderColorSpace IccBased(PdfDictionary stream, RenderColorSpace stand) =>
+        _cache == null ? null : Profiled(ReferenceIdentity.KeyOf(stream), "/ICCBased", InItsAlternate,
+            (out bool isKept) => _cache.Of(stream, out isKept), stand);
 
-        var key = ReferenceIdentity.KeyOf(stream);
+    /// <summary>The space a JPX image's embedded ICC profile makes it, as <see cref="IccBased"/> answers.</summary>
+    /// <param name="image">The image dictionary, which the profile is kept under.</param>
+    /// <param name="profile">The profile the image's <c>colr</c> box holds.</param>
+    /// <param name="stand">What the image is drawn in without its profile: the device space of its number of components.</param>
+    internal RenderColorSpace JpxProfile(PdfDictionary image, ReadOnlyMemory<byte> profile, RenderColorSpace stand) =>
+        _cache == null ? null : Profiled(ReferenceIdentity.KeyOf(image), "/JPXDecode", ByItsComponents,
+            (out bool isKept) => _cache.OfJpx(image, profile, out isKept), stand);
+
+    private delegate ReadProfile ReadKept(out bool isKept);
+
+    private RenderColorSpace Profiled(object key, string subject, string consequence, ReadKept readProfile,
+        RenderColorSpace stand)
+    {
         if (_overLimit.Contains(key))
             return null;
 
         if (!_unkept.TryGetValue(key, out var read))
         {
-            read = _cache.Of(stream, out var isKept);
+            read = readProfile(out var isKept);
             if (!isKept)
             {
                 if (_unkept.Count >= RenderColorCache.MaximumProfiles)
                 {
                     _overLimit.Add(key);
-                    _sink.Report(PageRenderProblem.LimitReached, "/ICCBased",
-                        "The page draws through more ICC profiles than one render applies. The spaces of those past the limit are drawn in their alternates.");
+                    _sink.Report(PageRenderProblem.LimitReached, subject,
+                        "The page draws through more ICC profiles than one render applies. Those past the limit are not applied." + consequence);
                     return null;
                 }
 
@@ -129,14 +141,14 @@ internal sealed class RenderColor
 
         if (read.Profile is not { } profile)
         {
-            ReportOnce(key, "/ICCBased", read.WhyNot + InItsAlternate);
+            ReportOnce(key, subject, read.WhyNot + consequence);
             return null;
         }
 
         if (profile.ComponentCount != stand.ComponentCount)
         {
-            ReportOnce(key, "/ICCBased",
-                $"The profile's colours have {profile.ComponentCount} components, and the colour space {stand.ComponentCount}." + InItsAlternate);
+            ReportOnce(key, subject,
+                $"The profile's colours have {profile.ComponentCount} components, and the colour space {stand.ComponentCount}." + consequence);
             return null;
         }
 
@@ -155,6 +167,7 @@ internal sealed class RenderColor
             ReportOnce(profile, profile.Subject, failure + profile.Subject switch
             {
                 "/ICCBased" => InItsAlternate,
+                "/JPXDecode" => ByItsComponents,
                 "/OutputIntents" => " Device colour of as many components is drawn as it is with no colour management.",
                 _ => Plainly
             });
@@ -188,5 +201,6 @@ internal sealed class RenderColor
     }
 
     private const string InItsAlternate = " The space is drawn in its alternate, or in the device space of its /N.";
+    private const string ByItsComponents = " The image is drawn in the device space of its number of components.";
     private const string Plainly = " DeviceCMYK is drawn by complement and multiply.";
 }

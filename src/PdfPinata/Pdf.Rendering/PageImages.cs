@@ -22,7 +22,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// the device answers is RGB already, and goes through the same masks as any other image. An
 /// image's colour space is resolved through <see cref="ColorSpaces.Resolve"/>.
 /// </remarks>
-internal static class PageImages
+internal static partial class PageImages
 {
     /// <summary>
     /// The most samples an image may have, checked before anything is decoded: 2^28, whose
@@ -61,11 +61,12 @@ internal static class PageImages
     /// <param name="device">Asked to decode what this library cannot.</param>
     /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
     /// <param name="intent">The rendering intent the image is drawn under, which <see cref="IntentOf"/> answers.</param>
+    /// <param name="reduction">How many resolution levels a JPX image may lose, which <see cref="JpxReductionFor"/> answers.</param>
     /// <param name="isIntentSensitive">Whether another intent would have given other colours.</param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, RenderContext context, PageRenderingIntent intent, out bool isIntentSensitive)
+        PageDevice device, RenderContext context, PageRenderingIntent intent, int reduction, out bool isIntentSensitive)
     {
-        var reader = new ImageReader(name, resources, device, context, intent);
+        var reader = new ImageReader(name, resources, device, context, intent, reduction);
         var read = reader.Read(image, reader.DataOf(image, "The image"));
         isIntentSensitive = reader.IsIntentSensitive;
         return read;
@@ -97,7 +98,7 @@ internal static class PageImages
             return null;
         }
 
-        return new ImageReader("BI", resources, device, context, IntentOf(dictionary, intent)).Read(dictionary, image.Data);
+        return new ImageReader("BI", resources, device, context, IntentOf(dictionary, intent), 0).Read(dictionary, image.Data);
     }
 
     /// <summary>
@@ -110,10 +111,11 @@ internal static class PageImages
             : inherited;
 
     /// <summary>One image read for one draw, and what its reports are about.</summary>
-    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context,
-        PageRenderingIntent intent)
+    private sealed partial class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context,
+        PageRenderingIntent intent, int reduction)
     {
         private readonly DiagnosticSink _sink = context.Sink;
+        private readonly int _reduction = reduction;
 
         /// <summary>Whether the image read is in a space whose colours depend on the rendering intent.</summary>
         internal bool IsIntentSensitive { get; private set; }
@@ -133,14 +135,17 @@ internal static class PageImages
                 return null;
 
             byte[] data;
-            bool isJpeg;
+            Codec codec;
             if (PdfItemValues.TryGetBoolean(image.Elements["/ImageMask"], out var isStencil) && isStencil)
             {
-                return TryUnfilter(image, encoded, ImageSamples.LengthOf(width, height, 1, 1), "The image", out data, out isJpeg)
-                       && ReadStencil(image, data, isJpeg, width, height, "The stencil mask") is { } coverage
+                return TryUnfilter(image, encoded, ImageSamples.LengthOf(width, height, 1, 1), "The image", out data, out codec)
+                       && ReadStencil(image, data, codec, width, height, "The stencil mask") is { } coverage
                     ? PageImage.FromAlpha8(width, height, coverage)
                     : null;
             }
+
+            if (IsJpx(image))
+                return ReadJpx(image, encoded, width, height);
 
             // The colour space is read first because the number of its components is what bounds
             // the filters' output.
@@ -148,11 +153,11 @@ internal static class PageImages
             IsIntentSensitive = space is { IsIntentSensitive: true };
             if (space == null
                 || !TryUnfilter(image, encoded, ImageSamples.LengthOf(width, height, space.ComponentCount, DeclaredBits(image)),
-                    "The image", out data, out isJpeg))
+                    "The image", out data, out codec))
                 return null;
 
             byte[] rgba;
-            if (isJpeg)
+            if (codec == Codec.Jpeg)
             {
                 // Through a profile a JPEG of one or of three components is converted as any other
                 // image's samples are. Of four the device has made RGB of the inks already, and it
@@ -247,11 +252,7 @@ internal static class PageImages
             var definition = PdfReference.Dereference(image.Elements["/ColorSpace"]);
             if (PdfItemValues.IsNull(definition))
             {
-                // A JPX image may leave its colour space to the codestream (ISO 32000-1 8.9.5).
-                if (Array.Exists(FiltersOf(image), filter => PdfItemValues.TryGetName(filter, out var name) && name == "/JPXDecode"))
-                    ReportNotDecodedYet("The image", "/JPXDecode");
-                else
-                    Report(PageRenderProblem.InvalidValue, "The image has no /ColorSpace.");
+                Report(PageRenderProblem.InvalidValue, "The image has no /ColorSpace.");
                 return null;
             }
 
@@ -358,8 +359,9 @@ internal static class PageImages
         private const long EncodedAllowance = 16L << 20;
 
         /// <summary>
-        /// Undoes every filter but <c>/DCTDecode</c>, which may only be the last and is left for
-        /// the device: <paramref name="isJpeg"/> says the data is a JPEG file still.
+        /// Undoes every filter but <c>/DCTDecode</c> and <c>/JPXDecode</c>, which may only be the
+        /// last and are left for the device and the JPX decoder: <paramref name="codec"/> says the
+        /// data is a JPEG or JPEG 2000 file still.
         /// </summary>
         /// <remarks>
         /// No filter produces much more than the image can use, because Flate and LZW do not say
@@ -374,10 +376,10 @@ internal static class PageImages
         /// the image not drawn.
         /// </remarks>
         private bool TryUnfilter(PdfDictionary image, byte[] data, long sampleBytes, string what, out byte[] unfiltered,
-            out bool isJpeg)
+            out Codec codec)
         {
             unfiltered = data;
-            isJpeg = false;
+            codec = Codec.None;
 
             var filters = FiltersOf(image);
             var parameters = filters.Length == 0 || PdfItemValues.IsNull(image.Elements["/DecodeParms"])
@@ -404,7 +406,7 @@ internal static class PageImages
                         // the one the JPEG implies cannot reach it.
                         if (parameters[index] is PdfDictionary dct && !PdfItemValues.IsNull(dct.Elements["/ColorTransform"]))
                             Report(PageRenderProblem.UnsupportedFeature, what + "'s /ColorTransform is not applied. The JPEG is decoded as its own markers say.");
-                        isJpeg = true;
+                        codec = Codec.Jpeg;
                         return true;
 
                     case "/DCTDecode" or "/DCT":
@@ -426,8 +428,12 @@ internal static class PageImages
                             return false;
                         continue;
 
+                    case "/JPXDecode" when index == filters.Length - 1:
+                        codec = Codec.Jpx;
+                        return true;
+
                     case "/JPXDecode":
-                        ReportNotDecodedYet(what, name);
+                        Report(PageRenderProblem.UnsupportedImage, what + " is filtered after /JPXDecode, which a JPEG 2000 decoder cannot read.");
                         return false;
                 }
 
@@ -575,9 +581,6 @@ internal static class PageImages
                 return false;
             }
         }
-
-        private void ReportNotDecodedYet(string what, string filter) =>
-            Report(PageRenderProblem.UnsupportedImage, $"{what} is encoded with {filter}, which is not decoded yet.");
 
         private bool TryApply(string name, byte[] data, FilterParms parameters, string what, out byte[] decoded)
         {
@@ -1031,8 +1034,8 @@ internal static class PageImages
                 alpha = DataOf(stencil, "The /Mask") is { } encoded
                         && TryReadSize(stencil, "The /Mask", out maskWidth, out maskHeight)
                         && TryUnfilter(stencil, encoded, ImageSamples.LengthOf(maskWidth, maskHeight, 1, 1), "The /Mask",
-                            out var data, out var isJpeg)
-                    ? ReadStencil(stencil, data, isJpeg, maskWidth, maskHeight, "The /Mask")
+                            out var data, out var codec)
+                    ? ReadStencil(stencil, data, codec, maskWidth, maskHeight, "The /Mask")
                     : null;
             }
             else
@@ -1066,11 +1069,12 @@ internal static class PageImages
         /// The coverage of a stencil: 255 where a sample is painted, which is where it decodes to
         /// 0, and 0 where it decodes to 1.
         /// </summary>
-        private byte[] ReadStencil(PdfDictionary stencil, byte[] data, bool isJpeg, int width, int height, string what)
+        private byte[] ReadStencil(PdfDictionary stencil, byte[] data, Codec codec, int width, int height, string what)
         {
-            if (isJpeg)
+            if (codec != Codec.None)
             {
-                Report(PageRenderProblem.UnsupportedImage, what + " is a JPEG, which a stencil cannot be.");
+                Report(PageRenderProblem.UnsupportedImage,
+                    what + (codec == Codec.Jpeg ? " is a JPEG" : " is JPEG 2000") + ", which a stencil cannot be.");
                 return null;
             }
 
@@ -1105,15 +1109,18 @@ internal static class PageImages
             if (DataOf(mask, "The /SMask") is not { } encoded
                 || !TryReadSize(mask, "The /SMask", out width, out height)
                 || !TryUnfilter(mask, encoded, ImageSamples.LengthOf(width, height, 1, DeclaredBits(mask)), "The /SMask",
-                    out var data, out var isJpeg))
+                    out var data, out var codec))
                 return null;
+
+            if (codec == Codec.Jpx)
+                return ReadJpxSoftMask(data, out width, out height);
 
             var decode = new double[2];
             if (!TryReadNumbers(mask.Elements["/Decode"], decode))
                 decode = [0, 1];
 
             ImageSamples samples;
-            if (isJpeg)
+            if (codec == Codec.Jpeg)
             {
                 if (DecodeJpeg(data, "The /SMask") is not { } decoded)
                     return null;

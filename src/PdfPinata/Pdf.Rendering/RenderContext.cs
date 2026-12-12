@@ -138,6 +138,16 @@ internal sealed class RenderContext
     /// <summary>Read from the document the first time content asks about a group.</summary>
     internal OptionalContent OptionalContent { get; set; }
 
+    /// <summary>What decodes JPX images, or null for a render that draws none.</summary>
+    internal PageJpxDecoder JpxDecoder { get; init; }
+
+    /// <summary>
+    /// How many resolution levels each JPX image kept in <see cref="Images"/> was allowed to lose,
+    /// where that is more than none. It is drawn again from what is kept only as large again or
+    /// smaller, and decoded again for a larger draw.
+    /// </summary>
+    internal Dictionary<object, int> ImageReductions { get; } = new(ReferenceIdentity.Instance);
+
     /// <summary>What reads the content in place of drawing it, or null for a render.</summary>
     internal ContentObserver Observer { get; init; }
 

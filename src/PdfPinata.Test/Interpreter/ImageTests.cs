@@ -474,7 +474,7 @@ public class ImageTests
     }
 
     [Test]
-    public void AFilterNotDecodedYetIsReported()
+    public void AJpxImageIsReportedWhereTheRenderHasNoDecoder()
     {
         var drawn = DrawnPage([0], ("/Width", 1), ("/Height", 1), ("/ColorSpace", "/DeviceGray"),
             ("/BitsPerComponent", 1), ("/Filter", "/JPXDecode"));
@@ -1100,17 +1100,6 @@ public class ImageTests
         });
 
         Gray(image).Should().Equal(1, 2);
-    }
-
-    // /JPXDecode may leave the colour space to the codestream (ISO 32000-1 8.9.5), so a JPX image
-    // with none is reported as not decoded rather than as missing one.
-    [Test]
-    public void AJpxImageWithNoColourSpaceIsReportedAsNotDecodedYet()
-    {
-        var drawn = DrawnPage([1, 2, 3], ("/Width", 1), ("/Height", 1), ("/BitsPerComponent", 8), ("/Filter", "/JPXDecode"));
-
-        drawn.Device.Images.Should().BeEmpty();
-        drawn.Result.Diagnostics.Single().Message.Should().Contain("/JPXDecode, which is not decoded yet");
     }
 
     [Test, Timeout(30_000)]

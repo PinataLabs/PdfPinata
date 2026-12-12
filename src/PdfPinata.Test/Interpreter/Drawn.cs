@@ -35,18 +35,28 @@ internal sealed class Drawn
     /// <param name="glyphSources">Asked for each font's glyphs, as <see cref="PageRendering.Render"/> takes it.</param>
     /// <param name="optionalContent">Which optional content is drawn, asked for once the resources are filled in because it names groups of the document; null draws the default configuration.</param>
     /// <param name="composes">Which transparency groups the device composes; null is a device that composes none.</param>
+    /// <param name="jpxDecoder">What decodes JPX images; null is a render with none.</param>
+    /// <param name="colorManagement">What draws colour through ICC profiles; null is a render with none.</param>
     public static Drawn Page(string content, Action<PdfDocument, PdfDictionary> resources = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null,
-        Func<PageGroup, bool> composes = null) =>
-        Page(Encoding.Latin1.GetBytes(content), resources, glyphSources, optionalContent, composes);
+        Func<PageGroup, bool> composes = null, PageJpxDecoder jpxDecoder = null, PageColorManagement colorManagement = null) =>
+        Page(Encoding.Latin1.GetBytes(content), resources, glyphSources, optionalContent, composes, jpxDecoder, colorManagement);
 
+    /// <param name="content">The operators.</param>
+    /// <param name="resources">Fills in the page's resources.</param>
+    /// <param name="glyphSources">Asked for each font's glyphs, as <see cref="PageRendering.Render"/> takes it.</param>
+    /// <param name="optionalContent">Which optional content is drawn; null draws the default configuration.</param>
+    /// <param name="composes">Which transparency groups the device composes; null is a device that composes none.</param>
+    /// <param name="jpxDecoder">What decodes JPX images; null is a render with none.</param>
+    /// <param name="colorManagement">What draws colour through ICC profiles; null is a render with none.</param>
     public static Drawn Page(byte[] content, Action<PdfDocument, PdfDictionary> resources = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, Func<PageOptionalContent> optionalContent = null,
-        Func<PageGroup, bool> composes = null)
+        Func<PageGroup, bool> composes = null, PageJpxDecoder jpxDecoder = null, PageColorManagement colorManagement = null)
     {
         var page = PageOf(content, resources);
         var device = new RecordingDevice { Composes = composes };
-        return new Drawn(PageRendering.Render(page, device, glyphSources: glyphSources, optionalContent: optionalContent?.Invoke()), device);
+        return new Drawn(PageRendering.Render(page, device, glyphSources: glyphSources, optionalContent: optionalContent?.Invoke(),
+            colorManagement: colorManagement, jpxDecoder: jpxDecoder), device);
     }
 
     /// <summary>
