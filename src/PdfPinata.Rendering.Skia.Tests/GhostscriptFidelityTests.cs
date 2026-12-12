@@ -637,11 +637,11 @@ public class GhostscriptFidelityTests
     }
 
     // Red as Photoshop writes a CMYK JPEG: an Adobe marker and every ink stored inverted, with the
-    // /Decode a PDF needs to invert them back. SkiaSharp's codec undoes the inversion itself, which
-    // is the convention DecodeImage states. What remains is the conversion to RGB: Ghostscript's
-    // goes through the FOGRA39 profile and draws (228, 9, 22), and the codec's is a formula and
-    // draws (255, 0, 0), a mean of 19.3 and nothing over the threshold. Drawn the wrong way round,
-    // the page would be near black to one of them and every pixel over it.
+    // /Decode a PDF needs to invert them back. The device answers the samples as they are stored
+    // and the /Decode inverts them. What remains is the conversion to RGB: Ghostscript's goes
+    // through the FOGRA39 profile and draws (228, 9, 22), and with no colour management this is a
+    // formula and draws (255, 0, 0), a mean of 19.3 and nothing over the threshold. Drawn the
+    // wrong way round, the page would be near black to one of them and every pixel over it.
     [Test]
     public void AnAdobeCmykJpegWithTheDecodeThatInvertsIt()
     {

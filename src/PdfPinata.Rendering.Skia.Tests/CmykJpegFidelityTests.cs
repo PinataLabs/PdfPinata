@@ -1,0 +1,169 @@
+using System;
+using System.IO;
+using AwesomeAssertions;
+using PdfPinata.Pdf;
+using PdfPinata.Rendering.ImagePastel;
+using PdfPinata.Rendering.Skia.Tests.Helpers;
+using PdfPinata.Test.Helpers;
+using SkiaSharp;
+using TUnit.Core;
+
+namespace PdfPinata.Rendering.Skia.Tests;
+
+/// <summary>
+/// JPEGs of four components, compared with Ghostscript's rasterization of the same bytes: that
+/// each is drawn from the samples it stores, so that its <c>/Decode</c>, its colour key and its
+/// colour space mean what they mean to Ghostscript.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The files are under <c>Assets/Jpeg</c>, and <c>generate.py</c> there says how each was made.
+/// All four hold one picture of 16 by 16 samples: cyan across, magenta down, yellow and black
+/// rising along the diagonals. Three store those inks as they are, each under a different one of
+/// the ways a JPEG says what its components are, and the fourth stores them inverted, as
+/// Photoshop does. A sample is drawn on a pixel, so nothing is resampled.
+/// </para>
+/// <para>
+/// Ghostscript is given the FOGRA39 profile for DeviceCMYK by <see cref="Ghostscript.Configure"/>,
+/// which is what <see cref="IccColorManagement.Default"/> draws DeviceCMYK through. What is left
+/// between the two is the samples themselves: the device reads each to within one level of 255,
+/// and Ghostscript's decoder and SkiaSharp's differ by a level here and there.
+/// </para>
+/// </remarks>
+[Rasterizing]
+public class CmykJpegFidelityTests
+{
+    private const string Inverting = "[1 0 1 0 1 0 1 0]";
+
+    private static readonly PageRenderOptions Managed = new() { ColorManagement = IccColorManagement.Default };
+
+    private static readonly PageRenderOptions WithNoDefaultCmyk = new() { ColorManagement = new IccColorManagement(null) };
+
+    private static PdfDocument Page(string jpeg, string decode = null, Func<PdfDocument, PdfItem> space = null,
+        string colourKey = null) =>
+        HandWritten.Page("q 16 0 0 16 0 0 cm /Im1 Do Q", 16, 16, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", Asset(jpeg + ".jpg"), image =>
+            {
+                image.Elements.SetInteger("/Width", 16);
+                image.Elements.SetInteger("/Height", 16);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements.SetName("/Filter", "/DCTDecode");
+                image.Elements["/ColorSpace"] = space == null ? new PdfName("/DeviceCMYK") : space(document);
+                if (decode != null)
+                    image.Elements["/Decode"] = new PdfLiteral(decode);
+                if (colourKey != null)
+                    image.Elements["/Mask"] = new PdfLiteral(colourKey);
+            }));
+
+    // Each file with the /Decode its inks ask for. Measured 0.514, 0.480, 0.514 and 0.490, and
+    // nothing over the threshold. Drawn from the device's RGB, the two with an Adobe marker and
+    // no /Decode measured 106.3 and 106.2 with every pixel over it, because a codec inverts them,
+    // and the other two 19.6, the formula in place of the profile.
+    [Test]
+    [Arguments("cmyk-inks-adobe", null)]
+    [Arguments("cmyk-inks-ycck", null)]
+    [Arguments("cmyk-inks-nomarker", null)]
+    [Arguments("cmyk-inverted-ycck", Inverting)]
+    public void TheInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
+    {
+        Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // Each file with the other /Decode, which draws the picture in its inverse inks. Ghostscript
+    // draws what the file says and so does this. Measured 0.402, 0.395, 0.402 and 0.391. From the
+    // device's RGB the file with no marker measured 103.7 and the inverted one 104.4.
+    [Test]
+    [Arguments("cmyk-inks-adobe", Inverting)]
+    [Arguments("cmyk-inks-ycck", Inverting)]
+    [Arguments("cmyk-inks-nomarker", Inverting)]
+    [Arguments("cmyk-inverted-ycck", null)]
+    public void ADecodeTheMarkersDoNotAskForIsStillWhatIsDrawn(string jpeg, string decode)
+    {
+        Fidelity.Of(Page(jpeg, decode), nameof(ADecodeTheMarkersDoNotAskForIsStillWhatIsDrawn) + "-" + jpeg, Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // With no colour management DeviceCMYK is a formula, which is 19.6 from Ghostscript's profile
+    // for these samples held in an image with no filter. Measured between 16.7 and 19.6 for all
+    // seven, and nothing over the threshold: the inks are the right ones, and only their colour
+    // is the formula's. From the device's RGB four of the seven measured over 103.
+    [Test]
+    [Arguments("cmyk-inks-adobe", null)]
+    [Arguments("cmyk-inks-ycck", null)]
+    [Arguments("cmyk-inks-nomarker", null)]
+    [Arguments("cmyk-inverted-ycck", Inverting)]
+    [Arguments("cmyk-inks-adobe", Inverting)]
+    [Arguments("cmyk-inks-nomarker", Inverting)]
+    [Arguments("cmyk-inverted-ycck", null)]
+    public void WithNoColourManagementTheInksAreStillTheOnesTheFileMeans(string jpeg, string decode)
+    {
+        var name = nameof(WithNoColourManagementTheInksAreStillTheOnesTheFileMeans) + "-" + jpeg + (decode == null ? "" : "-inverting");
+        Fidelity.Of(Page(jpeg, decode), name)
+            .ShouldBeWithin(meanChannelDifference: 21, shareOverThreshold: 0);
+    }
+
+    // Measured 0.335. From the device's RGB, to which no such /Decode can be applied, 82.9.
+    [Test]
+    public void ADecodeThatIsNeitherTheDefaultNorItsInverse()
+    {
+        Fidelity.Of(Page("cmyk-inks-ycck", "[0 0.5 0 1 1 0 0.2 0.8]"), nameof(ADecodeThatIsNeitherTheDefaultNorItsInverse), Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // Cyan steps by 17 a column, so a key of 0 to 76 is the five columns on the left, and no
+    // sample is within eight levels of its edge. Measured 0.345, and 49.7 with the key not applied.
+    [Test]
+    public void AColourKeyLeavesThePageShowingThroughTheSamplesInIt()
+    {
+        Fidelity.Of(Page("cmyk-inks-nomarker", colourKey: "[0 76 0 255 0 255 0 255]"),
+                nameof(AColourKeyLeavesThePageShowingThroughTheSamplesInIt), Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // Measured 0.514, as the default profile measures: it is the same profile.
+    [Test]
+    public void TheInksGoThroughAProfileTheImageNames()
+    {
+        var document = Page("cmyk-inks-adobe", space: document => Profiles.IccBased(document, Profiles.Fogra39, 4));
+
+        Fidelity.Of(document, nameof(TheInksGoThroughAProfileTheImageNames), WithNoDefaultCmyk)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // Measured 0.483. A device that answers RGB alone leaves such an image undrawn, which is 136.6.
+    [Test]
+    public void AJpegOfFourColorantsIsDrawnThroughItsTintTransform()
+    {
+        var document = Page("cmyk-inks-ycck", space: document => new PdfArray(document,
+            new PdfName("/DeviceN"), new PdfLiteral("[/Cyan /Magenta /Yellow /Black]"), new PdfName("/DeviceCMYK"),
+            HandWritten.Stream(document, "{ }", ("/FunctionType", "4"), ("/Domain", "[0 1 0 1 0 1 0 1]"),
+                ("/Range", "[0 1 0 1 0 1 0 1]")).Reference));
+
+        Fidelity.Of(document, nameof(AJpegOfFourColorantsIsDrawnThroughItsTintTransform), Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // A device that answers RGB alone has each of these reported: a profile not gone through, a
+    // /Decode and a colour key not applied, and an Adobe marker with no /Decode to invert it.
+    [Test]
+    public void NothingIsReportedOfAJpegDrawnFromItsStoredSamples()
+    {
+        var document = Page("cmyk-inks-adobe", "[0 0.5 0 1 1 0 0.2 0.8]", colourKey: "[0 76 0 255 0 255 0 255]");
+        using var bitmap = new SKBitmap(16, 16);
+        using var canvas = new SKCanvas(bitmap);
+
+        var result = Saved.Reopened(document).Pages[0].Render(canvas, Managed);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    private static byte[] Asset(string name)
+    {
+        using var stream = typeof(CmykJpegFidelityTests).Assembly.GetManifestResourceStream("Assets/" + name)
+                           ?? throw new InvalidOperationException("No embedded asset " + name + ".");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+}
