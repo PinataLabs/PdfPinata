@@ -205,7 +205,7 @@ public class ColorManagementImageTests
 
     private const int CmykLatticePoints = 21 * 21 * 21 * 21;
 
-    // 450 by 450 samples, past the 21 to the fourth a CMYK lattice has: all cyan, then all black.
+    // 450 by 450 samples, past the 21 to the fourth a CMYK lattice has: cyan and black by turns.
     private static Action<PdfDocument, PdfDictionary> LargeCmykImage(string name = "/Im1", Func<PdfDocument, PdfItem> space = null) =>
         (document, resources) =>
         {

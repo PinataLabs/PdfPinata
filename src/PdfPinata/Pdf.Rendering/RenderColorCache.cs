@@ -289,9 +289,6 @@ internal sealed class ColorConversion
     private PagePaint[] _memoColors;
     private bool[] _memoUsed;
 
-    /// <param name="converter">What the colour management made.</param>
-    /// <param name="componentCount">How many components its colours have.</param>
-    /// <param name="cache">The document's, which bounds what lattices keep.</param>
     internal ColorConversion(PageColorConverter converter, int componentCount, RenderColorCache cache)
     {
         _converter = converter;
@@ -371,12 +368,12 @@ internal sealed class ColorConversion
     /// </summary>
     /// <param name="components">The colours, one after another.</param>
     /// <param name="rgb">Three numbers for each.</param>
-    /// <param name="samples">How many samples the whole image has.</param>
+    /// <param name="imageSamples">How many samples the whole image has.</param>
     /// <returns>As <see cref="TryRun"/> answers, and false too where the converter threw while the lattice was sampled.</returns>
-    internal bool TryRunImage(ReadOnlySpan<float> components, Span<float> rgb, long samples)
+    internal bool TryRunImage(ReadOnlySpan<float> components, Span<float> rgb, long imageSamples)
     {
         var points = ColorLattice.PointsFor(ComponentCount);
-        if (Failure != null || points == 0 || samples <= points || Lattice() is not { } lattice)
+        if (Failure != null || points == 0 || imageSamples <= points || Lattice() is not { } lattice)
             return TryRun(components, rgb);
 
         lattice.Run(components, rgb);

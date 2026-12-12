@@ -32,6 +32,8 @@ namespace PdfPinata.Pdf.Rendering;
 internal sealed class ColorLattice
 {
     private const int LinearSteps = 4096;
+    private const int RgbSide = 33;
+    private const int CmykSide = 21;
 
     // sRGB's curve from linear light, at even steps from 0 to 1, to be interpolated between.
     private static readonly float[] Encoded = Encoding();
@@ -58,15 +60,15 @@ internal sealed class ColorLattice
     /// </summary>
     internal static int PointsFor(int componentCount) => componentCount switch
     {
-        3 => 33 * 33 * 33,
-        4 => 21 * 21 * 21 * 21,
+        3 => RgbSide * RgbSide * RgbSide,
+        4 => CmykSide * CmykSide * CmykSide * CmykSide,
         _ => 0
     };
 
     /// <summary>What the lattice of colours of so many components keeps: three floats a point.</summary>
     internal static int BytesFor(int componentCount) => PointsFor(componentCount) * 3 * sizeof(float);
 
-    private static int SideOf(int componentCount) => componentCount == 3 ? 33 : 21;
+    private static int SideOf(int componentCount) => componentCount == 3 ? RgbSide : CmykSide;
 
     /// <summary>The lattice of a conversion, sampled now. Null where the conversion threw.</summary>
     internal static ColorLattice Sample(ColorConversion conversion)
