@@ -18,10 +18,13 @@ namespace PdfPinata.Rendering.Skia.Tests;
 /// Where more remains, the test says what it is.
 ///
 /// DeviceCMYK fills are not compared here. Ghostscript converts them to RGB through an ICC profile,
-/// and page rendering converts them by the formula ISO 32000-1 10.3.5 gives, with no colour
-/// management, so the two differ by design; <c>SkiaPageRenderingTests</c> checks the colours it
-/// paints instead. A CMYK JPEG is compared, with a tolerance wide enough for that difference and
-/// narrow enough that an inversion of its inks is seen.
+/// and every page here is rendered with no colour management, which converts them by the formula
+/// ISO 32000-1 10.3.5 gives, so the two differ by design; <c>SkiaPageRenderingTests</c> checks the
+/// colours it paints instead, and <see cref="ColorManagedFidelityTests"/> compares them rendered
+/// with colour management. A CMYK JPEG is compared, with a tolerance wide enough for that
+/// difference and narrow enough that an inversion of its inks is seen. The profile Ghostscript
+/// uses is FOGRA39, which <see cref="Ghostscript.Configure"/> gives it for the sake of those
+/// other tests; with its own, the CMYK JPEGs here measured between 2.7 and 27.3.
 /// Text is in <see cref="FontProgramFidelityTests"/>. Shadings in DeviceCMYK are left out for the
 /// reason fills in it are.
 /// </remarks>
@@ -636,9 +639,9 @@ public class GhostscriptFidelityTests
     // Red as Photoshop writes a CMYK JPEG: an Adobe marker and every ink stored inverted, with the
     // /Decode a PDF needs to invert them back. SkiaSharp's codec undoes the inversion itself, which
     // is the convention DecodeImage states. What remains is the conversion to RGB: Ghostscript's
-    // goes through an ICC profile and draws (237, 28, 36), and the codec's is a formula and draws
-    // (255, 0, 0), a mean of 27 and nothing over the threshold. Drawn the wrong way round, the page
-    // would be near black to one of them and every pixel over it.
+    // goes through the FOGRA39 profile and draws (228, 9, 22), and the codec's is a formula and
+    // draws (255, 0, 0), a mean of 19.3 and nothing over the threshold. Drawn the wrong way round,
+    // the page would be near black to one of them and every pixel over it.
     [Test]
     public void AnAdobeCmykJpegWithTheDecodeThatInvertsIt()
     {
@@ -656,14 +659,15 @@ public class GhostscriptFidelityTests
             }));
 
         Fidelity.Of(document, nameof(AnAdobeCmykJpegWithTheDecodeThatInvertsIt))
-            .ShouldBeWithin(meanChannelDifference: 28, shareOverThreshold: 0);
+            .ShouldBeWithin(meanChannelDifference: 21, shareOverThreshold: 0);
     }
 
     // The four JPEGs have four components and no Adobe marker, so their samples are the inks as
     // they are, which is what a PDF reads when it has no /Decode. They were made by taking the
     // marker out of a file Photoshop-style, so the inks are strange ones, but Ghostscript and the
     // device read the same bytes. SkiaSharp alone inverts every one, and draws red as (179, 171, 0)
-    // where Ghostscript draws (0, 0, 11).
+    // where Ghostscript draws (1, 0, 6). Measured 2.3 for red, 12.7 for cyan, 13.7 for black and
+    // 11.7 for white: the formula against the profile again.
     [Test]
     [Arguments("red")]
     [Arguments("cyan")]
@@ -682,7 +686,7 @@ public class GhostscriptFidelityTests
             }));
 
         Fidelity.Of(document, nameof(AMarkerlessCmykJpegWithNoDecode) + "-" + name)
-            .ShouldBeWithin(meanChannelDifference: 30, shareOverThreshold: 0);
+            .ShouldBeWithin(meanChannelDifference: 16, shareOverThreshold: 0);
     }
 
     // The PDF ImageMagick writes for a page scanned at 150 dots to the inch: one Group 4 image

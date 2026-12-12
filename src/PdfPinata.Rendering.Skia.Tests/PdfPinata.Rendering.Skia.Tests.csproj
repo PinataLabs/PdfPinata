@@ -27,6 +27,9 @@
     <!-- No backend: rendering a page needs none, and a test that found one registered would not show it. -->
     <ProjectReference Include="..\PdfPinata\PdfPinata.csproj" />
     <ProjectReference Include="..\PdfPinata.Rendering.Skia\PdfPinata.Rendering.Skia.csproj" />
+    <!-- The colour management a page is rendered with where it is compared with Ghostscript's.
+         The Skia package itself does not reference it. -->
+    <ProjectReference Include="..\PdfPinata.Rendering.ImagePastel\PdfPinata.Rendering.ImagePastel.csproj" />
   </ItemGroup>
 
   <ItemGroup>

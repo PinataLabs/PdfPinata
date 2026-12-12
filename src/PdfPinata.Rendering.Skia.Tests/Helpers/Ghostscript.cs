@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using ImageMagick;
+using PdfPinata.Rendering.ImagePastel;
 
 namespace PdfPinata.Rendering.Skia.Tests.Helpers;
 
@@ -14,11 +15,17 @@ namespace PdfPinata.Rendering.Skia.Tests.Helpers;
 /// On Windows the Ghostscript.NativeAssets package supplies <c>gsdll64.dll</c>, which ImageMagick
 /// loads in process once it is told the directory. Elsewhere ImageMagick runs the system's
 /// <c>gs</c>, so the directory is left alone there.
+/// <para>
+/// Ghostscript draws DeviceCMYK through a profile of its own, close to SWOP, which is not the
+/// FOGRA39 that <see cref="IccColorManagement.Default"/> draws it through. So that the two can be
+/// compared like for like it is told to use the same file, for every test of this project.
+/// </para>
 /// </remarks>
 internal static class Ghostscript
 {
     public static void Configure()
     {
+        DrawDeviceCmykThroughFogra39();
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             return;
 
@@ -36,6 +43,42 @@ internal static class Ghostscript
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Hands Ghostscript <c>-sDefaultCMYKProfile</c> through <c>GS_OPTIONS</c>, which it reads when
+    /// it starts: Magick.NET has no way to pass it an argument.
+    /// </summary>
+    /// <remarks>
+    /// The variable is set through the C runtime. Ghostscript reads it with <c>getenv</c>, in
+    /// process on Windows and in a <c>gs</c> ImageMagick starts elsewhere, and neither sees what
+    /// <see cref="Environment.SetEnvironmentVariable(string, string)"/> sets: on Windows that
+    /// changes the process's block and not the runtime's copy of it, and elsewhere it changes
+    /// .NET's own copy alone.
+    /// </remarks>
+    private static void DrawDeviceCmykThroughFogra39()
+    {
+        var profile = Path.Combine(AppContext.BaseDirectory, "FOGRA39L_coated.icc");
+        File.WriteAllBytes(profile, IccColorManagement.Fogra39Coated.Data.ToArray());
+
+        var option = "-sDefaultCMYKProfile=" + profile;
+        if (option.Contains(' '))
+            option = '"' + option + '"';
+
+        var failed = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? CRuntime._putenv_s("GS_OPTIONS", option)
+            : CRuntime.setenv("GS_OPTIONS", option, 1);
+        if (failed != 0)
+            throw new InvalidOperationException("GS_OPTIONS could not be set, so Ghostscript would draw DeviceCMYK through its own profile.");
+    }
+
+    private static class CRuntime
+    {
+        [DllImport("ucrtbase.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern int _putenv_s(string name, string value);
+
+        [DllImport("libc", CharSet = CharSet.Ansi)]
+        internal static extern int setenv(string name, string value, int overwrite);
     }
 
     /// <summary>

@@ -203,7 +203,7 @@ public static class SkiaPageRendering
 
             using var device = new SkiaPageDevice(canvas, options.AntiAlias, recording);
             return PageRendering.Render(page, device, view, annotations: options.Annotations,
-                optionalContent: options.OptionalContent);
+                optionalContent: options.OptionalContent, colorManagement: options.ColorManagement);
         }
         finally
         {
