@@ -148,13 +148,17 @@ internal sealed class RenderColorCache
             : new ReadProfile(whyNot);
     }
 
-    private static ReadProfile ReadOutputIntent(PdfArray intents)
+    /// <remarks>
+    /// The profile is kept by its stream as an ICCBased one is, so arrays of many pages that name one
+    /// stream, or streams of the same bytes, share its converters.
+    /// </remarks>
+    private ReadProfile ReadOutputIntent(PdfArray intents)
     {
         foreach (var item in intents.Elements)
         {
             if (PdfReference.Dereference(item) is PdfDictionary intent
                 && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
-                return Read(stream, "/OutputIntents");
+                return Of(ReferenceIdentity.KeyOf(stream), () => Read(stream, "/OutputIntents"), out _);
         }
 
         return default;

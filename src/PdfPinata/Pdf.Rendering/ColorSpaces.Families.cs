@@ -75,7 +75,12 @@ internal static partial class ColorSpaces
         if (alternate is UnsupportedColorSpace)
             return new PaintsNothingColorSpace(componentCount);
 
-        if (alternate is IndexedColorSpace or PatternColorSpace or TintTransformColorSpace || alternate.PaintsNothing)
+        // A device alternate may be drawn in a default that is a Separation or a DeviceN space, as
+        // Ghostscript draws it; what is not allowed is an alternate the definition names as one.
+        var namesADeviceSpace = PdfItemValues.TryGetName(PdfReference.Dereference(array.Elements[2]), out var named)
+                                && context.Color.DeviceSpace(named) != null;
+        if (!namesADeviceSpace && (alternate is IndexedColorSpace or PatternColorSpace or TintTransformColorSpace
+                                   || alternate.PaintsNothing))
         {
             Invalid(context, family,
                 "The alternate space is an Indexed, a Pattern, a Separation or a DeviceN space, which cannot be an alternate. It paints nothing.");

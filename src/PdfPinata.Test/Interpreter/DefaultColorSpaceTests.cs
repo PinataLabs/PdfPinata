@@ -228,6 +228,20 @@ public class DefaultColorSpaceTests
     }
 
     [Test]
+    public void ASpotColoursDeviceAlternateIsDrawnInADefaultThatIsItselfASeparation()
+    {
+        var drawn = Drawn.Saved("/Sp cs 1 sc" + Fill, (document, resources) =>
+        {
+            Drawn.AddText(document, resources, "/ColorSpace", "/DefaultGray", GrayDrawnRed);
+            Drawn.AddText(document, resources, "/ColorSpace", "/Sp",
+                "[/Separation /Spot /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>]");
+        });
+
+        Fills(drawn).Should().Equal(Red);
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
     public void ADeviceSpaceInsideADefaultIsTheDeviceSpaceItself()
     {
         var drawn = Drawn.Saved("0.2 0.4 0.6 rg" + Fill, (document, resources) =>
@@ -297,5 +311,26 @@ public class DefaultColorSpaceTests
         }, colorManagement: management);
 
         management.Created.Should().ContainSingle().Which.Profile.Data.ToArray().Should().Equal(documents);
+    }
+
+    [Test]
+    public void PagesWhoseOwnOutputIntentsNameOneProfileStreamShareItsConverter()
+    {
+        var management = new FakeColorManagement();
+        var page = Drawn.PageOf("0.1 0.2 0.3 0.4 k" + Fill);
+        var document = page.Owner;
+        document.AddPage().Contents.AppendContent().CreateStream(System.Text.Encoding.Latin1.GetBytes("0.1 0.2 0.3 0.4 k" + Fill));
+        var profile = FakeProfile.Stream(document, FakeProfile.Bytes(FakeProfile.Cmyk));
+        foreach (var each in document.Pages)
+        {
+            var intent = Drawn.Object(document, ("/Type", "/OutputIntent"), ("/S", "/GTS_PDFX"), ("/DestOutputProfile", profile));
+            each.Elements["/OutputIntents"] = new PdfArray(document, intent.Reference);
+        }
+
+        var reopened = Helpers.Saved.Reopened(document);
+        foreach (var each in reopened.Pages)
+            PageRendering.Render(each, new RecordingDevice(), colorManagement: management);
+
+        management.Created.Should().ContainSingle();
     }
 }

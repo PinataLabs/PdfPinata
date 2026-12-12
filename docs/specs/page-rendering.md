@@ -202,8 +202,9 @@ soft masks are also kept apart for each set of default colour spaces they are dr
 A resource dictionary's `/ColorSpace` may name `/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK`.
 Colour painted in that device space is then drawn in the space it names: what `g`, `rg` and `k`
 set, `cs` of a device space, an image or an inline image in one, a shading's `/ColorSpace`, the
-base of an Indexed space and the alternate of a Separation or a DeviceN space. That is the list
-Ghostscript 10.08 substitutes for, each measured with a `/DefaultCMYK` of FOGRA39 against
+base of an Indexed space and the alternate of a Separation or a DeviceN space, even where the
+default is a Separation or a DeviceN space itself. That is the list Ghostscript 10.08 substitutes
+for, each measured with a `/DefaultCMYK` of FOGRA39 against
 Ghostscript's own default CMYK profile.
 
 - **The nearest resources that name a default win.** A form or a pattern cell with no
