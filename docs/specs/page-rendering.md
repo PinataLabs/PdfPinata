@@ -20,7 +20,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
 | 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | done (#372) |
 | 4 | Embedded TrueType font programs | done |
-| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is not drawn |
+| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491) |
 | 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | done (#375) |
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | done (#376) |
 | 8 | Diagnostics instead of exceptions | done |
@@ -595,9 +595,9 @@ What was built is `StandardFontGlyphSource`, the last branch of `BuiltInGlyphSou
   `/FontWeight` of 600 or more, or "bold" in its name; italic for the italic flag or "italic" or
   "oblique" in its name. Its widths are its own `/Widths`. A symbolic font is substituted the
   same way, and a glyph the face lacks is a `MissingGlyph`.
-- **Left out:** a composite font with no font program is reported as `UnsupportedFont`; a bold or
-  italic the resolver says to simulate is drawn unsimulated; and the face is kept by request, not
-  by resolver, so a resolver replaced between renders of one document is not asked again.
+- **Left out:** a bold or italic the resolver says to simulate is drawn unsimulated; and the face
+  is kept by request, not by resolver, so a resolver replaced between renders of one document is
+  not asked again.
 
 The tests reach the resolver two ways. `PdfPinata.Test` draws through
 `PinnedFontResolver`, which serves Liberation Sans for Arial, Source Code Pro (CFF) for Times New
@@ -613,6 +613,90 @@ Widths come from `/Widths` when the font has them. When it does not, they come f
 AFM files, which Adobe allows to be redistributed. A generator under `tools/` turns those into a
 checked-in C# table. Like `tools/UnicodeTableGenerator`, it is outside `PdfPinata.slnx` and run by
 hand.
+
+### A composite font with no font program (#491)
+
+A Type 0 font whose descendant has no `/FontFile2` or `/FontFile3` was reported as
+`UnsupportedFont`. It is the same case as a simple font with no program, with two steps before a
+face can be asked for a glyph: a code is not a CID, and a CID is not a character.
+
+**Code to CID.** `CompositeEncoding` reads the font's `/Encoding`. `Identity-H` and `Identity-V`
+say the code is the CID. A CMap stream is read for its `cidchar` and `cidrange` entries, over
+those of the CMap it names by `usecmap` or `/UseCMap` (`CidMap`). Where that is an Identity CMap,
+or one there is no data for, which is reported, a code the stream does not map is its own CID. A predefined CMap of ISO 32000-1
+Table 118 is known by name (`PredefinedCidMaps`). **This applies to every composite font, with a
+font program or without**: before it, any CMap but the two Identity ones was reported and its
+codes read as CIDs, so an embedded font written with `90ms-RKSJ-H` drew the wrong glyphs at the
+wrong widths. A name outside Table 118 is still read that way and reported.
+
+**CID to character.** `/ToUnicode` first, by the code as shown, where it gives one character.
+Otherwise the character Adobe gives the CID in the font's ordering, for Adobe-Japan1, Adobe-GB1,
+Adobe-CNS1 and Adobe-Korea1. A predefined CMap's CIDs are of its own ordering whatever the font's
+`/CIDSystemInfo` says. Text extraction reads a code with no `/ToUnicode` the same way, where it
+read nothing.
+
+**The data, and why it is in the core.** The files that need this carry none of it. pdf.js keeps
+five regression files of unembedded CID fonts (`noembed-*.pdf`): their encodings are
+`90ms-RKSJ-H`, `EUC-H`, `H` and `Identity-H` with Adobe-Japan1 twice, not one has a `/ToUnicode`,
+and their `/W` is keyed by Adobe-Japan1 CID. `/ToUnicode` and the Unicode-named CMaps alone would
+draw none of the five. With the data all five draw. So the core embeds `cid-maps.bin`, 116 KB,
+written by `tools/CidMapGenerator` from Adobe's cmap-resources and mapping-resources-pdf, both
+BSD 3-Clause (`THIRD-PARTY-NOTICES.md`). It holds the 59 CMaps of Table 118 and the four
+orderings. Adobe's files for the same are 3.2 MB, and the CMaps alone, each deflated as it stands, are
+311 KB. Three things make it small:
+
+- a CMap is runs of consecutive codes mapped to consecutive CIDs, delta-coded and deflated;
+- a `Uni*` CMap is written as what it adds to the inverse of its ordering's characters, each
+  character's code to the lowest CID that stands for it;
+- a `-V` CMap is written over its `-H` twin, and a near copy such as `GBKp-EUC-H` over the CMap
+  it copies.
+
+It adds 130 KB to each of the package's four assemblies, 8.4% of the net10.0 one, with the code.
+Each CMap and ordering is inflated when first asked for and kept for the process. The read is
+exact: `PredefinedCidMapsTests` holds every entry to a checksum the generator computes from
+Adobe's files, and all 883,304 mappings and 90,599 characters were compared one by one when the
+data was written. A `Uni*` CMap also maps a character Adobe's CMap leaves out, where the ordering
+has a CID for it.
+
+**The face.** `SubstituteCidGlyphSource` asks the resolver for the family `/BaseFont` names, less
+a subset tag and a style after a comma, with its hyphens as spaces and then as written: that is
+how `MS-Mincho` finds MS Mincho. The spaced name is asked first because `FontResolverBase`
+answers any family, so a second name is asked only of a resolver that answers null. Bold and italic are read as for a simple font. `FontResolverBase`
+answers a family it does not have with a face of its own, which has no glyph for the text of a
+CJK font. So each character the face lacks is asked of `GlobalFontSettings.FontFallback`, and the
+first family it names whose face has the glyph draws it. With no fallback set, or none that has
+it, the character is reported as `MissingGlyph` and not drawn. A CID that nothing gives a
+character is reported the same way. Faces and outlines are kept by request (`FaceRequest`, one for a family and style in each
+document's `RenderFontCache`), so every font drawn in one face shares them, and a glyph's outline is kept under the face it came
+from.
+
+**Widths** are `/W` and `/DW` by CID, and in vertical writing `/W2` and `/DW2`, so the text is
+placed as its producer laid it out.
+
+**Left out.**
+
+- A glyph is drawn at the face's own width. Where the font gives a CID half an em and the face's
+  glyph is wider, the glyphs overlap. No viewer squeezes them.
+- In vertical writing a glyph is the one the face has for the character. The face's `vert`
+  substitutions are not read, so a comma or a long vowel mark stands as it does across.
+- Adobe-KR, the 2018 ordering, has no data. Its fonts are embedded in practice.
+- A code `/ToUnicode` gives several characters is drawn by its ordering, or not at all.
+- A `/BaseFont` written in a legacy code page, as some Japanese producers write `ＭＳ 明朝`, is
+  asked of the resolver as its bytes and finds no family, so the fallback draws it.
+- `notdefrange` is not read. A code a CMap does not map is CID 0.
+
+**Tests.** `PdfPinata.Test/Interpreter/CompositeFontWithoutProgramTests` draws through
+`PinnedFontResolver`, whose Liberation Sans has Latin, Greek and Cyrillic and no kanji, so it
+shows the CIDs Adobe's orderings give those letters and compares the outlines with Helvetica's.
+`TextTests` covers the CMaps through a caller's glyph source, which is asked for CIDs.
+`PdfPinata.Rendering.Skia.Tests/CompositeFontWithoutProgramTests` compares with Ghostscript.
+Ghostscript draws such a font in the Droid Sans Fallback it carries, and cannot be given another
+face: with `-sCIDFSubstFont`, Ghostscript 10.08 stops reading the font as a CID font and sets the
+string's bytes in Helvetica. So the two draw different sans-serif designs in the same places, and
+the tolerance is that difference: 4.69 mean and 0.0255 over the threshold, against 5.5 and 0.03
+allowed. Two tests show the tolerance tells a wrong page from a right one. The same text with
+every glyph an em apart measures 9.26 and 0.044, and one line of two in the wrong letters 7.58
+and 0.037.
 
 ## Item 6 — images
 
@@ -1023,9 +1107,9 @@ font cache keeps them under the stream they were read from. It reads 256 ranges 
 most, and showing text in a font whose CMap states more reports `LimitReached`. A code is carried
 as its 32 bits in an `int`, as `ToUnicodeCMap` keys it, so a four-byte code whose first byte is
 `80` or more, a UTF-16 surrogate pair or a GB 18030 code, is negative: it still reads as the text
-`/ToUnicode` gives it, and `RenderFont` takes it to have no glyph. Each code is still the CID: the CIDs
-an embedded CMap's `cidrange` and `cidchar` give its codes are not read, and neither are a
-predefined CMap's. Image
+`/ToUnicode` gives it. Since #491 a code is mapped to its CID by the CMap, an embedded one's
+`cidrange` and `cidchar` or a predefined one's data, and a code with no `/ToUnicode` reads as the
+character Adobe gives that CID (item 5). Image
 placements after an inline image are reported: the interpreter reads past one, and stopping there
 is a guard the old walker needed and the renderer does not. A form whose `/Matrix` is not six
 numbers is skipped by both readers now, where placement used the identity.
@@ -1167,9 +1251,9 @@ have since been done, some of them in part. What is left, and what each needs:
   costs").
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
-- **A composite font with no font program.** A simple one is drawn in the face the font resolver
-  serves (item 5), but a Type 0 font with no program needs a CID-keyed face and the CMap's
-  mapping from CID to character, and is reported as `UnsupportedFont`. No issue tracks it yet.
+- **The rest of a composite font with no font program (#491).** It is drawn in the face the font
+  resolver serves (item 5). What it leaves: a glyph is not squeezed to the width the font gives
+  it, vertical forms are not chosen, and Adobe-KR has no data.
 
 The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 
