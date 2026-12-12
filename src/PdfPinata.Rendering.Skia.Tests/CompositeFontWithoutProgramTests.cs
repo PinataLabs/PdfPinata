@@ -5,6 +5,7 @@ using PdfPinata.Fonts;
 using PdfPinata.Pdf;
 using PdfPinata.Rendering.Skia.Tests.Helpers;
 using PdfPinata.Test.Helpers;
+using PdfPinata.Test.Interpreter;
 using TUnit.Core;
 
 namespace PdfPinata.Rendering.Skia.Tests;
@@ -19,13 +20,15 @@ namespace PdfPinata.Rendering.Skia.Tests;
 /// Sans for MS Mincho and no face for Ryumin-Light, and whose font fallback names Liberation Sans.
 /// </para>
 /// <para>
-/// Ghostscript draws such a font in the Droid Sans Fallback it carries, and neither it nor this
-/// library can be told to use the other's face: given <c>-sCIDFSubstFont</c>, Ghostscript 10.08
-/// stops reading the font as a CID font and sets the bytes of the string in Helvetica. So the text
-/// is Latin, Greek and Cyrillic, which both faces have, and the tolerances are the difference
-/// between two sans-serif designs set in the same places: 4.69 mean and 0.0255 over the threshold,
-/// measured. The last two tests show what the tolerances are for. The same text an em apart
-/// measured 9.26 and 0.044, and one line of two in the wrong letters 7.58 and 0.037.
+/// What Ghostscript draws such a font in is the build's own business: the Windows package carries
+/// Droid Sans Fallback and Ubuntu's draws something else, and given <c>-sCIDFSubstFont</c>,
+/// Ghostscript 10.08 stops reading the font as a CID font and sets the bytes of the string in
+/// Helvetica. So Ghostscript is not asked to draw the font. It draws <see cref="Embedded"/>, a
+/// page of the same characters in the same places from Liberation Sans embedded whole, which is
+/// the face the resolver serves here. The text is Latin, Greek and Cyrillic, which that face has.
+/// What is left is how the two draw one TrueType face: 1.04 mean and 0.0058 over the threshold,
+/// measured. The last two tests show what the tolerances are for: the same text an em apart
+/// measured 6.95, and one line of two in the wrong letters 5.43.
 /// </para>
 /// </remarks>
 [Rasterizing]
@@ -61,13 +64,15 @@ public class CompositeFontWithoutProgramTests
 
     [Test]
     public void ACompositeFontWithNoProgramIsDrawnInTheFaceTheResolverServesForItsName() =>
-        Fidelity.Of(Right("/MS-Mincho"), nameof(ACompositeFontWithNoProgramIsDrawnInTheFaceTheResolverServesForItsName), TwiceTheSize, withFontResolver: true)
-            .ShouldBeWithin(meanChannelDifference: 5.5, shareOverThreshold: 0.03);
+        Fidelity.Of(Right("/MS-Mincho"), nameof(ACompositeFontWithNoProgramIsDrawnInTheFaceTheResolverServesForItsName), TwiceTheSize,
+                withFontResolver: true, ghostscriptDraws: Embedded())
+            .ShouldBeWithin(meanChannelDifference: 1.5, shareOverThreshold: 0.009);
 
     [Test]
     public void ACompositeFontWhoseFamilyIsNotServedIsDrawnThroughTheFontFallback() =>
-        Fidelity.Of(Right("/Ryumin-Light"), nameof(ACompositeFontWhoseFamilyIsNotServedIsDrawnThroughTheFontFallback), TwiceTheSize, withFontResolver: true)
-            .ShouldBeWithin(meanChannelDifference: 5.5, shareOverThreshold: 0.03);
+        Fidelity.Of(Right("/Ryumin-Light"), nameof(ACompositeFontWhoseFamilyIsNotServedIsDrawnThroughTheFontFallback), TwiceTheSize,
+                withFontResolver: true, ghostscriptDraws: Embedded())
+            .ShouldBeWithin(meanChannelDifference: 1.5, shareOverThreshold: 0.009);
 
     [Test]
     public void GlyphsSetAnEmApartAreFurtherFromGhostscriptThanTheToleranceAllows()
@@ -77,7 +82,7 @@ public class CompositeFontWithoutProgramTests
         var anEmEach = Page(string.Format(Lines, Latin, GreekAndCyrillic), Japanese("/MS-Mincho", halfWidths: false));
 
         Fidelity.Of(anEmEach, nameof(GlyphsSetAnEmApartAreFurtherFromGhostscriptThanTheToleranceAllows), TwiceTheSize,
-            withFontResolver: true, ghostscriptDraws: Right("/MS-Mincho")).MeanChannelDifference.Should().BeGreaterThan(7);
+            withFontResolver: true, ghostscriptDraws: Embedded()).MeanChannelDifference.Should().BeGreaterThan(4);
     }
 
     [Test]
@@ -87,12 +92,52 @@ public class CompositeFontWithoutProgramTests
         var shifted = Page(string.Format(Lines, Latin, "<83A083A183A283A3839F84418442844384448440>"), Japanese("/MS-Mincho"));
 
         Fidelity.Of(shifted, nameof(ALineOfTheWrongLettersIsFurtherFromGhostscriptThanTheToleranceAllows), TwiceTheSize,
-            withFontResolver: true, ghostscriptDraws: Right("/MS-Mincho")).MeanChannelDifference.Should().BeGreaterThan(7);
+            withFontResolver: true, ghostscriptDraws: Embedded()).MeanChannelDifference.Should().BeGreaterThan(4);
     }
 
     private static PageRenderOptions TwiceTheSize => new() { Scale = 2 };
 
     private static PdfDocument Right(string baseFont) => Page(string.Format(Lines, Latin, GreekAndCyrillic), Japanese(baseFont));
+
+    /// <summary>
+    /// The page <see cref="Right"/> is, with nothing left to a font resolver: the same characters
+    /// from Liberation Sans embedded whole, each CID a character, half an em for the Latin letters
+    /// and an em for the rest.
+    /// </summary>
+    private static PdfDocument Embedded()
+    {
+        const string text = "Hamburgefonstiv", wide = "\u0391\u0392\u0393\u0394\u0395\u0410\u0411\u0412\u0413\u0414";
+        var bytes = Asset("LiberationSans-Regular.ttf");
+        var program = PinataLabs.Typography.FontProgram.Load(bytes);
+        var glyphs = new byte[2 * 0x500];
+        foreach (var character in text + wide)
+        {
+            program.TryGetGlyphIdFromCmap(3, 1, character, out var glyph).Should().BeTrue();
+            glyphs[2 * character] = (byte)(glyph >> 8);
+            glyphs[2 * character + 1] = (byte)glyph;
+        }
+
+        return Page(string.Format(Lines, $"<{FontProgramFonts.Hex(text)}>", $"<{FontProgramFonts.Hex(wide)}>"), document =>
+        {
+            var font = Japanese("/Embedded")(document);
+            font.Elements.SetName("/Encoding", "/Identity-H");
+            var descendant = font.Elements.GetArray("/DescendantFonts").Elements.GetDictionary(0);
+            descendant.Elements.GetDictionary("/CIDSystemInfo").Elements.SetString("/Ordering", "Identity");
+            descendant.Elements["/W"] = new PdfArray(document, new PdfInteger(0x20), new PdfInteger(0x7E), new PdfInteger(500));
+            descendant.Elements["/CIDToGIDMap"] = HandWritten.Stream(document, System.Text.Encoding.Latin1.GetString(glyphs)).Reference;
+            descendant.Elements.GetDictionary("/FontDescriptor").Elements["/FontFile2"] = HandWritten.Stream(document, System.Text.Encoding.Latin1.GetString(bytes)).Reference;
+            return font;
+        });
+    }
+
+    private static byte[] Asset(string name)
+    {
+        using var stream = typeof(CompositeFontWithoutProgramTests).Assembly.GetManifestResourceStream("Assets/" + name)
+                           ?? throw new InvalidOperationException("No embedded asset " + name + ".");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
 
     private static Func<PdfDocument, PdfDictionary> Japanese(string baseFont, bool halfWidths = true) => document =>
     {

@@ -690,13 +690,16 @@ placed as its producer laid it out.
 shows the CIDs Adobe's orderings give those letters and compares the outlines with Helvetica's.
 `TextTests` covers the CMaps through a caller's glyph source, which is asked for CIDs.
 `PdfPinata.Rendering.Skia.Tests/CompositeFontWithoutProgramTests` compares with Ghostscript.
-Ghostscript draws such a font in the Droid Sans Fallback it carries, and cannot be given another
-face: with `-sCIDFSubstFont`, Ghostscript 10.08 stops reading the font as a CID font and sets the
-string's bytes in Helvetica. So the two draw different sans-serif designs in the same places, and
-the tolerance is that difference: 4.69 mean and 0.0255 over the threshold, against 5.5 and 0.03
-allowed. Two tests show the tolerance tells a wrong page from a right one. The same text with
-every glyph an em apart measures 9.26 and 0.044, and one line of two in the wrong letters 7.58
-and 0.037.
+What Ghostscript draws such a font in depends on the build: the Windows package carries Droid Sans
+Fallback, Ubuntu's draws something else (the first version of this test measured 4.69 against the
+one and 9.60 against the other), and with `-sCIDFSubstFont` Ghostscript 10.08 stops reading the
+font as a CID font and sets the string's bytes in Helvetica. So Ghostscript is not asked to draw
+the font. It draws a page of the same characters in the same places from Liberation Sans embedded
+whole, which is the face the test's resolver serves. That holds the rendering to the right
+characters, in the resolver's face, at the font's `/W`: 1.04 mean and 0.0058 over the threshold,
+against 1.5 and 0.009 allowed. Two tests show the tolerance tells a wrong page from a right one.
+The same text with every glyph an em apart measures 6.95, and one line of two in the wrong
+letters 5.43.
 
 ## Item 6 — images
 
