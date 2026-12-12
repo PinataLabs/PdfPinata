@@ -16,9 +16,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// </remarks>
 internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, double bHigh) : RenderColorSpace
 {
-    private const double WhiteX = 0.9642;
-    private const double WhiteZ = 0.8249;
-
     internal override int ComponentCount => 3;
 
     internal override (double Low, double High) RangeOf(int component) => component switch
@@ -32,23 +29,14 @@ internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, doub
     {
         var l = Clip(components[0], 0, 100);
         var fy = (l + 16) / 116;
-        var x = WhiteX * InverseOfCieF(fy + Clip(components[1], aLow, aHigh) / 500);
+        var x = XyzToSrgb.WhiteX * InverseOfCieF(fy + Clip(components[1], aLow, aHigh) / 500);
         var y = InverseOfCieF(fy);
-        var z = WhiteZ * InverseOfCieF(fy - Clip(components[2], bLow, bHigh) / 200);
+        var z = XyzToSrgb.WhiteZ * InverseOfCieF(fy - Clip(components[2], bLow, bHigh) / 200);
 
-        return new PagePaint(
-            Encode(3.1338561 * x - 1.6168667 * y - 0.4906146 * z),
-            Encode(-0.9787684 * x + 1.9161415 * y + 0.0334540 * z),
-            Encode(0.0719453 * x - 0.2289914 * y + 1.4052427 * z));
+        return XyzToSrgb.ToPaint(x, y, z);
     }
 
     private static double InverseOfCieF(double t) => t > 6.0 / 29 ? t * t * t : 3 * (6.0 / 29) * (6.0 / 29) * (t - 4.0 / 29);
 
-    private static double Encode(double linear)
-    {
-        linear = Clip(linear, 0, 1);
-        return linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1 / 2.4) - 0.055;
-    }
-
-    private static double Clip(double value, double low, double high) => double.IsNaN(value) ? low : Math.Clamp(value, low, high);
+    private static double Clip(double value, double low, double high) => XyzToSrgb.Clip(value, low, high);
 }

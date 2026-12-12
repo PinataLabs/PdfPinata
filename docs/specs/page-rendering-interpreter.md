@@ -14,7 +14,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 5 | Diagnostics on `PageRenderResult`, and one exception that escapes | done |
 | 6 | Page geometry: `PageView` | done |
 | 7 | DeviceGray, DeviceRGB and DeviceCMYK | done |
-| 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces | done |
+| 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces (#372), computed since #482 | done |
 | 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done |
 | 10 | Images (#375), CCITTFax and JBIG2 (#385), JPX (#469) | done; JPX is opt-in, through a `PageJpxDecoder` |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
@@ -1028,6 +1028,20 @@ except where this says otherwise.
   Ghostscript draws Lab relative to its white and the same numbers are one colour under any white
   point. L\* is held to 0 to 100 and a\* and b\* to `/Range`. Within one step in 255 of
   Ghostscript.
+- **`/CalGray` and `/CalRGB`** are a `CalibratedColorSpace`: each component is raised to its
+  `/Gamma` (default 1), taken to XYZ by `/Matrix` (default identity; for CalGray the white point
+  scaled by Y), adapted from the `/WhitePoint` to D50 by the Bradford transform, and finished by
+  the step Lab shares (`XyzToSrgb`). The Bradford choice was measured against Ghostscript 10.08:
+  von Kries (HPE) and plain XYZ scaling were up to 40 levels off for a D65 file, and Bradford is
+  within two. `/BlackPoint` is ignored, because Ghostscript draws a CalGray and a CalRGB the same
+  with one. A colour outside sRGB is held to it a channel at a time, and Ghostscript's own
+  clipping differs there: it draws the pure green of an sRGB-like CalRGB with red 19. A missing
+  or unreadable `/WhitePoint` (X, Y and Z, with Y 1), a `/Gamma` that is not above zero or is not
+  one number for CalGray and three for CalRGB, or a `/Matrix` that is not nine numbers is reported
+  as `InvalidValue` with the family, and the space is the plain device space. Neither space is
+  intent-sensitive and neither goes through a profile. An image in one is coloured as a Lab
+  image is: a one-component 8-bit image has a table of 256 colours, and a JPEG of one or three
+  components is taken back from the device's RGB to its components first.
 - **Where Lab bytes are spread** is the one place this follows the standard and not Ghostscript.
   An image's samples and an Indexed table's bytes are spread over `/Range` (ISO 32000-1 8.9.5.2
   and 8.6.6.3, and pdf.js). Ghostscript reads them as ICC's 8-bit Lab, -128 to 127, whatever

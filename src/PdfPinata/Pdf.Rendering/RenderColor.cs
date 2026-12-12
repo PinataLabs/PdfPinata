@@ -75,8 +75,8 @@ internal sealed class RenderColor
     internal RenderColorSpace DeviceCmyk => _deviceCmyk ??= DeviceSpaceOf(4);
 
     /// <summary>
-    /// The plain device space of a number of components: what CalGray and CalRGB are drawn as,
-    /// which state their own calibration and so are not the output intent's colours.
+    /// The plain device space of a number of components: what a CalGray or CalRGB space whose
+    /// dictionary cannot be read is drawn as, and what a JPEG 2000 image's enumerated sRGB and greyscale are drawn as.
     /// </summary>
     internal static RenderColorSpace Plain(int componentCount) => componentCount switch
     {

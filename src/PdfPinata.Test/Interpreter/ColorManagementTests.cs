@@ -491,15 +491,18 @@ public class ColorManagementTests
     }
 
     [Test]
-    public void ACalibratedRgbSpaceIsPlainAndNotTheOutputIntents()
+    public void ACalibratedRgbSpaceIsDrawnByItsOwnCalibrationAndNotTheOutputIntents()
     {
         var drawn = Drawn.Saved("/Cs1 cs 0.2 0.4 0.6 sc" + Fill, (document, resources) =>
         {
             FakeProfile.SetOutputIntent(document, RgbProfile);
-            Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", "[/CalRGB << /WhitePoint [0.95 1 1.09] >>]");
+            Drawn.AddText(document, resources, "/ColorSpace", "/Cs1", "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] /Matrix [0.4124 0.2126 0.0193 0.3576 0.7152 0.1192 0.1805 0.0722 0.9505] >>]");
         }, colorManagement: new FakeColorManagement());
 
-        Filled(drawn).Should().Be(new PagePaint(0.2, 0.4, 0.6));
+        var paint = Filled(drawn);
+        (paint.Red * 255).Should().BeApproximately(46, 2);
+        (paint.Green * 255).Should().BeApproximately(102, 2);
+        (paint.Blue * 255).Should().BeApproximately(155, 2);
     }
 
     [Test]
