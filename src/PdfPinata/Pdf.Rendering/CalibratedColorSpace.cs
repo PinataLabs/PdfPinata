@@ -28,9 +28,11 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
     private readonly double[] _linear;
 
     // An image asks for a colour per pixel, and each would cost six powers. A space asked this
-    // often is answered from tables instead; a flat fill never reaches it.
+    // often is answered from tables instead; a flat fill never reaches it. A gamma below 1 is
+    // too steep near zero for a table to follow, so a space with one keeps its powers.
     private const int UsesBeforeTables = 2048;
     private const int TableSteps = 1024;
+    private readonly bool _canTabulate;
     private int _uses;
     private double[][] _tables;
 
@@ -39,6 +41,7 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
     {
         ComponentCount = componentCount;
         _gamma = gamma;
+        _canTabulate = Array.TrueForAll(gamma, g => g >= 1);
 
         var xyz = new double[9];
         if (componentCount == 1)
@@ -74,7 +77,7 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
         var tables = _tables;
-        if (tables == null && ++_uses > UsesBeforeTables)
+        if (tables == null && _canTabulate && ++_uses > UsesBeforeTables)
             _tables = tables = BuildTables();
 
         var a = Raised(components[0], 0, tables);

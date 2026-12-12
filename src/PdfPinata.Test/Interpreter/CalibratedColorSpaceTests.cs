@@ -170,6 +170,17 @@ public class CalibratedColorSpaceTests
         }
     }
 
+    // A gamma below 1 is steep near zero, where a table would draw the same colour differently.
+    [Test]
+    public void ASpaceOfGammaBelowOneDrawsAColourTheSameAfterManyColours()
+    {
+        var content = "/Cs1 cs" + string.Concat(Enumerable.Repeat(" 0.00005 sc 0 0 5 5 re f", 2200));
+
+        var drawn = Page(content, "[/CalGray << /WhitePoint [0.9642 1 0.8249] /Gamma 0.5 >>]");
+
+        drawn.Device.Fills.Last().Paint.Should().Be(drawn.Device.Fills.First().Paint);
+    }
+
     private static Drawn Image(byte[] samples, int width, string space)
     {
         var device = new RecordingDevice();
