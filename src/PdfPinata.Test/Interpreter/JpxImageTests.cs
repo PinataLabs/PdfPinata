@@ -317,11 +317,50 @@ public class JpxImageTests
     }
 
     [Test]
-    public void AnEmbeddedProfileOfOtherComponentsThanTheImageIsNotUsed()
+    public void AnEmbeddedProfileOfMoreComponentsThanTheImageIsNotUsed()
     {
-        var image = DrawnImage(WithProfile(Image(1, 1, Components(8, [51], [102], [153])), FakeProfile.Bytes(FakeProfile.Gray)));
+        var image = DrawnImage(WithProfile(Image(1, 1, Components(8, [51], [102], [153])), FakeProfile.Bytes(FakeProfile.Cmyk)));
 
         image.Data.ToArray().Should().Equal(51, 102, 153, 255);
+    }
+
+    [Test]
+    public void WithNoChannelDefinitionsAColrBoxOfFewerColoursDrawsTheFirstChannels()
+    {
+        // Grey and an opacity, with no cdef box to say so and no /SMaskInData to use it.
+        var image = DrawnImage(WithColour(Image(1, 1, Components(8, [51], [128])), 17));
+
+        image.Data.ToArray().Should().Equal(51, 51, 51, 255);
+    }
+
+    [Test]
+    public void ChannelDefinitionsThatNameMoreColoursThanTheColrBoxPassItOver()
+    {
+        var image = DrawnImage(new PageJpxImage(1, 1, Components(8, [10], [20], [30]))
+        {
+            ColorSpecifications = [new PageJpxColorSpecification(17, default, 0)],
+            ChannelDefinitions = [Colour(0, 1), Colour(1, 2), Colour(2, 3)]
+        });
+
+        image.Data.ToArray().Should().Equal(10, 20, 30, 255);
+    }
+
+    [Test]
+    public void OfColrBoxesOfEqualPrecedenceTheFirstIsUsed()
+    {
+        var image = DrawnImage(new PageJpxImage(1, 1, Components(8, [100], [128], [200]))
+        {
+            ColorSpecifications =
+            [
+                new PageJpxColorSpecification(16, default, 0),
+                new PageJpxColorSpecification(18, default, 0),
+                new PageJpxColorSpecification(16, default, 0),
+                new PageJpxColorSpecification(18, default, 0),
+                new PageJpxColorSpecification(16, default, 0)
+            ]
+        });
+
+        image.Data.ToArray().Should().Equal(100, 128, 200, 255);
     }
 
     [Test]
@@ -388,6 +427,24 @@ public class JpxImageTests
 
         asked.MaximumReduction.Should().Be(0);
         asked.MaximumSamples.Should().Be(1L << 28);
+    }
+
+    [Test]
+    public void AnImageDrawnLargerThanItWasKeptAtIsDecodedAgainAndKeptAtThatSize()
+    {
+        var asked = new List<int>();
+        var page = "q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q q 1 0 0 1 0 0 cm /Im1 Do Q";
+
+        var drawn = Drawn.Page(page, Resources((_, image) => Set(image, ("/Width", 64), ("/Height", 64), ("/ColorSpace", "/DeviceGray"))),
+            jpxDecoder: new Fake(request =>
+            {
+                asked.Add(request.MaximumReduction);
+                var size = 64 >> request.MaximumReduction;
+                return Image(size, size, [new PageJpxComponent(size, size, 1, 1, 8, false, new int[size * size])]);
+            }));
+
+        asked.Should().Equal(6, 0);
+        drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(1, 64, 64, 64);
     }
 
     [Test]

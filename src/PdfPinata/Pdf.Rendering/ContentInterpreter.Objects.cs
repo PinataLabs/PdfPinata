@@ -212,36 +212,49 @@ internal sealed partial class ContentInterpreter
 
         // A recorded cell or group may be drawn larger than it is recorded, so it is decoded whole.
         var reduction = _isRecording ? 0 : PageImages.JpxReductionFor(image, State.Ctm);
-        if (_context.Images.TryGet(key, intent, out var samples)
-            && (!_context.ImageReductions.TryGetValue(key, out var keptAt) || keptAt <= reduction))
-            return samples;
+        var isKept = _context.Images.TryGet(key, intent, out var kept);
+        if (isKept && kept.Reduction <= reduction)
+            return kept.Samples;
 
-        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, reduction,
+        var samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, reduction,
             out var isIntentSensitive);
-        var bytes = samples?.Data.Length ?? 0;
-        if (!PageImages.NamesAResourceSpace(image))
+        if (!PageImages.NamesAResourceSpace(image)
+            && TryReserveImageBytes(samples?.Data.Length ?? 0, isKept ? kept.Samples?.Data.Length ?? 0 : 0))
         {
+            // An image the intent does not change is kept once, and one it does once for each intent,
+            // so what is replaced is always what was found.
             PageRenderingIntent? under = isIntentSensitive ? intent : null;
-            if (reduction > 0)
-                _context.ImageReductions[key] = reduction;
-            else
-                _context.ImageReductions.Remove(key);
-            if (bytes <= SmallImageBytes)
-            {
-                if (_context.SmallImageBytesKept + bytes <= MaximumSmallImageBytesKept)
-                {
-                    _context.Images.Keep(key, under, samples);
-                    _context.SmallImageBytesKept += bytes;
-                }
-            }
-            else if (_context.ImageBytesKept + bytes <= MaximumImageBytesKept)
-            {
-                _context.Images.Keep(key, under, samples);
-                _context.ImageBytesKept += bytes;
-            }
+            _context.Images.Keep(key, under, new KeptImage(samples, reduction));
         }
 
         return samples;
+    }
+
+    /// <summary>
+    /// Whether the budget of kept samples has room for an image of so many bytes, taking it if so,
+    /// with the bytes of the image it replaces given back first.
+    /// </summary>
+    private bool TryReserveImageBytes(int bytes, int replacing)
+    {
+        Count(replacing, -1);
+        if (bytes <= SmallImageBytes
+                ? _context.SmallImageBytesKept + bytes <= MaximumSmallImageBytesKept
+                : _context.ImageBytesKept + bytes <= MaximumImageBytesKept)
+        {
+            Count(bytes, 1);
+            return true;
+        }
+
+        Count(replacing, 1);
+        return false;
+
+        void Count(int count, int sign)
+        {
+            if (count <= SmallImageBytes)
+                _context.SmallImageBytesKept += sign * count;
+            else
+                _context.ImageBytesKept += sign * count;
+        }
     }
 
     /// <summary><c>BDC</c>: opens a sequence, hidden where it is in optional content that is switched off.</summary>

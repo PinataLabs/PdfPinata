@@ -555,17 +555,20 @@ Without it, the image is drawn by its number of components.
 - **The image's `/ColorSpace` overrides the file's colour**, Indexed included. The file's palette
   is then not applied: its components are read as they are, and an Indexed space indexes them.
 - **With no `/ColorSpace`**, the file's palette and component mapping are applied, and the colour
-  boxes are tried in descending precedence: an ICC profile through colour management, then the
-  enumerated sRGB (16), greyscale (17), sYCC (18, turned to RGB by BT.601) and CMYK (12). A box of
-  another kind is passed over and reported. With no box that can be used, one component is grey,
-  three are RGB and four are CMYK, through the render's device spaces.
+  boxes are tried in descending precedence, the first of equal ones first: an ICC profile through
+  colour management, then the enumerated sRGB (16), greyscale (17), sYCC (18, turned to RGB by
+  BT.601) and CMYK (12). A box of another kind is passed over and reported. Where a `cdef` box
+  says which channels are colours, a box must name that many; where none does, a box may name
+  fewer, and the channels past them are not drawn, so grey with an unmarked opacity is grey. With
+  no box that can be used, one component is grey, three are RGB and four are CMYK, through the
+  render's device spaces, and an ICC profile colour management cannot apply is drawn so too.
 - **`/SMaskInData` 1 or 2** makes the opacity channel the image's soft mask. Where the `cdef` box or
   `/SMaskInData` 2 says the colours are stored multiplied by it, they are divided by it first, or a
   half-clear red would be drawn dark. An `/SMask` dictionary wins over `/SMaskInData`, as 8.9.5.2
   says, and having both is reported. With no `/SMaskInData` the opacity channel is not applied, as
   the standard says and Ghostscript does.
 - **An `/SMask` or `/Mask` applies as to any image**, and an `/SMask` that is itself JPX is decoded
-  for its first component. A colour-key `/Mask` is compared with the decoded samples.
+  for its first component, losing as many levels as the image it masks. A colour-key `/Mask` is compared with the decoded samples.
 - **`/Decode` is ignored**, as 8.9.5.2 says, and so is `/BitsPerComponent`. Each component is
   scaled from its own depth; a component of more than eight bits is kept at 16.
 - **Signed components are offset** to be unsigned, and **sub-sampled components** are read at the
@@ -581,7 +584,8 @@ Without it, the image is drawn by its number of components.
   device size the current transform gives the image and asks for the most resolution levels that
   can be discarded with each side still at least that size. The render's image cache keeps the
   level an image was decoded at, so a later draw of the same image at a larger size decodes it
-  again, and a smaller one uses what is kept. A tiling cell is recorded once and drawn at sizes the
+  again, and a smaller one uses what is kept. The level is kept with the samples, so an image kept
+  for two rendering intents keeps one for each. A tiling cell is recorded once and drawn at sizes the
   recording does not know, so an image in one is decoded at full size.
 - **The decoder clamps the reduction** to the fewest levels any component's coding style in the
   main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A

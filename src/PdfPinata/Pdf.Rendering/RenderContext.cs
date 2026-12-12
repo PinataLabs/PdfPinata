@@ -90,9 +90,9 @@ internal sealed class RenderContext
 
     /// <summary>
     /// Each image XObject's samples as they were decoded the first time it was drawn, or null where
-    /// they could not be. See <c>ContentInterpreter.ImageOf</c>.
+    /// they could not be, with the resolution levels a JPX image lost. See <c>ContentInterpreter.ImageOf</c>.
     /// </summary>
-    internal KeptByIntent<PageImage> Images { get; } = new();
+    internal KeptByIntent<KeptImage> Images { get; } = new();
 
     /// <summary>
     /// How many bytes of samples <see cref="Images"/> holds of images larger than
@@ -141,12 +141,6 @@ internal sealed class RenderContext
     /// <summary>What decodes JPX images, or null for a render that draws none.</summary>
     internal PageJpxDecoder JpxDecoder { get; init; }
 
-    /// <summary>
-    /// How many resolution levels each JPX image kept in <see cref="Images"/> was allowed to lose,
-    /// where that is more than none. It is drawn again from what is kept only as large again or
-    /// smaller, and decoded again for a larger draw.
-    /// </summary>
-    internal Dictionary<object, int> ImageReductions { get; } = new(ReferenceIdentity.Instance);
 
     /// <summary>What reads the content in place of drawing it, or null for a render.</summary>
     internal ContentObserver Observer { get; init; }
@@ -201,3 +195,11 @@ internal sealed class RenderContext
         tints.Add((tint, tiling));
     }
 }
+
+/// <summary>An image's samples as kept for a render, or null where it could not be read.</summary>
+/// <param name="Samples">The samples.</param>
+/// <param name="Reduction">
+/// How many resolution levels a JPX image was decoded without, which serves a later draw only as
+/// large again or smaller; 0 for any other image.
+/// </param>
+internal sealed record KeptImage(PageImage Samples, int Reduction);

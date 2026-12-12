@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PdfPinata.Drawing;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
@@ -53,8 +54,10 @@ internal static partial class PageImages
         if (!double.IsFinite(drawnWidth) || !double.IsFinite(drawnHeight) || !(width >= 1) || !(height >= 1))
             return 0;
 
+        // Past the level where the image is one sample square, nothing more is lost.
         var reduction = 0;
         while (reduction < 32
+               && (width > Math.Pow(2, reduction) || height > Math.Pow(2, reduction))
                && Math.Ceiling(width / Math.Pow(2, reduction + 1)) >= drawnWidth
                && Math.Ceiling(height / Math.Pow(2, reduction + 1)) >= drawnHeight)
             reduction++;
@@ -129,13 +132,13 @@ internal static partial class PageImages
         }
 
         /// <summary>
-        /// A JPX <c>/SMask</c> as alpha: its first channel, at full resolution, because the image
-        /// it masks may be drawn larger than the mask's own draw would say.
+        /// A JPX <c>/SMask</c> as alpha: its first channel, decoded no larger than the image it
+        /// masks is drawn.
         /// </summary>
         private byte[] ReadJpxSoftMask(byte[] data, out int width, out int height)
         {
             width = height = 0;
-            if (DecodeJpx(data, 0, "The /SMask") is not { } decoded)
+            if (DecodeJpx(data, _reduction, "The /SMask") is not { } decoded)
                 return null;
 
             width = decoded.Width;
@@ -251,7 +254,7 @@ internal static partial class PageImages
                 var count = colourChannels.Count > 0 ? colourChannels.Count
                     : withOpacity && opacity == null && channels.Length is 2 or 4 ? channels.Length - 1
                     : channels.Length - (opacity != null ? 1 : 0);
-                space = FileSpaceOf(image, decoded, count, out var isSycc);
+                space = FileSpaceOf(image, decoded, count, isExact: colourChannels.Count > 0, out var isSycc);
                 if (space == null)
                     return false;
 
@@ -354,15 +357,24 @@ internal static partial class PageImages
 
         /// <summary>
         /// The colour space the file gives, for an image with no <c>/ColorSpace</c>: the
-        /// <c>colr</c> box of the highest precedence that is drawn, or else the device space of
-        /// the number of colours.
+        /// <c>colr</c> box of the highest precedence that is drawn, the first of equal ones, or
+        /// else the device space of the number of colours.
         /// </summary>
-        private RenderColorSpace FileSpaceOf(PdfDictionary image, PageJpxImage decoded, int colours, out bool isSycc)
+        /// <param name="image">The image dictionary.</param>
+        /// <param name="decoded">The decoded image.</param>
+        /// <param name="colours">The channels that are not the opacity.</param>
+        /// <param name="isExact">
+        /// Whether the channel definitions say those are all colours. Where they do not, a box may
+        /// name fewer, and the channels past them are not drawn (ITU-T T.800 I.5.3.6).
+        /// </param>
+        /// <param name="isSycc">Whether the space is sYCC, whose samples are turned to RGB.</param>
+        private RenderColorSpace FileSpaceOf(PdfDictionary image, PageJpxImage decoded, int colours, bool isExact,
+            out bool isSycc)
         {
             isSycc = false;
-            var specifications = new List<PageJpxColorSpecification>(decoded.ColorSpecifications);
-            specifications.Sort((first, second) => second.Precedence.CompareTo(first.Precedence));
-            foreach (var specification in specifications)
+            bool Fits(int count) => isExact ? count == colours : count <= colours;
+
+            foreach (var specification in decoded.ColorSpecifications.OrderByDescending(specification => specification.Precedence))
             {
                 if (!specification.IccProfile.IsEmpty)
                 {
@@ -372,45 +384,47 @@ internal static partial class PageImages
                         continue;
                     }
 
-                    var stand = RenderColor.Plain(profile.ComponentCount);
-                    if (stand.ComponentCount != colours)
+                    if (!Fits(profile.ComponentCount) || DeviceSpaceOf(profile.ComponentCount) is not { } stand)
                         continue;
-                    if (context.Color.JpxProfile(image, specification.IccProfile, stand) is { } managed)
-                        return managed;
-                    return stand;
+                    return context.Color.JpxProfile(image, specification.IccProfile, stand) ?? stand;
                 }
 
                 switch (specification.EnumeratedColorSpace)
                 {
-                    case EnumeratedSrgb when colours == 3:
+                    case EnumeratedSrgb when Fits(3):
                         return RenderColor.Plain(3);
-                    case EnumeratedGray when colours == 1:
+                    case EnumeratedGray when Fits(1):
                         return RenderColor.Plain(1);
-                    case EnumeratedSycc when colours == 3:
+                    case EnumeratedSycc when Fits(3):
                         isSycc = true;
                         return RenderColor.Plain(3);
-                    case EnumeratedCmyk when colours == 4:
+                    case EnumeratedCmyk when Fits(4):
                         return context.Color.DeviceCmyk;
                 }
 
-                Report(PageRenderProblem.UnsupportedFeature,
-                    $"The image's JPEG 2000 colour space {specification.EnumeratedColorSpace} is not drawn, and the image is drawn in the device space of its {colours} colours.");
+                if (specification.EnumeratedColorSpace is not (EnumeratedSrgb or EnumeratedGray or EnumeratedSycc or EnumeratedCmyk))
+                {
+                    Report(PageRenderProblem.UnsupportedFeature,
+                        $"The image's JPEG 2000 colour space {specification.EnumeratedColorSpace} is not drawn, and the image is drawn in the device space of its {colours} colours.");
+                }
             }
 
-            switch (colours)
-            {
-                case 1:
-                    return context.Color.DeviceGray;
-                case 3:
-                    return context.Color.DeviceRgb;
-                case 4:
-                    return context.Color.DeviceCmyk;
-                default:
-                    Report(PageRenderProblem.UnsupportedImage,
-                        $"The image is JPEG 2000 of {colours} colours and names no colour space, so it is not drawn.");
-                    return null;
-            }
+            if (DeviceSpaceOf(colours) is { } device)
+                return device;
+
+            Report(PageRenderProblem.UnsupportedImage,
+                $"The image is JPEG 2000 of {colours} colours and names no colour space, so it is not drawn.");
+            return null;
         }
+
+        /// <summary>The device space of so many components, or null for a count that has none.</summary>
+        private RenderColorSpace DeviceSpaceOf(int components) => components switch
+        {
+            1 => context.Color.DeviceGray,
+            3 => context.Color.DeviceRgb,
+            4 => context.Color.DeviceCmyk,
+            _ => null
+        };
 
         // ----- Samples -----------------------------------------------------------------------
 

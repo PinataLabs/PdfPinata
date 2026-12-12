@@ -86,9 +86,10 @@ internal sealed class RenderColorCache
         read = readProfile();
         if (read.Profile != null)
         {
-            // Two streams of the same bytes are one profile, and share its converters.
+            // Two streams of the same bytes, named in the same place, are one profile, and share its converters.
             var data = read.Profile.Profile.Data;
-            var same = _profiles.Find(kept => kept.Profile.Data.Span.SequenceEqual(data.Span));
+            var subject = read.Profile.Subject;
+            var same = _profiles.Find(kept => kept.Subject == subject && kept.Profile.Data.Span.SequenceEqual(data.Span));
             if (same != null)
                 read = new ReadProfile(same);
             else if (_profiles.Count < MaximumProfiles)

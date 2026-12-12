@@ -914,7 +914,7 @@ JP2 file's boxes unapplied; one followed by another filter is reported, as for D
 applies ISO 32000-1 8.9.5 to that answer and writes the same neutral samples every other image
 becomes, so the masks and the device are as for any image. With no decoder the image is reported.
 The image cache above keeps, beside each JPX image, how many resolution levels it was decoded
-without (`RenderContext.ImageReductions`), and a later draw that needs more of them decodes it
+without (`KeptImage.Reduction`), and a later draw that needs more of them decodes it
 again and keeps that. `page-rendering.md`, item 15, has the rules and what the decoder is asked.
 
 ## Fonts are kept on the document
