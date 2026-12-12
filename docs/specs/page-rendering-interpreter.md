@@ -100,10 +100,12 @@ in step.
 - **A JPEG of four components is asked for its samples as they are stored** (#482), through
   `DecodeComponents`, which answers a `PageImageComponents`: four bytes a sample, after the
   transform out of YCCK and with an Adobe inversion left in, which is what a `/DCTDecode` filter
-  puts out. It is asked only where the image's space has four components, and before
-  `DecodeImage`. The core then applies `/Decode`, the colour key and the colour space as to any
-  image of 8 bits, so a profile, a DeviceN space and an inverting `/Decode` all mean what the file
-  says. `PageImageComponents` is a type of its own and not a third `PageImageFormat`, because a
+  puts out. It is asked only where the image's space has four components and the device's RGB
+  would not be what the file means (`PageImages.NeedsStoredSamples`), and before `DecodeImage`.
+  A DeviceCMYK JPEG with no colour management, no colour key and the `/Decode` its markers ask
+  for is drawn from `DecodeImage` alone, because that RGB is exact and is one decode. The core
+  then applies `/Decode`, the colour key and the colour space as to any image of 8 bits, so a
+  profile, a DeviceN space and an inverting `/Decode` all mean what the file says. `PageImageComponents` is a type of its own and not a third `PageImageFormat`, because a
   `PageImage` is what `DrawImage` is handed and no device is ever to draw inks. `GuardedDevice`
   and the recorder of a pattern's cell pass the question on, as they do `DecodeImage`. `SKCodec`
   has no way to hand back the four inks, and the last paragraph of the next point says how

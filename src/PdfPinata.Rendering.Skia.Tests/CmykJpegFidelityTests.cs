@@ -87,7 +87,9 @@ public class CmykJpegFidelityTests
     // With no colour management DeviceCMYK is a formula, which is 19.6 from Ghostscript's profile
     // for these samples held in an image with no filter. Measured between 16.7 and 19.6 for all
     // seven, and nothing over the threshold: the inks are the right ones, and only their colour
-    // is the formula's. From the device's RGB four of the seven measured over 103.
+    // is the formula's. The three whose /Decode is the one their markers ask for are drawn from
+    // the device's RGB, which is exact for them and costs one decode: 16.908, 19.576 and 19.611.
+    // The other four are drawn from their stored samples, and from the RGB measured over 103.
     [Test]
     [Arguments("cmyk-inks-adobe", null)]
     [Arguments("cmyk-inks-ycck", null)]

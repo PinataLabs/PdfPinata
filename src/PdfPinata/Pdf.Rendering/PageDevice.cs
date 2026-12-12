@@ -117,9 +117,12 @@ public abstract class PageDevice
     /// <see cref="PageRenderProblem.UnsupportedFeature"/>. A device must therefore not leave the
     /// inversion in.
     /// <para>
-    /// An image in a colour space of four components is asked of <see cref="DecodeComponents"/>
-    /// first, and reaches this member only where that answered null. A device that answers there
-    /// is asked for no RGB of such an image, and none of the above is reported of it.
+    /// An image in a colour space of four components whose RGB is not exactly what its file means
+    /// is asked of <see cref="DecodeComponents"/> first, and reaches this member only where that
+    /// answered null. A device that answers there is asked for no RGB of such an image, and none
+    /// of the above is reported of it. Where the RGB is exact, as it is for a DeviceCMYK image
+    /// with no colour management, no colour key and the <c>/Decode</c> its markers ask for, this
+    /// member alone is asked, because it is the cheaper answer.
     /// </para>
     /// </remarks>
     /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
@@ -147,8 +150,10 @@ public abstract class PageDevice
     /// <c>/ColorTransform</c> among the image's <c>/DecodeParms</c> does not reach it.
     /// </para>
     /// <para>
-    /// It is asked only of a JPEG whose image is in a colour space of four components, and before
-    /// <see cref="DecodeImage"/>. Where it answers, <see cref="DecodeImage"/> is not asked. Where
+    /// It is asked only of a JPEG whose image is in a colour space of four components, before
+    /// <see cref="DecodeImage"/>, and only where that member's RGB would not be what the file
+    /// means: a colour profile, colorants, a colour key, or a <c>/Decode</c> other than the one
+    /// the JPEG's markers ask for. Where it answers, <see cref="DecodeImage"/> is not asked. Where
     /// it answers null, the image is drawn from <see cref="DecodeImage"/>'s RGB with the limits
     /// that member's remarks set out.
     /// </para>

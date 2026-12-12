@@ -12,14 +12,19 @@ namespace PdfPinata.Test.Interpreter;
 /// <summary>
 /// A JPEG of four components drawn from the samples a device answers as they are stored
 /// (<see cref="PageDevice.DecodeComponents"/>): that its <c>/Decode</c>, its colour key and its
-/// colour space apply to them as to any image's, and that a device answering none is drawn from
-/// its RGB as before.
+/// colour space apply to them as to any image's, that a device answering none is drawn from its
+/// RGB as before, and that an image whose RGB is exact is drawn from it and not asked for them.
 /// </summary>
 public class JpegComponentTests
 {
     private const string DrawIm1 = "q 10 0 0 10 0 0 cm /Im1 Do Q";
 
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+
+    // The marker says the inks are stored inverted, and with no /Decode to invert them back the
+    // device's RGB of it is the inverse of what the file means.
+    private static readonly byte[] AdobeJpeg =
+        [0xFF, 0xD8, 0xFF, 0xEE, 0x00, 0x0E, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, 2, 0xFF, 0xD9];
 
     private static Func<ReadOnlyMemory<byte>, PageImage> NotAsked => _ => throw new InvalidOperationException("Not to be asked.");
 
@@ -33,11 +38,11 @@ public class JpegComponentTests
     /// <summary>A page drawing a JPEG in <paramref name="space"/>, saved and read back and drawn onto <paramref name="device"/>.</summary>
     private static Drawn DrawnJpeg(RecordingDevice device, string space = "/DeviceCMYK",
         PageColorManagement colorManagement = null, Action<PdfDocument, PdfDictionary> also = null,
-        string content = DrawIm1, params (string Key, object Value)[] more)
+        string content = DrawIm1, byte[] jpeg = null, params (string Key, object Value)[] more)
     {
         var page = Drawn.SavedPageOf(content, (document, resources) =>
         {
-            var image = Drawn.Stream(document, Jpeg,
+            var image = Drawn.Stream(document, jpeg ?? AdobeJpeg,
             [
                 ("/Subtype", "/Image"), ("/Width", "1"), ("/Height", "1"), ("/BitsPerComponent", "8"),
                 ("/Filter", "/DCTDecode"), ("/ColorSpace", space), .. more
@@ -60,11 +65,11 @@ public class JpegComponentTests
         drawn.Problems.Should().BeEmpty();
     }
 
-    // What Photoshop writes and a PDF embeds: every ink stored inverted, and a /Decode to turn it back.
+    // With no Adobe marker the inks are stored as they are, and the device's RGB is of those.
     [Test]
     public void AnInvertingDecodeIsAppliedToTheStoredSamples()
     {
-        var drawn = DrawnJpeg(Answering(1, 0, 255, 255, 255), more: ("/Decode", "[1 0 1 0 1 0 1 0]"));
+        var drawn = DrawnJpeg(Answering(1, 0, 255, 255, 255), jpeg: Jpeg, more: ("/Decode", "[1 0 1 0 1 0 1 0]"));
 
         PixelsOf(drawn).Should().Equal(0, 255, 255, 255);
         drawn.Problems.Should().BeEmpty();
@@ -177,7 +182,7 @@ public class JpegComponentTests
         {
             var mask = Drawn.Stream(document, Jpeg, ("/Subtype", "/Image"), ("/Width", "1"), ("/Height", "1"),
                 ("/BitsPerComponent", "8"), ("/Filter", "/DCTDecode"), ("/ColorSpace", "/DeviceGray"));
-            var image = Drawn.Stream(document, Jpeg, ("/Subtype", "/Image"), ("/Width", "1"), ("/Height", "1"),
+            var image = Drawn.Stream(document, AdobeJpeg, ("/Subtype", "/Image"), ("/Width", "1"), ("/Height", "1"),
                 ("/BitsPerComponent", "8"), ("/Filter", "/DCTDecode"), ("/ColorSpace", "/DeviceCMYK"), ("/SMask", mask));
             Drawn.Add(document, resources, "/XObject", "/Im1", image);
         });
@@ -218,7 +223,8 @@ public class JpegComponentTests
         var drawn = DrawnJpeg(device);
 
         PixelsOf(drawn).Should().Equal(10, 20, 30, 255);
-        drawn.Result.Diagnostics.Should().ContainSingle().Which.Message.Should().Contain("No samples.");
+        drawn.Result.Diagnostics.Select(d => d.Message).Should().Contain(message => message.Contains("No samples."))
+            .And.Contain(message => message.Contains("Adobe marker"), "the RGB drawn in its place is reported as ever");
     }
 
     // The size is the JPEG's own and need not be the size the dictionary was checked by, so it is
@@ -250,6 +256,59 @@ public class JpegComponentTests
         var cell = new RecordingDevice();
         drawn.Device.Fills.Single().ShaderAs<PageTiling>().Cell.Replay(cell, XMatrix.Identity).Should().BeTrue();
         cell.Images.Single().Image.Data.ToArray().Should().Equal(0, 255, 255, 255);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // The two files a device's RGB is exact for: Photoshop's, inverted and turned back by the
+    // /Decode, and one that stores its inks as they are. Decoding the samples costs more.
+    [Test]
+    [Arguments(true, "[1 0 1 0 1 0 1 0]")]
+    [Arguments(false, null)]
+    [Arguments(false, "[0 1 0 1 0 1 0 1]")]
+    public void AJpegWhoseRgbIsExactIsDrawnFromItAndNotAskedForItsStoredSamples(bool hasAdobeMarker, string decode)
+    {
+        var device = new RecordingDevice
+        {
+            Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 10, 20, 30, 255 }),
+            JpegComponents = _ => throw new InvalidOperationException("Not to be asked.")
+        };
+
+        var drawn = decode == null
+            ? DrawnJpeg(device, jpeg: hasAdobeMarker ? AdobeJpeg : Jpeg)
+            : DrawnJpeg(device, jpeg: hasAdobeMarker ? AdobeJpeg : Jpeg, more: ("/Decode", decode));
+
+        PixelsOf(drawn).Should().Equal(10, 20, 30, 255);
+        drawn.Result.Diagnostics.Should().BeEmpty();
+    }
+
+    // With no colour management an ICCBased space of four components is drawn as DeviceCMYK.
+    [Test]
+    public void AProfileThatIsNotAppliedLeavesTheRgbExact()
+    {
+        var device = new RecordingDevice
+        {
+            Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 10, 20, 30, 255 }),
+            JpegComponents = _ => throw new InvalidOperationException("Not to be asked.")
+        };
+
+        var drawn = DrawnJpeg(device, "/Cs1", also: (document, resources) =>
+            Drawn.Add(document, resources, "/ColorSpace", "/Cs1", new PdfArray(document, new PdfName("/ICCBased"),
+                FakeProfile.Stream(document, FakeProfile.Bytes(FakeProfile.Cmyk)).Reference)), jpeg: Jpeg);
+
+        PixelsOf(drawn).Should().Equal(10, 20, 30, 255);
+        drawn.Result.Diagnostics.Should().BeEmpty();
+    }
+
+    // libjpeg-turbo takes an Adobe marker of fewer than 12 bytes of data for none, and so does a
+    // device built on it, so the inverting /Decode is said of inks stored as they are.
+    [Test]
+    public void AnAdobeMarkerTooShortToNameATransformIsNoMarker()
+    {
+        byte[] shortMarker = [0xFF, 0xD8, 0xFF, 0xEE, 0x00, 0x07, .. "Adobe"u8, 0xFF, 0xD9];
+
+        var drawn = DrawnJpeg(Answering(1, 0, 255, 255, 255), jpeg: shortMarker, more: ("/Decode", "[1 0 1 0 1 0 1 0]"));
+
+        PixelsOf(drawn).Should().Equal(0, 255, 255, 255);
         drawn.Problems.Should().BeEmpty();
     }
 

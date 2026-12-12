@@ -21,9 +21,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// <c>/Mask</c> and the <c>/SMask</c> applied. A <c>/DCTDecode</c> stream is handed to
 /// <see cref="PageDevice.DecodeImage"/>, because this library carries no imaging dependency. What
 /// the device answers is RGB already, and goes through the same masks as any other image. One of
-/// four components is asked of <see cref="PageDevice.DecodeComponents"/> first, whose answer is
-/// the samples as they are stored and is coloured here. An image's colour space is resolved
-/// through <see cref="ColorSpaces.Resolve"/>.
+/// four components whose RGB is not what its file means is asked of
+/// <see cref="PageDevice.DecodeComponents"/> first, whose answer is the samples as they are stored
+/// and is coloured here. An image's colour space is resolved through
+/// <see cref="ColorSpaces.Resolve"/>.
 /// </remarks>
 internal static partial class PageImages
 {
@@ -166,7 +167,7 @@ internal static partial class PageImages
                 return null;
 
             byte[] rgba;
-            if (codec == Codec.Jpeg && space.ComponentCount == 4
+            if (codec == Codec.Jpeg && space.ComponentCount == 4 && NeedsStoredSamples(image, space, data)
                 && device.DecodeComponents(PageImageCodec.Jpeg, data) is { } stored)
             {
                 rgba = ReadJpegAsStored(image, stored, space, ref width, ref height);
@@ -174,9 +175,9 @@ internal static partial class PageImages
             else if (codec == Codec.Jpeg)
             {
                 // Through a profile a JPEG of one or of three components is converted as any other
-                // image's samples are. Of four, where the device did not answer the samples as
-                // they are stored, it has made RGB of the inks already, and that is drawn as it is
-                // with no colour management.
+                // image's samples are. Of four, where its RGB is exact or the device did not answer
+                // the samples as they are stored, it has made RGB of the inks already, and that is
+                // drawn as it is with no colour management.
                 var isConverted = space.DrawnIn is ManagedColorSpace && space.ComponentCount is 1 or 3;
                 if (space.DrawnIn is ManagedColorSpace && !isConverted)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
@@ -908,6 +909,31 @@ internal static partial class PageImages
         }
 
         /// <summary>
+        /// Whether a JPEG of four components has to be drawn from its samples as they are stored,
+        /// because its RGB from <see cref="PageDevice.DecodeImage"/> is not what the file means.
+        /// </summary>
+        /// <remarks>
+        /// That RGB is the inks by complement and multiply, with any Adobe inversion undone, which
+        /// is exactly DeviceCMYK with no colour management where the <c>/Decode</c> is the one the
+        /// markers ask for: the inverse with an Adobe marker and the default without. A colour
+        /// key, any other <c>/Decode</c>, a profile and colorants are all said of the inks, as
+        /// <see cref="ReportWhereFourComponentsDiffer"/> reports. The RGB is the cheaper answer
+        /// by far: a device that answers the samples may decode the file more than once for them.
+        /// </remarks>
+        private static bool NeedsStoredSamples(PdfDictionary image, RenderColorSpace space, byte[] jpeg)
+        {
+            if (space.DrawnIn is not DeviceCmykColorSpace || PdfReference.Dereference(image.Elements["/Mask"]) is PdfArray)
+                return true;
+
+            var decode = new double[8];
+            var isRead = TryReadNumbers(image.Elements["/Decode"], decode);
+            if (!isRead && !PdfItemValues.IsNull(image.Elements["/Decode"]))
+                return true;
+
+            return HasAdobeMarker(jpeg) ? !(isRead && IsInverted(decode)) : isRead && !IsDefault(decode);
+        }
+
+        /// <summary>
         /// A JPEG of four components from the samples the device answered as they are stored:
         /// coloured as any other image of 8 bits is, so that its <c>/Decode</c>, its colour key
         /// and its colour space all apply. Its size is the JPEG's own.
@@ -990,8 +1016,9 @@ internal static partial class PageImages
         }
 
         /// <summary>
-        /// Whether a JPEG has an Adobe <c>APP14</c> marker among those before its first scan. Each
-        /// marker is stepped over by its length, so this reads a few bytes of each and no data.
+        /// Whether a JPEG has an Adobe <c>APP14</c> marker among those before its first scan, of
+        /// the full 12 bytes of data libjpeg-turbo needs to take it for one. Each marker is
+        /// stepped over by its length, so this reads a few bytes of each and no data.
         /// </summary>
         private static bool HasAdobeMarker(ReadOnlySpan<byte> jpeg)
         {
@@ -1016,7 +1043,7 @@ internal static partial class PageImages
                 if (length < 2)
                     return false;
 
-                if (marker == 0xEE && length >= 7 && at + 9 <= jpeg.Length && jpeg.Slice(at + 4, 5).SequenceEqual("Adobe"u8))
+                if (marker == 0xEE && length >= 14 && at + 9 <= jpeg.Length && jpeg.Slice(at + 4, 5).SequenceEqual("Adobe"u8))
                     return true;
 
                 at += 2 + length;

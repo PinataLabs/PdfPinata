@@ -267,9 +267,9 @@ those five files, and only their colour is the formula's.
 
 A JPEG is decoded by the device, and `DecodeImage` answers RGB. For a JPEG of four components
 that RGB is the inks multiplied together, so nothing said of the inks could be applied: not a
-profile, not a `/Decode` array, not a colour key, not a tint transform. Such a JPEG is now asked
-of `PageDevice.DecodeComponents` first, which answers the samples as they are stored, and
-`PageImages` colours them as it does any image of 8 bits. Where a device answers null, which the
+profile, not a `/Decode` array, not a colour key, not a tint transform. Where one of those is
+said of it, such a JPEG is now asked of `PageDevice.DecodeComponents` first, which answers the
+samples as they are stored, and `PageImages` colours them as it does any image of 8 bits. Where a device answers null, which the
 base class does, the image is drawn from `DecodeImage`'s RGB with the reports it always had.
 
 - **As stored is what a `/DCTDecode` filter puts out**: after the transform out of YCCK, and with
@@ -277,9 +277,17 @@ base class does, the image is drawn from `DecodeImage`'s RGB with the reports it
   apply `/Decode` and the colour key to it as to an image with no filter. A PDF that embeds
   Photoshop's inverted inks says `/Decode [1 0 1 0 1 0 1 0]`, and that array now does the
   inverting, where before the codec did it and the array was taken as applied.
-- **It is asked only of an image in a space of four components**, managed or not, and before
-  `DecodeImage`, so no image is decoded twice. A JPEG of one or three components is drawn as it
-  was: the device's RGB is its components. A soft mask is not asked either.
+- **It is asked only where the device's RGB is not what the file means**, and before
+  `DecodeImage`, so no image is decoded twice. `PageImages.NeedsStoredSamples` is the one rule:
+  the space is drawn as anything but DeviceCMYK with no colour management (a profile, colorants),
+  or there is a colour key, or the `/Decode` is not the one the markers ask for, which is the
+  inverse with an Adobe marker and the default without. Anything else is DeviceCMYK by complement
+  and multiply, which is exactly the RGB the device answers, so it is drawn from `DecodeImage` as
+  it was before #482: that is Photoshop's file with its inverting `/Decode`, and a file with no
+  marker and no `/Decode`, drawn with no colour management. An Adobe marker counts only with the
+  full 12 bytes of data libjpeg-turbo needs to take it for one, because the core and the codec
+  have to agree on which files it inverts. A JPEG of one or three components is drawn as it was:
+  the device's RGB is its components. A soft mask is not asked either.
 - **SkiaSharp cannot answer the samples, so the device works them out** from two decodes.
   `SKCodec` answers `R = c * k / 255` for a JPEG of four components and nothing else. A copy of
   the file whose black has a quantisation table of zeros has a black of 128 in every sample, so
@@ -311,14 +319,20 @@ over the threshold in the right-hand column of numbers.
 | a DeviceN space of four colorants | 136.6, not drawn | 0.483 |
 | seven of the first eight with no colour management | 16.9 to 106.3 | 16.7 to 19.6 |
 
+The last row's three files whose `/Decode` the markers ask for are drawn from the device's RGB
+again, and measure 16.908, 19.576 and 19.611, as they did before #482.
+
 The 106 and the 104 are pictures drawn in their inverse inks, which were reported. The 0.4 to 0.5
 that is left is the one level a sample is read to and the level or so by which Ghostscript's
 decoder and libjpeg-turbo differ, against 0.115 for the same samples with no JPEG in the way.
 
-It costs a second decode and the conversion every CMYK image costs. A JPEG of twelve million
-samples drawn from the device's RGB took about 300 ms. From its stored samples it takes about 930
-ms with no colour management, about 430 of it the two decodes, and about 3.9 seconds through
-FOGRA39, nearly all of it the conversion "What it costs" below puts a number to.
+Where the inks are needed it costs a second decode and the conversion every CMYK image costs.
+A JPEG of twelve million samples, with an Adobe marker, drawn with no colour management, measured
+169 ms with the `/Decode` its marker asks for, from the device's RGB, and 585 ms with none, from
+its stored samples (median of 9 runs each, alternated, Release, one machine under load). The
+device's one decode is 119 ms of the first and its two are 246 ms of the second; the rest of the
+second is the per-sample conversion. Through FOGRA39 an earlier run measured about 3.9 seconds,
+nearly all of it the conversion "What it costs" below puts a number to.
 
 ### What it costs
 
