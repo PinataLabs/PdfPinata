@@ -38,17 +38,18 @@ internal sealed class RenderContext
     internal const long MaximumSoftMaskWork = 1L << 24;
 
     private readonly KeptByIntent<ReadShading> _shadings = new();
-    private readonly Dictionary<object, List<(PagePaint? Tint, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
+    private readonly Dictionary<object, List<(PagePaint? Tint, DefaultSpaces Defaults, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
 
     /// <param name="fonts">The fonts read so far.</param>
     /// <param name="glyphSources">The caller's glyph sources, or null.</param>
     /// <param name="colors">The profiles read so far, bound to the render's colour management, or null for a render that has none.</param>
+    /// <param name="page">The page rendered, whose output intent colour is drawn through, or null.</param>
     internal RenderContext(RenderFontCache fonts, Func<PdfDictionary, PageGlyphSource> glyphSources,
-        RenderColorCache colors = null)
+        RenderColorCache colors = null, PdfPage page = null)
     {
         Fonts = fonts;
         GlyphSources = glyphSources;
-        Color = colors == null ? RenderColor.None : new RenderColor(colors, Sink);
+        Color = colors == null ? RenderColor.None : new RenderColor(colors, page, Sink);
         Functions = new FunctionReader(Sink, ShadingWork);
     }
 
@@ -129,6 +130,12 @@ internal sealed class RenderContext
     /// </summary>
     internal Dictionary<object, ContentInterpreter.ReadSoftMask> SoftMasks { get; } = new(ReferenceIdentity.Instance);
 
+    /// <summary>
+    /// What each definition named as <c>/DefaultGray</c>, <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>
+    /// resolved to, the first time it stood in for a device space.
+    /// </summary>
+    internal Dictionary<object, RenderColorSpace> DefaultSpaces { get; } = new(ReferenceIdentity.Instance);
+
     /// <summary>Whether each form's content may paint in a blend mode, as far as its resources say.</summary>
     internal Dictionary<object, bool> BlendModeUse { get; } = new(ReferenceIdentity.Instance);
 
@@ -151,29 +158,34 @@ internal sealed class RenderContext
     /// <summary>
     /// A shading dictionary as it was read the first time it was painted with, which may be null
     /// for one that could not be read. One whose colours depend on the rendering intent is read
-    /// once for each intent it is painted under.
+    /// once for each intent it is painted under, and one painted from resources that name other
+    /// default colour spaces is read again for them.
     /// </summary>
-    internal ReadShading ShadingOf(PdfDictionary shading, string subject, PageRenderingIntent intent)
+    internal ReadShading ShadingOf(PdfDictionary shading, string subject, ResourceScope resources,
+        PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
-        if (_shadings.TryGet(key, intent, out var read))
+        if (_shadings.TryGet(key, resources.Defaults, intent, out var read))
             return read;
 
         var kept = _shadings.Count < MaximumShaders;
-        read = Shadings.Read(shading, kept, this, subject, intent);
+        read = Shadings.Read(shading, kept, this, subject, resources, intent);
         if (kept)
-            _shadings.Keep(key, read is { IsIntentSensitive: true } ? intent : null, read);
+            _shadings.Keep(key, resources.Defaults, read is { IsIntentSensitive: true } ? intent : null, read);
         return read;
     }
 
-    /// <summary>The tiling a pattern was recorded as in a colour, or null where it has not been.</summary>
-    internal PageTiling TilingOf(PdfDictionary pattern, PagePaint? tint)
+    /// <summary>
+    /// The tiling a pattern was recorded as in a colour, with its cell's default colour spaces,
+    /// or null where it has not been.
+    /// </summary>
+    internal PageTiling TilingOf(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults)
     {
         if (_tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
         {
-            foreach (var (kept, tiling) in tints)
+            foreach (var (kept, keptDefaults, tiling) in tints)
             {
-                if (Nullable.Equals(kept, tint))
+                if (Nullable.Equals(kept, tint) && keptDefaults.Equals(defaults))
                     return tiling;
             }
         }
@@ -187,12 +199,12 @@ internal sealed class RenderContext
             ? tints.Count < MaximumTints
             : _tilings.Count < MaximumShaders;
 
-    internal void Keep(PdfDictionary pattern, PagePaint? tint, PageTiling tiling)
+    internal void Keep(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults, PageTiling tiling)
     {
         var key = ReferenceIdentity.KeyOf(pattern);
         if (!_tilings.TryGetValue(key, out var tints))
             _tilings.Add(key, tints = []);
-        tints.Add((tint, tiling));
+        tints.Add((tint, defaults, tiling));
     }
 }
 

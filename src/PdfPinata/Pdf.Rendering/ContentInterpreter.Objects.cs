@@ -195,7 +195,8 @@ internal sealed partial class ContentInterpreter
     /// </para>
     /// <para>
     /// An image whose <c>/ColorSpace</c> names a space of the resources is not kept: two forms can
-    /// draw it with different resources, and so in different colours.
+    /// draw it with different resources, and so in different colours. One in a device space is
+    /// kept apart for each set of default colour spaces it is drawn under, for the same reason.
     /// </para>
     /// <para>
     /// An image in a space drawn through a profile is kept for each rendering intent it is drawn
@@ -212,7 +213,7 @@ internal sealed partial class ContentInterpreter
 
         // A recorded cell or group may be drawn larger than it is recorded, so it is decoded whole.
         var reduction = _isRecording ? 0 : PageImages.JpxReductionFor(image, State.Ctm);
-        var isKept = _context.Images.TryGet(key, intent, out var kept);
+        var isKept = _context.Images.TryGet(key, _resources.Defaults, intent, out var kept);
         if (isKept && (kept.Reduction <= reduction || reduction <= kept.FailsAt))
             return kept.Samples;
 
@@ -224,7 +225,7 @@ internal sealed partial class ContentInterpreter
         // samples stay where they were kept.
         if (samples == null && isKept && kept.Samples != null)
         {
-            _context.Images.Keep(key, kept.Under, kept with { FailsAt = Math.Max(kept.FailsAt, reduction) });
+            _context.Images.Keep(key, _resources.Defaults, kept.Under, kept with { FailsAt = Math.Max(kept.FailsAt, reduction) });
             return kept.Samples;
         }
 
@@ -234,7 +235,7 @@ internal sealed partial class ContentInterpreter
             // An image the intent does not change is kept once, and one it does once for each intent,
             // so what is replaced is always what was found.
             PageRenderingIntent? under = isIntentSensitive ? intent : null;
-            _context.Images.Keep(key, under, new KeptImage(samples, reduced, under));
+            _context.Images.Keep(key, _resources.Defaults, under, new KeptImage(samples, reduced, under));
         }
 
         return samples;

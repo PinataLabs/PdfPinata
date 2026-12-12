@@ -33,7 +33,7 @@ internal sealed class RenderColorCache
     private readonly PdfDocument _document;
     private readonly Dictionary<object, ReadProfile> _byStream = new(ReferenceIdentity.Instance);
     private readonly List<ProfileConversions> _profiles = [];
-    private ReadProfile? _outputIntent;
+    private readonly Dictionary<object, ReadProfile> _outputIntents = new(ReferenceIdentity.Instance);
     private ReadProfile? _defaultCmyk;
 
     /// <param name="management">What converts.</param>
@@ -47,11 +47,35 @@ internal sealed class RenderColorCache
     internal PageColorManagement Management { get; }
 
     /// <summary>
-    /// The profile of the first entry of the catalog's <c>/OutputIntents</c> that has a
-    /// <c>/DestOutputProfile</c> (ISO 32000-1 14.11.5), read once. Neither a profile nor a reason
-    /// where the document has none.
+    /// The profile of the first entry of a page's <c>/OutputIntents</c> that has a
+    /// <c>/DestOutputProfile</c> (ISO 32000-2 14.11.5), or of the catalog's where the page has
+    /// none (ISO 32000-1 14.11.5). Each array is read once, so pages that share one share the
+    /// profile. Neither a profile nor a reason where neither names one.
     /// </summary>
-    internal ReadProfile OutputIntent => _outputIntent ??= ReadOutputIntent();
+    /// <param name="page">The page, or null for the document's alone.</param>
+    internal ReadProfile OutputIntentOf(PdfPage page)
+    {
+        try
+        {
+            if ((PdfReference.Dereference(page?.Elements["/OutputIntents"])
+                 ?? PdfReference.Dereference(_document?.Catalog.Elements["/OutputIntents"])) is not PdfArray intents)
+                return default;
+
+            var key = ReferenceIdentity.KeyOf(intents);
+            if (!_outputIntents.TryGetValue(key, out var read))
+            {
+                read = ReadOutputIntent(intents);
+                if (_outputIntents.Count < MaximumProfiles)
+                    _outputIntents.Add(key, read);
+            }
+
+            return read;
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return new ReadProfile("The output intents could not be read: " + ex.Message);
+        }
+    }
 
     /// <summary>
     /// <see cref="PageColorManagement.DefaultCmykProfile"/>, asked for once. Neither a profile nor
@@ -117,26 +141,16 @@ internal sealed class RenderColorCache
             : new ReadProfile(whyNot);
     }
 
-    private ReadProfile ReadOutputIntent()
+    private static ReadProfile ReadOutputIntent(PdfArray intents)
     {
-        try
+        foreach (var item in intents.Elements)
         {
-            if (PdfReference.Dereference(_document?.Catalog.Elements["/OutputIntents"]) is not PdfArray intents)
-                return default;
-
-            foreach (var item in intents.Elements)
-            {
-                if (PdfReference.Dereference(item) is PdfDictionary intent
-                    && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
-                    return Read(stream, "/OutputIntents");
-            }
-
-            return default;
+            if (PdfReference.Dereference(item) is PdfDictionary intent
+                && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
+                return Read(stream, "/OutputIntents");
         }
-        catch (Exception ex) when (!Unrecoverable.Is(ex))
-        {
-            return new ReadProfile("The document's output intents could not be read: " + ex.Message);
-        }
+
+        return default;
     }
 
     private ReadProfile ReadDefaultCmyk()

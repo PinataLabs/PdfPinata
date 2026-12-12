@@ -1069,6 +1069,19 @@ transparency group's `/BC` is read in all ask it. With no colour management `Ren
 answers the plain ones and reads nothing, so the path a DeviceRGB colour takes has no test for
 colour management on it.
 
+**Default colour spaces.** `ResourceScope` knows the scope that drew it, and its `Defaults` are
+the three definitions it names, or else its parent's: a `DefaultSpaces` record, equal where the
+definitions are the same objects, and `DefaultSpaces.None` for a page that names none.
+`ColorSpaces.Device(name, resources, context)` is the one place a device name becomes a space
+for painting. It answers `RenderColor`'s device space, or the space the scope's default for it
+resolves to, read once a render into `RenderContext.DefaultSpaces`. The scope travels through a
+resolution in `ColorSpaces.Nesting` beside the arrays already open, so an Indexed base, a
+Separation alternate and a shading's or an image's space are substituted, and the resolution of
+an ICCBased alternate drops it. `ColorSpaces.Resolve(definition, context)`, with no scope, is for a
+transparency group's `/CS`, which is never substituted. Images, shadings and tiling patterns are
+kept apart for each `DefaultSpaces` they are read under, so a page that names no default keeps
+exactly what it kept before.
+
 **`ManagedColorSpace`** holds a profile's conversions, the space it falls back to and the render.
 `ToRgb` asks for the conversion of the intent and converts through it; where there is none, or it
 throws, it answers the fallback's colour and the render has been told. `BatchFor(intent)` hands
@@ -1077,8 +1090,9 @@ the same conversion to a caller with many colours: `PageImages.Colourise` fills 
 back to one colour at a time through `ToRgb` when the run fails, which then draws the fallback.
 
 **What is kept, and where.** `PdfDocument.RenderColorCacheFor(management)` answers the document's
-`RenderColorCache`, replaced when another management object arrives. It reads the output intent
-and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a
+`RenderColorCache`, replaced when another management object arrives. It reads each
+`/OutputIntents` array once, the page's own or else the catalog's, which `RenderColor` asks for the
+page it was made for, and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a
 `ProfileConversions` for each: a converter for each of the four intents, made when first asked
 for, and whether the profile is the output space. `ProfileConversions.For` is the one place
 `CreateConverter` is called, inside a `catch` that lets through only what `Unrecoverable.Is`. A
