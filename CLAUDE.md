@@ -157,7 +157,7 @@ PdfPinata ─────────────┬── PdfPinata.Skia       
                           ├── PdfPinata.HarfBuzz     (HarfBuzzSharp; shaping, any backend)
                           ├── PdfPinata.Signing      (CMS signing; net8.0;net10.0;net11.0 only)
                           ├── PdfPinata.EInvoice     (Factur-X / ZUGFeRD; no dependency at all)
-                          ├── PdfPinata.Rendering.ImagePastel  (PinataLabs.ImagePastel; ICC colour management for rendering)
+                          ├── PdfPinata.Rendering.ImagePastel  (PinataLabs.ImagePastel; ICC colour management and JPX for rendering)
                           │      ▲
                           │      └── (PdfPinata.Rendering.Skia.Tests, below; the Skia package does not reference it)
                           └── PdfPinata.Rendering.Skia  (SkiaSharp; draws existing pages, needs no backend)
@@ -282,6 +282,17 @@ rendered with no colour management is compared with FOGRA39 and not with Ghostsc
 `SkiaPageRenderingTests` checks unmanaged DeviceCMYK by pixel instead. Ghostscript ignores a
 document's output intent unless given `-dUsePDFX3Profile`, and page rendering does not.
 `docs/specs/page-rendering.md`, item 14, has the measurements.
+
+**JPX images are opt-in the same way, through a seam of their own.** `PageRenderOptions.JpxDecoder`,
+or the `jpxDecoder` argument of `PageRendering.Render`, takes a `PageJpxDecoder`, which answers a
+JPEG 2000 file's components and boxes *unapplied*; `PdfPinata.Rendering.ImagePastel`'s `JpxDecoder`
+is one. The core applies ISO 32000-1 8.9.5 to them in `PageImages.Jpx.cs`, so a wrong colour,
+palette or opacity is a fix in the core and a wrong sample is a fix in ImagePastel. It is a
+separate option from `ColorManagement`, and the two meet only where a JP2 file embeds an ICC
+profile. The test images are written by `src/PdfPinata.Rendering.Skia.Tests/Assets/Jpx/generate.py`.
+Ghostscript ignores a `/ColorSpace` that overrides a JP2 file's colour box, so the fidelity test of
+that compares with the same inks drawn from a raw codestream: `docs/specs/page-rendering.md`,
+item 15, has that and the measurements.
 
 **Page rendering reads an embedded TrueType font program itself, and an embedded CFF or Type 1
 one through `PinataLabs.Typography`'s `FontProgram`.** `EmbeddedFontProgramGlyphSource` keeps the
