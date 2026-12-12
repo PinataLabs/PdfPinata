@@ -23,7 +23,8 @@ separate issues, and each has one place here to plug into. The last section name
 | 14 | Transparency groups, blend modes and soft masks (#383) | done, but for knockout |
 | 15 | Optional content (#386) | done: hidden content is not drawn and not reported |
 | 16 | Shadings and patterns (#382): `sh`, shading patterns, tiling patterns, PDF functions | done |
-| 17 | Separation, DeviceN and Lab colour (#384) | done; ICC profiles are still not applied |
+| 17 | Separation, DeviceN and Lab colour (#384) | done |
+| 18 | ICC colour management (#472): the `PageColorManagement` seam, the rendering intent, what is kept | done; opt-in, and the engine is in `PdfPinata.Rendering.ImagePastel` |
 
 ---
 
@@ -975,7 +976,9 @@ text with no font file, and so that a caller can supply a kind of font this libr
   Everything else is the space it stands for: its `RangeOf`, and its `DrawnIn`, which is what an
   image reader asks when it chooses how to read samples. So a Lab image or JPEG in an ICCBased
   space with a Lab alternate is spread over the Lab `/Range` and drawn as Lab, as the same image
-  in the Lab space is. The ICCBased stream's own `/Range` is not read.
+  in the Lab space is. The ICCBased stream's own `/Range` is not read. In a render given colour
+  management the space it stands for is a `ManagedColorSpace` over its profile, with what is
+  described here as the fallback; "Colour management" below has that.
 - **A definition that names itself**, by a reference from its base or alternate back to it, or
   that nests more than eight deep, is reported as `InvalidValue` and drawn in black. The resolver
   keeps the arrays it is inside of and does not follow one into itself.
@@ -1024,6 +1027,64 @@ except where this says otherwise.
 - **A JPEG in one of these spaces** is taken back from the device's RGB to its components, one
   or three, and coloured as an image's samples are. Of four or more, the device has made RGB of
   the inks already, and the image is reported as `UnsupportedImage` and not drawn.
+
+## Colour management (#472)
+
+`page-rendering.md`, item 14, says what a caller sees and why the engine is a package of its own.
+This is how the interpreter is put together for it.
+
+**The seam.** `PageColorManagement.CreateConverter(PageColorProfile, PageRenderingIntent)`
+answers a `PageColorConverter`, or null, or throws, and the last two mean the same.
+`PageColorConverter.Convert(ReadOnlySpan<float> components, Span<float> rgb)` takes a run of
+colours one after another, each as many numbers from 0 to 1 as the profile has components, and
+writes three numbers for each. `PageColorManagement.DefaultCmykProfile` is a virtual that answers
+null. `PageColorProfile.TryRead` checks a header and nothing else: 128 bytes at least, `acsp` at
+36, a size that fits, a class that is not a device link or an abstract profile, and a data colour
+space of `GRAY`, `RGB ` or `CMYK`. All four types are experimental. The management object is the
+last optional argument of `PageRendering.Render`.
+
+**The intent is an argument.** `RenderColorSpace.ToRgb(components, intent)` takes a
+`PageRenderingIntent`, and every caller passes the one in force: `GraphicsState.Intent` for a
+colour operator, the image's for its samples and its matte, the one a shading was read under for
+its stops. A space says whether the intent matters with `IsIntentSensitive`, which is true of a
+`ManagedColorSpace` and of an Indexed, Separation, DeviceN or ICCBased space over one. Only for
+such a space does the graphics state keep the components of the colour that was set
+(`FillComponents`, `StrokeComponents`), and `ri` or `/RI` converts them again. An unknown intent
+name is relative colorimetric, as ISO 32000-1 8.6.5.8 says.
+
+**Substitution, not branching.** `RenderContext.Color` is a `RenderColor`, made once for a
+render. Its `DeviceGray`, `DeviceRgb` and `DeviceCmyk` are the plain spaces unless the document's
+output intent or the default CMYK profile stands behind one, and then the property answers a
+`ManagedColorSpace` in its place. `g`, `rg`, `k`, a named device space and the device space a
+transparency group's `/BC` is read in all ask it. With no colour management `RenderColor.None`
+answers the plain ones and reads nothing, so the path a DeviceRGB colour takes has no test for
+colour management on it.
+
+**`ManagedColorSpace`** holds a profile's conversions, the space it falls back to and the render.
+`ToRgb` asks for the conversion of the intent and converts through it; where there is none, or it
+throws, it answers the fallback's colour and the render has been told. `BatchFor(intent)` hands
+the same conversion to a caller with many colours: `PageImages.Colourise` fills a pooled buffer
+4096 samples at a time, and `IndexedColorSpace` converts its whole table in one call. Both fall
+back to one colour at a time through `ToRgb` when the run fails, which then draws the fallback.
+
+**What is kept, and where.** `PdfDocument.RenderColorCacheFor(management)` answers the document's
+`RenderColorCache`, replaced when another management object arrives. It reads the output intent
+and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a
+`ProfileConversions` for each: a converter for each of the four intents, made when first asked
+for, and whether the profile is the output space. `ProfileConversions.For` is the one place
+`CreateConverter` is called, inside a `catch` that lets through only what `Unrecoverable.Is`. A
+failure is kept with the profile, so it is not tried again, and `RenderColor.ReportOnce` reports
+it once in each render that meets it. `KeptByIntent<T>` is what a render keeps of images and
+shadings: one entry where the intent does not matter, and one for each intent where it does.
+
+**A JPEG** in a managed space of one or three components goes through `ReadJpegComponents`, as a
+Separation's does, and is converted from the device's samples. Of four components it is drawn as
+the device answers it and reported as `UnsupportedFeature`.
+
+`ColorManagementTests` and `ColorManagementImageTests` pin all of it with `FakeColorManagement`,
+which does no colour science: red is a colour's last component, green its first, and blue says
+the intent. It counts every converter made and every run, which is how a test says that DeviceRGB
+never reached it and that an image took three calls and not ten thousand.
 
 ## Embedded TrueType font programs (#373)
 

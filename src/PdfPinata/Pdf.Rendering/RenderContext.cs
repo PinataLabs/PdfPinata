@@ -37,17 +37,25 @@ internal sealed class RenderContext
     /// </summary>
     internal const long MaximumSoftMaskWork = 1L << 24;
 
-    private readonly Dictionary<object, ReadShading> _shadings = new(ReferenceIdentity.Instance);
+    private readonly KeptByIntent<ReadShading> _shadings = new();
     private readonly Dictionary<object, List<(PagePaint? Tint, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
 
-    internal RenderContext(RenderFontCache fonts, Func<PdfDictionary, PageGlyphSource> glyphSources)
+    /// <param name="fonts">The fonts read so far.</param>
+    /// <param name="glyphSources">The caller's glyph sources, or null.</param>
+    /// <param name="colors">The profiles read so far, bound to the render's colour management, or null for a render that has none.</param>
+    internal RenderContext(RenderFontCache fonts, Func<PdfDictionary, PageGlyphSource> glyphSources,
+        RenderColorCache colors = null)
     {
         Fonts = fonts;
         GlyphSources = glyphSources;
+        Color = colors == null ? RenderColor.None : new RenderColor(colors, Sink);
         Functions = new FunctionReader(Sink, ShadingWork);
     }
 
     internal DiagnosticSink Sink { get; } = new();
+
+    /// <summary>What each device colour space is in this render.</summary>
+    internal RenderColor Color { get; }
 
     /// <summary>Every function the render reads, each once.</summary>
     internal FunctionReader Functions { get; }
@@ -84,7 +92,7 @@ internal sealed class RenderContext
     /// Each image XObject's samples as they were decoded the first time it was drawn, or null where
     /// they could not be. See <c>ContentInterpreter.ImageOf</c>.
     /// </summary>
-    internal Dictionary<object, PageImage> Images { get; } = new(ReferenceIdentity.Instance);
+    internal KeptByIntent<PageImage> Images { get; } = new();
 
     /// <summary>
     /// How many bytes of samples <see cref="Images"/> holds of images larger than
@@ -138,18 +146,19 @@ internal sealed class RenderContext
 
     /// <summary>
     /// A shading dictionary as it was read the first time it was painted with, which may be null
-    /// for one that could not be read.
+    /// for one that could not be read. One whose colours depend on the rendering intent is read
+    /// once for each intent it is painted under.
     /// </summary>
-    internal ReadShading ShadingOf(PdfDictionary shading, string subject)
+    internal ReadShading ShadingOf(PdfDictionary shading, string subject, PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
-        if (_shadings.TryGetValue(key, out var read))
+        if (_shadings.TryGet(key, intent, out var read))
             return read;
 
         var kept = _shadings.Count < MaximumShaders;
-        read = Shadings.Read(shading, kept, this, subject);
+        read = Shadings.Read(shading, kept, this, subject, intent);
         if (kept)
-            _shadings.Add(key, read);
+            _shadings.Keep(key, read is { IsIntentSensitive: true } ? intent : null, read);
         return read;
     }
 

@@ -14,15 +14,16 @@ internal static partial class ColorSpaces
     /// any other family.
     /// </summary>
     /// <remarks>
-    /// <c>/CalGray</c> and <c>/CalRGB</c> are DeviceGray and DeviceRGB: their white point, gamma
-    /// and matrix are not applied, in the way a profile is not applied to an ICCBased space.
+    /// <c>/CalGray</c> and <c>/CalRGB</c> are plain DeviceGray and DeviceRGB: their white point,
+    /// gamma and matrix are not applied. They are the plain spaces under colour management too,
+    /// because a space that states its own calibration is not the output intent's colours.
     /// Nothing is reported, because the colour is close and no more can be said of it.
     /// </remarks>
     private static RenderColorSpace ResolveFamily(string family, PdfArray array, RenderContext context,
         List<PdfItem> open) => family switch
     {
-        "/CalGray" => DeviceGray,
-        "/CalRGB" => DeviceRgb,
+        "/CalGray" => RenderColor.Plain(1),
+        "/CalRGB" => RenderColor.Plain(3),
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
         "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
@@ -161,9 +162,24 @@ internal static partial class ColorSpaces
             return new UnsupportedColorSpace(-1, Fallback);
         }
 
-        var componentCount = ComponentCountOf("/ICCBased", array);
+        var stand = StandInFor(profile, ComponentCountOf("/ICCBased", array), context, open);
+        if (stand == null)
+        {
+            Invalid(context, "/ICCBased", "The profile's /N is not 1, 3 or 4, and it names no alternate that can be used.");
+            return new UnsupportedColorSpace(-1, Fallback);
+        }
 
-        // The alternate is preferred, as the issue says, so long as it can stand in for the profile.
+        return new IccBasedColorSpace(context.Color.IccBased(profile, stand) ?? stand);
+    }
+
+    /// <summary>
+    /// What an ICCBased space is drawn in where its profile is not applied: the alternate, so
+    /// long as it can stand in for the profile, or else the device space of <c>/N</c>. Null where
+    /// there is neither.
+    /// </summary>
+    private static RenderColorSpace StandInFor(PdfDictionary profile, int componentCount, RenderContext context,
+        List<PdfItem> open)
+    {
         var alternate = profile.Elements["/Alternate"];
         if (!PdfItemValues.IsNull(alternate))
         {
@@ -174,19 +190,17 @@ internal static partial class ColorSpaces
                 if (space is IndexedColorSpace || componentCount > 0 && space.ComponentCount != componentCount)
                     Invalid(context, "/ICCBased", "The alternate space cannot stand in for the profile. It is ignored.");
                 else
-                    return new IccBasedColorSpace(space);
+                    return space;
             }
         }
 
-        switch (componentCount)
+        return componentCount switch
         {
-            case 1: return new IccBasedColorSpace(DeviceGray);
-            case 3: return new IccBasedColorSpace(DeviceRgb);
-            case 4: return new IccBasedColorSpace(DeviceCmyk);
-            default:
-                Invalid(context, "/ICCBased", "The profile's /N is not 1, 3 or 4, and it names no alternate that can be used.");
-                return new UnsupportedColorSpace(-1, Fallback);
-        }
+            1 => context.Color.DeviceGray,
+            3 => context.Color.DeviceRgb,
+            4 => context.Color.DeviceCmyk,
+            _ => null
+        };
     }
 
     private static void Invalid(RenderContext context, string family, string message) =>

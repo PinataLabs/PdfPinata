@@ -34,6 +34,14 @@ public static class PageRendering
     /// does to the state is reported as visible content's is. What it would only paint, such as a
     /// shading, an image or a form, is not reported. Text is reported as visible text is.
     /// </param>
+    /// <param name="colorManagement">
+    /// What draws colour through ICC profiles, or null. With it, an ICCBased space is drawn through
+    /// its profile, DeviceCMYK through the document's output intent or the colour management's
+    /// default CMYK profile, and the rendering intent is honoured. Null, the default, draws as a
+    /// render always has: no profile is read, and DeviceCMYK is complement and multiply. A profile
+    /// that cannot be applied is drawn that way too, and reported as
+    /// <see cref="PageRenderProblem.UnsupportedColorProfile"/>.
+    /// </param>
     /// <returns>What was left out of the page, and why. Never null.</returns>
     /// <remarks>
     /// <para>
@@ -42,8 +50,8 @@ public static class PageRendering
     /// </para>
     /// <para>
     /// <b>One page of a <see cref="PdfDocument"/> is rendered at a time.</b> The document reads
-    /// its objects as they are asked for and keeps the fonts page rendering has read, and neither
-    /// is safe to do from two threads. Pages of different documents render side by side.
+    /// its objects as they are asked for and keeps the fonts and the colour profiles page rendering
+    /// has read, and none of that is safe to do from two threads. Pages of different documents render side by side.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="device"/> is null.</exception>
@@ -54,7 +62,7 @@ public static class PageRendering
     /// </exception>
     public static PageRenderResult Render(PdfPage page, PageDevice device, PageView view = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, bool annotations = true,
-        PageOptionalContent optionalContent = null)
+        PageOptionalContent optionalContent = null, PageColorManagement colorManagement = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(device);
@@ -65,7 +73,9 @@ public static class PageRendering
         // be handed to a later render that asked for the library's own.
         var fonts = glyphSources == null && page.Owner != null ? page.Owner.RenderFontCache : new RenderFontCache();
         fonts.BeginPage();
-        var interpreter = new ContentInterpreter(device, view, fonts, glyphSources, optionalContent);
+        var colors = colorManagement == null ? null
+            : page.Owner?.RenderColorCacheFor(colorManagement) ?? new RenderColorCache(colorManagement, null);
+        var interpreter = new ContentInterpreter(device, view, fonts, glyphSources, optionalContent, colors);
         try
         {
             interpreter.RunPage(page, annotations);

@@ -45,7 +45,7 @@ The core `PdfPinata` package has no imaging or font-rendering dependency of its 
 
 ### Rendering existing pages (pre-release)
 
-`PdfPinata.Rendering.Skia` draws a page of an existing PDF with SkiaSharp. It needs no backend registered and the API is experimental (`PPEXP001`). It draws a font the file does not embed in the face `GlobalFontSettings.FontResolver` serves for it, and throws the resolver's own `InvalidOperationException` when a page draws such a font with none set. It does not yet draw unembedded composite fonts, knockout transparency groups or JPX images, and applies no ICC profile. Skipped content is listed in the returned `PageRenderResult`.
+`PdfPinata.Rendering.Skia` draws a page of an existing PDF with SkiaSharp. It needs no backend registered and the API is experimental (`PPEXP001`). It draws a font the file does not embed in the face `GlobalFontSettings.FontResolver` serves for it, and throws the resolver's own `InvalidOperationException` when a page draws such a font with none set. It does not yet draw unembedded composite fonts, knockout transparency groups or JPX images. It applies an ICC profile only when `PageRenderOptions.ColorManagement` is set; `PdfPinata.Rendering.ImagePastel` supplies one. Skipped content is listed in the returned `PageRenderResult`.
 
 ```csharp
 using PdfPinata.Pdf.IO;

@@ -1,0 +1,192 @@
+using System.Collections.Generic;
+
+namespace PdfPinata.Pdf.Rendering;
+
+/// <summary>
+/// What one render knows about colour: which object each device colour space is, and which an
+/// ICCBased space's profile makes it. Every interpreter of a render shares it through
+/// <see cref="RenderContext.Color"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It is never null. A render with no colour management has <see cref="None"/>, whose three
+/// spaces are the plain device spaces, so nothing that reads it asks whether colour is managed.
+/// The plain spaces are reached through here alone, so that no call site can name "the
+/// DeviceCMYK" and pass colour management by.
+/// </para>
+/// <para>
+/// With colour management, each device space is decided the first time content names it
+/// (ISO 32000-1 14.11.5). DeviceCMYK is drawn through the document's output intent where that is
+/// a CMYK profile, or else through <see cref="PageColorManagement.DefaultCmykProfile"/>, or else
+/// plainly. DeviceRGB and DeviceGray are drawn through the output intent where it has as many
+/// components and is not the RGB a device paints already, and plainly otherwise. The
+/// <c>/DefaultGray</c>, <c>/DefaultRGB</c> and <c>/DefaultCMYK</c> resources would come before the
+/// output intent and are not read yet.
+/// </para>
+/// <para>
+/// What a profile cannot do is a fact about the document, kept in its
+/// <see cref="RenderColorCache"/>. That the caller has been told is a fact about this render,
+/// kept here, so each render reports a profile once.
+/// </para>
+/// </remarks>
+internal sealed class RenderColor
+{
+    private static readonly RenderColorSpace PlainGray = new DeviceGrayColorSpace();
+    private static readonly RenderColorSpace PlainRgb = new DeviceRgbColorSpace();
+    private static readonly RenderColorSpace PlainCmyk = new DeviceCmykColorSpace();
+
+    internal static readonly RenderColor None = new();
+
+    private readonly RenderColorCache _cache;
+    private readonly DiagnosticSink _sink;
+    private readonly HashSet<object> _reported;
+    private readonly Dictionary<object, ReadProfile> _unkept;
+    private readonly HashSet<object> _overLimit;
+    private RenderColorSpace _deviceGray;
+    private RenderColorSpace _deviceRgb;
+    private RenderColorSpace _deviceCmyk;
+
+    private RenderColor()
+    {
+        _deviceGray = PlainGray;
+        _deviceRgb = PlainRgb;
+        _deviceCmyk = PlainCmyk;
+    }
+
+    /// <param name="cache">The document's profiles, bound to the colour management of this render.</param>
+    /// <param name="sink">Where a profile that is not applied is reported.</param>
+    internal RenderColor(RenderColorCache cache, DiagnosticSink sink)
+    {
+        _cache = cache;
+        _sink = sink;
+        _reported = new HashSet<object>(ReferenceIdentity.Instance);
+        _unkept = new Dictionary<object, ReadProfile>(ReferenceIdentity.Instance);
+        _overLimit = new HashSet<object>(ReferenceIdentity.Instance);
+    }
+
+    /// <summary>Whether the render was given colour management, so that a colour may depend on the rendering intent.</summary>
+    internal bool IsManaged => _cache != null;
+
+    internal RenderColorSpace DeviceGray => _deviceGray ??= DeviceSpaceOf(1);
+
+    internal RenderColorSpace DeviceRgb => _deviceRgb ??= DeviceSpaceOf(3);
+
+    internal RenderColorSpace DeviceCmyk => _deviceCmyk ??= DeviceSpaceOf(4);
+
+    /// <summary>
+    /// The plain device space of a number of components: what CalGray and CalRGB are drawn as,
+    /// which state their own calibration and so are not the output intent's colours.
+    /// </summary>
+    internal static RenderColorSpace Plain(int componentCount) => componentCount switch
+    {
+        1 => PlainGray,
+        3 => PlainRgb,
+        _ => PlainCmyk
+    };
+
+    /// <summary>The device space of a name, or null for any other name.</summary>
+    internal RenderColorSpace DeviceSpace(string name) => name switch
+    {
+        "/DeviceGray" => DeviceGray,
+        "/DeviceRGB" => DeviceRgb,
+        "/DeviceCMYK" => DeviceCmyk,
+        _ => null
+    };
+
+    /// <summary>The space an ICCBased space's profile makes it.</summary>
+    /// <param name="stream">The profile stream.</param>
+    /// <param name="stand">What the space is drawn in without its profile: its alternate, or the device space of its <c>/N</c>.</param>
+    /// <returns>
+    /// A space drawn through the profile; the plain device space where the profile's colours are
+    /// already the RGB a device paints; or null where the profile is not applied, which is this
+    /// render having no colour management or the profile being unusable, and that is reported.
+    /// </returns>
+    internal RenderColorSpace IccBased(PdfDictionary stream, RenderColorSpace stand)
+    {
+        if (_cache == null)
+            return null;
+
+        var key = ReferenceIdentity.KeyOf(stream);
+        if (_overLimit.Contains(key))
+            return null;
+
+        if (!_unkept.TryGetValue(key, out var read))
+        {
+            read = _cache.Of(stream, out var isKept);
+            if (!isKept)
+            {
+                if (_unkept.Count >= RenderColorCache.MaximumProfiles)
+                {
+                    _overLimit.Add(key);
+                    _sink.Report(PageRenderProblem.LimitReached, "/ICCBased",
+                        "The page draws through more ICC profiles than one render applies. The spaces of those past the limit are drawn in their alternates.");
+                    return null;
+                }
+
+                _unkept.Add(key, read);
+            }
+        }
+
+        if (read.Profile is not { } profile)
+        {
+            ReportOnce(key, "/ICCBased", read.WhyNot + InItsAlternate);
+            return null;
+        }
+
+        if (profile.ComponentCount != stand.ComponentCount)
+        {
+            ReportOnce(key, "/ICCBased",
+                $"The profile's colours have {profile.ComponentCount} components, and the colour space {stand.ComponentCount}." + InItsAlternate);
+            return null;
+        }
+
+        return profile.IsOutputSpace(_cache.Management) ? Plain(profile.ComponentCount) : new ManagedColorSpace(profile, stand, this);
+    }
+
+    /// <summary>
+    /// The conversion of a profile under an intent, or null where there is none, which is
+    /// reported the first time this render meets it.
+    /// </summary>
+    internal ColorConversion ConversionOf(ProfileConversions profile, PageRenderingIntent intent)
+    {
+        var conversion = profile.For(intent, _cache.Management, out var failure);
+        if (conversion == null)
+        {
+            ReportOnce(profile, profile.Subject, failure + profile.Subject switch
+            {
+                "/ICCBased" => InItsAlternate,
+                "/OutputIntents" => " Device colour of as many components is drawn as it is with no colour management.",
+                _ => Plainly
+            });
+        }
+
+        return conversion;
+    }
+
+    private RenderColorSpace DeviceSpaceOf(int componentCount)
+    {
+        var plain = Plain(componentCount);
+        var profile = Named(_cache.OutputIntent, "/OutputIntents", " The document is drawn as one that has no output intent.")
+            is { } intent && intent.ComponentCount == componentCount
+                ? intent
+                : componentCount == 4 ? Named(_cache.DefaultCmyk, "DefaultCmyk", Plainly) : null;
+
+        return profile == null || profile.IsOutputSpace(_cache.Management) ? plain : new ManagedColorSpace(profile, plain, this);
+    }
+
+    private ProfileConversions Named(ReadProfile read, string subject, string consequence)
+    {
+        if (read.WhyNot != null)
+            ReportOnce(subject, subject, read.WhyNot + consequence);
+        return read.Profile;
+    }
+
+    private void ReportOnce(object key, string subject, string message)
+    {
+        if (_reported.Add(key))
+            _sink.Report(PageRenderProblem.UnsupportedColorProfile, subject, message);
+    }
+
+    private const string InItsAlternate = " The space is drawn in its alternate, or in the device space of its /N.";
+    private const string Plainly = " DeviceCMYK is drawn by complement and multiply.";
+}

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0;net10.0;net11.0</TargetFrameworks>
+    <!-- Ship the XML documentation alongside the assembly. Set per project for the reason
+         PdfPinata.Rendering.Skia's project file gives. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>ICC colour management for PdfPinata's page rendering: ICCBased colour, DeviceCMYK and a document's output intent drawn through their profiles, by PinataLabs.ImagePastel's managed colour engine.
+
+Needs no PdfPinata backend registered, and no native code. Carries the FOGRA39L coated profile as what DeviceCMYK means where a document does not say.</Description>
+    <summary>ICC colour management for rendering PDF pages</summary>
+    <PackageTags>pdf;render;icc;color-management;cmyk</PackageTags>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">true</IsAotCompatible>
+    <!-- The colour management this package supplies derives from the experimental page rendering
+         seam. A caller who only hands it to a render is not told; one who derives from it is. -->
+    <NoWarn>$(NoWarn);PPEXP001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Bound to one major, as the ImageSharp backends are, so that a 4.x is never taken by a
+         routine update. -->
+    <PackageReference Include="PinataLabs.ImagePastel" Version="[3.0.0,4.0.0)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfPinata\PdfPinata.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\FOGRA39L_coated.icc" LogicalName="PdfPinata.Rendering.ImagePastel.FOGRA39L_coated.icc" />
+    <!-- The profile's licence asks that its notice stay with it, so the package carries it. -->
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>

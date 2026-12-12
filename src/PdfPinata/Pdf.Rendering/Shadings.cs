@@ -11,12 +11,19 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 internal sealed class ReadShading
 {
-    internal ReadShading(PageShader plain, PageShader overBackground, PagePath box)
+    internal ReadShading(PageShader plain, PageShader overBackground, PagePath box, bool isIntentSensitive)
     {
         Plain = plain;
         OverBackground = overBackground;
         Box = box;
+        IsIntentSensitive = isIntentSensitive;
     }
+
+    /// <summary>
+    /// Whether the shading's colours depend on the rendering intent it was read under, so that
+    /// it is read again for another.
+    /// </summary>
+    internal bool IsIntentSensitive { get; }
 
     /// <summary>The shading alone, which is what <c>sh</c> paints: it ignores <c>/Background</c>.</summary>
     internal PageShader Plain { get; }
@@ -45,7 +52,8 @@ internal static class Shadings
     /// The shading, or null where it cannot be read or is of a kind not drawn, which is reported,
     /// or where its colour space paints nothing.
     /// </returns>
-    internal static ReadShading Read(PdfDictionary shading, bool isShared, RenderContext context, string subject)
+    internal static ReadShading Read(PdfDictionary shading, bool isShared, RenderContext context, string subject,
+        PageRenderingIntent intent)
     {
         var sink = context.Sink;
         if (context.ShadingWork.IsSpent)
@@ -70,7 +78,7 @@ internal static class Shadings
                 return null;
         }
 
-        var colors = ShadingColors.Of(space, function, type, context.ShadingWork);
+        var colors = ShadingColors.Of(space, function, type, context.ShadingWork, intent);
         if (colors == null)
             return Invalid(sink, subject, "A shading's /Function has the inputs its type takes and an output for each colour component.");
 
@@ -78,7 +86,7 @@ internal static class Shadings
         if (PdfFunction.Numbers(elements["/Background"]) is { } components
             && (space.ComponentCount < 0 || components.Length == space.ComponentCount))
         {
-            background = space.ToRgb(components);
+            background = space.ToRgb(components, intent);
         }
 
         Func<PagePaint?, PageShader> make = type switch
@@ -93,7 +101,7 @@ internal static class Shadings
             return null;
 
         var plain = make(null);
-        return new ReadShading(plain, background == null ? plain : make(background), BoxOf(shading));
+        return new ReadShading(plain, background == null ? plain : make(background), BoxOf(shading), space.IsIntentSensitive);
     }
 
     /// <summary>Types 2 and 3, but for the background, which is the one thing two shaders of one shading differ in.</summary>
@@ -170,16 +178,18 @@ internal sealed class ShadingColors
 {
     private readonly RenderColorSpace _space;
     private readonly PdfFunction _function;
+    private readonly PageRenderingIntent _intent;
 
     // Where a mesh with no function is in an Indexed space, the space and its base: the base is
     // what the vertices' colours are blended in.
     private readonly IndexedColorSpace _indexed;
     private readonly RenderColorSpace _blendSpace;
 
-    private ShadingColors(RenderColorSpace space, PdfFunction function, ShadingWork work)
+    private ShadingColors(RenderColorSpace space, PdfFunction function, ShadingWork work, PageRenderingIntent intent)
     {
         _space = space;
         _function = function;
+        _intent = intent;
         Work = work;
         _indexed = function == null ? space as IndexedColorSpace : null;
         _blendSpace = _indexed?.Base ?? space;
@@ -229,20 +239,21 @@ internal sealed class ShadingColors
     internal (double Low, double High) DomainOf(int input) => _function.DomainOf(input);
 
     /// <returns>Null where the function does not fit the shading type and the colour space.</returns>
-    internal static ShadingColors Of(RenderColorSpace space, PdfFunction function, int shadingType, ShadingWork work)
+    internal static ShadingColors Of(RenderColorSpace space, PdfFunction function, int shadingType, ShadingWork work,
+        PageRenderingIntent intent)
     {
         var inputs = shadingType == 1 ? 2 : 1;
         // A mesh with no function states a colour at each vertex, in as many numbers as the space takes.
         if (function == null)
         {
             return shadingType >= 4 && space.ComponentCount is > 0 and <= PdfFunction.MaximumArity
-                ? new ShadingColors(space, null, work)
+                ? new ShadingColors(space, null, work, intent)
                 : null;
         }
 
         var fits = function.InputCount == inputs
                    && (space.ComponentCount < 0 || function.OutputCount == space.ComponentCount);
-        return fits ? new ShadingColors(space, function, work) : null;
+        return fits ? new ShadingColors(space, function, work, intent) : null;
     }
 
     /// <summary>
@@ -253,7 +264,7 @@ internal sealed class ShadingColors
     internal PagePaint At(ReadOnlySpan<double> values)
     {
         if (_function == null)
-            return _blendSpace.ToRgb(values);
+            return _blendSpace.ToRgb(values, _intent);
 
         Work.Spend(_function.Cost);
         if (Work.IsSpent)
@@ -261,7 +272,7 @@ internal sealed class ShadingColors
 
         Span<double> components = stackalloc double[_function.OutputCount];
         _function.Evaluate(values, components);
-        return _space.ToRgb(components);
+        return _space.ToRgb(components, _intent);
     }
 
     private PagePaint At(double t)

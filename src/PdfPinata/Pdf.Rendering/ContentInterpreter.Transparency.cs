@@ -156,7 +156,7 @@ internal sealed partial class ContentInterpreter
             }
 
             var group = Record(_context, content, _resources.ForForm(form), _sink.Stream + "/SMask",
-                new GraphicsState { Ctm = matrix }, box, colorsLocked: false);
+                matrix, box, lockedColor: null);
             return kind == "/Luminosity"
                 ? new ReadSoftMask(PageSoftMaskKind.Luminosity, group, BackdropOf(dictionary, form), TransferOf(dictionary))
                 : new ReadSoftMask(PageSoftMaskKind.Alpha, group, default, TransferOf(dictionary));
@@ -177,14 +177,14 @@ internal sealed partial class ContentInterpreter
         var stated = form.Elements.GetDictionary("/Group")?.Elements["/CS"];
         var space = PdfItemValues.IsNull(stated) ? null : ColorSpaces.Resolve(stated, _context);
         if (PdfItemValues.IsNull(dictionary.Elements["/BC"]))
-            return space?.InitialColor ?? new PagePaint(0, 0, 0);
+            return space?.InitialColor(State.Intent) ?? new PagePaint(0, 0, 0);
 
         var components = PdfFunction.Numbers(dictionary.Elements["/BC"]);
         space ??= components?.Length switch
         {
-            1 => ColorSpaces.DeviceGray,
-            3 => ColorSpaces.DeviceRgb,
-            4 => ColorSpaces.DeviceCmyk,
+            1 => _color.DeviceGray,
+            3 => _color.DeviceRgb,
+            4 => _color.DeviceCmyk,
             _ => null
         };
 
@@ -195,7 +195,7 @@ internal sealed partial class ContentInterpreter
             return new PagePaint(0, 0, 0);
         }
 
-        return space.ToRgb(components);
+        return space.ToRgb(components, State.Intent);
     }
 
     /// <summary>

@@ -1365,6 +1365,19 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
     private Rendering.RenderFontCache _renderFontCache;
 
+    /// <summary>
+    /// The ICC profiles page rendering has read from this document for one colour management, and
+    /// the converters made of them. A render given another colour management starts another.
+    /// </summary>
+    internal Rendering.RenderColorCache RenderColorCacheFor(Rendering.PageColorManagement management)
+    {
+        if (!ReferenceEquals(_renderColorCache?.Management, management))
+            _renderColorCache = new Rendering.RenderColorCache(management, this);
+        return _renderColorCache;
+    }
+
+    private Rendering.RenderColorCache _renderColorCache;
+
     /// <summary>The font caches text extraction and image placement read this document's pages with.</summary>
     internal Rendering.RenderFontCachePool ReadFontCaches =>
         LazyInitializer.EnsureInitialized(ref _readFontCaches);

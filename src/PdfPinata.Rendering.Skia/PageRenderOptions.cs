@@ -42,6 +42,14 @@ public sealed class PageRenderOptions
     /// </summary>
     public PageOptionalContent OptionalContent { get; init; }
 
+    /// <summary>
+    /// What draws ICCBased colour, DeviceCMYK and the document's output intent through their ICC
+    /// profiles: <c>IccColorManagement.Default</c> of the PdfPinata.Rendering.ImagePastel
+    /// package, or a caller's own. Null, the default, draws DeviceCMYK by complement and multiply
+    /// and an ICCBased space in its alternate, and reads no profile.
+    /// </summary>
+    public PageColorManagement ColorManagement { get; init; }
+
     /// <summary>Whether edges are smoothed. On by default.</summary>
     public bool AntiAlias { get; init; } = true;
 }

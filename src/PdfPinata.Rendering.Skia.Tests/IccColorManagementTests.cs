@@ -1,0 +1,259 @@
+using System;
+using System.Linq;
+using System.Security.Cryptography;
+using AwesomeAssertions;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
+using PdfPinata.Rendering.ImagePastel;
+using PdfPinata.Rendering.Skia.Tests.Helpers;
+using PdfPinata.Test.Helpers;
+using SkiaSharp;
+using TUnit.Core;
+
+namespace PdfPinata.Rendering.Skia.Tests;
+
+/// <summary>
+/// The colour management PdfPinata.Rendering.ImagePastel supplies: the numbers its engine answers
+/// for the profile it carries, and what a page drawn with it paints. Nothing here asks
+/// Ghostscript; <see cref="ColorManagedFidelityTests"/> does.
+/// </summary>
+public class IccColorManagementTests
+{
+    private static float[] Converted(IccColorManagement management, PageColorProfile profile, PageRenderingIntent intent,
+        params float[] components)
+    {
+        var rgb = new float[components.Length / profile.ComponentCount * 3];
+        management.CreateConverter(profile, intent).Convert(components, rgb);
+        return rgb;
+    }
+
+    private static int[] Bytes(float[] rgb) => rgb.Select(value => (int)Math.Round(Math.Clamp(value, 0, 1) * 255)).ToArray();
+
+    private static SKColor Painted(string content, IccColorManagement management, Action<PdfDocument, PdfPage> page = null) =>
+        Painted(content, management, out _, page);
+
+    private static SKColor Painted(string content, IccColorManagement management, out PageRenderResult result,
+        Action<PdfDocument, PdfPage> page = null)
+    {
+        var document = HandWritten.Page(content + " 0 0 20 20 re f", 20, 20, page);
+        using var bitmap = new SKBitmap(20, 20);
+        using var canvas = new SKCanvas(bitmap);
+        result = Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = management });
+        return bitmap.GetPixel(10, 10);
+    }
+
+    // ----- The profile it carries ---------------------------------------------------------------
+
+    [Test]
+    public void TheDefaultDrawsDeviceCmykThroughFogra39WithBlackPointCompensation()
+    {
+        var management = IccColorManagement.Default;
+
+        management.DefaultCmykProfile.Should().BeSameAs(IccColorManagement.Fogra39Coated);
+        management.BlackPointCompensation.Should().BeTrue();
+        new IccColorManagement().DefaultCmykProfile.Should().BeSameAs(IccColorManagement.Fogra39Coated);
+    }
+
+    [Test]
+    public void TheProfileItCarriesIsTheFileCtanPublishes()
+    {
+        var profile = IccColorManagement.Fogra39Coated;
+
+        profile.ComponentCount.Should().Be(4);
+        profile.Data.Length.Should().Be(121368);
+        Convert.ToHexString(SHA256.HashData(profile.Data.Span)).Should()
+            .BeEquivalentTo("b35713ef7eff09349d4c3249e5f377736d06d8a2671c54712971a3546bf17c57");
+    }
+
+    [Test]
+    public void ACallerCanSayThereIsNoDefaultCmykProfile()
+    {
+        var management = new IccColorManagement(null, blackPointCompensation: false);
+
+        management.DefaultCmykProfile.Should().BeNull();
+        management.BlackPointCompensation.Should().BeFalse();
+    }
+
+    [Test]
+    public void ADefaultCmykProfileThatIsNotCmykIsRefused()
+    {
+        var act = () => new IccColorManagement(PageColorProfile.Read(Profiles.AdobeRgb));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*3 components*");
+    }
+
+    // ----- The engine's numbers -----------------------------------------------------------------
+
+    // What Ghostscript draws given the same profile, measured when this was written.
+    [Test]
+    [Arguments(1f, 0f, 0f, 0f, 0, 159, 227)]
+    [Arguments(0f, 1f, 1f, 0f, 228, 9, 22)]
+    [Arguments(0f, 0f, 0f, 0f, 255, 255, 255)]
+    public void Fogra39InksAreTheRgbGhostscriptMakesOfThem(float cyan, float magenta, float yellow, float black,
+        int red, int green, int blue)
+    {
+        var rgb = Bytes(Converted(IccColorManagement.Default, IccColorManagement.Fogra39Coated,
+            PageRenderingIntent.RelativeColorimetric, cyan, magenta, yellow, black));
+
+        rgb[0].Should().BeCloseTo(red, 1);
+        rgb[1].Should().BeCloseTo(green, 1);
+        rgb[2].Should().BeCloseTo(blue, 1);
+    }
+
+    [Test]
+    public void BlackPointCompensationDrawsThePressesBlackAsTheDarkestTheScreenHas()
+    {
+        var profile = IccColorManagement.Fogra39Coated;
+
+        var with = Converted(new IccColorManagement(profile), profile, PageRenderingIntent.RelativeColorimetric, 1, 1, 1, 1);
+        var without = Converted(new IccColorManagement(profile, blackPointCompensation: false), profile,
+            PageRenderingIntent.RelativeColorimetric, 1, 1, 1, 1);
+
+        Bytes(with).Should().OnlyContain(value => value <= 5);
+        Bytes(without).Max().Should().BeGreaterThan(Bytes(with).Max(), "ink on paper is not as dark as a screen switched off");
+    }
+
+    [Test]
+    [Arguments(PageRenderingIntent.RelativeColorimetric)]
+    [Arguments(PageRenderingIntent.AbsoluteColorimetric)]
+    [Arguments(PageRenderingIntent.Perceptual)]
+    [Arguments(PageRenderingIntent.Saturation)]
+    public void EveryIntentHasAConverter(PageRenderingIntent intent)
+    {
+        var rgb = Bytes(Converted(IccColorManagement.Default, IccColorManagement.Fogra39Coated, intent, 1, 0, 0, 0));
+
+        // Cyan, whichever table it is read from.
+        rgb[0].Should().BeLessThan(60);
+        rgb[2].Should().BeGreaterThan(180);
+    }
+
+    [Test]
+    public void AbsoluteColorimetricDrawsThePaperAndRelativeDrawsWhite()
+    {
+        var profile = IccColorManagement.Fogra39Coated;
+
+        var relative = Bytes(Converted(IccColorManagement.Default, profile, PageRenderingIntent.RelativeColorimetric, 0, 0, 0, 0));
+        var absolute = Bytes(Converted(IccColorManagement.Default, profile, PageRenderingIntent.AbsoluteColorimetric, 0, 0, 0, 0));
+
+        relative.Should().Equal(255, 255, 255);
+        absolute.Should().NotEqual(relative);
+    }
+
+    [Test]
+    public void ARunLongerThanTheConvertersOwnChunksIsConvertedWhole()
+    {
+        var components = Enumerable.Range(0, 1000).SelectMany(_ => new[] { 1f, 0f, 0f, 0f }).ToArray();
+
+        var rgb = Bytes(Converted(IccColorManagement.Default, IccColorManagement.Fogra39Coated,
+            PageRenderingIntent.RelativeColorimetric, components));
+
+        rgb.Should().HaveCount(3000);
+        rgb.Take(3).Should().Equal(rgb.Skip(2997));
+        rgb.Skip(255 * 3).Take(6).Should().Equal(rgb.Take(3).Concat(rgb.Take(3)), "the colours either side of a chunk's end are the same colour");
+    }
+
+    [Test]
+    public void AGrayProfilesColourIsOneNumber()
+    {
+        var rgb = Bytes(Converted(IccColorManagement.Default, PageColorProfile.Read(Profiles.LinearGray),
+            PageRenderingIntent.RelativeColorimetric, 0f, 0.5f, 1f));
+
+        // Half the light is sRGB's 188, not its 128.
+        rgb.Should().HaveCount(9);
+        rgb.Take(3).Should().OnlyContain(value => value <= 1);
+        rgb.Skip(3).Take(3).Should().OnlyContain(value => value >= 186 && value <= 190);
+        rgb.Skip(6).Should().OnlyContain(value => value >= 254);
+    }
+
+    [Test]
+    public void AnRgbProfilesColourOutsideSrgbIsAnsweredOutsideZeroToOne()
+    {
+        var rgb = Converted(IccColorManagement.Default, PageColorProfile.Read(Profiles.AdobeRgb),
+            PageRenderingIntent.RelativeColorimetric, 0f, 1f, 0f);
+
+        rgb[0].Should().BeLessThan(0, "Adobe RGB's green is greener than any sRGB has, and holding it to the range is the caller's");
+        rgb[1].Should().BeApproximately(1, 0.01f);
+    }
+
+    [Test]
+    public void AConverterIsNotMadeOfNoProfile()
+    {
+        var act = () => IccColorManagement.Default.CreateConverter(null, PageRenderingIntent.Perceptual);
+
+        act.Should().Throw<ArgumentNullException>();
+    }
+
+    // ----- A page drawn with it -----------------------------------------------------------------
+
+    [Test]
+    [Arguments("1 0 0 0 k", 0, 159, 227)]
+    [Arguments("0 1 1 0 k", 228, 9, 22)]
+    public void ADeviceCmykFillIsPaintedThroughFogra39(string colour, int red, int green, int blue)
+    {
+        var painted = Painted(colour, IccColorManagement.Default);
+
+        ((int)painted.Red).Should().BeCloseTo(red, 1);
+        ((int)painted.Green).Should().BeCloseTo(green, 1);
+        ((int)painted.Blue).Should().BeCloseTo(blue, 1);
+    }
+
+    [Test]
+    public void WithNoDefaultCmykProfileADeviceCmykFillIsPaintedAsItIsWithNoColourManagement()
+    {
+        Painted("1 0 0 0 k", new IccColorManagement(null)).Should().Be(new SKColor(0, 255, 255));
+    }
+
+    [Test]
+    public void ADeviceRgbFillIsPaintedAsItIsWithNoColourManagement()
+    {
+        Painted("0.2 0.4 0.6 rg", IccColorManagement.Default).Should().Be(new SKColor(51, 102, 153));
+    }
+
+    [Test]
+    public void AnIccBasedSpaceOfAWiderGamutIsNotPaintedAsDeviceRgb()
+    {
+        var painted = Painted("/Cs1 cs 0.2 0.6 0.4 sc", IccColorManagement.Default, out var result, (document, page) =>
+            HandWritten.Resource(document, page, "/ColorSpace", "/Cs1", Profiles.IccBased(document, Profiles.AdobeRgb, 3)));
+
+        // The same numbers mean a more saturated green in Adobe RGB, so less red in sRGB.
+        ((int)painted.Red).Should().BeLessThan(40);
+        ((int)painted.Green).Should().BeCloseTo(153, 3);
+        result.IsComplete.Should().BeTrue();
+    }
+
+    // Both are sRGB, so page rendering finds that converting through them changes nothing and
+    // draws the numbers as they are: the fast path a document full of sRGB images stays on.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void AnIccBasedSpaceOfAnSrgbProfileIsPaintedAsDeviceRgbIs(bool micro)
+    {
+        var profile = micro ? Profiles.SrgbMicro() : Profiles.Srgb;
+
+        var painted = Painted("/Cs1 cs 0.2 0.4 0.6 sc", IccColorManagement.Default, out var result, (document, page) =>
+            HandWritten.Resource(document, page, "/ColorSpace", "/Cs1", Profiles.IccBased(document, profile, 3)));
+
+        painted.Should().Be(new SKColor(51, 102, 153));
+        result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void AProfileTheEngineCannotReadIsDrawnInItsAlternateAndSaidOnce()
+    {
+        // A header that says CMYK and nothing after it that is a profile.
+        var broken = Profiles.Fogra39.Take(600).ToArray();
+        broken[0] = 0;
+        broken[1] = 0;
+        broken[2] = 2;
+        broken[3] = 0x58;
+
+        var painted = Painted("/Cs1 cs 1 0 0 0 sc 0 0 10 10 re f 0 1 0 0 sc 0 0 10 10 re f 1 0 0 0 sc",
+            new IccColorManagement(null), out var result, (document, page) =>
+                HandWritten.Resource(document, page, "/ColorSpace", "/Cs1", Profiles.IccBased(document, broken, 4)));
+
+        painted.Should().Be(new SKColor(0, 255, 255));
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Problem.Should().Be(PageRenderProblem.UnsupportedColorProfile);
+        diagnostic.Occurrences.Should().Be(1);
+    }
+}

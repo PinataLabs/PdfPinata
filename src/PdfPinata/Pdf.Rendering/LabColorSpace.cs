@@ -28,7 +28,7 @@ internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, doub
         _ => (bLow, bHigh)
     };
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components)
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
         var l = Clip(components[0], 0, 100);
         var fy = (l + 16) / 116;

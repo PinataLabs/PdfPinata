@@ -32,16 +32,29 @@ internal sealed class GraphicsState
     /// </summary>
     internal XMatrix Ctm;
 
-    internal RenderColorSpace FillSpace = ColorSpaces.DeviceGray;
-    internal RenderColorSpace StrokeSpace = ColorSpaces.DeviceGray;
+    internal RenderColorSpace FillSpace;
+    internal RenderColorSpace StrokeSpace;
 
     /// <summary>
     /// What fills are painted with: a colour as RGB or a pattern, resolved when it was set and
     /// not each time it is painted with.
     /// </summary>
-    internal RenderPaint FillColor = new PagePaint(0, 0, 0);
+    internal RenderPaint FillColor;
 
-    internal RenderPaint StrokeColor = new PagePaint(0, 0, 0);
+    internal RenderPaint StrokeColor;
+
+    /// <summary>
+    /// The components <see cref="FillColor"/> was set by, kept only where the rendering intent
+    /// changes what they come to (<see cref="RenderColorSpace.IsIntentSensitive"/>), so that the
+    /// colour can be converted again when the intent changes. Null otherwise, and never written to
+    /// once set, so a copy of the state shares it.
+    /// </summary>
+    internal double[] FillComponents;
+
+    internal double[] StrokeComponents;
+
+    /// <summary>The rendering intent, which <c>ri</c> and a graphics state dictionary's <c>/RI</c> set.</summary>
+    internal PageRenderingIntent Intent;
 
     /// <summary><c>/ca</c>.</summary>
     internal double FillAlpha = 1;
@@ -79,6 +92,24 @@ internal sealed class GraphicsState
     internal RenderPaint FillPaint => FillColor.WithAlpha(FillAlpha);
 
     internal RenderPaint StrokePaint => StrokeColor.WithAlpha(StrokeAlpha);
+
+    private GraphicsState()
+    {
+    }
+
+    /// <summary>
+    /// The state content starts in (ISO 32000-1 8.4.1): black in DeviceGray, which under colour
+    /// management may be the black of the document's output intent.
+    /// </summary>
+    internal static GraphicsState Initial(XMatrix ctm, RenderColor color)
+    {
+        var gray = color.DeviceGray;
+        var state = new GraphicsState { Ctm = ctm, FillSpace = gray, StrokeSpace = gray };
+        state.FillColor = state.StrokeColor = gray.InitialColor(state.Intent);
+        if (gray.IsIntentSensitive)
+            state.FillComponents = state.StrokeComponents = gray.InitialComponents;
+        return state;
+    }
 
     internal GraphicsState Copy() => (GraphicsState)MemberwiseClone();
 }

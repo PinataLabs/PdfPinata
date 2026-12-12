@@ -21,7 +21,10 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     private readonly RenderColorSpace _base;
     private readonly byte[] _table;
-    private PagePaint[] _palette;
+
+    // One for each rendering intent it has been asked in, and the first alone unless the base's
+    // colours depend on the intent.
+    private readonly PagePaint[][] _palettes = new PagePaint[4][];
 
     internal IndexedColorSpace(RenderColorSpace baseSpace, int highValue, byte[] table)
     {
@@ -37,10 +40,13 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     internal override bool PaintsNothing => _base.PaintsNothing;
 
+    internal override bool IsIntentSensitive => _base.IsIntentSensitive;
+
     /// <summary>The space the table's colours are in.</summary>
     internal RenderColorSpace Base => _base;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => Lookup(EntryOf(components[0]));
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
+        Lookup(EntryOf(components[0]), intent);
 
     /// <summary>The components in <see cref="Base"/> of the entry a colour in this space names.</summary>
     internal void BaseComponents(double index, Span<double> into) => Entry(EntryOf(index), into);
@@ -49,23 +55,48 @@ internal sealed class IndexedColorSpace : RenderColorSpace
         double.IsNaN(index) ? 0 : (int)Math.Round(Math.Clamp(index, 0, HighValue), MidpointRounding.AwayFromZero);
 
     /// <summary>The colour at an index, which may be any integer: one outside the table is held to its ends.</summary>
-    internal PagePaint Lookup(int index)
+    internal PagePaint Lookup(int index, PageRenderingIntent intent)
     {
-        _palette ??= BuildPalette();
-        return _palette[Math.Clamp(index, 0, HighValue)];
+        var palette = _palettes[_base.IsIntentSensitive ? (int)intent : 0] ??= BuildPalette(intent);
+        return palette[Math.Clamp(index, 0, HighValue)];
     }
 
-    private PagePaint[] BuildPalette()
+    private PagePaint[] BuildPalette(PageRenderingIntent intent)
     {
         var palette = new PagePaint[HighValue + 1];
+        if (_base.BatchFor(intent) is { } conversion && TryConvert(conversion, palette))
+            return palette;
+
         var components = new double[_base.ComponentCount];
         for (var entry = 0; entry < palette.Length; entry++)
         {
             Entry(entry, components);
-            palette[entry] = _base.ToRgb(components);
+            palette[entry] = _base.ToRgb(components, intent);
         }
 
         return palette;
+    }
+
+    /// <summary>The whole table through a profile's conversion in one run, which is at most 256 colours.</summary>
+    private bool TryConvert(ColorConversion conversion, PagePaint[] palette)
+    {
+        var count = conversion.ComponentCount;
+        Span<double> entry = stackalloc double[count];
+        Span<float> components = stackalloc float[palette.Length * count];
+        for (var index = 0; index < palette.Length; index++)
+        {
+            Entry(index, entry);
+            for (var component = 0; component < count; component++)
+                components[index * count + component] = ColorConversion.Unit(entry[component]);
+        }
+
+        Span<float> rgb = stackalloc float[palette.Length * 3];
+        if (!conversion.TryRun(components, rgb))
+            return false;
+
+        for (var index = 0; index < palette.Length; index++)
+            palette[index] = new PagePaint(rgb[index * 3], rgb[index * 3 + 1], rgb[index * 3 + 2]);
+        return true;
     }
 
     private void Entry(int entry, Span<double> into)

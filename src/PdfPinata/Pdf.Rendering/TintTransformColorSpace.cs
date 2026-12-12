@@ -45,6 +45,8 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
+    internal override bool IsIntentSensitive => _alternate.IsIntentSensitive;
+
     /// <summary>
     /// Whether the render has spent its tint work, so that every colour answered is black and
     /// reported, and is not one to keep.
@@ -52,17 +54,17 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
     internal bool IsSpent => _work.IsSpent;
 
     /// <summary>Every colorant at its full tint (ISO 32000-1 8.6.6.4).</summary>
-    internal override PagePaint InitialColor
+    internal override double[] InitialComponents
     {
         get
         {
-            Span<double> full = stackalloc double[ComponentCount];
-            full.Fill(1);
-            return ToRgb(full);
+            var full = new double[ComponentCount];
+            Array.Fill(full, 1);
+            return full;
         }
     }
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components)
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
         _work.Spend(_tintTransform.Cost);
         if (_work.IsSpent)
@@ -74,6 +76,6 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
 
         Span<double> alternate = stackalloc double[_tintTransform.OutputCount];
         _tintTransform.Evaluate(components, alternate);
-        return _alternate.ToRgb(alternate);
+        return _alternate.ToRgb(alternate, intent);
     }
 }
