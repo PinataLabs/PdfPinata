@@ -93,10 +93,47 @@ internal sealed partial class ContentInterpreter
                 return;
             }
 
-            _states.Push();
-            State.Ctm = transform;
+            if (!TryRunForm(name, form, content, transform, whole: true))
+            {
+                _states.PopTo(depth);
+                TryRunForm(name, form, content, transform, whole: false);
+            }
+        }
+        finally
+        {
+            _states.PopTo(depth);
+            _context.Forms.Leave(form);
+        }
+    }
 
-            if (TryReadBox(form, out var box))
+    /// <summary>
+    /// Runs a form under a transform, clipped to its <c>/BBox</c>, as the group it is.
+    /// </summary>
+    /// <param name="name">The name the form was drawn by, for what is reported of it.</param>
+    /// <param name="form">The form XObject.</param>
+    /// <param name="content">The form's content, parsed.</param>
+    /// <param name="transform">Form space to device space.</param>
+    /// <param name="whole">
+    /// Whether a group that a device composes from its content drawn more than once is recorded
+    /// and offered whole. Where it is not, the group is begun on the device and drawn into it.
+    /// </param>
+    /// <returns>
+    /// False where the group was recorded and nothing of it was drawn: it draws more than is
+    /// kept, which is reported, or the device begins no group. The caller runs the form again
+    /// without recording it.
+    /// </returns>
+    private bool TryRunForm(string name, PdfDictionary form, ParsedContent content, XMatrix transform, bool whole)
+    {
+        _states.Push();
+        State.Ctm = transform;
+
+        var boxed = TryReadBox(form, out var box);
+        var group = FormGroupOf(form, boxed ? DeviceBounds.Of(box.X, box.Y, box.X + box.Width, box.Y + box.Height, transform) : null);
+        var recorder = whole && group != null ? BeginRecording(group) : null;
+        var live = recorder == null ? null : _device.Device.Redirect(recorder);
+        try
+        {
+            if (boxed)
             {
                 var clip = new PagePathBuilder();
                 clip.AddRectangle(box.X, box.Y, box.Width, box.Height);
@@ -107,21 +144,33 @@ internal sealed partial class ContentInterpreter
                 _sink.Report(PageRenderProblem.InvalidValue, name, "The form has no /BBox of four numbers. It is drawn without being clipped to one.");
             }
 
-            var composed = BeginFormGroup(form);
+            var begun = BeginFormGroup(group, recorder != null);
             try
             {
                 RunStream(content, _resources.ForForm(form), _sink.Stream + name, transform);
             }
             finally
             {
-                EndFormGroup(composed);
+                EndFormGroup(begun);
             }
         }
         finally
         {
-            _states.PopTo(depth);
-            _context.Forms.Leave(form);
+            if (recorder != null)
+                _device.Device.Redirect(live);
         }
+
+        if (recorder == null)
+            return true;
+
+        if (recorder.Overflowed)
+        {
+            _sink.Report(PageRenderProblem.LimitReached, "/Group",
+                "The transparency group draws more than is kept to compose it whole. It is composed as it is drawn.");
+            return false;
+        }
+
+        return TryDrawRecorded(group, recorder.ToPicture());
     }
 
     /// <summary>
