@@ -104,7 +104,10 @@ internal sealed class RenderColorCache
             else if (_profiles.Count < MaximumProfiles)
                 _profiles.Add(read.Profile);
             else
+            {
                 isKept = false;
+                read.Profile.IsKeptForOneRender = true;
+            }
         }
 
         if (isKept && _byStream.Count < MaximumStreams)
@@ -203,6 +206,13 @@ internal sealed class ProfileConversions
     internal int ComponentCount => Profile.ComponentCount;
 
     /// <summary>
+    /// Whether the document keeps no more profiles and this one lasts a render. Its conversions
+    /// then convert every image exactly, because a lattice of theirs would be counted against the
+    /// document's after it was gone.
+    /// </summary>
+    internal bool IsKeptForOneRender { get; set; }
+
+    /// <summary>
     /// The conversion under an intent, made the first time it is asked for. Null where the colour
     /// management has none, answered none or threw, or where the one it made has since thrown,
     /// and then <paramref name="failure"/> says why. This is the one place page rendering asks a
@@ -217,7 +227,7 @@ internal sealed class ProfileConversions
             try
             {
                 if (cache.Management.CreateConverter(Profile, intent) is { } converter)
-                    slot.Conversion = new ColorConversion(converter, ComponentCount, cache);
+                    slot.Conversion = new ColorConversion(converter, ComponentCount, IsKeptForOneRender ? null : cache);
                 else
                     slot.Failure = "The colour management has no conversion for the profile.";
             }
@@ -386,7 +396,7 @@ internal sealed class ColorConversion
     /// </summary>
     private ColorLattice Lattice()
     {
-        if (_lattice != null || _isLatticeRefused)
+        if (_lattice != null || _isLatticeRefused || _cache == null)
             return _lattice;
 
         var bytes = ColorLattice.BytesFor(ComponentCount);

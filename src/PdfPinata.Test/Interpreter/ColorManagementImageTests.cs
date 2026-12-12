@@ -274,6 +274,24 @@ public class ColorManagementImageTests
     }
 
     [Test]
+    public void ALargeImageInAProfileTheDocumentKeepsForOneRenderIsConvertedExactly()
+    {
+        var management = new FakeColorManagement();
+
+        // A fill in each of the 32 profiles a document keeps, then an image in one more.
+        var drawn = Drawn.Saved(string.Concat(Enumerable.Range(0, 32).Select(index => $"/Cs{index} cs 0 0 0 0 sc 0 0 1 1 re f ")) + DrawIm1,
+            (document, resources) =>
+            {
+                for (var index = 0; index < 32; index++)
+                    FakeProfile.AddSpace(document, resources, FakeProfile.Bytes(FakeProfile.Cmyk, (byte)(index + 1)), name: "/Cs" + index);
+                LargeCmykImage(space: IccBased(FakeProfile.Bytes(FakeProfile.Cmyk, 200)))(document, resources);
+            }, colorManagement: management);
+
+        management.Runs.Sum().Should().Be(32 + 450 * 450);
+        PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
+    }
+
+    [Test]
     public void ALargeImageWhoseConverterThrowsWhileTheLatticeIsSampledIsDrawnWholeWithNoColourManagement()
     {
         var management = new FakeColorManagement { DefaultCmyk = FakeProfile.Of(FakeProfile.Cmyk, 9), ThrowsAfterRuns = 1 };
