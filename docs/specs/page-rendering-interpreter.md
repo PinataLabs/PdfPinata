@@ -1076,6 +1076,15 @@ the same conversion to a caller with many colours: `PageImages.Colourise` fills 
 4096 samples at a time, and `IndexedColorSpace` converts its whole table in one call. Both fall
 back to one colour at a time through `ToRgb` when the run fails, which then draws the fallback.
 
+**A large image goes through a lattice.** `Colourise` hands its runs to
+`ColorConversion.TryRunImage` with the image's number of samples. Where that is more than
+`ColorLattice.PointsFor` the component count (33 cubed for three, 21 to the fourth for four), the
+conversion samples a `ColorLattice` once, keeps it, and answers every later run of every image
+from it by tetrahedral interpolation in linear light. A sampling that throws is the run failing,
+so the image falls back whole. `RenderColorCache.LatticeBytes` counts what a document's lattices
+keep, and a conversion that would take it past `MaximumLatticeBytes` (16 MB) converts exactly.
+`page-rendering.md` item 14, "What it costs", has the measurements behind the grid.
+
 **What is kept, and where.** `PdfDocument.RenderColorCacheFor(management)` answers the document's
 `RenderColorCache`, replaced when another management object arrives. It reads the output intent
 and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a

@@ -15,8 +15,8 @@ namespace PdfPinata.Rendering.ImagePastel;
 /// <para>
 /// Hand one to a render, as <c>PageRenderOptions.ColorManagement</c> of PdfPinata.Rendering.Skia
 /// or as the <c>colorManagement</c> argument of <see cref="PageRendering.Render"/>. It is opt-in
-/// because it is not free: a CMYK image costs about 240 nanoseconds a sample, which is some
-/// three seconds for twelve million.
+/// because it is not free: a page of a CMYK image of twelve million samples took some one and a
+/// half seconds to render with it, where it took half a second without.
 /// </para>
 /// <para>
 /// An instance holds no state a render changes, so one serves any number of renders on any

@@ -26,6 +26,12 @@ internal sealed class RenderColorCache
     /// <summary>The largest profile read. Those shipped for presses are a megabyte or two.</summary>
     internal const int MaximumProfileBytes = 16 << 20;
 
+    /// <summary>
+    /// The most the lattices of a document's conversions keep together, some seven of CMYK. An
+    /// image that would take them past it is converted exactly, which costs time and not memory.
+    /// </summary>
+    internal const int MaximumLatticeBytes = 16 << 20;
+
     // Streams are many where profiles are few: a writer that does not share objects embeds one
     // copy of sRGB for each image. A stream past this is decoded again each time it is met.
     private const int MaximumStreams = 4096;
@@ -45,6 +51,9 @@ internal sealed class RenderColorCache
     }
 
     internal PageColorManagement Management { get; }
+
+    /// <summary>What the lattices of this document's conversions keep, which <see cref="MaximumLatticeBytes"/> bounds.</summary>
+    internal int LatticeBytes { get; set; }
 
     /// <summary>
     /// The profile of the first entry of the catalog's <c>/OutputIntents</c> that has a
@@ -199,7 +208,7 @@ internal sealed class ProfileConversions
     /// and then <paramref name="failure"/> says why. This is the one place page rendering asks a
     /// <see cref="PageColorManagement"/> for a converter.
     /// </summary>
-    internal ColorConversion For(PageRenderingIntent intent, PageColorManagement management, out string failure)
+    internal ColorConversion For(PageRenderingIntent intent, RenderColorCache cache, out string failure)
     {
         ref var slot = ref _byIntent[(int)intent];
         if (!slot.Asked)
@@ -207,8 +216,8 @@ internal sealed class ProfileConversions
             slot.Asked = true;
             try
             {
-                if (management.CreateConverter(Profile, intent) is { } converter)
-                    slot.Conversion = new ColorConversion(converter, ComponentCount);
+                if (cache.Management.CreateConverter(Profile, intent) is { } converter)
+                    slot.Conversion = new ColorConversion(converter, ComponentCount, cache);
                 else
                     slot.Failure = "The colour management has no conversion for the profile.";
             }
@@ -232,10 +241,10 @@ internal sealed class ProfileConversions
     /// the relative colorimetric converter, each answered within one level of 255 of itself. The
     /// one intent decides for all four.
     /// </remarks>
-    internal bool IsOutputSpace(PageColorManagement management)
+    internal bool IsOutputSpace(RenderColorCache cache)
     {
         _isOutputSpace ??= ComponentCount != 4
-                           && For(PageRenderingIntent.RelativeColorimetric, management, out _) is { } conversion
+                           && For(PageRenderingIntent.RelativeColorimetric, cache, out _) is { } conversion
                            && conversion.IsIdentity();
         return _isOutputSpace.Value;
     }
@@ -250,9 +259,17 @@ internal sealed class ProfileConversions
 
 /// <summary>
 /// A converter as page rendering uses it: what the colour management made, with what it should
-/// not have to care about. A colour asked for again is remembered, and a converter that throws
-/// is not asked again.
+/// not have to care about. A colour asked for again is remembered, a converter that throws is not
+/// asked again, and an image of more samples than a <see cref="ColorLattice"/> has points is
+/// answered from one, sampled the first time it pays and kept for every image after.
 /// </summary>
+/// <remarks>
+/// FOGRA39's converter costs about 200 nanoseconds a colour, so a CMYK image of twelve million
+/// samples took some two and a half seconds of it. Its lattice costs about 50 milliseconds to
+/// sample, 2.3 MB to keep and some 40 nanoseconds a sample, and is within 3 levels of 255 of the
+/// converter. Fills, palettes, shadings and images of fewer samples are converted exactly.
+/// <c>page-rendering.md</c>, item 14, has the measurements.
+/// </remarks>
 internal sealed class ColorConversion
 {
     /// <summary>The most colours handed to a converter in one call.</summary>
@@ -262,6 +279,9 @@ internal sealed class ColorConversion
     private const int MemoKeyLength = 4;
 
     private readonly PageColorConverter _converter;
+    private readonly RenderColorCache _cache;
+    private ColorLattice _lattice;
+    private bool _isLatticeRefused;
 
     // A page sets the same few colours over and over, and a shading samples neighbours that
     // round to the same floats. Each slot holds the last colour that hashed to it.
@@ -269,10 +289,14 @@ internal sealed class ColorConversion
     private PagePaint[] _memoColors;
     private bool[] _memoUsed;
 
-    internal ColorConversion(PageColorConverter converter, int componentCount)
+    /// <param name="converter">What the colour management made.</param>
+    /// <param name="componentCount">How many components its colours have.</param>
+    /// <param name="cache">The document's, which bounds what lattices keep.</param>
+    internal ColorConversion(PageColorConverter converter, int componentCount, RenderColorCache cache)
     {
         _converter = converter;
         ComponentCount = componentCount;
+        _cache = cache;
     }
 
     internal int ComponentCount { get; }
@@ -338,6 +362,41 @@ internal sealed class ColorConversion
             Failure = "The colour management could not convert a colour: " + ex.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// A run of an image's colours, as <see cref="TryRun"/> takes them: through the lattice where
+    /// the image has more samples than it has points, and exactly where it has fewer or where the
+    /// document's lattices keep all they may.
+    /// </summary>
+    /// <param name="components">The colours, one after another.</param>
+    /// <param name="rgb">Three numbers for each.</param>
+    /// <param name="samples">How many samples the whole image has.</param>
+    /// <returns>As <see cref="TryRun"/> answers, and false too where the converter threw while the lattice was sampled.</returns>
+    internal bool TryRunImage(ReadOnlySpan<float> components, Span<float> rgb, long samples)
+    {
+        var points = ColorLattice.PointsFor(ComponentCount);
+        if (Failure != null || points == 0 || samples <= points || Lattice() is not { } lattice)
+            return TryRun(components, rgb);
+
+        lattice.Run(components, rgb);
+        return true;
+    }
+
+    /// <summary>
+    /// The lattice, sampled the first time it is asked for. Null where the document's lattices
+    /// keep all they may, or where the converter threw.
+    /// </summary>
+    private ColorLattice Lattice()
+    {
+        if (_lattice != null || _isLatticeRefused)
+            return _lattice;
+
+        var bytes = ColorLattice.BytesFor(ComponentCount);
+        _isLatticeRefused = _cache.LatticeBytes + bytes > RenderColorCache.MaximumLatticeBytes;
+        if (!_isLatticeRefused && (_lattice = ColorLattice.Sample(this)) != null)
+            _cache.LatticeBytes += bytes;
+        return _lattice;
     }
 
     /// <summary>Whether a lattice of colours comes back as itself, within one level of 255.</summary>

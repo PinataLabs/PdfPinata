@@ -735,26 +735,30 @@ internal static partial class PageImages
                     return rgba;
                 }
 
+                // A sample of up to 8 bits has at most 256 values, each decoded once.
+                var units = samples.BitsPerComponent <= 8 ? UnitsOf(decode, count, max) : null;
                 Span<int> raw = stackalloc int[count];
+                int x = 0, y = 0;
                 for (var first = 0L; first < total; first += ColorConversion.BatchSize)
                 {
                     var run = (int)Math.Min(ColorConversion.BatchSize, total - first);
                     for (var index = 0; index < run; index++)
                     {
-                        var pixel = first + index;
-                        var x = (int)(pixel % samples.Width);
-                        var y = (int)(pixel / samples.Width);
                         for (var component = 0; component < count; component++)
                         {
                             raw[component] = samples.Read(x, y, component);
-                            components[index * count + component] = ColorConversion.Unit(
-                                decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max);
+                            components[index * count + component] = units != null
+                                ? units[component * (max + 1) + raw[component]]
+                                : ColorConversion.Unit(
+                                    decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max);
                         }
 
-                        rgba[pixel * 4 + 3] = colourKey != null && IsKeyedOut(raw, colourKey) ? (byte)0 : (byte)255;
+                        rgba[(first + index) * 4 + 3] = colourKey != null && IsKeyedOut(raw, colourKey) ? (byte)0 : (byte)255;
+                        if (++x == samples.Width)
+                            (x, y) = (0, y + 1);
                     }
 
-                    if (!conversion.TryRun(components.AsSpan(0, run * count), rgb.AsSpan(0, run * 3)))
+                    if (!conversion.TryRunImage(components.AsSpan(0, run * count), rgb.AsSpan(0, run * 3), total))
                         return null;
 
                     for (var index = 0; index < run; index++)
@@ -773,6 +777,20 @@ internal static partial class PageImages
                 ArrayPool<float>.Shared.Return(components);
                 ArrayPool<float>.Shared.Return(rgb);
             }
+        }
+
+        /// <summary>Each value of each component through <c>/Decode</c>, held between 0 and 1: <c>max + 1</c> of them for each component.</summary>
+        private static float[] UnitsOf(double[] decode, int count, int max)
+        {
+            var units = new float[count * (max + 1)];
+            for (var component = 0; component < count; component++)
+            {
+                for (var value = 0; value <= max; value++)
+                    units[component * (max + 1) + value] = ColorConversion.Unit(
+                        decode[component * 2] + value * (decode[component * 2 + 1] - decode[component * 2]) / max);
+            }
+
+            return units;
         }
 
         /// <summary>The colour of one sample's components, each through <c>/Decode</c> first.</summary>
