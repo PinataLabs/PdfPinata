@@ -344,11 +344,37 @@ public class JpegDecodeTests
         Components(all).Should().BeNull();
     }
 
-    // One block of 8 by 8 in four scans, a component each, whose only table is 0. The copies would
-    // take 1 for their zeros, but the file defines 1 before its last scan, which is black's, and a
-    // decoder takes a table as it stands when a scan starts. So the copies must take another.
+    // The copies would take table 1 for their zeros, but the file defines 1 before its last scan,
+    // which is black's, and a decoder takes a table as it stands when a scan starts. So the copies
+    // must take another.
     [Test]
     public void ATableDefinedBetweenScansDoesNotDefeatTheFlattening()
+    {
+        ShouldBeWithinALevel(Components(FourScans(beforeTheLast: file => WriteTableOfOnes(file, 1))).Data.Span[..4],
+            [136, 138, 140, 143]);
+    }
+
+    // Bytes that look like a table's definition and are not one: in a comment between two scans,
+    // and after the end of the image. Between them they name every identifier, and none is taken.
+    [Test]
+    public void BytesThatOnlyLookLikeATablesDefinitionLeaveItsIdentifierFree()
+    {
+        var jpeg = FourScans(beforeTheLast: file =>
+        {
+            file.Write([0xFF, 0xFE, 0x00, 0x8C]);
+            WriteTableOfOnes(file, 1);
+            WriteTableOfOnes(file, 2);
+        });
+        var trailing = new System.IO.MemoryStream();
+        trailing.Write(jpeg);
+        WriteTableOfOnes(trailing, 3);
+
+        ShouldBeWithinALevel(Components(trailing.ToArray()).Data.Span[..4], [136, 138, 140, 143]);
+    }
+
+    // One block of 8 by 8 in four scans, a component each, with one table, 0. A DC coefficient is
+    // eight times the level it raises a block by, from 128, so the samples are 136, 138, 140, 143.
+    private static byte[] FourScans(Action<System.IO.Stream> beforeTheLast)
     {
         var file = new System.IO.MemoryStream();
         file.Write([0xFF, 0xD8]);
@@ -362,7 +388,7 @@ public class JpegDecodeTests
         for (var component = 0; component < 4; component++)
         {
             if (component == 3)
-                WriteTableOfOnes(file, 1);
+                beforeTheLast(file);
 
             // The code, the seven bits, the end of the block, and ones to the end of the byte.
             file.Write([0xFF, 0xDA, 0x00, 0x08, 0x01, (byte)(component + 1), 0x00, 0x00, 0x3F, 0x00]);
@@ -370,9 +396,7 @@ public class JpegDecodeTests
         }
 
         file.Write([0xFF, 0xD9]);
-
-        // A DC coefficient is eight times the level it raises a block by, from 128.
-        ShouldBeWithinALevel(Components(file.ToArray()).Data.Span[..4], [136, 138, 140, 143]);
+        return file.ToArray();
     }
 
     // The header says 20000 by 20000, over what a page image may have, and no copy is decoded.

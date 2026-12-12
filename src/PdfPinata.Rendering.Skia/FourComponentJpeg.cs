@@ -158,23 +158,44 @@ internal static class FourComponentJpeg
         if (header.Frame < 0 || header.Scan < header.Frame)
             return false;
 
-        // A scan's data has no 0xFF that a zero does not follow, so these two bytes after the
-        // first scan begin a table defined between two scans. Where they are bytes of some other
-        // segment instead, an identifier is taken for defined that is not, which costs nothing.
-        ReadOnlySpan<byte> definition = [0xFF, 0xDB];
-        for (var later = header.Scan; later + 4 <= jpeg.Length; later += 2)
+        header.Tables |= TablesDefinedBetweenScans(jpeg[header.Scan..]);
+        return true;
+    }
+
+    // The identifiers of the tables defined from the first scan to the end of the image, as bits.
+    // Every segment is stepped over by its length, a scan's header included, and a scan's data by
+    // looking for the next marker: in it a zero or a restart marker follows every 0xFF.
+    private static int TablesDefinedBetweenScans(ReadOnlySpan<byte> scans)
+    {
+        var defined = 0;
+        var at = 0;
+        while (at + 4 <= scans.Length)
         {
-            var found = jpeg[later..].IndexOf(definition);
-            if (found < 0 || later + found + 4 > jpeg.Length)
+            var marker = scans[at + 1];
+            if (scans[at] != 0xFF || marker is 0x00 or 0xFF or >= 0xD0 and <= 0xD7)
+            {
+                var next = scans[(at + 1)..].IndexOf((byte)0xFF);
+                if (next < 0)
+                    break;
+
+                at += 1 + next;
+                continue;
+            }
+
+            if (marker == 0xD9)
                 break;
 
-            later += found;
-            var length = (jpeg[later + 2] << 8) | jpeg[later + 3];
-            if (length >= 2)
-                header.Tables |= TablesDefined(jpeg.Slice(later + 4, Math.Min(length - 2, jpeg.Length - later - 4)));
+            var length = (scans[at + 2] << 8) | scans[at + 3];
+            if (length < 2 || at + 2 + length > scans.Length)
+                break;
+
+            if (marker == 0xDB)
+                defined |= TablesDefined(scans.Slice(at + 4, length - 2));
+
+            at += 2 + length;
         }
 
-        return true;
+        return defined;
     }
 
     // The identifiers of the tables a definition's segment holds, as bits.
