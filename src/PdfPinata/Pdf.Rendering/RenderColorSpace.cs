@@ -26,7 +26,7 @@ internal abstract class RenderColorSpace
     internal virtual double[] InitialComponents => new double[Math.Max(ComponentCount, 0)];
 
     /// <summary>The colour selecting the space sets: <see cref="InitialComponents"/> as RGB.</summary>
-    internal virtual PagePaint InitialColor(PageRenderingIntent intent) => ToRgb(InitialComponents, intent);
+    internal PagePaint InitialColor(PageRenderingIntent intent) => ToRgb(InitialComponents, intent);
 
     /// <summary>
     /// Whether painting in the space leaves the page as it was: a Separation of the colorant
@@ -39,6 +39,14 @@ internal abstract class RenderColorSpace
     /// What a reader of samples asks of a space's kind, it asks of this.
     /// </summary>
     internal virtual RenderColorSpace DrawnIn => this;
+
+    /// <summary>
+    /// Whether the rendering intent changes what <see cref="ToRgb"/> answers: true of a space
+    /// drawn through a profile, and of an Indexed, Separation or DeviceN space over one. A colour
+    /// set in such a space keeps its components, so that it is converted again when the intent
+    /// changes, and a shading or an image in one is kept for each intent it is drawn under.
+    /// </summary>
+    internal virtual bool IsIntentSensitive => false;
 
     /// <summary>
     /// The least and the most a component may be: what an image's samples and an Indexed
@@ -119,8 +127,6 @@ internal sealed class PatternColorSpace : RenderColorSpace
 
     internal override int ComponentCount => Underlying?.ComponentCount ?? 0;
 
-    internal override PagePaint InitialColor(PageRenderingIntent intent) => default;
-
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) => default;
 }
 
@@ -140,8 +146,6 @@ internal sealed class UnsupportedColorSpace : RenderColorSpace
     }
 
     internal override int ComponentCount { get; }
-
-    internal override PagePaint InitialColor(PageRenderingIntent intent) => _fallback;
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) => _fallback;
 }

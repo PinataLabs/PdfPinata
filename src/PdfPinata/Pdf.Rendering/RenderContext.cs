@@ -40,17 +40,22 @@ internal sealed class RenderContext
     private readonly Dictionary<object, ReadShading> _shadings = new(ReferenceIdentity.Instance);
     private readonly Dictionary<object, List<(PagePaint? Tint, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
 
-    internal RenderContext(RenderFontCache fonts, Func<PdfDictionary, PageGlyphSource> glyphSources)
+    /// <param name="fonts">The fonts read so far.</param>
+    /// <param name="glyphSources">The caller's glyph sources, or null.</param>
+    /// <param name="colors">The profiles read so far, bound to the render's colour management, or null for a render that has none.</param>
+    internal RenderContext(RenderFontCache fonts, Func<PdfDictionary, PageGlyphSource> glyphSources,
+        RenderColorCache colors = null)
     {
         Fonts = fonts;
         GlyphSources = glyphSources;
+        Color = colors == null ? RenderColor.None : new RenderColor(colors, Sink);
         Functions = new FunctionReader(Sink, ShadingWork);
     }
 
     internal DiagnosticSink Sink { get; } = new();
 
     /// <summary>What each device colour space is in this render.</summary>
-    internal RenderColor Color { get; init; } = RenderColor.None;
+    internal RenderColor Color { get; }
 
     /// <summary>Every function the render reads, each once.</summary>
     internal FunctionReader Functions { get; }

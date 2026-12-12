@@ -209,12 +209,8 @@ internal sealed partial class ContentInterpreter
                 return null;
             }
 
-            var initial = new GraphicsState { Ctm = XMatrix.Identity };
-            if (tint != null)
-                initial.FillColor = initial.StrokeColor = tint.Value;
-
-            cell = Record(_context, content, _resources.ForForm(pattern), _sink.Stream + name, initial, box,
-                colorsLocked: tint != null);
+            cell = Record(_context, content, _resources.ForForm(pattern), _sink.Stream + name, XMatrix.Identity, box,
+                lockedColor: tint);
         }
         finally
         {

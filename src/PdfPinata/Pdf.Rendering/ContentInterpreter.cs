@@ -133,9 +133,10 @@ internal sealed partial class ContentInterpreter
     private int _uncountedSaves;
 
     internal ContentInterpreter(PageDevice device, PageView view, RenderFontCache fonts,
-        Func<PdfDictionary, PageGlyphSource> glyphSources, PageOptionalContent optionalContent = null)
-        : this(new RenderContext(fonts, glyphSources) { OptionalContentSelection = optionalContent }, device,
-            new GraphicsState { Ctm = view.Transform }, view.Box, colorsLocked: false, isRecording: false)
+        Func<PdfDictionary, PageGlyphSource> glyphSources, PageOptionalContent optionalContent = null,
+        RenderColorCache colors = null)
+        : this(new RenderContext(fonts, glyphSources, colors) { OptionalContentSelection = optionalContent }, device,
+            view.Transform, view.Box, lockedColor: null, isRecording: false)
     {
         _view = view;
     }
@@ -143,12 +144,18 @@ internal sealed partial class ContentInterpreter
     /// <summary>An interpreter that reads a page into an observer, in user space, and draws nothing.</summary>
     internal ContentInterpreter(ContentObserver observer, XRect box, RenderFontCache fonts)
         : this(new RenderContext(fonts, null) { Observer = observer }, NoDevice.Instance,
-            new GraphicsState { Ctm = XMatrix.Identity }, box, colorsLocked: false, isRecording: false)
+            XMatrix.Identity, box, lockedColor: null, isRecording: false)
     {
     }
 
-    private ContentInterpreter(RenderContext context, PageDevice device, GraphicsState initial, XRect surface,
-        bool colorsLocked, bool isRecording)
+    /// <param name="context">The render.</param>
+    /// <param name="device">What is drawn onto.</param>
+    /// <param name="space">The content's default space, as a transform to the device.</param>
+    /// <param name="surface">What the content is clipped to, in its default space.</param>
+    /// <param name="lockedColor">The one colour the content paints in, whatever it sets, or null for the colours it sets.</param>
+    /// <param name="isRecording">Whether the device records.</param>
+    private ContentInterpreter(RenderContext context, PageDevice device, XMatrix space, XRect surface,
+        PagePaint? lockedColor, bool isRecording)
     {
         _context = context;
         _color = context.Color;
@@ -156,8 +163,16 @@ internal sealed partial class ContentInterpreter
         _fonts = context.Fonts;
         _glyphSources = context.GlyphSources;
         _formContent = context.FormContent;
-        _colorsLocked = colorsLocked;
+        _colorsLocked = lockedColor != null;
         _isRecording = isRecording;
+
+        var initial = GraphicsState.Initial(space, _color);
+        if (lockedColor is { } locked)
+        {
+            initial.FillColor = initial.StrokeColor = locked;
+            initial.FillComponents = initial.StrokeComponents = null;
+        }
+
         _observer = context.Observer;
         if (_observer != null)
             _shownCodes = [];
@@ -252,17 +267,17 @@ internal sealed partial class ContentInterpreter
     /// <param name="content">The content.</param>
     /// <param name="resources">What its names are looked up in.</param>
     /// <param name="streamName">What its problems are reported against.</param>
-    /// <param name="initialState">
-    /// The graphics state it starts from. Its transform is the content's default space, and the
-    /// space the picture's coordinates are in where that is the identity.
+    /// <param name="space">
+    /// The content's default space as a transform, and the space the picture's coordinates are in
+    /// where that is the identity. The content starts from the initial graphics state under it.
     /// </param>
     /// <param name="box">What the content is clipped to, in its default space.</param>
-    /// <param name="colorsLocked">Whether the colours of <paramref name="initialState"/> are the only ones it paints in.</param>
+    /// <param name="lockedColor">The one colour the content paints in, whatever it sets, or null for the colours it sets.</param>
     internal static PagePicture Record(RenderContext context, ParsedContent content, ResourceScope resources,
-        string streamName, GraphicsState initialState, XRect box, bool colorsLocked)
+        string streamName, XMatrix space, XRect box, PagePaint? lockedColor)
     {
         var recorder = new PictureRecorder(context.Decoder);
-        var nested = new ContentInterpreter(context, recorder, initialState, box, colorsLocked, isRecording: true);
+        var nested = new ContentInterpreter(context, recorder, space, box, lockedColor, isRecording: true);
         try
         {
             nested.BeginPage();
@@ -680,11 +695,20 @@ internal sealed partial class ContentInterpreter
     {
         Span<double> components = stackalloc double[space.ComponentCount];
         if (Read(op, components))
-            SetColor(stroking, space, space.ToRgb(components, State.Intent));
+            SetColor(stroking, space, components);
     }
 
+    /// <summary>A colour of a space, by its components.</summary>
+    private void SetColor(bool stroking, RenderColorSpace space, ReadOnlySpan<double> components) =>
+        SetColor(stroking, space, space.ToRgb(components, State.Intent),
+            space.IsIntentSensitive ? components.ToArray() : null);
+
     /// <summary>Where every operator that sets a colour ends.</summary>
-    private void SetColor(bool stroking, RenderColorSpace space, RenderPaint color)
+    /// <param name="stroking">Whether it is the stroking colour.</param>
+    /// <param name="space">The space the colour is in.</param>
+    /// <param name="color">The colour.</param>
+    /// <param name="components">What <see cref="GraphicsState.FillComponents"/> is to hold: null unless the intent changes the colour.</param>
+    private void SetColor(bool stroking, RenderColorSpace space, RenderPaint color, double[] components = null)
     {
         if (_colorsLocked)
             return;
@@ -696,11 +720,13 @@ internal sealed partial class ContentInterpreter
         {
             State.StrokeSpace = space;
             State.StrokeColor = color;
+            State.StrokeComponents = components;
         }
         else
         {
             State.FillSpace = space;
             State.FillColor = color;
+            State.FillComponents = components;
         }
     }
 
@@ -716,8 +742,10 @@ internal sealed partial class ContentInterpreter
 
         // A name the resources do not hold has been reported, and leaves the colour as it was.
         var space = ColorSpaces.ResolveName(name, _resources, _context);
-        if (space != null)
-            SetColor(stroking, space, space is PatternColorSpace ? RenderPaint.Nothing : space.InitialColor(State.Intent));
+        if (space is PatternColorSpace)
+            SetColor(stroking, space, RenderPaint.Nothing);
+        else if (space != null)
+            SetColor(stroking, space, space.InitialComponents);
     }
 
     /// <summary><c>sc</c>, <c>SC</c>, <c>scn</c> and <c>SCN</c>.</summary>
@@ -740,7 +768,7 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
-        SetColor(stroking, space, space.ToRgb(components, State.Intent));
+        SetColor(stroking, space, components);
     }
 
     /// <summary>Reads the last operands as numbers, or reports the operator and answers false.</summary>

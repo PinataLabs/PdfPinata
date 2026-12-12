@@ -58,14 +58,21 @@ internal sealed class Drawn
     /// <param name="drawsShaders">Whether the device draws shadings and patterns, or answers that it cannot.</param>
     /// <param name="glyphSources">Asked for each font's glyphs, as <see cref="PageRendering.Render"/> takes it.</param>
     /// <param name="composes">Which transparency groups the device composes; null is a device that composes none.</param>
+    /// <param name="colorManagement">What draws colour through ICC profiles; null is a render with none.</param>
+    /// <param name="jpeg">Answers the device's <see cref="PageDevice.DecodeImage"/> for a JPEG; null is a device that decodes none.</param>
     public static Drawn Saved(string content, Action<PdfDocument, PdfDictionary> resources = null,
         bool drawsShaders = true, Func<PdfDictionary, PageGlyphSource> glyphSources = null,
-        Func<PageGroup, bool> composes = null)
+        Func<PageGroup, bool> composes = null, PageColorManagement colorManagement = null,
+        Func<ReadOnlyMemory<byte>, PageImage> jpeg = null)
     {
-        var page = Helpers.Saved.Reopened(PageOf(content, resources).Owner).Pages[0];
-        var device = new RecordingDevice { DrawsShaders = drawsShaders, Composes = composes };
-        return new Drawn(PageRendering.Render(page, device, glyphSources: glyphSources), device);
+        var device = new RecordingDevice { DrawsShaders = drawsShaders, Composes = composes, Jpeg = jpeg };
+        return new Drawn(PageRendering.Render(SavedPageOf(content, resources), device, glyphSources: glyphSources,
+            colorManagement: colorManagement), device);
     }
+
+    /// <summary>A page whose content is <paramref name="content"/>, saved and read back.</summary>
+    public static PdfPage SavedPageOf(string content, Action<PdfDocument, PdfDictionary> resources = null) =>
+        Helpers.Saved.Reopened(PageOf(content, resources).Owner).Pages[0];
 
     /// <summary>
     /// An object of the document whose entries are written as PDF text, such as

@@ -45,6 +45,8 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
+    internal override bool IsIntentSensitive => _alternate.IsIntentSensitive;
+
     /// <summary>
     /// Whether the render has spent its tint work, so that every colour answered is black and
     /// reported, and is not one to keep.

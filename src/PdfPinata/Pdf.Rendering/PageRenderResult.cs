@@ -128,8 +128,9 @@ public enum PageRenderProblem
 
     /// <summary>
     /// A colour space of a family this version cannot resolve. What it colours is drawn in a
-    /// fallback colour. Separation, DeviceN and Lab are resolved, and an ICCBased space is drawn in
-    /// its alternate without its profile, which is not reported.
+    /// fallback colour. Separation, DeviceN and Lab are resolved. A render given no colour
+    /// management draws an ICCBased space in its alternate without its profile, which is not
+    /// reported.
     /// </summary>
     UnsupportedColorSpace,
 
@@ -153,5 +154,14 @@ public enum PageRenderProblem
     /// An operator that could not be carried out for a reason none of the others names. The
     /// message is that of the exception it ended in.
     /// </summary>
-    OperatorFailed
+    OperatorFailed,
+
+    /// <summary>
+    /// An ICC profile was not applied: it is not a profile, its components are not what the
+    /// colour space says, or the colour management given to the render could not convert it.
+    /// What it colours is drawn as it is without colour management: an ICCBased space in its
+    /// alternate or the device space of its <c>/N</c>, and a device space plainly. Never
+    /// reported by a render given no colour management.
+    /// </summary>
+    UnsupportedColorProfile
 }

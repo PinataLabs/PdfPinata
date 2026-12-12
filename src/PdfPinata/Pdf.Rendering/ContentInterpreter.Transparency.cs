@@ -156,7 +156,7 @@ internal sealed partial class ContentInterpreter
             }
 
             var group = Record(_context, content, _resources.ForForm(form), _sink.Stream + "/SMask",
-                new GraphicsState { Ctm = matrix }, box, colorsLocked: false);
+                matrix, box, lockedColor: null);
             return kind == "/Luminosity"
                 ? new ReadSoftMask(PageSoftMaskKind.Luminosity, group, BackdropOf(dictionary, form), TransferOf(dictionary))
                 : new ReadSoftMask(PageSoftMaskKind.Alpha, group, default, TransferOf(dictionary));

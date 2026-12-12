@@ -18,5 +18,26 @@ internal sealed partial class ContentInterpreter
     /// <c>ri</c>, and <c>/RI</c> of a graphics state dictionary: the one place the intent changes.
     /// A name that is no intent is the default (ISO 32000-1 8.6.5.8).
     /// </summary>
-    private void SetRenderingIntent(string name) => State.Intent = RenderingIntents.Of(name);
+    /// <remarks>
+    /// A colour is turned to RGB when it is set, and the intent that governs it is the one in
+    /// force when it is painted. So a colour whose RGB depends on the intent is converted again
+    /// here, from the components the state kept for that. No other colour keeps any, and the
+    /// colours of content that paints in one locked colour are not its own to convert.
+    /// </remarks>
+    private void SetRenderingIntent(string name)
+    {
+        var intent = RenderingIntents.Of(name);
+        var state = State;
+        if (intent == state.Intent)
+            return;
+
+        state.Intent = intent;
+        if (_colorsLocked)
+            return;
+
+        if (state.FillComponents != null)
+            state.FillColor = state.FillSpace.ToRgb(state.FillComponents, intent);
+        if (state.StrokeComponents != null)
+            state.StrokeColor = state.StrokeSpace.ToRgb(state.StrokeComponents, intent);
+    }
 }

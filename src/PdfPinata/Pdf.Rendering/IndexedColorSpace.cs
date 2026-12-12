@@ -21,7 +21,10 @@ internal sealed class IndexedColorSpace : RenderColorSpace
 
     private readonly RenderColorSpace _base;
     private readonly byte[] _table;
-    private PagePaint[] _palette;
+
+    // One for each rendering intent it has been asked in, and the first alone unless the base's
+    // colours depend on the intent.
+    private readonly PagePaint[][] _palettes = new PagePaint[4][];
 
     internal IndexedColorSpace(RenderColorSpace baseSpace, int highValue, byte[] table)
     {
@@ -36,6 +39,8 @@ internal sealed class IndexedColorSpace : RenderColorSpace
     internal override int ComponentCount => 1;
 
     internal override bool PaintsNothing => _base.PaintsNothing;
+
+    internal override bool IsIntentSensitive => _base.IsIntentSensitive;
 
     /// <summary>The space the table's colours are in.</summary>
     internal RenderColorSpace Base => _base;
@@ -52,8 +57,8 @@ internal sealed class IndexedColorSpace : RenderColorSpace
     /// <summary>The colour at an index, which may be any integer: one outside the table is held to its ends.</summary>
     internal PagePaint Lookup(int index, PageRenderingIntent intent)
     {
-        _palette ??= BuildPalette(intent);
-        return _palette[Math.Clamp(index, 0, HighValue)];
+        var palette = _palettes[_base.IsIntentSensitive ? (int)intent : 0] ??= BuildPalette(intent);
+        return palette[Math.Clamp(index, 0, HighValue)];
     }
 
     private PagePaint[] BuildPalette(PageRenderingIntent intent)

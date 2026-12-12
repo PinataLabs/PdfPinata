@@ -1,0 +1,364 @@
+using System;
+using System.Collections.Generic;
+using PdfPinata.Internal;
+using PdfPinata.Pdf.Advanced;
+
+namespace PdfPinata.Pdf.Rendering;
+
+/// <summary>
+/// The ICC profiles page rendering has read from one document, and the converters made of them,
+/// kept so that each profile is read and each converter made once however many pages are
+/// rendered. It is the document's, beside <see cref="RenderFontCache"/>, and under the same rule:
+/// one page of a document is rendered at a time, so nothing here is locked.
+/// </summary>
+/// <remarks>
+/// It is bound to one <see cref="PageColorManagement"/>. A render given another gets a new cache,
+/// so a converter one engine made is never used for another.
+/// </remarks>
+internal sealed class RenderColorCache
+{
+    /// <summary>
+    /// How many different profiles are kept for a document. One past it is read for each render
+    /// that meets it.
+    /// </summary>
+    internal const int MaximumProfiles = 32;
+
+    /// <summary>The largest profile read. Those shipped for presses are a megabyte or two.</summary>
+    internal const int MaximumProfileBytes = 16 << 20;
+
+    // Streams are many where profiles are few: a writer that does not share objects embeds one
+    // copy of sRGB for each image. A stream past this is decoded again each time it is met.
+    private const int MaximumStreams = 4096;
+
+    private readonly PdfDocument _document;
+    private readonly Dictionary<object, ReadProfile> _byStream = new(ReferenceIdentity.Instance);
+    private readonly List<ProfileConversions> _profiles = [];
+    private ReadProfile? _outputIntent;
+    private ReadProfile? _defaultCmyk;
+
+    /// <param name="management">What converts.</param>
+    /// <param name="document">The document, or null for a page that has none, which has no output intent.</param>
+    internal RenderColorCache(PageColorManagement management, PdfDocument document)
+    {
+        Management = management;
+        _document = document;
+    }
+
+    internal PageColorManagement Management { get; }
+
+    /// <summary>
+    /// The profile of the first entry of the catalog's <c>/OutputIntents</c> that has a
+    /// <c>/DestOutputProfile</c> (ISO 32000-1 14.11.5), read once. Neither a profile nor a reason
+    /// where the document has none.
+    /// </summary>
+    internal ReadProfile OutputIntent => _outputIntent ??= ReadOutputIntent();
+
+    /// <summary>
+    /// <see cref="PageColorManagement.DefaultCmykProfile"/>, asked for once. Neither a profile nor
+    /// a reason where there is none.
+    /// </summary>
+    internal ReadProfile DefaultCmyk => _defaultCmyk ??= ReadDefaultCmyk();
+
+    /// <summary>The profile of an ICCBased space's stream.</summary>
+    /// <param name="stream">The profile stream.</param>
+    /// <param name="isKept">
+    /// False where the document already keeps <see cref="MaximumProfiles"/> others, so that the
+    /// caller is the one to keep what this answers.
+    /// </param>
+    internal ReadProfile Of(PdfDictionary stream, out bool isKept)
+    {
+        isKept = true;
+        var key = ReferenceIdentity.KeyOf(stream);
+        if (_byStream.TryGetValue(key, out var read))
+            return read;
+
+        read = Read(stream, "/ICCBased");
+        if (read.Profile != null)
+        {
+            // Two streams of the same bytes are one profile, and share its converters.
+            var data = read.Profile.Profile.Data;
+            var same = _profiles.Find(kept => kept.Profile.Data.Span.SequenceEqual(data.Span));
+            if (same != null)
+                read = new ReadProfile(same);
+            else if (_profiles.Count < MaximumProfiles)
+                _profiles.Add(read.Profile);
+            else
+                isKept = false;
+        }
+
+        if (isKept && _byStream.Count < MaximumStreams)
+            _byStream.Add(key, read);
+        return read;
+    }
+
+    private static ReadProfile Read(PdfDictionary stream, string subject)
+    {
+        if (!PdfContentStreams.TryGetContent(stream, MaximumProfileBytes, tolerateDamage: false, out var bytes,
+                out var truncated, out _, out _))
+            return new ReadProfile("The profile's stream could not be decoded.");
+
+        if (truncated)
+            return new ReadProfile($"The profile is larger than {MaximumProfileBytes >> 20} MiB, and is not read.");
+
+        return PageColorProfile.TryRead(bytes, out var profile, out var whyNot)
+            ? new ReadProfile(new ProfileConversions(profile, subject))
+            : new ReadProfile(whyNot);
+    }
+
+    private ReadProfile ReadOutputIntent()
+    {
+        try
+        {
+            if (PdfReference.Dereference(_document?.Catalog.Elements["/OutputIntents"]) is not PdfArray intents)
+                return default;
+
+            foreach (var item in intents.Elements)
+            {
+                if (PdfReference.Dereference(item) is PdfDictionary intent
+                    && PdfReference.Dereference(intent.Elements["/DestOutputProfile"]) is PdfDictionary stream)
+                    return Read(stream, "/OutputIntents");
+            }
+
+            return default;
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return new ReadProfile("The document's output intents could not be read: " + ex.Message);
+        }
+    }
+
+    private ReadProfile ReadDefaultCmyk()
+    {
+        try
+        {
+            var profile = Management.DefaultCmykProfile;
+            if (profile == null)
+                return default;
+
+            return profile.ComponentCount == 4
+                ? new ReadProfile(new ProfileConversions(profile, "DefaultCmyk"))
+                : new ReadProfile($"The default CMYK profile's colours have {profile.ComponentCount} components, not 4.");
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            return new ReadProfile("The colour management could not say what its default CMYK profile is: " + ex.Message);
+        }
+    }
+}
+
+/// <summary>What reading a profile came to: the profile, or why there is none to draw through, or neither where nothing was named.</summary>
+internal readonly struct ReadProfile
+{
+    internal ReadProfile(ProfileConversions profile) => Profile = profile;
+
+    internal ReadProfile(string whyNot) => WhyNot = whyNot;
+
+    internal ProfileConversions Profile { get; }
+
+    internal string WhyNot { get; }
+}
+
+/// <summary>
+/// One profile of one document and the converters made of it, one for each rendering intent it
+/// has been drawn under.
+/// </summary>
+internal sealed class ProfileConversions
+{
+    private readonly Slot[] _byIntent = new Slot[4];
+    private bool? _isOutputSpace;
+
+    /// <param name="profile">The profile.</param>
+    /// <param name="subject">What a report about it is about: where the document names it.</param>
+    internal ProfileConversions(PageColorProfile profile, string subject)
+    {
+        Profile = profile;
+        Subject = subject;
+    }
+
+    internal PageColorProfile Profile { get; }
+
+    internal string Subject { get; }
+
+    internal int ComponentCount => Profile.ComponentCount;
+
+    /// <summary>
+    /// The conversion under an intent, made the first time it is asked for. Null where the colour
+    /// management has none, answered none or threw, or where the one it made has since thrown,
+    /// and then <paramref name="failure"/> says why. This is the one place page rendering asks a
+    /// <see cref="PageColorManagement"/> for a converter.
+    /// </summary>
+    internal ColorConversion For(PageRenderingIntent intent, PageColorManagement management, out string failure)
+    {
+        ref var slot = ref _byIntent[(int)intent];
+        if (!slot.Asked)
+        {
+            slot.Asked = true;
+            try
+            {
+                if (management.CreateConverter(Profile, intent) is { } converter)
+                    slot.Conversion = new ColorConversion(converter, ComponentCount);
+                else
+                    slot.Failure = "The colour management has no conversion for the profile.";
+            }
+            catch (Exception ex) when (!Unrecoverable.Is(ex))
+            {
+                slot.Failure = "The colour management could not read the profile: " + ex.Message;
+            }
+        }
+
+        failure = slot.Failure ?? slot.Conversion.Failure;
+        return failure == null ? slot.Conversion : null;
+    }
+
+    /// <summary>
+    /// Whether a Gray or an RGB profile's colours are already the RGB a device paints: sRGB, or a
+    /// gray of sRGB's curve. Such a profile is drawn as the plain device space, which costs
+    /// nothing, where every colour of another goes through its converter. Worked out once.
+    /// </summary>
+    /// <remarks>
+    /// It is measured and not read off the profile's description: a lattice of colours through
+    /// the relative colorimetric converter, each answered within one level of 255 of itself. The
+    /// one intent decides for all four.
+    /// </remarks>
+    internal bool IsOutputSpace(PageColorManagement management)
+    {
+        _isOutputSpace ??= ComponentCount != 4
+                           && For(PageRenderingIntent.RelativeColorimetric, management, out _) is { } conversion
+                           && conversion.IsIdentity();
+        return _isOutputSpace.Value;
+    }
+
+    private struct Slot
+    {
+        internal bool Asked;
+        internal ColorConversion Conversion;
+        internal string Failure;
+    }
+}
+
+/// <summary>
+/// A converter as page rendering uses it: what the colour management made, with what it should
+/// not have to care about. A colour asked for again is remembered, and a converter that throws
+/// is not asked again.
+/// </summary>
+internal sealed class ColorConversion
+{
+    /// <summary>The most colours handed to a converter in one call.</summary>
+    internal const int BatchSize = 4096;
+
+    private const int MemoSize = 4096;
+    private const int MemoKeyLength = 4;
+
+    private readonly PageColorConverter _converter;
+
+    // A page sets the same few colours over and over, and a shading samples neighbours that
+    // round to the same floats. Each slot holds the last colour that hashed to it.
+    private float[] _memoKeys;
+    private PagePaint[] _memoColors;
+    private bool[] _memoUsed;
+
+    internal ColorConversion(PageColorConverter converter, int componentCount)
+    {
+        _converter = converter;
+        ComponentCount = componentCount;
+    }
+
+    internal int ComponentCount { get; }
+
+    /// <summary>Why the converter is no longer asked, once it has thrown. Null until then.</summary>
+    internal string Failure { get; private set; }
+
+    /// <summary>One colour: what an operator sets, a palette entry, a shading's sample.</summary>
+    /// <returns>False where the converter threw, now or before.</returns>
+    internal bool TryOne(ReadOnlySpan<double> components, out PagePaint color)
+    {
+        Span<float> key = stackalloc float[MemoKeyLength];
+        key.Clear();
+        var hash = 0u;
+        for (var index = 0; index < ComponentCount; index++)
+        {
+            if (index < components.Length)
+                key[index] = Unit(components[index]);
+            hash = (hash ^ (uint)BitConverter.SingleToInt32Bits(key[index])) * 0x9E3779B1;
+        }
+
+        var slot = (int)(hash >> 20);
+        var at = slot * MemoKeyLength;
+        if (_memoUsed != null && _memoUsed[slot] && key.SequenceEqual(_memoKeys.AsSpan(at, MemoKeyLength)))
+        {
+            color = _memoColors[slot];
+            return true;
+        }
+
+        Span<float> rgb = stackalloc float[3];
+        if (!TryRun(key.Slice(0, ComponentCount), rgb))
+        {
+            color = default;
+            return false;
+        }
+
+        color = new PagePaint(rgb[0], rgb[1], rgb[2]);
+        _memoKeys ??= new float[MemoSize * MemoKeyLength];
+        _memoColors ??= new PagePaint[MemoSize];
+        _memoUsed ??= new bool[MemoSize];
+        key.CopyTo(_memoKeys.AsSpan(at, MemoKeyLength));
+        _memoColors[slot] = color;
+        _memoUsed[slot] = true;
+        return true;
+    }
+
+    /// <summary>A run of colours, at most <see cref="BatchSize"/> of them, each from 0 to 1.</summary>
+    /// <param name="components">The colours, one after another.</param>
+    /// <param name="rgb">Three numbers for each, which may be outside 0 to 1 and are the caller's to hold to it.</param>
+    /// <returns>False where the converter threw, now or before, and what <paramref name="rgb"/> holds is not colour.</returns>
+    internal bool TryRun(ReadOnlySpan<float> components, Span<float> rgb)
+    {
+        if (Failure != null)
+            return false;
+
+        try
+        {
+            _converter.Convert(components, rgb);
+            return true;
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            Failure = "The colour management could not convert a colour: " + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Whether a lattice of colours comes back as itself, within one level of 255.</summary>
+    internal bool IsIdentity()
+    {
+        var steps = ComponentCount == 1 ? 17 : 5;
+        var count = ComponentCount == 1 ? steps : steps * steps * steps;
+        Span<float> components = stackalloc float[count * ComponentCount];
+        for (var index = 0; index < count; index++)
+        {
+            for (int component = 0, rest = index; component < ComponentCount; component++, rest /= steps)
+                components[index * ComponentCount + component] = rest % steps / (float)(steps - 1);
+        }
+
+        Span<float> rgb = stackalloc float[count * 3];
+        if (!TryRun(components, rgb))
+            return false;
+
+        for (var index = 0; index < count; index++)
+        {
+            for (var channel = 0; channel < 3; channel++)
+            {
+                var expected = components[index * ComponentCount + (ComponentCount == 1 ? 0 : channel)];
+
+                // Written so that an answer that is not a number is not the identity.
+                if (!(Math.Abs(rgb[index * 3 + channel] - expected) <= 1f / 255))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The comparison is written so that NaN, which compares false with everything, falls to 0.
+    private static float Unit(double value) => value > 0 ? (float)Math.Min(value, 1) : 0;
+}
