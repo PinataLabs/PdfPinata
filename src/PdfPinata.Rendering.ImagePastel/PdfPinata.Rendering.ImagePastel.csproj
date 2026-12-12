@@ -19,9 +19,9 @@ Needs no PdfPinata backend registered, and no native code. Carries the FOGRA39L 
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- A pre-release, which is why this project is in neither workflow's PACKAGES: every package
-         is versioned in lockstep, and a stable one may not depend on a pre-release (NU5104). -->
-    <PackageReference Include="PinataLabs.ImagePastel" Version="2.2.0-alpha.100" />
+    <!-- Bound to one major, as the ImageSharp backends are, so that a 4.x is never taken by a
+         routine update. -->
+    <PackageReference Include="PinataLabs.ImagePastel" Version="[3.0.0,4.0.0)" />
   </ItemGroup>
 
   <ItemGroup>

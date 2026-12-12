@@ -805,10 +805,12 @@ that adds one must say why.
 above was waived for the first release: it ships as a pre-release, with the gaps in the table above
 named in the FAQ, and its API is experimental.
 
-**`PdfPinata.Rendering.ImagePastel` is packable and in neither list** (#472). It depends on
-`PinataLabs.ImagePastel` 2.2.0-alpha.100, MinVer versions every package here in lockstep, and a
-stable package may not depend on a pre-release one (NU5104). It is in the solution, so CI builds
-it, packs it and runs its tests. It joins both lists when ImagePastel ships a stable 2.2.
+**`PdfPinata.Rendering.ImagePastel` is in both lists too** (#472). It depends on
+`PinataLabs.ImagePastel` `[3.0.0,4.0.0)`: one major, as the ImageSharp backends bind theirs, so a new
+major is never taken by a routine update. MinVer versions every package here in lockstep, and a
+stable package may not depend on a pre-release, so the work was built against the pre-release
+2.2.0-alpha.100 and joined the lists when 3.0.0 shipped stable. The ICC API it calls,
+`IccColorTransform`, `IccColorTransformOptions` and `IccProfile`, did not change between the two.
 
 ## What is still open
 
@@ -821,9 +823,8 @@ but one have since been done. What is left, and what each needs:
   layer for every object of the group.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
   the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
-  `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; a sampled lattice, so
-  that a CMYK image does not cost 240 ns a sample; and publishing the engine package, which waits
-  for a stable ImagePastel.
+  `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; and a sampled lattice, so
+  that a CMYK image does not cost 240 ns a sample.
 - **JPX (#469).** It needs a codec SkiaSharp does not have, and is planned through
   `PinataLabs.ImagePastel` (ImagePastel #395). JBIG2 needed one too, and the core now has its own
   (`jbig2-decoding.md`).
