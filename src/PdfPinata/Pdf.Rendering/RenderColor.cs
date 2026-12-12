@@ -41,6 +41,7 @@ internal sealed class RenderColor
     private readonly DiagnosticSink _sink;
     private readonly HashSet<object> _reported;
     private readonly Dictionary<object, ReadProfile> _unkept;
+    private readonly HashSet<object> _overLimit;
     private RenderColorSpace _deviceGray;
     private RenderColorSpace _deviceRgb;
     private RenderColorSpace _deviceCmyk;
@@ -60,6 +61,7 @@ internal sealed class RenderColor
         _sink = sink;
         _reported = new HashSet<object>(ReferenceIdentity.Instance);
         _unkept = new Dictionary<object, ReadProfile>(ReferenceIdentity.Instance);
+        _overLimit = new HashSet<object>(ReferenceIdentity.Instance);
     }
 
     /// <summary>Whether the render was given colour management, so that a colour may depend on the rendering intent.</summary>
@@ -105,6 +107,9 @@ internal sealed class RenderColor
             return null;
 
         var key = ReferenceIdentity.KeyOf(stream);
+        if (_overLimit.Contains(key))
+            return null;
+
         if (!_unkept.TryGetValue(key, out var read))
         {
             read = _cache.Of(stream, out var isKept);
@@ -112,6 +117,7 @@ internal sealed class RenderColor
             {
                 if (_unkept.Count >= RenderColorCache.MaximumProfiles)
                 {
+                    _overLimit.Add(key);
                     _sink.Report(PageRenderProblem.LimitReached, "/ICCBased",
                         "The page draws through more ICC profiles than one render applies. The spaces of those past the limit are drawn in their alternates.");
                     return null;
