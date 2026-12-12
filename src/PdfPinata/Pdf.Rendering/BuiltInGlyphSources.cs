@@ -11,8 +11,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>A font whose glyphs are outlines, set along x in codes of a fixed length, is a new
 /// <see cref="PageGlyphSource"/> and a branch here, and nothing in the interpreter.</b> That is
-/// TrueType, CFF, Type 1 and the standard 14. Three kinds of font are not that, and each needs
-/// more than a source:
+/// TrueType, CFF, Type 1, the standard 14 and a composite font with no font program. A composite
+/// font's codes reach a source as CIDs: <see cref="CompositeEncoding"/> has applied its CMap. One
+/// kind of font is not that, and needs more than a source:
 /// </para>
 /// <list type="bullet">
 /// <item><description>
@@ -22,17 +23,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// <see cref="RenderFont"/> reads it into <see cref="Type3Glyphs"/>, and <c>DrawGlyph</c> runs
 /// each glyph as it runs a form.
 /// </description></item>
-/// <item><description>
-/// <b>A CMap other than <c>Identity-H</c>.</b> Its codespace ranges give codes of one to four
-/// bytes in one string. <c>ShowString</c> splits a string by <see cref="RenderFont.Codes"/>, and
-/// adds word spacing after a code of the single byte 32 and after no longer code, but each code
-/// is still read as the CID it would be under <c>Identity-H</c>: the CMap's mapping is not read.
-/// </description></item>
-/// <item><description>
-/// <b>Vertical writing.</b> A glyph advances down the page by <c>/W2</c> and <c>/DW2</c> and
-/// is placed by a position vector, so <see cref="FontWidths"/>, <c>ShowString</c>'s advance and
-/// the direction a <c>TJ</c> adjustment moves in all change.
-/// </description></item>
 /// </list>
 /// </remarks>
 internal static class BuiltInGlyphSources
@@ -40,6 +30,7 @@ internal static class BuiltInGlyphSources
     /// <summary>The source for a font, or null where this version has none.</summary>
     /// <param name="font">The font dictionary a <c>Tf</c> names: for a composite font, the Type 0 dictionary.</param>
     /// <param name="descendant">The descendant of a composite font, or null for a simple one.</param>
+    /// <param name="encoding">What a composite font's codes mean, or null for a simple one.</param>
     /// <param name="cache">What a source keeps everything it reads from the font in.</param>
     /// <param name="why">Why there is no source, where there is none. It is what the font is reported with.</param>
     /// <remarks>
@@ -47,7 +38,7 @@ internal static class BuiltInGlyphSources
     /// when a font is selected, and a page that selects Helvetica only to show invisible text
     /// has to render with no font resolver set.
     /// </remarks>
-    internal static PageGlyphSource Select(PdfDictionary font, PdfDictionary descendant, RenderFontCache cache, out string why)
+    internal static PageGlyphSource Select(PdfDictionary font, PdfDictionary descendant, CompositeEncoding encoding, RenderFontCache cache, out string why)
     {
         var descriptor = (descendant ?? font).Elements.GetDictionary("/FontDescriptor");
         var fontFile2 = descriptor?.Elements.GetDictionary("/FontFile2");
@@ -67,13 +58,9 @@ internal static class BuiltInGlyphSources
             return new EmbeddedFontProgramGlyphSource(font, descendant, fontFile, cache);
         }
 
-        if (descendant != null)
-        {
-            why = "Composite fonts with no embedded font program are not drawn yet.";
-            return null;
-        }
-
         why = null;
-        return StandardFontGlyphSource.For(font, descriptor, cache);
+        return descendant != null
+            ? SubstituteCidGlyphSource.For(font, descendant, descriptor, encoding, cache)
+            : StandardFontGlyphSource.For(font, descriptor, cache);
     }
 }

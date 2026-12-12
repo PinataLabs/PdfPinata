@@ -52,7 +52,11 @@ internal static class WithFontResolver
             foreach (var style in new[] { "Regular", "Bold", "Italic", "BoldItalic" })
                 resolverType.GetMethod("AddFont", [typeof(byte[])])!.Invoke(resolver, [Asset($"LiberationSans-{style}.ttf")]);
             resolverType.GetMethod("AddAlias")!.Invoke(resolver, ["Arial", "Liberation Sans"]);
+            resolverType.GetMethod("AddAlias")!.Invoke(resolver, ["MS Mincho", "Liberation Sans"]);
             _core.GetType("PdfPinata.Fonts.GlobalFontSettings", true)!.GetProperty("FontResolver")!.SetValue(null, resolver);
+
+            var fallback = Activator.CreateInstance(_core.GetType("PdfPinata.Fonts.FontFallbackList", true)!, [new[] { "Liberation Sans" }]);
+            _core.GetType("PdfPinata.Fonts.GlobalFontSettings", true)!.GetProperty("FontFallback")!.SetValue(null, fallback);
         }
 
         protected override Assembly Load(AssemblyName name) =>

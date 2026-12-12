@@ -297,6 +297,8 @@ internal sealed partial class ContentInterpreter
             var codes = font.Codes;
             if (codes.Note != null)
                 _sink.Report(PageRenderProblem.LimitReached, state.FontName, codes.Note);
+            if (font.CMapNote is { } unread)
+                _sink.Report(PageRenderProblem.LimitReached, state.FontName, unread);
             for (int at = 0, length; (length = codes.Next(shown, at, out var code)) > 0; at += length)
             {
                 _shownCodes?.Add(code);

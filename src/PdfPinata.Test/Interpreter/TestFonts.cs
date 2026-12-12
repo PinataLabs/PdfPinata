@@ -31,6 +31,15 @@ internal static class TestFonts
         return font;
     }
 
+    /// <summary>A font no version draws: a Type 3 font with no <c>/CharProcs</c>, so no glyphs at all.</summary>
+    public static PdfDictionary Undrawable(PdfDocument document)
+    {
+        var font = new PdfDictionary(document);
+        font.Elements.SetName("/Type", "/Font");
+        font.Elements.SetName("/Subtype", "/Type3");
+        return font;
+    }
+
     /// <summary>
     /// A composite font whose descendant states <c>/DW</c> and <c>/W</c>, the latter as the items
     /// of the array in order, a nested array given as a <c>double[]</c>.

@@ -67,8 +67,11 @@ internal sealed class Fidelity
     /// <paramref name="options"/>, and rasterizes the same bytes with Ghostscript at the same
     /// resolution, cut to the same region. With <paramref name="withFontResolver"/>, the page is
     /// rendered by <see cref="WithFontResolver"/>, at the scale <paramref name="options"/> gives.
+    /// With <paramref name="ghostscriptDraws"/>, Ghostscript rasterizes that document and not the
+    /// one rendered, which is how a test shows that a tolerance tells a wrong page from a right one.
     /// </summary>
-    public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false)
+    public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false,
+        PdfDocument ghostscriptDraws = null)
     {
         options ??= new PageRenderOptions();
         var defaults = new PageRenderOptions();
@@ -81,7 +84,7 @@ internal sealed class Fidelity
         using (var bitmap = withFontResolver ? WithFontResolver.Render(bytes, options.Scale) : Saved.Open(bytes).Pages[0].ToSKBitmap(options))
             actual = Raster.Of(bitmap);
 
-        var expected = Ghostscript.Rasterize(bytes, 72 * options.Scale);
+        var expected = Ghostscript.Rasterize(ghostscriptDraws == null ? bytes : Saved.Bytes(ghostscriptDraws), 72 * options.Scale);
         var region = options.Region;
         var x = region == null ? 0 : (int)Math.Round(region.Value.X * options.Scale);
         var y = region == null ? 0 : (int)Math.Round(region.Value.Y * options.Scale);

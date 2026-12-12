@@ -1,0 +1,126 @@
+using System;
+using PdfPinata.Fonts;
+using TypographyFontProgram = PinataLabs.Typography.FontProgram;
+
+namespace PdfPinata.Pdf.Rendering;
+
+/// <summary>
+/// The glyphs of a composite font with no font program, drawn in the face
+/// <c>GlobalFontSettings.FontResolver</c> serves for its <c>/BaseFont</c>, and for a character
+/// that face lacks in a family <c>GlobalFontSettings.FontFallback</c> names.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Which glyph.</b> A face is asked for a glyph by character, and a CID is not one. The
+/// character is what <see cref="CompositeEncoding.CharacterOf"/> answers: the font's
+/// <c>/ToUnicode</c>, or else Adobe's table for the font's ordering. A CID neither gives a
+/// character has no glyph, and is reported with that reason.
+/// </para>
+/// <para>
+/// <b>Which face.</b> The resolver is asked for the family <c>/BaseFont</c> names, less a subset
+/// tag and a style after a comma, in the bold and italic <see cref="FaceRequest.StyleOf"/> reads.
+/// A resolver that answers every family, as <c>FontResolverBase</c> does unless told to answer
+/// null, serves a face with no glyph for the text of a font it does not have. So each character
+/// the face lacks is asked of the font fallback, as text that is drawn is, and the first family it
+/// names whose face has the glyph draws it. With no fallback set, or none that has it, the
+/// character is not drawn and is reported.
+/// </para>
+/// <para>
+/// <b>Nothing is read from a face but outlines.</b> The widths are the font's <c>/W</c> and
+/// <c>/DW</c>, so the text is placed where its producer laid it out. A glyph is drawn at its own
+/// width, which for a face of another design is not always the width the font gives it. In
+/// vertical writing a glyph is the one the face has for the character, and not its vertical form.
+/// </para>
+/// <para>
+/// Nothing is kept here. A face is kept by the document's <see cref="RenderFontCache"/> under
+/// its request, and each glyph's outline under the request of the face it came from, so fonts
+/// drawn in one face share both.
+/// </para>
+/// </remarks>
+internal sealed class SubstituteCidGlyphSource : PageGlyphSource
+{
+    private static readonly object NothingToDraw = new();
+
+    private readonly RenderFontCache _cache;
+    private readonly CompositeEncoding _encoding;
+    private readonly FaceRequest _request;
+
+    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, RenderFontCache cache)
+    {
+        _encoding = encoding;
+        _request = request;
+        _cache = cache;
+    }
+
+    /// <summary>Reads the font's dictionaries, and nothing else: no seam, and no face.</summary>
+    internal static SubstituteCidGlyphSource For(PdfDictionary font, PdfDictionary descendant, PdfDictionary descriptor,
+        CompositeEncoding encoding, RenderFontCache cache)
+    {
+        var baseFont = descendant.Elements.GetNameOrEmpty("/BaseFont");
+        if (baseFont.Length == 0)
+            baseFont = font.Elements.GetNameOrEmpty("/BaseFont");
+        baseFont = baseFont.TrimStart('/');
+        if (baseFont.Length > 7 && baseFont[6] == '+')
+            baseFont = baseFont.Substring(7);
+
+        var (isBold, isItalic) = FaceRequest.StyleOf(baseFont, descriptor);
+        var comma = baseFont.IndexOf(',');
+        var family = comma >= 0 ? baseFont.Substring(0, comma) : baseFont;
+        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), cache);
+    }
+
+    public override PagePath GetOutline(int code)
+    {
+        var chosen = Choose(code, _encoding.IsIdentity ? code : null);
+        return chosen.Owner == null ? null : OutlineOf(chosen);
+    }
+
+    internal override ChosenGlyph Choose(int code, int? shown)
+    {
+        var character = _encoding.CharacterOf(shown, code);
+        if (character <= 0)
+            return ChosenGlyph.None("Nothing says what character a CID of the font stands for, so no face can be asked for its glyph.");
+
+        var face = FaceOf(_request);
+        if (face.Program != null && SubstituteFace.TryGetGlyph(face.Program, character, out var glyph))
+            return new ChosenGlyph(_request, glyph);
+
+        if (character <= char.MaxValue && char.IsWhiteSpace((char)character))
+            return new ChosenGlyph(NothingToDraw, 0);
+
+        var families = GlobalFontSettings.FontFallback?.FamiliesFor(character, _request.IsBold, _request.IsItalic);
+        if (families != null)
+        {
+            foreach (var family in families)
+            {
+                if (string.IsNullOrWhiteSpace(family))
+                    continue;
+
+                var request = _cache.RequestFor(family, _request.IsBold, _request.IsItalic);
+                if (FaceOf(request).Program is { } program && SubstituteFace.TryGetGlyph(program, character, out glyph))
+                    return new ChosenGlyph(request, glyph);
+            }
+        }
+
+        return ChosenGlyph.None(face.Program == null
+            ? face.Unserved + " No font fallback names a family that has them either."
+            : $"The font resolver's face for {_request.Name} has no glyph for a character the text shows, and no font fallback names a family that has.");
+    }
+
+    internal override PagePath OutlineOf(ChosenGlyph chosen)
+    {
+        if (ReferenceEquals(chosen.Owner, NothingToDraw))
+            return PagePath.Empty;
+
+        var request = (FaceRequest)chosen.Owner;
+        var face = FaceOf(request);
+        var program = face.Program ?? throw new InvalidOperationException(face.Unserved);
+        var sink = new EmbeddedFontProgramGlyphSource.PathSink(program.FontMatrix);
+        if (!program.TryWriteOutline((ushort)chosen.Glyph, ref sink))
+            throw new InvalidOperationException($"The font resolver's face for {request.Name} has no outline for a glyph.");
+        return sink.ToPath();
+    }
+
+    /// <exception cref="UnsetSeamException">No resolver is set.</exception>
+    private SubstituteFace FaceOf(FaceRequest request) => _cache.Data(FontDataKind.SubstituteFace, request, SubstituteFace.Read);
+}
