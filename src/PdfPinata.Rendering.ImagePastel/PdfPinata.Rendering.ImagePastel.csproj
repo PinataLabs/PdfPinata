@@ -5,11 +5,11 @@
     <!-- Ship the XML documentation alongside the assembly. Set per project for the reason
          PdfPinata.Rendering.Skia's project file gives. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>ICC colour management for PdfPinata's page rendering: ICCBased colour, DeviceCMYK and a document's output intent drawn through their profiles, by PinataLabs.ImagePastel's managed colour engine.
+    <Description>ICC colour management and JPEG 2000 decoding for PdfPinata's page rendering, by PinataLabs.ImagePastel: ICCBased colour, DeviceCMYK and a document's output intent drawn through their profiles, and JPX images drawn at all.
 
 Needs no PdfPinata backend registered, and no native code. Carries the FOGRA39L coated profile as what DeviceCMYK means where a document does not say.</Description>
-    <summary>ICC colour management for rendering PDF pages</summary>
-    <PackageTags>pdf;render;icc;color-management;cmyk</PackageTags>
+    <summary>ICC colour management and JPEG 2000 images for rendering PDF pages</summary>
+    <PackageTags>pdf;render;icc;color-management;cmyk;jpeg2000;jpx</PackageTags>
     <IsTrimmable>true</IsTrimmable>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">true</IsAotCompatible>
