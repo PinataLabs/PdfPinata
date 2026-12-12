@@ -40,9 +40,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// arrived as <see cref="TryFill"/>, <see cref="TryStroke"/> and <see cref="TryDrawStencil"/>, and
 /// blend modes, transparency groups and soft masks as <see cref="TryBeginGroup"/>,
 /// <see cref="EndGroup"/> and <see cref="TryDrawGroup"/>: new <c>virtual</c> members whose base
-/// body says the device cannot draw them, as <see cref="DecodeImage"/> does, so that a device
-/// written before them goes on compiling and drawing. An interface could only do that with a
-/// default member, which the netstandard2.1 runtime this library keeps for Unity does not take.
+/// body says the device cannot draw them, as <see cref="DecodeImage"/> and
+/// <see cref="DecodeComponents"/> do, so that a device written before them goes on compiling and
+/// drawing. An interface could only do that with a default member, which the netstandard2.1
+/// runtime this library keeps for Unity does not take.
 /// </para>
 /// <para>
 /// A device is never called from two threads at once. An exception it throws is recorded as
@@ -116,6 +117,14 @@ public abstract class PageDevice
     /// file says, and the image is drawn as the device answers it and reported as
     /// <see cref="PageRenderProblem.UnsupportedFeature"/>. A device must therefore not leave the
     /// inversion in.
+    /// <para>
+    /// An image in a colour space of four components whose RGB is not exactly what its file means
+    /// is asked of <see cref="DecodeComponents"/> first, and reaches this member only where that
+    /// answered null. A device that answers there is asked for no RGB of such an image, and none
+    /// of the above is reported of it. Where the RGB is exact, as it is for a DeviceCMYK image
+    /// with no colour management, no colour key and the <c>/Decode</c> its markers ask for, this
+    /// member alone is asked, because it is the cheaper answer.
+    /// </para>
     /// </remarks>
     /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
     /// <param name="data">The encoded bytes, a complete file of that format.</param>
@@ -125,6 +134,38 @@ public abstract class PageDevice
     /// reported as <see cref="PageRenderProblem.UnsupportedImage"/>.
     /// </returns>
     public virtual PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data) => null;
+
+    /// <summary>
+    /// Decodes image data of four components to its samples as they are stored, with no colour
+    /// made of them. RGB is not enough for such an image: a codec that answers it has multiplied
+    /// the inks together, and the image's <c>/Decode</c> array, its colour key and its colour
+    /// space, which may be a colour profile or the colorants of a press, are all said of the inks.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>As stored is what a PDF's <c>/DCTDecode</c> filter puts out</b>: the samples after the
+    /// transform out of YCCK, where the JPEG's own markers say it is in it, and with an Adobe
+    /// inversion left in. That is the opposite of what <see cref="DecodeImage"/> asks, because
+    /// here the image's own <c>/Decode</c> is still to be applied, and a PDF that embeds a JPEG
+    /// with inverted inks inverts them back with it. The device is handed the JPEG alone, so a
+    /// <c>/ColorTransform</c> among the image's <c>/DecodeParms</c> does not reach it.
+    /// </para>
+    /// <para>
+    /// It is asked only of a JPEG whose image is in a colour space of four components, before
+    /// <see cref="DecodeImage"/>, and only where that member's RGB would not be what the file
+    /// means: a colour profile, colorants, a colour key, or a <c>/Decode</c> other than the one
+    /// the JPEG's markers ask for. Where it answers, <see cref="DecodeImage"/> is not asked. Where
+    /// it answers null, the image is drawn from <see cref="DecodeImage"/>'s RGB with the limits
+    /// that member's remarks set out.
+    /// </para>
+    /// </remarks>
+    /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
+    /// <param name="data">The encoded bytes, a complete file of that format.</param>
+    /// <returns>
+    /// The samples, or null when the device cannot answer them or the data is not of four
+    /// components. Null is what this base implementation answers.
+    /// </returns>
+    public virtual PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data) => null;
 
     /// <summary>Fills a path with a shader: a shading or a pattern in place of one colour.</summary>
     /// <param name="path">The path, in its own coordinates. Never empty.</param>

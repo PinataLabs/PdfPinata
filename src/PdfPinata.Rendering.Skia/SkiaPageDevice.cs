@@ -765,11 +765,9 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// </summary>
     /// <remarks>
     /// SkiaSharp reads every JPEG of four components as inverted inks, with an Adobe marker or
-    /// without one. A file without the marker stores its inks as they are, so its answer is
-    /// rebuilt here from two decodes of copies of it (<see cref="MarkerlessCmykJpeg"/>), and the
-    /// inversion is undone as <see cref="PageDevice.DecodeImage"/> says it must be. Each ink is
-    /// then read to within one level of 255, because a copy's constant is 128 and Skia's product
-    /// with it halves what it multiplies.
+    /// without one. A file without the marker stores its inks as they are, so its answer is made
+    /// here of the samples as they are stored (<see cref="DecodeComponents"/>), and the inversion
+    /// is undone as <see cref="PageDevice.DecodeImage"/> says it must be.
     /// <para>
     /// No file reaches the codec unless <see cref="JpegStructure"/> passes it, because the codec
     /// ends the process on a file libjpeg-turbo calls fatal.
@@ -783,40 +781,95 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         if (codec != PageImageCodec.Jpeg || data.IsEmpty)
             return null;
 
-        if (!MarkerlessCmykJpeg.IsMarkerless(data.Span))
+        if (!FourComponentJpeg.Is(data.Span, out var hasAdobeMarker, out _) || hasAdobeMarker)
         {
             var plain = DecodeSamples(data, out var plainWidth, out var plainHeight);
             return plain == null ? null : PageImage.FromRgba32(plainWidth, plainHeight, plain);
         }
 
-        // Flattening black leaves cyan, magenta and yellow at half their value in red, green
-        // and blue, and flattening cyan leaves black at half its value in red. The file's own
-        // decode is never made: its size is in the header and a JPEG has no alpha.
-        var withoutBlack = MarkerlessCmykJpeg.WithComponentFlattened(data.Span, 3);
-        var withoutCyan = MarkerlessCmykJpeg.WithComponentFlattened(data.Span, 0);
-        if (withoutBlack == null || withoutCyan == null)
-            return null;
-
-        var pixels = DecodeSamples(withoutBlack, out var width, out var height);
+        var pixels = StoredSamples(data, out var width, out var height);
         if (pixels == null)
-            return null;
-
-        var blacks = DecodeSamples(withoutCyan, out var blackWidth, out var blackHeight);
-        if (blacks == null || blackWidth != width || blackHeight != height)
             return null;
 
         for (var at = 0; at < pixels.Length; at += 4)
         {
-            var white = 255 - Ink(blacks[at]);
+            var white = 255 - pixels[at + 3];
             for (var channel = 0; channel < 3; channel++)
-                pixels[at + channel] = (byte)((255 - Ink(pixels[at + channel])) * white / 255);
+                pixels[at + channel] = (byte)((255 - pixels[at + channel]) * white / 255);
+
+            pixels[at + 3] = 255;
         }
 
         return PageImage.FromRgba32(width, height, pixels);
     }
 
-    // Skia's product of an ink with the constant 128, back to the ink.
-    private static int Ink(int halved) => Math.Min(255, (halved * 255 + 64) / 128);
+    /// <summary>
+    /// The samples of a JPEG of four components as they are stored, which <see cref="SKCodec"/>
+    /// has no way to answer and two decodes of copies of the file give back.
+    /// </summary>
+    /// <remarks>
+    /// One copy has its black flattened and the other its three colours
+    /// (<see cref="FourComponentJpeg"/>), so that Skia's product of each sample with black is a
+    /// product with a constant. Each sample is then read to within one level of 255, because the
+    /// constant is 128, or 127 for black in a YCCK file, and the product with it halves what it
+    /// multiplies. The file's own decode is never made: its size is in the header and a JPEG has
+    /// no alpha.
+    /// </remarks>
+    /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
+    /// <param name="data">The encoded bytes.</param>
+    /// <returns>
+    /// The samples, or null when they are not a JPEG of four components SkiaSharp can decode, or
+    /// the file leaves none of a JPEG's four table identifiers free for the copies to use.
+    /// </returns>
+    public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data)
+    {
+        if (codec != PageImageCodec.Jpeg || data.IsEmpty)
+            return null;
+
+        var samples = StoredSamples(data, out var width, out var height);
+        return samples == null ? null : PageImageComponents.FromFourComponents(width, height, samples);
+    }
+
+    private static byte[] StoredSamples(ReadOnlyMemory<byte> data, out int width, out int height)
+    {
+        width = height = 0;
+        if (!FourComponentJpeg.Is(data.Span, out _, out var isYcck))
+            return null;
+
+        var withoutBlack = FourComponentJpeg.WithComponentsFlattened(data.Span, 3, 1);
+        var withoutColours = FourComponentJpeg.WithComponentsFlattened(data.Span, 0, 3);
+        if (withoutBlack == null || withoutColours == null)
+            return null;
+
+        var samples = DecodeSamples(withoutBlack, out width, out height);
+        var blacks = samples == null ? null : DecodeSamples(withoutColours, out _, out _);
+        if (blacks == null || blacks.Length != samples.Length)
+            return null;
+
+        // Red, green and blue of the first copy are the three colours against a black of 128.
+        // Any channel of the second is black against the constant the colours were flattened to.
+        Span<byte> colour = stackalloc byte[256];
+        Span<byte> black = stackalloc byte[256];
+        for (var product = 0; product < 256; product++)
+        {
+            colour[product] = Multiplicand(product, 128);
+            black[product] = Multiplicand(product, isYcck ? 127 : 128);
+        }
+
+        for (var at = 0; at < samples.Length; at += 4)
+        {
+            samples[at] = colour[samples[at]];
+            samples[at + 1] = colour[samples[at + 1]];
+            samples[at + 2] = colour[samples[at + 2]];
+            samples[at + 3] = black[blacks[at]];
+        }
+
+        return samples;
+    }
+
+    // What Skia multiplied by a constant and divided by 255 to get a product.
+    private static byte Multiplicand(int product, int constant) =>
+        (byte)Math.Min(255, (product * 255 + constant / 2) / constant);
 
     private static byte[] DecodeSamples(ReadOnlyMemory<byte> data, out int width, out int height)
     {

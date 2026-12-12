@@ -365,6 +365,9 @@ internal sealed class PictureRecorder : PageDevice
     public override PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
         _decoder?.DecodeImage(codec, data);
 
+    public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
+        _decoder?.DecodeComponents(codec, data);
+
     public override bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint) =>
         Add(new PictureCall(PictureCallKind.Fill)
         {

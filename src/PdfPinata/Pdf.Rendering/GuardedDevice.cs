@@ -159,6 +159,19 @@ internal sealed class GuardedDevice : PageDevice
         }
     }
 
+    public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data)
+    {
+        try
+        {
+            return _device.DecodeComponents(codec, data);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            Report(ex);
+            return null;
+        }
+    }
+
     // A shader call that throws has begun to draw, so it answers true: nothing is drawn a second
     // time in a fallback colour.
     public override bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint)

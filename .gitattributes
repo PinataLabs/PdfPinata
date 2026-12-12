@@ -90,3 +90,7 @@ src/PdfPinata.Test/Assets/signed-*-qpdf.pdf binary
 src/PdfPinata.Test/Assets/Ccitt/*.bin binary
 src/PdfPinata.Test/Assets/Ccitt/*.pbm binary
 src/PdfPinata.Test/Assets/Ccitt/*.pdf binary
+
+# The samples a JPEG of four components stores, four bytes each. One with no NUL byte in it would be
+# taken for text.
+*.cmyk  binary

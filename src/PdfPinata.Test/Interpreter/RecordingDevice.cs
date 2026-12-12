@@ -36,6 +36,12 @@ internal sealed class RecordingDevice : PageDevice
     /// <summary>Answers <see cref="DecodeImage"/> for a JPEG, or null for a device that cannot decode one.</summary>
     public Func<ReadOnlyMemory<byte>, PageImage> Jpeg { get; init; }
 
+    /// <summary>
+    /// Answers <see cref="DecodeComponents"/> for a JPEG, or null for a device that answers no
+    /// samples as they are stored.
+    /// </summary>
+    public Func<ReadOnlyMemory<byte>, PageImageComponents> JpegComponents { get; init; }
+
     public override void Save() => Calls.Add(new Call("save"));
 
     public override void Restore() => Calls.Add(new Call("restore"));
@@ -54,6 +60,9 @@ internal sealed class RecordingDevice : PageDevice
 
     public override PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
         codec == PageImageCodec.Jpeg ? Jpeg?.Invoke(data) : null;
+
+    public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
+        codec == PageImageCodec.Jpeg ? JpegComponents?.Invoke(data) : null;
 
     /// <summary>
     /// Whether the device draws shaders. Where it does not it answers false to each shader call

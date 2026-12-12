@@ -284,6 +284,148 @@ public class JpegDecodeTests
         Decode(all).Should().BeNull();
     }
 
+    // Each file's samples as Ghostscript's /DCTDecode filter puts them out are beside it. The device
+    // reads them through SkiaSharp's product of each with black, which halves what it multiplies,
+    // so each is within one level of 255.
+    [Test]
+    [Arguments("cmyk-inks-adobe")]
+    [Arguments("cmyk-inks-ycck")]
+    [Arguments("cmyk-inks-nomarker")]
+    [Arguments("cmyk-inverted-ycck")]
+    public void AJpegOfFourComponentsIsAnsweredAsItsSamplesAreStored(string name)
+    {
+        var stored = Components(Asset(name + ".jpg"));
+
+        stored.Width.Should().Be(16);
+        stored.Height.Should().Be(16);
+        stored.ComponentCount.Should().Be(4);
+        ShouldBeWithinALevel(stored.Data.Span, Asset(name + ".cmyk"));
+    }
+
+    // SkiaSharp draws a JPEG through the profile it carries where it is asked for a colour space.
+    // It is asked for none, so a profile in the file changes nothing of what is answered.
+    [Test]
+    public void AProfileInTheJpegDoesNotChangeTheSamplesAnswered()
+    {
+        var withProfile = WithIccProfile(Asset("cmyk-inks-adobe.jpg"), Profiles.Fogra39);
+
+        withProfile.AsSpan().IndexOf("ICC_PROFILE"u8).Should().BePositive("the test is of a file with a profile");
+        ShouldBeWithinALevel(Components(withProfile).Data.Span, Asset("cmyk-inks-adobe.cmyk"));
+    }
+
+    [Test]
+    public void AJpegOfOneOrOfThreeComponentsHasNoStoredSamplesToAnswer()
+    {
+        using var grey = new MagickImage(new MagickColor("#808080"), 16, 8);
+        grey.ColorSpace = ColorSpace.Gray;
+        grey.ColorType = ColorType.Grayscale;
+
+        Components(grey.ToByteArray(MagickFormat.Jpeg)).Should().BeNull();
+        Components(Jpeg(new SKColor(200, 30, 60))).Should().BeNull();
+    }
+
+    [Test]
+    public void DataThatIsNotAJpegHasNoStoredSamples()
+    {
+        Components([1, 2, 3, 4]).Should().BeNull();
+        Components([]).Should().BeNull();
+        using var bitmap = new SKBitmap(1, 1);
+        using var canvas = new SKCanvas(bitmap);
+        using var device = new SkiaPageDevice(canvas);
+        device.DecodeComponents((PageImageCodec)99, Asset("cmyk-inks-adobe.jpg")).Should().BeNull();
+    }
+
+    // The copies the samples are read from each need a table identifier the file leaves free.
+    [Test]
+    public void AJpegOfFourComponentsThatDefinesEveryTableIdentifierHasItsSamplesDeclined()
+    {
+        var all = DefineTableAfterFrame(DefineTableAfterFrame(DefineTableAfterFrame(Asset("cmyk-inks-adobe.jpg"), 1), 2), 3);
+
+        Components(all).Should().BeNull();
+    }
+
+    // The copies would take table 1 for their zeros, but the file defines 1 before its last scan,
+    // which is black's, and a decoder takes a table as it stands when a scan starts. So the copies
+    // must take another.
+    [Test]
+    public void ATableDefinedBetweenScansDoesNotDefeatTheFlattening()
+    {
+        ShouldBeWithinALevel(Components(FourScans(beforeTheLast: file => WriteTableOfOnes(file, 1))).Data.Span[..4],
+            [136, 138, 140, 143]);
+    }
+
+    // Bytes that look like a table's definition and are not one: in a comment between two scans,
+    // and after the end of the image. Between them they name every identifier, and none is taken.
+    [Test]
+    public void BytesThatOnlyLookLikeATablesDefinitionLeaveItsIdentifierFree()
+    {
+        var jpeg = FourScans(beforeTheLast: file =>
+        {
+            file.Write([0xFF, 0xFE, 0x00, 0x8C]);
+            WriteTableOfOnes(file, 1);
+            WriteTableOfOnes(file, 2);
+        });
+        var trailing = new System.IO.MemoryStream();
+        trailing.Write(jpeg);
+        WriteTableOfOnes(trailing, 3);
+
+        ShouldBeWithinALevel(Components(trailing.ToArray()).Data.Span[..4], [136, 138, 140, 143]);
+    }
+
+    // One block of 8 by 8 in four scans, a component each, with one table, 0. A DC coefficient is
+    // eight times the level it raises a block by, from 128, so the samples are 136, 138, 140, 143.
+    private static byte[] FourScans(Action<System.IO.Stream> beforeTheLast)
+    {
+        var file = new System.IO.MemoryStream();
+        file.Write([0xFF, 0xD8]);
+        WriteTableOfOnes(file, 0);
+        file.Write([0xFF, 0xC0, 0x00, 0x14, 0x08, 0x00, 0x08, 0x00, 0x08, 0x04,
+            0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0x04, 0x11, 0x00]);
+        // One code of one bit in each table: a DC difference of seven bits, and the end of a block.
+        file.Write([0xFF, 0xC4, 0x00, 0x14, 0x00, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]);
+        file.Write([0xFF, 0xC4, 0x00, 0x14, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        byte[] differences = [64, 80, 96, 120];
+        for (var component = 0; component < 4; component++)
+        {
+            if (component == 3)
+                beforeTheLast(file);
+
+            // The code, the seven bits, the end of the block, and ones to the end of the byte.
+            file.Write([0xFF, 0xDA, 0x00, 0x08, 0x01, (byte)(component + 1), 0x00, 0x00, 0x3F, 0x00]);
+            file.Write([differences[component], 0x7F]);
+        }
+
+        file.Write([0xFF, 0xD9]);
+        return file.ToArray();
+    }
+
+    // The header says 20000 by 20000, over what a page image may have, and no copy is decoded.
+    [Test]
+    public void AJpegOfFourComponentsWhoseHeaderClaimsTooManySamplesHasItsSamplesDeclined()
+    {
+        var bytes = Asset("cmyk-inks-adobe.jpg");
+        var frame = FrameOf(bytes);
+        bytes[frame + 5] = 20000 >> 8;
+        bytes[frame + 6] = 20000 & 0xFF;
+        bytes[frame + 7] = 20000 >> 8;
+        bytes[frame + 8] = 20000 & 0xFF;
+
+        Components(bytes).Should().BeNull();
+    }
+
+    // An Adobe marker too short to name a transform is one libjpeg-turbo passes over, so the file
+    // is read as one with no marker is: its samples as they are, and its RGB with nothing inverted.
+    [Test]
+    public void AnAdobeMarkerTooShortToNameATransformIsReadAsNoMarker()
+    {
+        var jpeg = Asset("cmyk-inks-nomarker.jpg");
+        byte[] marker = [0xFF, 0xEE, 0x00, 0x07, .. "Adobe"u8];
+        byte[] withShortMarker = [.. jpeg.AsSpan(0, 2), .. marker, .. jpeg.AsSpan(2)];
+
+        ShouldBeWithinALevel(Components(withShortMarker).Data.Span, Asset("cmyk-inks-nomarker.cmyk"));
+        Decode(withShortMarker).Data.ToArray().Should().Equal(Decode(jpeg).Data.ToArray());
+    }
+
     // A progressive frame of 16384 by 16384, the most samples a page image may have, in three
     // components, the first sampled as given. One scan of first DC bits holds every component, and
     // its data is a few zero bits, which decode as a difference of nothing in every block.
@@ -298,6 +440,13 @@ public class JpegDecodeTests
         file.Write([0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00]);
         file.Write([0x00, 0x00, 0x00, 0x00, 0xFF, 0xD9]);
         return file.ToArray();
+    }
+
+    private static void WriteTableOfOnes(System.IO.Stream file, int id)
+    {
+        file.Write([0xFF, 0xDB, 0x00, 0x43, (byte)id]);
+        for (var value = 0; value < 64; value++)
+            file.WriteByte(1);
     }
 
     // A table of ones, as a segment of its own, put straight after the frame header.
@@ -363,6 +512,44 @@ public class JpegDecodeTests
         using var canvas = new SKCanvas(bitmap);
         using var device = new SkiaPageDevice(canvas);
         return device.DecodeImage(PageImageCodec.Jpeg, data);
+    }
+
+    private static PageImageComponents Components(byte[] data)
+    {
+        using var bitmap = new SKBitmap(1, 1);
+        using var canvas = new SKCanvas(bitmap);
+        using var device = new SkiaPageDevice(canvas);
+        return device.DecodeComponents(PageImageCodec.Jpeg, data);
+    }
+
+    private static void ShouldBeWithinALevel(ReadOnlySpan<byte> samples, byte[] expected)
+    {
+        samples.Length.Should().Be(expected.Length);
+        for (var at = 0; at < expected.Length; at++)
+        {
+            if (Math.Abs(samples[at] - expected[at]) > 1)
+                throw new InvalidOperationException($"Component {at % 4} of sample {at / 4} is {samples[at]}, and the file stores {expected[at]}.");
+        }
+    }
+
+    // The profile in APP2 segments straight after the start of the image, split as ICC.1 Annex B
+    // says: each segment holds its number, how many there are, and up to 65519 bytes.
+    private static byte[] WithIccProfile(byte[] jpeg, byte[] profile)
+    {
+        const int Most = 65519;
+        var count = (profile.Length + Most - 1) / Most;
+        var file = new System.IO.MemoryStream();
+        file.Write(jpeg, 0, 2);
+        for (var number = 1; number <= count; number++)
+        {
+            var chunk = profile.AsSpan((number - 1) * Most, Math.Min(Most, profile.Length - (number - 1) * Most));
+            var length = chunk.Length + 16;
+            file.Write([0xFF, 0xE2, (byte)(length >> 8), (byte)length, .. "ICC_PROFILE\0"u8, (byte)number, (byte)count]);
+            file.Write(chunk);
+        }
+
+        file.Write(jpeg, 2, jpeg.Length - 2);
+        return file.ToArray();
     }
 
     private static byte[] Jpeg(SKColor colour)
