@@ -163,7 +163,7 @@ public class TransparencyTests
             "stroke M0,100 L9,91 rgb(0,0,0)",
             "end");
         drawn.Device.Fills.Last().Paint.Alpha.Should().Be(0.5, "the alpha is back in force after the group");
-        drawn.Device.Groups.Single().Bounds.Should().BeNull("the form's box is the clip, which bounds it");
+        drawn.Device.Groups.Single().Bounds.Should().Be(new XRect(0, 0, 100, 100), "the form's box bounds it");
         drawn.Result.IsComplete.Should().BeTrue();
     }
 
