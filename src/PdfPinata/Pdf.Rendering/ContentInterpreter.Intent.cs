@@ -23,8 +23,10 @@ internal sealed partial class ContentInterpreter
     /// force when it is painted. So a colour whose RGB depends on the intent is converted again
     /// here, from the components the state kept for that. No other colour keeps any, and the
     /// colours of content that paints in one locked colour are not its own to convert.
-    /// A pattern is not converted again: its colours were read when it was selected, under
-    /// resources and a space that may since have ended.
+    /// An uncoloured tiling pattern in such a colour is painted again from the selection the state
+    /// kept, which holds the resources it was selected under. A shading pattern is not converted
+    /// again: Ghostscript draws its colours under no intent but the default, so there is no
+    /// intent to follow.
     /// </remarks>
     private void SetRenderingIntent(string name)
     {
@@ -33,6 +35,7 @@ internal sealed partial class ContentInterpreter
         if (intent == state.Intent)
             return;
 
+        var was = state.Intent;
         state.Intent = intent;
         if (_colorsLocked)
             return;
@@ -41,5 +44,13 @@ internal sealed partial class ContentInterpreter
             state.FillColor = state.FillSpace.ToRgb(state.FillComponents, intent);
         if (state.StrokeComponents != null)
             state.StrokeColor = state.StrokeSpace.ToRgb(state.StrokeComponents, intent);
+        if (state.FillPattern != null && ChangesWith(state.FillPattern, was, intent))
+            state.FillColor = PaintTiling(state.FillPattern, intent);
+        if (state.StrokePattern != null && ChangesWith(state.StrokePattern, was, intent))
+            state.StrokeColor = PaintTiling(state.StrokePattern, intent);
     }
+
+    /// <summary>Whether the intent changes the tint, so that the cell is not drawn again for nothing.</summary>
+    private static bool ChangesWith(TilingSelection selection, PageRenderingIntent was, PageRenderingIntent intent) =>
+        !selection.Underlying.ToRgb(selection.Tint, was).Equals(selection.Underlying.ToRgb(selection.Tint, intent));
 }

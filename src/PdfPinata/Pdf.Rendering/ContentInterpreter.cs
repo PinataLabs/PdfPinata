@@ -708,7 +708,9 @@ internal sealed partial class ContentInterpreter
     /// <param name="space">The space the colour is in.</param>
     /// <param name="color">The colour.</param>
     /// <param name="components">What <see cref="GraphicsState.FillComponents"/> is to hold: null unless the intent changes the colour.</param>
-    private void SetColor(bool stroking, RenderColorSpace space, RenderPaint color, double[] components = null)
+    /// <param name="pattern">What <see cref="GraphicsState.FillPattern"/> is to hold: null unless the intent changes the pattern's colour.</param>
+    private void SetColor(bool stroking, RenderColorSpace space, RenderPaint color, double[] components = null,
+        TilingSelection pattern = null)
     {
         if (_colorsLocked)
             return;
@@ -721,12 +723,14 @@ internal sealed partial class ContentInterpreter
             State.StrokeSpace = space;
             State.StrokeColor = color;
             State.StrokeComponents = components;
+            State.StrokePattern = pattern;
         }
         else
         {
             State.FillSpace = space;
             State.FillColor = color;
             State.FillComponents = components;
+            State.FillPattern = pattern;
         }
     }
 

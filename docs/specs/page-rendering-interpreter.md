@@ -1058,8 +1058,11 @@ colour operator, the image's for its samples and its matte, the one a shading wa
 its stops. A space says whether the intent matters with `IsIntentSensitive`, which is true of a
 `ManagedColorSpace` and of an Indexed, Separation, DeviceN or ICCBased space over one. Only for
 such a space does the graphics state keep the components of the colour that was set
-(`FillComponents`, `StrokeComponents`), and `ri` or `/RI` converts them again. An unknown intent
-name is relative colorimetric, as ISO 32000-1 8.6.5.8 says.
+(`FillComponents`, `StrokeComponents`), and `ri` or `/RI` converts them again. An uncoloured tiling
+pattern over such a space is kept the same way, as a `TilingSelection` (`FillPattern`, `StrokePattern`)
+holding the pattern, its tint and the resources it was selected under, and is painted again in the
+converted tint. A shading pattern is not: Ghostscript draws one under no intent but the default. An
+unknown intent name is relative colorimetric, as ISO 32000-1 8.6.5.8 says.
 
 **Substitution, not branching.** `RenderContext.Color` is a `RenderColor`, made once for a
 render. Its `DeviceGray`, `DeviceRgb` and `DeviceCmyk` are the plain spaces unless the document's
