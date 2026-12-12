@@ -112,8 +112,11 @@ Colour reaches the device as RGB. With no colour management, which is the defaul
   was given no profile does not choose one.
 - ICCBased uses its `/Alternate`, or a device space chosen from `/N`. The profile is not applied.
 - Indexed looks up its base space.
-- CalGray and CalRGB are DeviceGray and DeviceRGB, with no white point, gamma or matrix applied,
-  which is what ICCBased gets too. Nothing is reported.
+- CalGray and CalRGB are computed as Ghostscript draws them: each component raised to its gamma,
+  taken to XYZ by the `/Matrix` (CalGray's by its white point alone), adapted from the file's
+  `/WhitePoint` to D50 by the Bradford transform, and drawn as Lab is. The white a file names is
+  drawn white. `/BlackPoint` is not applied, as in Ghostscript. A dictionary that cannot be read
+  is reported as `InvalidValue` and the space is DeviceGray or DeviceRGB.
 - Separation and DeviceN go through their tint transform into the alternate, and Lab to sRGB as
   Ghostscript draws it, with no colour management (#384). `page-rendering-interpreter.md` has the
   rules, and where they part from Ghostscript.
@@ -157,8 +160,9 @@ Three places, each for a reason.
   components or one, and is not sRGB. Otherwise they are drawn as they are.
 - **Indexed, Separation and DeviceN** over one of those go through it: a palette's entries and a
   tint transform's result are colours of the base or the alternate.
-- **CalGray, CalRGB and Lab** are as they were. A calibrated space says what its colours are by
-  itself, so an output intent does not apply to it.
+- **CalGray, CalRGB and Lab** are computed, not converted through a profile, with or without
+  colour management. A calibrated space says what its colours are by itself, so an output intent
+  does not apply to it.
 
 The rendering intent is the graphics state's, set by `ri` and by `/RI` of an `/ExtGState`, saved
 and restored by `q` and `Q`, and relative colorimetric at the start. An image's own `/Intent`
@@ -276,7 +280,6 @@ bring that down and was left out: the first thing wanted was the right colours.
   converted, because the device's RGB is its components.
 - **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` resources**, which let a page say what its
   device colours mean.
-- **CalGray and CalRGB arithmetic**, which is still the device space.
 - **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
 - **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
@@ -983,7 +986,7 @@ have since been done, some of them in part. What is left, and what each needs:
   Transparency, has each.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
   the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
-  `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; and a sampled lattice, so
+  `/DefaultRGB` and `/DefaultCMYK` resources; and a sampled lattice, so
   that a CMYK image does not cost 240 ns a sample.
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.

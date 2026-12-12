@@ -172,7 +172,7 @@ internal static partial class PageImages
                 if (space.DrawnIn is ManagedColorSpace && !isConverted)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
 
-                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace
+                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace or CalibratedColorSpace
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
@@ -865,7 +865,7 @@ internal static partial class PageImages
         }
 
         /// <summary>
-        /// A JPEG in a space whose RGB is not its components, Separation, DeviceN or Lab: the
+        /// A JPEG in a space whose RGB is not its components, Separation, DeviceN, Lab, CalGray or CalRGB: the
         /// device's answer taken back to the components it is of, and coloured as any other
         /// image's samples are. Of four components or more the device has made RGB of the inks
         /// already, and the image is reported and not drawn.
