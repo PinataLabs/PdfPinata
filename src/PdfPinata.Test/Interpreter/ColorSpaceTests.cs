@@ -450,18 +450,6 @@ public class ColorSpaceTests
     }
 
     [Test, Timeout(30_000)]
-    public async Task CalGrayAndCalRgbAreDrawnAsTheDeviceSpacesAndNothingIsReported()
-    {
-        var gray = await Page("/Cs1 cs 0.25 sc" + Fill, d => Array(d, Name("/CalGray"), new PdfDictionary(d)));
-        var rgb = await Page("/Cs1 cs 0.1 0.2 0.3 sc" + Fill, d => Array(d, Name("/CalRGB"), new PdfDictionary(d)));
-
-        Filled(gray).Should().Be(new PagePaint(0.25, 0.25, 0.25));
-        Filled(rgb).Should().Be(new PagePaint(0.1, 0.2, 0.3));
-        gray.Result.IsComplete.Should().BeTrue();
-        rgb.Result.IsComplete.Should().BeTrue();
-    }
-
-    [Test, Timeout(30_000)]
     public async Task ASpaceThatIsNotResolvedIsReportedAndDrawnInTheFallbackColour()
     {
         var drawn = await Page("1 0 0 rg /Cs1 cs 0.5 scn" + Fill, d => Array(d, Name("/NotASpace"), new PdfDictionary(d)));

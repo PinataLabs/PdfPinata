@@ -81,7 +81,7 @@ public static class PageRendering
         fonts.BeginPage();
         var colors = colorManagement == null ? null
             : page.Owner?.RenderColorCacheFor(colorManagement) ?? new RenderColorCache(colorManagement, null);
-        var interpreter = new ContentInterpreter(device, view, fonts, glyphSources, optionalContent, colors, jpxDecoder);
+        var interpreter = new ContentInterpreter(page, device, view, fonts, glyphSources, optionalContent, colors, jpxDecoder);
         try
         {
             interpreter.RunPage(page, annotations);

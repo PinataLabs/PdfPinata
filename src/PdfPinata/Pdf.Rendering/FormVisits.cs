@@ -42,4 +42,13 @@ internal sealed class FormVisits
         _active.Count < MaximumDepth && _active.Add(charProc);
 
     internal void Leave(PdfDictionary form) => _active.Remove(form);
+
+    /// <summary>How many forms have been entered and counted against <see cref="Limit"/>.</summary>
+    internal int Entered => _entered;
+
+    /// <summary>
+    /// Takes the count back to what <see cref="Entered"/> answered, for content that was run and
+    /// thrown away and is run again. Counted twice, forms the page may draw would be refused.
+    /// </summary>
+    internal void RewindTo(int entered) => _entered = entered;
 }

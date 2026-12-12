@@ -53,6 +53,15 @@ internal sealed class GraphicsState
 
     internal double[] StrokeComponents;
 
+    /// <summary>
+    /// The uncoloured tiling pattern <see cref="FillColor"/> was selected as, kept only where the
+    /// colour it is painted in depends on the rendering intent, so that it can be painted again
+    /// when the intent changes. Null otherwise.
+    /// </summary>
+    internal TilingSelection FillPattern;
+
+    internal TilingSelection StrokePattern;
+
     /// <summary>The rendering intent, which <c>ri</c> and a graphics state dictionary's <c>/RI</c> set.</summary>
     internal PageRenderingIntent Intent;
 

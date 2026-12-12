@@ -256,4 +256,74 @@ public class IccColorManagementTests
         diagnostic.Problem.Should().Be(PageRenderProblem.UnsupportedColorProfile);
         diagnostic.Occurrences.Should().Be(1);
     }
+
+    // ----- An image of more samples than a lattice has points ----------------------------------
+
+    /// <summary>
+    /// An image of <paramref name="side"/> by <paramref name="side"/> samples of colours picked at
+    /// random, drawn a sample to a pixel, and how far each channel of each pixel is from what the
+    /// engine makes of the same colour converted alone: the most, and the mean, in levels of 255.
+    /// </summary>
+    private static (int Most, double Mean) DistanceFromTheConverter(PdfItem space, PageColorProfile profile, int side,
+        Func<PdfDocument, PdfItem> spaceOf = null)
+    {
+        var components = profile.ComponentCount;
+        var random = new Random(482);
+        var samples = new byte[side * side * components];
+        random.NextBytes(samples);
+
+        var document = HandWritten.Page($"q {side} 0 0 {side} 0 0 cm /Im1 Do Q", side, side, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", samples, image =>
+            {
+                image.Elements.SetInteger("/Width", side);
+                image.Elements.SetInteger("/Height", side);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements["/ColorSpace"] = spaceOf?.Invoke(document) ?? space;
+            }));
+        using var bitmap = new SKBitmap(side, side);
+        using var canvas = new SKCanvas(bitmap);
+        Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = IccColorManagement.Default })
+            .IsComplete.Should().BeTrue();
+
+        var exact = Converted(IccColorManagement.Default, profile, PageRenderingIntent.RelativeColorimetric,
+            samples.Select(sample => sample / 255f).ToArray());
+        var expected = Bytes(exact);
+        var most = 0;
+        long sum = 0;
+        for (var pixel = 0; pixel < side * side; pixel++)
+        {
+            var painted = bitmap.GetPixel(pixel % side, pixel / side);
+            int[] channels = [painted.Red, painted.Green, painted.Blue];
+            for (var channel = 0; channel < 3; channel++)
+            {
+                var distance = Math.Abs(channels[channel] - expected[pixel * 3 + channel]);
+                most = Math.Max(most, distance);
+                sum += distance;
+            }
+        }
+
+        return (most, (double)sum / (side * side * 3));
+    }
+
+    // Through a lattice of 21 points a side. Measured 3 and 0.133.
+    [Test]
+    public void ALargeDeviceCmykImageIsWithinThreeLevelsOfTheConverter()
+    {
+        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512);
+
+        most.Should().BeLessThanOrEqualTo(3);
+        mean.Should().BeLessThanOrEqualTo(0.14);
+    }
+
+    // Through a lattice of 33 points a side. Measured 2 and 0.078.
+    [Test]
+    public void ALargeImageInAnRgbThatIsNotSrgbIsWithinTwoLevelsOfTheConverter()
+    {
+        var profile = PageColorProfile.Read(Profiles.AdobeRgb);
+
+        var (most, mean) = DistanceFromTheConverter(null, profile, 512, document => Profiles.IccBased(document, Profiles.AdobeRgb, 3));
+
+        most.Should().BeLessThanOrEqualTo(2);
+        mean.Should().BeLessThanOrEqualTo(0.08);
+    }
 }

@@ -24,22 +24,18 @@ public sealed class PagePicture
         _calls = calls;
 
         long work = calls.Length;
-        int open = 0, depth = 0;
+        var depth = 0;
         foreach (var call in calls)
         {
-            if (call.Kind == PictureCallKind.EndGroup)
+            if (call.Kind != PictureCallKind.Group)
+                continue;
+
+            work += call.Content.Work;
+            depth = Math.Max(depth, 1 + call.Content.Depth);
+            if (call.Group.SoftMask is { } mask)
             {
-                open--;
-            }
-            else if (call.Kind == PictureCallKind.BeginGroup)
-            {
-                open++;
-                depth = Math.Max(depth, open);
-                if (call.Group.SoftMask is { } mask)
-                {
-                    work += mask.Group.Work;
-                    depth = Math.Max(depth, open + 1 + mask.Group.Depth);
-                }
+                work += mask.Group.Work;
+                depth = Math.Max(depth, 2 + mask.Group.Depth);
             }
         }
 
@@ -54,13 +50,15 @@ public sealed class PagePicture
     internal int Depth { get; }
 
     /// <summary>
-    /// How many calls a replay makes: its own, and those of every soft mask a group in it is laid
-    /// down through, which a device replays in its turn.
+    /// How many calls a replay makes: its own, those of the groups in it, and those of every soft
+    /// mask one of them is laid down through, which a device replays in its turn. A device that
+    /// composes a group from its content drawn more than once makes more, and bounds that itself.
     /// </summary>
     internal long Work { get; }
 
     /// <summary>Whether the picture paints nothing.</summary>
-    public bool IsEmpty => Array.TrueForAll(_calls, call => call.Kind <= PictureCallKind.Clip);
+    public bool IsEmpty => Array.TrueForAll(_calls,
+        call => call.Kind <= PictureCallKind.Clip || (call.Kind == PictureCallKind.Group && call.Content.IsEmpty));
 
     /// <summary>
     /// Makes every call of the picture on a device, in the order it was recorded, each transform
@@ -70,9 +68,10 @@ public sealed class PagePicture
     /// <param name="transform">Maps the picture's coordinates to the device's.</param>
     /// <returns>
     /// False where the picture paints with a shader the device answered false to, or holds a
-    /// group the device would not begin as it is. A shader is drawn in one colour. A group is
-    /// asked for again without knockout, and then isolated, and where the device begins neither
-    /// its content is drawn straight onto what is under it.
+    /// group the device would not compose as it is. A shader is drawn in one colour. A group is
+    /// offered whole, through <see cref="PageDevice.TryDrawGroup"/>, and where the device answers
+    /// false it is begun as it is, then without knockout, and then isolated, and where the device
+    /// begins none of them its content is drawn straight onto what is under it.
     /// </returns>
     /// <remarks>
     /// The device has been restored as often as it was saved when this returns, and every group
@@ -84,8 +83,7 @@ public sealed class PagePicture
         ArgumentNullException.ThrowIfNull(device);
 
         var complete = true;
-
-        var open = new Stack<PictureCallKind?>();
+        var saves = 0;
         try
         {
             foreach (var call in _calls)
@@ -95,22 +93,21 @@ public sealed class PagePicture
                 {
                     case PictureCallKind.Save:
                         device.Save();
-                        open.Push(PictureCallKind.Save);
-                        break;
-
-                    case PictureCallKind.BeginGroup:
-                        var lost = call.Group.Under(transform).BeginOn(device);
-                        complete &= lost == GroupLoss.None;
-                        open.Push(lost == GroupLoss.Everything ? null : PictureCallKind.BeginGroup);
+                        saves++;
                         break;
 
                     case PictureCallKind.Restore:
-                    case PictureCallKind.EndGroup:
-                        Close(device, open);
+                        saves--;
+                        device.Restore();
                         break;
 
                     case PictureCallKind.Clip:
                         device.Clip(call.Path, placed, call.FillMode);
+                        break;
+
+                    case PictureCallKind.Group:
+                        var lost = call.Group.Under(transform).Draw(device, call.Content, placed, out var whole);
+                        complete &= whole && lost == GroupLoss.None;
                         break;
 
                     default:
@@ -121,27 +118,13 @@ public sealed class PagePicture
         }
         finally
         {
-            while (open.Count > 0)
-                Close(device, open);
+            while (saves-- > 0)
+                device.Restore();
         }
 
         if (!complete)
             device.NoteIncompleteReplay();
         return complete;
-    }
-
-    private static void Close(PageDevice device, Stack<PictureCallKind?> open)
-    {
-        switch (open.Pop())
-        {
-            case PictureCallKind.Save:
-                device.Restore();
-                break;
-
-            case PictureCallKind.BeginGroup:
-                device.EndGroup();
-                break;
-        }
     }
 
     private static bool Paint(PageDevice device, PictureCall call, XMatrix placed, XMatrix transform)
@@ -191,22 +174,28 @@ public sealed class PagePicture
         {
             double red = 0, green = 0, blue = 0;
             var count = 0;
-            foreach (var call in _calls)
-            {
-                if (call.Kind <= PictureCallKind.Clip)
-                    continue;
-
-                var color = call.Shader == null ? call.Paint : call.Shader.Fallback;
-                if (color == null)
-                    continue;
-
-                red += color.Value.Red;
-                green += color.Value.Green;
-                blue += color.Value.Blue;
-                count++;
-            }
-
+            AddColors(ref red, ref green, ref blue, ref count);
             return count == 0 ? null : new PagePaint(red / count, green / count, blue / count);
+        }
+    }
+
+    private void AddColors(ref double red, ref double green, ref double blue, ref int count)
+    {
+        foreach (var call in _calls)
+        {
+            if (call.Kind == PictureCallKind.Group)
+                call.Content.AddColors(ref red, ref green, ref blue, ref count);
+            if (call.Kind <= PictureCallKind.Group)
+                continue;
+
+            var color = call.Shader == null ? call.Paint : call.Shader.Fallback;
+            if (color == null)
+                continue;
+
+            red += color.Value.Red;
+            green += color.Value.Green;
+            blue += color.Value.Blue;
+            count++;
         }
     }
 }
@@ -215,9 +204,10 @@ internal enum PictureCallKind : byte
 {
     Save,
     Restore,
-    BeginGroup,
-    EndGroup,
     Clip,
+
+    /// <summary>A transparency group, with what it draws as a picture of its own.</summary>
+    Group,
     Fill,
     Stroke,
     Image
@@ -241,8 +231,14 @@ internal sealed class PictureCall(PictureCallKind kind)
 
     internal XMatrix ShaderTransform { get; init; }
 
-    /// <summary>Null but for a <see cref="PictureCallKind.BeginGroup"/>.</summary>
+    /// <summary>Null but for a <see cref="PictureCallKind.Group"/>.</summary>
     internal PageGroup Group { get; init; }
+
+    /// <summary>
+    /// What a <see cref="PictureCallKind.Group"/> draws, in coordinates <see cref="Transform"/>
+    /// maps to the picture's. Null for any other call.
+    /// </summary>
+    internal PagePicture Content { get; init; }
 }
 
 /// <summary>
@@ -261,24 +257,35 @@ internal sealed class PictureRecorder : PageDevice
     /// </summary>
     internal const int MaximumCalls = 1 << 16;
 
+    /// <summary>
+    /// The most calls kept of a transparency group that is recorded to be composed whole. One that
+    /// draws more is composed as it is drawn.
+    /// </summary>
+    internal const int MaximumGroupCalls = 1 << 18;
+
     private static readonly PictureCall SaveCall = new(PictureCallKind.Save);
     private static readonly PictureCall RestoreCall = new(PictureCallKind.Restore);
-    private static readonly PictureCall EndGroupCall = new(PictureCallKind.EndGroup);
 
-    private readonly List<PictureCall> _calls = [];
+    private readonly Stack<(List<PictureCall> Outer, PageGroup Group)> _groups = new();
     private readonly PageDevice _decoder;
+    private readonly long _capacity;
+    private List<PictureCall> _calls = [];
+    private long _count;
     private int _unrecordedSaves;
     private int _unrecordedGroups;
 
     /// <param name="decoder">The device asked to decode what this one is asked to, or null for none.</param>
-    internal PictureRecorder(PageDevice decoder = null)
+    /// <param name="capacity">The most calls the picture keeps, those of the groups in it counted.</param>
+    internal PictureRecorder(PageDevice decoder = null, int capacity = MaximumCalls)
     {
         _decoder = decoder;
+        _capacity = capacity;
     }
 
-    /// <summary>Whether content was left out at <see cref="MaximumCalls"/>.</summary>
+    /// <summary>Whether content was left out because the picture was full.</summary>
     internal bool Overflowed { get; private set; }
 
+    /// <summary>The picture. Every group begun has been ended.</summary>
     internal PagePicture ToPicture() => new(_calls.ToArray());
 
     public override void Save()
@@ -286,7 +293,7 @@ internal sealed class PictureRecorder : PageDevice
         if (IsFull())
             _unrecordedSaves++;
         else
-            _calls.Add(SaveCall);
+            Add(SaveCall);
     }
 
     public override void Restore()
@@ -297,27 +304,53 @@ internal sealed class PictureRecorder : PageDevice
             _calls.Add(RestoreCall);
     }
 
+    // What a group draws is kept as a picture of its own, so that a device can draw it more
+    // than once to compose it.
     public override bool TryBeginGroup(PageGroup group)
     {
         if (IsFull())
+        {
             _unrecordedGroups++;
+        }
         else
-            _calls.Add(new PictureCall(PictureCallKind.BeginGroup) { Group = group });
+        {
+            _count++;
+            _groups.Push((_calls, group));
+            _calls = [];
+        }
+
         return true;
     }
 
     public override void EndGroup()
     {
         if (_unrecordedGroups > 0)
+        {
             _unrecordedGroups--;
-        else
-            _calls.Add(EndGroupCall);
+            return;
+        }
+
+        var content = ToPicture();
+        (_calls, var group) = _groups.Pop();
+        _calls.Add(new PictureCall(PictureCallKind.Group) { Group = group, Content = content });
+    }
+
+    public override bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        if (_count + content.Work >= _capacity)
+        {
+            Overflowed = true;
+            return true;
+        }
+
+        _count += content.Work;
+        return Add(new PictureCall(PictureCallKind.Group) { Group = group, Content = content, Transform = transform });
     }
 
     public override void Clip(PagePath path, XMatrix transform, XFillMode fillMode)
     {
         if (!IsFull())
-            _calls.Add(new PictureCall(PictureCallKind.Clip) { Path = path, Transform = transform, FillMode = fillMode });
+            Add(new PictureCall(PictureCallKind.Clip) { Path = path, Transform = transform, FillMode = fillMode });
     }
 
     public override void Fill(PagePath path, XMatrix transform, XFillMode fillMode, PagePaint paint) =>
@@ -361,13 +394,17 @@ internal sealed class PictureRecorder : PageDevice
     private bool Add(PictureCall call)
     {
         if (!IsFull())
+        {
+            _count++;
             _calls.Add(call);
+        }
+
         return true;
     }
 
     private bool IsFull()
     {
-        if (_calls.Count < MaximumCalls)
+        if (_count < _capacity)
             return false;
 
         Overflowed = true;

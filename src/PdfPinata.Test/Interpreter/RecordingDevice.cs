@@ -110,6 +110,23 @@ internal sealed class RecordingDevice : PageDevice
 
     public override void EndGroup() => Calls.Add(new Call("end"));
 
+    /// <summary>
+    /// Which groups the device takes whole, with their content. Null, as it is unless set, is a
+    /// device that takes none, so each is begun and ended round its content instead.
+    /// </summary>
+    public Func<PageGroup, bool> DrawsWhole { get; init; }
+
+    public IEnumerable<Call> Wholes => Calls.Where(call => call.Kind == "whole");
+
+    public override bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        if (DrawsWhole == null || !DrawsWhole(group))
+            return false;
+
+        Calls.Add(new Call("whole") { Group = group, Content = content, Transform = transform });
+        return true;
+    }
+
     internal sealed class Call(string kind)
     {
         public string Kind { get; } = kind;
@@ -122,6 +139,9 @@ internal sealed class RecordingDevice : PageDevice
 
         /// <summary>What a group call began, or null for any other call.</summary>
         public PageGroup Group { get; init; }
+
+        /// <summary>What a group taken whole draws, or null for any other call.</summary>
+        public PagePicture Content { get; init; }
 
         /// <summary>What a shader call painted with, or null for a call that painted in one colour.</summary>
         public PageShaderPaint? Shader { get; init; }
@@ -179,7 +199,7 @@ internal sealed class RecordingDevice : PageDevice
             "clip" => $"clip {Mode} {DevicePath}",
             "fill" => $"fill {Mode} {DevicePath} {Colour}",
             "stroke" => $"stroke {DevicePath} {Colour}",
-            "group" => "group " + Group.BlendMode + (Group.Alpha < 1 ? " a" + Number(Group.Alpha) : "")
+            "group" or "whole" => Kind + " " + Group.BlendMode + (Group.Alpha < 1 ? " a" + Number(Group.Alpha) : "")
                        + (Group.IsIsolated ? " isolated" : "") + (Group.IsKnockout ? " knockout" : "")
                        + (Group.SoftMask == null ? "" : " under " + Group.SoftMask.Kind),
             _ => Kind

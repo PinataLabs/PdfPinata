@@ -53,7 +53,7 @@ internal static class Shadings
     /// or where its colour space paints nothing.
     /// </returns>
     internal static ReadShading Read(PdfDictionary shading, bool isShared, RenderContext context, string subject,
-        PageRenderingIntent intent)
+        ResourceScope resources, PageRenderingIntent intent)
     {
         var sink = context.Sink;
         if (context.ShadingWork.IsSpent)
@@ -63,7 +63,7 @@ internal static class Shadings
         if (!PdfItemValues.TryGetInteger(elements["/ShadingType"], out var type) || type is < 1 or > 7)
             return Invalid(sink, subject, "A shading's /ShadingType is a number from 1 to 7.");
 
-        var space = PdfItemValues.IsNull(elements["/ColorSpace"]) ? null : ColorSpaces.Resolve(elements["/ColorSpace"], context);
+        var space = PdfItemValues.IsNull(elements["/ColorSpace"]) ? null : ColorSpaces.Resolve(elements["/ColorSpace"], resources, context);
         if (space is null or PatternColorSpace)
             return Invalid(sink, subject, "A shading has a /ColorSpace, which is not a pattern space.");
 

@@ -19,7 +19,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// </remarks>
 internal sealed class GuardedDevice : PageDevice
 {
-    private readonly PageDevice _device;
+    private PageDevice _device;
     private readonly DiagnosticSink _sink;
 
     /// <summary>For each save the interpreter made, whether the device made it.</summary>
@@ -30,6 +30,24 @@ internal sealed class GuardedDevice : PageDevice
         _device = device;
         _sink = sink;
     }
+
+    /// <summary>
+    /// Sends every call to another device from here on, and answers the one they went to, which
+    /// the caller puts back the same way. A group that is composed whole is recorded through this.
+    /// </summary>
+    /// <remarks>
+    /// A device that records in this one's place and is asked to decode asks <see cref="Target"/>
+    /// as it was before, and never this guard, which would only ask the recorder again.
+    /// </remarks>
+    internal PageDevice Redirect(PageDevice device)
+    {
+        var before = _device;
+        _device = device;
+        return before;
+    }
+
+    /// <summary>The device every call goes to now.</summary>
+    internal PageDevice Target => _device;
 
     /// <summary>
     /// Whether the content being drawn is in optional content that is switched off. Nothing is
@@ -240,6 +258,25 @@ internal sealed class GuardedDevice : PageDevice
         }
     }
 
+    // A group that throws has begun to draw, so it answers true: its content is not drawn again.
+    public override bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        var incomplete = _device.IncompleteReplays;
+        try
+        {
+            return _device.TryDrawGroup(group, content, transform);
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex))
+        {
+            Report(ex);
+            return true;
+        }
+        finally
+        {
+            ReportIncompleteReplays(incomplete);
+        }
+    }
+
     // A pattern's cell or a soft mask is replayed inside the call that draws through it, and the
     // call's own answer says nothing of what the replay left out.
     private void ReportIncompleteReplays(int before)
@@ -247,7 +284,7 @@ internal sealed class GuardedDevice : PageDevice
         if (_device.IncompleteReplays != before)
         {
             _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
-                "A pattern's cell or a soft mask holds a group the device composed plainer than it asks, or a shader it drew in one colour.");
+                "A pattern's cell, a soft mask or a group holds a group the device composed plainer than it asks, or a shader it drew in one colour.");
         }
     }
 

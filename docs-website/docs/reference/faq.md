@@ -173,8 +173,6 @@ SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBit
 API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
 
 - Composite (Type 0) fonts when the file does not embed them.
-- Knockout transparency groups, which are drawn as groups that do not knock out. Blend modes,
-  other transparency groups and soft masks are drawn.
 - JPEG 2000 (JPX) images, unless a JPX decoder is given. See below.
 
 ICC colour management is opt-in. By default an ICCBased colour is drawn in its alternate space and

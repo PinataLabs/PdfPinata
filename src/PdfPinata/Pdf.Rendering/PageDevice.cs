@@ -38,11 +38,12 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>An abstract class and not an interface</b>, so that it can grow. Shadings and patterns
 /// arrived as <see cref="TryFill"/>, <see cref="TryStroke"/> and <see cref="TryDrawStencil"/>, and
-/// blend modes, transparency groups and soft masks as <see cref="TryBeginGroup"/> and
-/// <see cref="EndGroup"/>: new <c>virtual</c> members whose base body says the device cannot
-/// draw them, as <see cref="DecodeImage"/> and <see cref="DecodeComponents"/> do, so that a device
-/// written before them goes on compiling and drawing. An interface could only do that with
-/// a default member, which the netstandard2.1 runtime this library keeps for Unity does not take.
+/// blend modes, transparency groups and soft masks as <see cref="TryBeginGroup"/>,
+/// <see cref="EndGroup"/> and <see cref="TryDrawGroup"/>: new <c>virtual</c> members whose base
+/// body says the device cannot draw them, as <see cref="DecodeImage"/> and
+/// <see cref="DecodeComponents"/> do, so that a device written before them goes on compiling and
+/// drawing. An interface could only do that with a default member, which the netstandard2.1
+/// runtime this library keeps for Unity does not take.
 /// </para>
 /// <para>
 /// A device is never called from two threads at once. An exception it throws is recorded as
@@ -232,12 +233,46 @@ public abstract class PageDevice
     }
 
     /// <summary>
+    /// Draws a transparency group whose content is handed over whole, as a picture the device may
+    /// draw as often as composing the group takes.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Two kinds of group cannot be composed from content drawn once, and page rendering records
+    /// them and offers them here before it begins them through <see cref="TryBeginGroup"/>: a
+    /// knockout group, and a group that is not isolated and is laid down in a blend mode or
+    /// through a soft mask, whose own colour has to be told apart from what was under it
+    /// (ISO 32000-1 11.4.8). Every group a <see cref="PagePicture"/> holds is offered here too.
+    /// </para>
+    /// <para>
+    /// <b>In a knockout group each object replaces what the group drew before it</b>, where the
+    /// object has shape, and is composed with what was under the group and not with the objects
+    /// before it (ISO 32000-1 11.4.6.2). An object is one call of <paramref name="content"/> that
+    /// paints, or one group it holds: <see cref="PagePicture.Replay"/> makes the first on the
+    /// device as a paint call and offers the second through this member, so a device that keeps
+    /// count of the groups it is inside can tell them. An object's shape is where it paints at
+    /// all, whatever its alpha.
+    /// </para>
+    /// <para>The clip in force bounds the group, as it does one begun through <see cref="TryBeginGroup"/>.</para>
+    /// </remarks>
+    /// <param name="group">How the group is to be composed and laid down.</param>
+    /// <param name="content">What the group draws.</param>
+    /// <param name="transform">Maps the coordinates of <paramref name="content"/> to device space.</param>
+    /// <returns>
+    /// True when the group was drawn. False, which is what this base implementation answers, says
+    /// the device has drawn nothing: the group is then begun through <see cref="TryBeginGroup"/>,
+    /// its content replayed and the group ended.
+    /// </returns>
+    public virtual bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform) => false;
+
+    /// <summary>
     /// How many times a <see cref="PagePicture"/> drawn onto this device left out part of what it
     /// holds: a group begun plainer than it asked, or a shader drawn in one colour.
     /// </summary>
     /// <remarks>
-    /// A device replays a pattern's cell or a soft mask inside its own <see cref="TryFill"/> or
-    /// <see cref="EndGroup"/>, whose answers say nothing of the picture, so this count is how page
+    /// A device replays a pattern's cell, a soft mask or a group's content inside its own
+    /// <see cref="TryFill"/>, <see cref="EndGroup"/> or <see cref="TryDrawGroup"/>, whose answers
+    /// say nothing of the picture, so this count is how page
     /// rendering learns of it and reports <see cref="PageRenderProblem.UnsupportedFeature"/>.
     /// </remarks>
     protected internal int IncompleteReplays { get; private set; }
