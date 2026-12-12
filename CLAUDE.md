@@ -157,6 +157,9 @@ PdfPinata ─────────────┬── PdfPinata.Skia       
                           ├── PdfPinata.HarfBuzz     (HarfBuzzSharp; shaping, any backend)
                           ├── PdfPinata.Signing      (CMS signing; net8.0;net10.0;net11.0 only)
                           ├── PdfPinata.EInvoice     (Factur-X / ZUGFeRD; no dependency at all)
+                          ├── PdfPinata.Rendering.ImagePastel  (PinataLabs.ImagePastel; ICC colour management for rendering)
+                          │      ▲
+                          │      └── (PdfPinata.Rendering.Skia.Tests, below; the Skia package does not reference it)
                           └── PdfPinata.Rendering.Skia  (SkiaSharp; draws existing pages, needs no backend)
                                  ▲
                                  └── PdfPinata.Rendering.Skia.Tests  (against Ghostscript; no backend)
@@ -251,13 +254,35 @@ encoded image: `page.Render(canvas, options)` and `ToSKPicture`, `ToSKBitmap` an
 It is thin. The core's `Pdf.Rendering` interpreter does the PDF work, and `SkiaPageDevice` is a
 `PageDevice` that sets each call's matrix on the canvas and draws. It references the core and
 SkiaSharp alone, **not `PdfPinata.Skia`**, which is the backend for *writing*, and rendering needs
-no backend registered. It is packable but **not in `PACKAGES`** until it draws the SampleApp demos
-and the conformance corpus within tolerance (#378), so it builds and tests in CI and ships nowhere.
+no backend registered. It is in `PACKAGES` and ships as a pre-release (#378).
 `PdfPinata.Rendering.Skia.Tests` compares each page with Ghostscript's rasterization of the same
 saved bytes at the same resolution, through `Helpers/Fidelity`: two explicit tolerances per test,
-and the three PNGs under `TestResults/rendering-fidelity` when one is exceeded. DeviceCMYK is checked
-by pixel there instead, because Ghostscript converts it through an ICC profile and page rendering
-does not. `docs/specs/page-rendering.md` is the design.
+and the three PNGs under `TestResults/rendering-fidelity` when one is exceeded.
+`docs/specs/page-rendering.md` is the design.
+
+**ICC colour management is opt-in, and its engine is a package of its own.** By default a render
+draws DeviceCMYK by complement and multiply and an ICCBased colour in its alternate, and reads no
+profile. `PageRenderOptions.ColorManagement`, or the `colorManagement` argument of
+`PageRendering.Render`, takes a `PageColorManagement`: the core decides which profile a colour is
+in and under which rendering intent, and the object does the arithmetic.
+`PdfPinata.Rendering.ImagePastel` supplies one, `IccColorManagement`, over
+`PinataLabs.ImagePastel`'s managed ICC engine, with the FOGRA39L coated profile embedded as what
+DeviceCMYK means where a document names no CMYK output intent
+(`THIRD-PARTY-NOTICES.md` in that project carries the profile's zlib/libpng notice, and it has to
+stay in the package). The core references no engine and neither does `PdfPinata.Rendering.Skia`.
+**The package is packable and in neither `PACKAGES` list**: ImagePastel 2.2 is a pre-release,
+MinVer versions every package in lockstep, and a stable package may not depend on a pre-release
+one (NU5104). Add it to both lists when ImagePastel ships stable, and not before.
+
+**The fidelity tests hand Ghostscript the same FOGRA39 file**, because its own default for
+DeviceCMYK is a profile close to SWOP. `Helpers/Ghostscript.Configure` sets
+`GS_OPTIONS=-sDefaultCMYKProfile=…` through the C runtime, `_putenv_s` on Windows and `setenv`
+elsewhere: Ghostscript reads it with `getenv`, which does not see what
+`Environment.SetEnvironmentVariable` sets. It applies to every test of that project, so a test
+rendered with no colour management is compared with FOGRA39 and not with Ghostscript's default;
+`SkiaPageRenderingTests` checks unmanaged DeviceCMYK by pixel instead. Ghostscript ignores a
+document's output intent unless given `-dUsePDFX3Profile`, and page rendering does not.
+`docs/specs/page-rendering.md`, item 14, has the measurements.
 
 **Page rendering reads an embedded TrueType font program itself, and an embedded CFF or Type 1
 one through `PinataLabs.Typography`'s `FontProgram`.** `EmbeddedFontProgramGlyphSource` keeps the

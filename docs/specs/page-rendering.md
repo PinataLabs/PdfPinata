@@ -7,10 +7,10 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 [BobLd/PdfPig.Rendering.Skia](https://github.com/BobLd/PdfPig.Rendering.Skia) is the model for the
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
-The table was the plan, and is now the status. Every item is built but for two: ICC colour
-management (item 14, #472) and JPX (item 15, #469). Transparency (item 13, #383) is built but for
-knockout groups. #370 stays open until ICC colour management is done; "What is still open" at the
-end says what each needs.
+The table was the plan, and is now the status. Every item is built but for JPX (item 15, #469).
+Transparency (item 13, #383) is built but for knockout groups, and ICC colour management (item 14,
+#472) is built as something a caller asks for; "What is still open" at the end says what each
+leaves.
 `page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
 broken content is read, how a glyph is chosen and decoded, and where each item was added.
 
@@ -29,7 +29,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
 | 13 | Blend modes, transparency groups, soft-mask groups | done (#383), see Item 13 below; a knockout group is composed as one that does not knock out, and reported |
-| 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management, and choosing a colour management system for it, open (#472) |
+| 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management done (#472), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 14 below |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX deferred (#469) |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
 | 17 | Annotation appearances, and the option to draw them | done (#387) |
@@ -105,11 +105,11 @@ The interpreter keeps the graphics-state stack (`q`/`Q`), the CTM (`cm`), the pa
 construction, the clip (`W`/`W*`), line state, colour and constant alpha from `/ExtGState` (`/CA`,
 `/ca`). It follows Form XObjects with their `/Matrix` and `/BBox`.
 
-Colour reaches the device as RGB:
+Colour reaches the device as RGB. With no colour management, which is the default:
 
 - DeviceCMYK goes to RGB by the simple complement-and-multiply formula. The same four CMYK numbers
-  are a different colour on every press (see `PdfConformanceWriter.Enforce`), and v1 does not try
-  to choose one.
+  are a different colour on every press (see `PdfConformanceWriter.Enforce`), and a render that
+  was given no profile does not choose one.
 - ICCBased uses its `/Alternate`, or a device space chosen from `/N`. The profile is not applied.
 - Indexed looks up its base space.
 - CalGray and CalRGB are DeviceGray and DeviceRGB, with no white point, gamma or matrix applied,
@@ -118,7 +118,167 @@ Colour reaches the device as RGB:
   Ghostscript draws it, with no colour management (#384). `page-rendering-interpreter.md` has the
   rules, and where they part from Ghostscript.
 
-Real ICC handling is the rest of item 14.
+A render given colour management draws ICCBased colour, DeviceCMYK and the document's output
+intent through their profiles. That is item 14, below.
+
+## Item 14 — ICC colour management (#472)
+
+A caller asks for it: `new PageRenderOptions { ColorManagement = IccColorManagement.Default }`,
+or the `colorManagement` argument of `PageRendering.Render` for any other device. Left out, a
+page is drawn byte for byte as it was before this existed, and no profile is read.
+
+### Where the conversion lives, and why
+
+Three places, each for a reason.
+
+- **The policy is in the core**, in `Pdf.Rendering`: which profile a colour is in, which rendering
+  intent governs it, what is kept, and what is drawn when a profile cannot be applied. It needs
+  the document and the graphics state, and it is the same for every device and every engine.
+- **The arithmetic is behind a seam**, `PageColorManagement`: `CreateConverter(profile, intent)`
+  answers a `PageColorConverter`, whose one method turns a run of colours into RGB. The core has
+  no engine of its own, because it takes no imaging dependency, and Skia has none for CMYK. The
+  seam is an argument of `Render` and not a member of `PageDevice`, because what a colour means
+  belongs to the document and not to the surface it is painted on. It is experimental
+  (`PPEXP001`), as the device is.
+- **The engine is a package of its own**, `PdfPinata.Rendering.ImagePastel`, whose
+  `IccColorManagement` converts through `PinataLabs.ImagePastel`'s ICC engine. That engine is
+  managed code, so the package needs no native library. `PdfPinata.Rendering.Skia` does not
+  reference it: a consumer who wants no colour management pays for none, and one who has a CMS
+  already derives from `PageColorManagement` and hands that over instead.
+
+### Which profile a colour goes through
+
+- **ICCBased** goes through its own profile. A profile that is sRGB, or a gray profile with
+  sRGB's curve, is not converted through at all: see the fast path below.
+- **DeviceCMYK** goes through the first `/OutputIntents` entry that has a `/DestOutputProfile`,
+  when that profile is CMYK. Otherwise it goes through `PageColorManagement.DefaultCmykProfile`,
+  and where that is null it is complement and multiply, as with no colour management.
+- **DeviceRGB and DeviceGray** go through the output intent's profile when it has three
+  components or one, and is not sRGB. Otherwise they are drawn as they are.
+- **Indexed, Separation and DeviceN** over one of those go through it: a palette's entries and a
+  tint transform's result are colours of the base or the alternate.
+- **CalGray, CalRGB and Lab** are as they were. A calibrated space says what its colours are by
+  itself, so an output intent does not apply to it.
+
+The rendering intent is the graphics state's, set by `ri` and by `/RI` of an `/ExtGState`, saved
+and restored by `q` and `Q`, and relative colorimetric at the start. An image's own `/Intent`
+replaces it for that image, and for the `/Matte` of its soft mask. A colour set under one intent
+and painted under another is converted under the one in force when it is painted, so a colour of
+a profile's space keeps its components; a colour of any other space keeps nothing, as before.
+
+### The fast path, and what is kept
+
+A page with no profile in it must not slow down for the sake of one that has. So DeviceRGB and
+DeviceGray are the same objects they were, chosen once for a render, and nothing on the way to
+painting them asks whether colour management is on. A profile is asked once whether it is the
+output space: 125 colours of an RGB profile, or 17 greys of a gray one, are converted under the
+relative colorimetric intent, and if every one comes back within 1/255 of what went in, the
+space is the plain device space from then on. That is one call for a document, not one for each
+colour, and it is why a document full of sRGB images costs what it did.
+
+`RenderColorCache` is kept on the document, beside `RenderFontCache`, for the one colour
+management object it was made for. It holds each profile read from a stream, up to 32 profiles
+and 16 MiB, the answer to the question above, and one converter for each profile and intent. A
+profile past those bounds is read for the render and not kept, up to 32 more, and after that the
+space is drawn in its alternate and the render reports `LimitReached`. A converter remembers the
+last 4096 single colours it was asked for, because a page sets the same few over and over. An
+image is converted 4096 samples at a time, an 8-bit image of one component as one run of its 256
+levels, and a palette as one run of its entries. An image and a shading are kept once for each
+intent they are drawn under, and only where their colours depend on it.
+
+### When a profile cannot be applied
+
+Nothing throws. A stream that is not a profile, a profile whose colour space is not gray, RGB or
+CMYK or does not have the components `/N` says, a device link, a `CreateConverter` that throws or
+answers null, and a converter that throws part way through are all the same to a page: the colour
+is drawn as it is with no colour management, and the render reports `UnsupportedColorProfile`
+once, with the subject `/ICCBased`, `/OutputIntents` or `DefaultCmyk`. An image whose converter
+throws part way is coloured whole the other way, so none is drawn half and half.
+
+### The default CMYK profile
+
+`IccColorManagement.Default` draws DeviceCMYK through **FOGRA39L coated** where a document has
+no CMYK output intent, with black point compensation, which is how Acrobat and Ghostscript draw.
+`new IccColorManagement(null)` has no default profile, and a caller with a press in mind passes
+its profile instead.
+
+The file is `FOGRA39L_coated.icc` from CTAN's `support/colorprofiles`, version 20181105: 121368
+bytes, SHA-256 `b35713ef7eff09349d4c3249e5f377736d06d8a2671c54712971a3546bf17c57`, embedded in the
+assembly unchanged. CTAN's README says it was made by colord's `cd-create-profile` from the
+FOGRA39 characterisation data by Peter Selinger, who waived whatever rights he had in it, and
+gives the data's licence as zlib/libpng, with Kai-Uwe Behrmann, Marti Maria, Photogamut, Graeme
+Gill and ColorSolutions as copyright holders. The profile's own copyright tag reads "This profile
+is free of known copyright restrictions". zlib/libpng allows redistribution inside an Apache-2.0
+package and asks that its notice stay with the file, so the package carries
+`THIRD-PARTY-NOTICES.md` with the provenance and the licence text, and a test pins the hash.
+
+### Comparing CMYK with Ghostscript
+
+The CMYK fidelity tests can compare against Ghostscript directly, once Ghostscript is given the
+profile. Three things were measured to settle that.
+
+- **Ghostscript's own default for DeviceCMYK is not FOGRA39.** It is a profile close to SWOP,
+  and draws `1 0 0 0 k` as (0, 174, 239) where FOGRA39 gives (0, 159, 227). So a page rendered
+  with `IccColorManagement.Default` is close to Ghostscript's default drawing and not equal to it.
+- **Given `-sDefaultCMYKProfile=FOGRA39L_coated.icc`, Ghostscript draws what the engine does**
+  under relative colorimetric with black point compensation: (0, 159, 227) for cyan, (228, 9, 22)
+  for `0 1 1 0 k`. The tests hand it that option through `GS_OPTIONS`, which
+  `Helpers/Ghostscript.Configure` sets through the C runtime (`_putenv_s` in `ucrtbase.dll` on
+  Windows, `setenv` in libc elsewhere). `Environment.SetEnvironmentVariable` does not reach it:
+  Ghostscript runs inside the test host on Windows and reads the variable with `getenv`.
+- **Ghostscript does not draw DeviceCMYK through a document's output intent by default.** A page
+  filling `1 0 0 0 k` in a document whose output intent is FOGRA39 came out (0, 174, 239), the
+  same as with no intent, and (0, 159, 227) only with `-dUsePDFX3Profile`. Page rendering applies
+  the intent whenever it is given colour management, so the output-intent test is rendered with
+  no default profile and compared with a Ghostscript whose default is the same FOGRA39.
+
+What `ColorManagedFidelityTests` measured when it was written, at 72 DPI on pages of flat colour
+drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
+
+| test | mean channel difference | the same page with no colour management |
+|---|---|---|
+| twelve DeviceCMYK fills, default profile | 0.056 | 30.0 |
+| the same under `/Perceptual`, `/Saturation`, `/AbsoluteColorimetric` | 0.000, 0.000, 0.028 | |
+| the same through a CMYK output intent, no default profile | 0.056 | |
+| the same in an ICCBased CMYK space, no default profile | 0.056 | |
+| an ICCBased CMYK image | 0.115 | |
+| a DeviceCMYK image | 0.115 | 19.6 |
+| an ICCBased image in Adobe RGB | 0.046 | 11.4 |
+| an axial shading in DeviceCMYK | 1.125 | |
+
+The shading's 1.1 is faint bands along its whole length. Page rendering converts a shading's
+colours at its stops and the device blends between them in RGB, where Ghostscript converts the
+inks of each band it paints.
+
+Setting `GS_OPTIONS` changes Ghostscript for every test of that project, so the CMYK JPEG
+comparisons that were already there were measured again. They are rendered with no colour
+management, so they measure the formula against the profile: the Adobe JPEG went from 27.3 to
+19.3, and the four with no marker from 3.7, 2.7, 12.7 and 11.0 to 2.3, 12.7, 13.7 and 11.7. Their
+limits were brought down to 21 and 16.
+
+### What it costs
+
+It is opt-in because it is not free. Measured before it was built, with the FOGRA39 profile: a
+converter takes about 47 ms to make, a colour converted alone costs about 300 ns, and a run costs
+about 240 ns a colour. So a CMYK image of twelve million samples takes about 2.9 seconds to
+convert, where complement and multiply is a few tens of milliseconds. A sampled lattice would
+bring that down and was left out: the first thing wanted was the right colours.
+
+### What was left out
+
+- **The inks of a CMYK JPEG.** A JPEG is decoded by the device, which answers RGB, so the inks
+  are gone before a profile could be applied. A JPEG of four components in a managed space is
+  drawn as it was and the render reports `UnsupportedFeature`. One of one or three components is
+  converted, because the device's RGB is its components.
+- **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` resources**, which let a page say what its
+  device colours mean.
+- **CalGray and CalRGB arithmetic**, which is still the device space.
+- **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
+- **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
+  group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
+  13 says. Colour management changes what colours go into the group, not what space they are
+  blended in.
+- **A page's own `/OutputIntents`** (PDF 2.0). The document's are read.
 
 ## Item 4 — embedded TrueType
 
@@ -441,8 +601,10 @@ says otherwise:
 What is left is almost all anti-aliasing, with two exceptions. A hairline that lies on a boundary
 between two rows of pixels is one light row to Ghostscript and two middle-grey rows to Skia. A dash
 of no length that falls exactly on the end of a path is a dot to Ghostscript and nothing to Skia.
-DeviceCMYK is not compared at all: Ghostscript converts it through an ICC profile and page
-rendering does not, so a test checks the colours it paints instead. Text and images join the
+DeviceCMYK was not compared at all when this was written: Ghostscript converts it through an ICC
+profile and a render with no colour management does not, so a test checks the colours it paints
+instead. Since #472 `ColorManagedFidelityTests` compares it, rendered with colour management and
+with Ghostscript given the same profile (item 14 has the numbers). Text and images join the
 comparison when their issues (#373, #374, #375) land.
 
 ## Item 8 — diagnostics, not exceptions
@@ -582,7 +744,9 @@ ask about.
   reports `UnsupportedFeature` with the subject `/K`.
 - **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
   group that asks to be blended in DeviceCMYK or DeviceGray is blended in the RGB its colours
-  were turned to, and reported as `UnsupportedFeature` with the subject `/CS`.
+  were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That holds with
+  colour management too (#472): the `/BC` goes through the profile of the group's space, and the
+  blending is still in RGB.
 
 What the comparison with Ghostscript measured when it was written, at 144 DPI
 (`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.
@@ -641,17 +805,25 @@ that adds one must say why.
 above was waived for the first release: it ships as a pre-release, with the gaps in the table above
 named in the FAQ, and its API is experimental.
 
+**`PdfPinata.Rendering.ImagePastel` is packable and in neither list** (#472). It depends on
+`PinataLabs.ImagePastel` 2.2.0-alpha.100, MinVer versions every package here in lockstep, and a
+stable package may not depend on a pre-release one (NU5104). It is in the solution, so CI builds
+it, packs it and runs its tests. It joins both lists when ImagePastel ships a stable 2.2.
+
 ## What is still open
 
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
-but two have since been done. What is left, and what each needs:
+but one have since been done. What is left, and what each needs:
 
 - **Knockout groups (#383).** The rest of transparency is drawn (item 13). A knockout group is
   composed as a group that does not knock out, and reported. Composing it needs each object
   drawn on a layer of its own and laid over the group with a blend that replaces, which costs a
   layer for every object of the group.
-- **ICC colour management (#472).** It means choosing a CMS, and Skia has none for CMYK. Until
-  then an ICCBased colour is drawn in its alternate space.
+- **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
+  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
+  `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; a sampled lattice, so
+  that a CMYK image does not cost 240 ns a sample; and publishing the engine package, which waits
+  for a stable ImagePastel.
 - **JPX (#469).** It needs a codec SkiaSharp does not have, and is planned through
   `PinataLabs.ImagePastel` (ImagePastel #395). JBIG2 needed one too, and the core now has its own
   (`jbig2-decoding.md`).
