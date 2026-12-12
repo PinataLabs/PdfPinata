@@ -13,8 +13,8 @@ namespace PdfPinata.Rendering.Skia;
 /// samples are a constant, and another whose other three are, can: a quantisation table of zeros
 /// makes a component's samples 128 whatever they were, and the header is all that changes. The
 /// zero table goes in just before the first scan, under an identifier the file never defines,
-/// because a decoder takes each table as it stands when the scan starts, and a table the file
-/// defined later than the copy's would overwrite it.
+/// before that scan or between two later ones, because a decoder takes each table as it stands
+/// when a scan starts, and a table the file defined later than the copy's would overwrite it.
 /// <para>
 /// What comes back is the samples as libjpeg-turbo hands them to Skia: after the transform out of
 /// YCCK where an Adobe marker says the file is in it, and with nothing inverted. Flattening the
@@ -95,7 +95,7 @@ internal static class FourComponentJpeg
         /// <summary>The offset of the first scan's marker.</summary>
         internal int Scan;
 
-        /// <summary>Which of the four quantisation table identifiers the components use or the file defines before the first scan, as bits.</summary>
+        /// <summary>Which of the four quantisation table identifiers the components use or the file defines, as bits.</summary>
         internal int Tables;
 
         internal bool HasAdobeMarker;
@@ -139,14 +139,7 @@ internal static class FourComponentJpeg
             }
 
             if (marker == 0xDB)
-            {
-                var end = at + 2 + length;
-                for (var table = at + 4; table < end;)
-                {
-                    header.Tables |= 1 << (jpeg[table] & 3);
-                    table += jpeg[table] >> 4 == 0 ? 65 : 129;
-                }
-            }
+                header.Tables |= TablesDefined(jpeg.Slice(at + 4, length - 2));
 
             var isFrame = marker is >= 0xC0 and <= 0xCF && marker is not (0xC4 or 0xC8 or 0xCC);
             if (isFrame && header.Frame < 0)
@@ -162,6 +155,38 @@ internal static class FourComponentJpeg
             at += 2 + length;
         }
 
-        return header.Frame >= 0 && header.Scan > header.Frame;
+        if (header.Frame < 0 || header.Scan < header.Frame)
+            return false;
+
+        // A scan's data has no 0xFF that a zero does not follow, so these two bytes after the
+        // first scan begin a table defined between two scans. Where they are bytes of some other
+        // segment instead, an identifier is taken for defined that is not, which costs nothing.
+        ReadOnlySpan<byte> definition = [0xFF, 0xDB];
+        for (var later = header.Scan; later + 4 <= jpeg.Length; later += 2)
+        {
+            var found = jpeg[later..].IndexOf(definition);
+            if (found < 0 || later + found + 4 > jpeg.Length)
+                break;
+
+            later += found;
+            var length = (jpeg[later + 2] << 8) | jpeg[later + 3];
+            if (length >= 2)
+                header.Tables |= TablesDefined(jpeg.Slice(later + 4, Math.Min(length - 2, jpeg.Length - later - 4)));
+        }
+
+        return true;
+    }
+
+    // The identifiers of the tables a definition's segment holds, as bits.
+    private static int TablesDefined(ReadOnlySpan<byte> tables)
+    {
+        var defined = 0;
+        for (var table = 0; table < tables.Length;)
+        {
+            defined |= 1 << (tables[table] & 3);
+            table += tables[table] >> 4 == 0 ? 65 : 129;
+        }
+
+        return defined;
     }
 }

@@ -344,6 +344,37 @@ public class JpegDecodeTests
         Components(all).Should().BeNull();
     }
 
+    // One block of 8 by 8 in four scans, a component each, whose only table is 0. The copies would
+    // take 1 for their zeros, but the file defines 1 before its last scan, which is black's, and a
+    // decoder takes a table as it stands when a scan starts. So the copies must take another.
+    [Test]
+    public void ATableDefinedBetweenScansDoesNotDefeatTheFlattening()
+    {
+        var file = new System.IO.MemoryStream();
+        file.Write([0xFF, 0xD8]);
+        WriteTableOfOnes(file, 0);
+        file.Write([0xFF, 0xC0, 0x00, 0x14, 0x08, 0x00, 0x08, 0x00, 0x08, 0x04,
+            0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0x04, 0x11, 0x00]);
+        // One code of one bit in each table: a DC difference of seven bits, and the end of a block.
+        file.Write([0xFF, 0xC4, 0x00, 0x14, 0x00, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]);
+        file.Write([0xFF, 0xC4, 0x00, 0x14, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        byte[] differences = [64, 80, 96, 120];
+        for (var component = 0; component < 4; component++)
+        {
+            if (component == 3)
+                WriteTableOfOnes(file, 1);
+
+            // The code, the seven bits, the end of the block, and ones to the end of the byte.
+            file.Write([0xFF, 0xDA, 0x00, 0x08, 0x01, (byte)(component + 1), 0x00, 0x00, 0x3F, 0x00]);
+            file.Write([differences[component], 0x7F]);
+        }
+
+        file.Write([0xFF, 0xD9]);
+
+        // A DC coefficient is eight times the level it raises a block by, from 128.
+        ShouldBeWithinALevel(Components(file.ToArray()).Data.Span[..4], [136, 138, 140, 143]);
+    }
+
     // The header says 20000 by 20000, over what a page image may have, and no copy is decoded.
     [Test]
     public void AJpegOfFourComponentsWhoseHeaderClaimsTooManySamplesHasItsSamplesDeclined()
@@ -385,6 +416,13 @@ public class JpegDecodeTests
         file.Write([0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00]);
         file.Write([0x00, 0x00, 0x00, 0x00, 0xFF, 0xD9]);
         return file.ToArray();
+    }
+
+    private static void WriteTableOfOnes(System.IO.Stream file, int id)
+    {
+        file.Write([0xFF, 0xDB, 0x00, 0x43, (byte)id]);
+        for (var value = 0; value < 64; value++)
+            file.WriteByte(1);
     }
 
     // A table of ones, as a segment of its own, put straight after the frame header.
