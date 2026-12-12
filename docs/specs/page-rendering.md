@@ -8,7 +8,7 @@ drawing it onto a SkiaSharp canvas, in a new package, `PdfPinata.Rendering.Skia`
 Skia surface. The rest of this note explains why ours is not as thin as that one.
 
 The table was the plan, and is now the status. Every item is built.
-Transparency (item 13, #383) is built but for knockout groups, and ICC colour management (item 14,
+Transparency (item 13, #383) is built, knockout groups included, and ICC colour management (item 14,
 #472) and JPX images (item 15, #469) are built as things a caller asks for; "What is still open" at the end says what each
 leaves.
 `page-rendering-interpreter.md` sets the interpreter out as it was built: what crosses the seam, how
@@ -28,7 +28,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 10 | CFF (`/FontFile3`) and Type 1 (`/FontFile`) font programs | done (#379, #380), through `PinataLabs.Typography` |
 | 11 | Type 3 fonts | done (#381); see Item 11 below |
 | 12 | Shadings (`sh`, shading patterns) and tiling patterns | done (#382); `page-rendering-interpreter.md` has the seam |
-| 13 | Blend modes, transparency groups, soft-mask groups | done (#383), see Item 13 below; a knockout group is composed as one that does not knock out, and reported |
+| 13 | Blend modes, transparency groups, soft-mask groups | done (#383), knockout groups included; see Item 13 below |
 | 14 | Separation, DeviceN, Lab, and ICC colour management | Separation, DeviceN and Lab done (#384); ICC colour management done (#472), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 14 below |
 | 15 | CCITTFax, JBIG2 and JPX images | CCITTFax and JBIG2 done (#385, `jbig2-decoding.md`); JPX done (#469), opt-in, through `PdfPinata.Rendering.ImagePastel`; see Item 15 below |
 | 16 | Optional content | done (#386): `/D`, a named `/Configs` entry, or groups switched by the caller; content of a group that is off is not drawn |
@@ -112,8 +112,11 @@ Colour reaches the device as RGB. With no colour management, which is the defaul
   was given no profile does not choose one.
 - ICCBased uses its `/Alternate`, or a device space chosen from `/N`. The profile is not applied.
 - Indexed looks up its base space.
-- CalGray and CalRGB are DeviceGray and DeviceRGB, with no white point, gamma or matrix applied,
-  which is what ICCBased gets too. Nothing is reported.
+- CalGray and CalRGB are computed as Ghostscript draws them: each component raised to its gamma,
+  taken to XYZ by the `/Matrix` (CalGray's by its white point alone), adapted from the file's
+  `/WhitePoint` to D50 by the Bradford transform, and drawn as Lab is. The white a file names is
+  drawn white. `/BlackPoint` is not applied, as in Ghostscript. A dictionary that cannot be read
+  is reported as `InvalidValue` and the space is DeviceGray or DeviceRGB.
 - Separation and DeviceN go through their tint transform into the alternate, and Lab to sRGB as
   Ghostscript draws it, with no colour management (#384). `page-rendering-interpreter.md` has the
   rules, and where they part from Ghostscript.
@@ -150,15 +153,22 @@ Three places, each for a reason.
 
 - **ICCBased** goes through its own profile. A profile that is sRGB, or a gray profile with
   sRGB's curve, is not converted through at all: see the fast path below.
+- **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK`** come first. Where the resources name one,
+  colour painted in that device space is drawn in it instead (ISO 32000-1 8.6.5.6), with or
+  without colour management: see "Default colour spaces" below. What follows is for a device
+  space no default stands in for.
 - **DeviceCMYK** goes through the first `/OutputIntents` entry that has a `/DestOutputProfile`,
-  when that profile is CMYK. Otherwise it goes through `PageColorManagement.DefaultCmykProfile`,
-  and where that is null it is complement and multiply, as with no colour management.
+  when that profile is CMYK. The entries are the page's own where one of them names a profile
+  (ISO 32000-2 14.11.5), and the document's otherwise. Otherwise it goes through
+  `PageColorManagement.DefaultCmykProfile`, and where that is null it is complement and multiply,
+  as with no colour management.
 - **DeviceRGB and DeviceGray** go through the output intent's profile when it has three
   components or one, and is not sRGB. Otherwise they are drawn as they are.
 - **Indexed, Separation and DeviceN** over one of those go through it: a palette's entries and a
   tint transform's result are colours of the base or the alternate.
-- **CalGray, CalRGB and Lab** are as they were. A calibrated space says what its colours are by
-  itself, so an output intent does not apply to it.
+- **CalGray, CalRGB and Lab** are computed, not converted through a profile, with or without
+  colour management. A calibrated space says what its colours are by itself, so an output intent
+  does not apply to it.
 
 The rendering intent is the graphics state's, set by `ri` and by `/RI` of an `/ExtGState`, saved
 and restored by `q` and `Q`, and relative colorimetric at the start. An image's own `/Intent`
@@ -188,7 +198,38 @@ space is drawn in its alternate and the render reports `LimitReached`. A convert
 last 4096 single colours it was asked for, because a page sets the same few over and over. An
 image is converted 4096 samples at a time, an 8-bit image of one component as one run of its 256
 levels, and a palette as one run of its entries. An image and a shading are kept once for each
-intent they are drawn under, and only where their colours depend on it.
+intent they are drawn under, and only where their colours depend on it. They, tiling patterns and
+soft masks are also kept apart for each set of default colour spaces they are drawn under.
+
+### Default colour spaces
+
+A resource dictionary's `/ColorSpace` may name `/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK`.
+Colour painted in that device space is then drawn in the space it names: what `g`, `rg` and `k`
+set, `cs` of a device space, an image or an inline image in one, a shading's `/ColorSpace`, the
+base of an Indexed space and the alternate of a Separation or a DeviceN space, even where the
+default is a Separation or a DeviceN space itself. That is the list Ghostscript 10.08 substitutes
+for, each measured with a `/DefaultCMYK` of FOGRA39 against
+Ghostscript's own default CMYK profile.
+
+- **The nearest resources that name a default win.** A form or a pattern cell with no
+  `/Resources`, or with resources that name no default, is drawn in the default of whatever drew
+  it; one whose resources name its own is drawn in that, and the page after it is not. The
+  standard names the current resource dictionary alone. Ghostscript inherits outward, through
+  forms, pattern cells and annotation appearances alike, and page rendering does as Ghostscript
+  does.
+- **What is not substituted.** The alternate of an ICCBased space is the fallback for its
+  profile, and a device name inside a default is the device space itself, so a default never
+  stands in for itself. A transparency group's `/CS` is the space it is composed in and not colour
+  that is painted. A JPX image that names no `/ColorSpace` is coloured by its codestream, and one
+  that names a device space is substituted as any image is. The initial colour of a page is
+  DeviceGray's black.
+- **A default that cannot stand in is passed over.** One with another number of components, or
+  an Indexed or a Pattern space, or one that paints nothing, is reported as `InvalidValue` with the
+  subject `/DefaultGray`, `/DefaultRGB` or `/DefaultCMYK`, and the device space is drawn.
+  Ghostscript draws a gray profile named as `/DefaultCMYK` as DeviceCMYK too.
+- **With no colour management**, a default of an ICCBased space is drawn in its alternate, as
+  any ICCBased space is, so most pages look as they did. A default of a Separation or a DeviceN
+  space changes colour either way.
 
 ### When a profile cannot be applied
 
@@ -251,6 +292,12 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | an axial shading in DeviceCMYK | 1.125 | |
 | the DeviceCMYK image's colours in 448 by 448 samples, through the lattice | 0.145 | |
 | the Adobe RGB image's colours in 208 by 208 samples, through the lattice | 0.092 | |
+| twelve DeviceCMYK fills, `/DefaultCMYK` of FOGRA39, no default profile | 0.056 | 30.0 with the default not read |
+| a DeviceCMYK image, the same | 0.115 | 19.6 with the default not read |
+| twelve DeviceRGB fills, `/DefaultRGB` of Adobe RGB | 0.083 | 6.04 with the default not read |
+| a DeviceRGB image, the same | 0.046 | 11.4 with the default not read |
+| a form's own `/DefaultRGB`, and the page after it | 0.250 | 5.94 with no default read |
+| twelve DeviceCMYK fills through the page's own output intent, no default profile | 0.056 | 30.0 with the page's intent not read |
 
 The shading's 1.1 is faint bands along its whole length. Page rendering converts a shading's
 colours at its stops and the device blends between them in RGB, where Ghostscript converts the
@@ -327,15 +374,11 @@ on the thread that called it.
   are gone before a profile could be applied. A JPEG of four components in a managed space is
   drawn as it was and the render reports `UnsupportedFeature`. One of one or three components is
   converted, because the device's RGB is its components.
-- **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` resources**, which let a page say what its
-  device colours mean.
-- **CalGray and CalRGB arithmetic**, which is still the device space.
 - **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
 - **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
   13 says. Colour management changes what colours go into the group, not what space they are
   blended in.
-- **A page's own `/OutputIntents`** (PDF 2.0). The document's are read.
 
 ## Item 4 — embedded TrueType
 
@@ -914,19 +957,28 @@ ask about.
   mode or under a soft mask is a group of that one object, which ISO 32000-1 11.6.3 says is the
   same thing. So a device has one thing to compose, and a device written before groups still
   compiles and draws.
-- **A group is drawn through, not recorded.** The plan was to record a form as a tiling cell is
-  recorded and lay the picture down. A group's content can be a whole page, and a picture keeps
-  65,536 calls, so the content is drawn straight onto the device between the two calls. Only a
-  soft mask is recorded, because it is drawn again for everything painted under it.
+- **A group is drawn through, not recorded, unless it has to be drawn more than once.** The plan
+  was to record a form as a tiling cell is recorded and lay the picture down. A group's content
+  can be a whole page, and a picture keeps 65,536 calls, so the content is drawn straight onto
+  the device between the two calls. A soft mask is recorded, because it is drawn again for
+  everything painted under it, and so are the two kinds of group below.
 - **Most groups cost nothing.** A group laid down opaque, as Normal and unmasked, is the same
   picture as its content drawn straight onto the page, and is drawn so. cairo makes every form a
   group, so this is the common case.
 - **Isolation is asked for only where it shows**, which is where the group's own content paints
   in a blend mode. The interpreter looks through the group's resources for one. A group that has
   none is handed over as isolated whatever it says, because Skia composes that exactly.
-- **Knockout is not composed.** Skia has no layer whose every draw replaces the last. The Skia
-  device declines such a group, the interpreter composes it without knockout, and the render
-  reports `UnsupportedFeature` with the subject `/K`.
+- **A knockout group, and a group that is not isolated and is laid down in a blend mode or
+  through a mask, are recorded and handed to the device whole**, through a third member,
+  `TryDrawGroup(group, content, transform)`. Neither can be composed from one pass over its
+  content: Skia has no layer whose every draw replaces the last, and no way to take a copied
+  backdrop back out of a layer. The device replays the picture as often as it needs. The
+  alternatives were a pair of calls round every object of a knockout group, which every device
+  would have had to pair up and which says nothing of the second kind, and recording inside the
+  Skia device, which would have left the core's pictures (a tiling cell, a soft mask) without
+  knockout. A group of more than 262,144 calls is composed as before and reported.
+- **A group that is not isolated is put back in place of what it copied, not over it** (#481).
+  Laid over, the copy was counted twice wherever it was partly transparent.
 - **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
   group that asks to be blended in DeviceCMYK or DeviceGray is blended in the RGB its colours
   were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That holds with
@@ -935,6 +987,7 @@ ask about.
 
 What the comparison with Ghostscript measured when it was written, at 144 DPI
 (`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.
+`GroupCompositionFidelityTests` has the groups composed from their content, in the second table.
 
 | test | mean channel difference |
 |---|---|
@@ -954,6 +1007,23 @@ What the comparison with Ghostscript measured when it was written, at 144 DPI
 | Type 3 glyphs multiplied under a mask | 0.273 |
 | a tiling pattern multiplied, and one whose cell holds a group | 0.219 |
 | a highlight annotation whose appearance multiplies | 0.212 |
+
+| test (`GroupCompositionFidelityTests`) | mean channel difference |
+|---|---|
+| an isolated knockout group whose objects overlap at an alpha | 0.615 |
+| an isolated knockout group whose objects name blend modes | 0.444 |
+| a knockout group that is not isolated, whose objects blend | 0.296 |
+| a knockout group that is not isolated, laid down in a blend mode at an alpha | 0.460 |
+| a knockout group at an alpha beside one that does not knock out | 0.640 |
+| a knockout group whose objects are a group, a shading, an image and a stencil | 0.219 |
+| a knockout group in a tiling pattern's cell | 0.201 |
+| a knockout group inside the group a soft mask is drawn from | 0.642 |
+| a group that is not isolated laid down in Screen, Multiply, Difference and Luminosity | 0.276, 0.421, 0.533, 0.388 |
+| a group that is not isolated laid down through a soft mask | 0.400 |
+| a group that is not isolated over a partly transparent backdrop inside an isolated group (#481) | 0.287 |
+
+The three that stroke across a knockout group have 0.0021 to 0.0030 of their pixels over 64, all
+along the stroke's anti-aliased edge, and the others none.
 
 What remains is anti-aliasing, and in the third row the image, which Ghostscript does not
 smooth. **One case is left out of the comparison**: a tiling pattern whose cell holds
@@ -1002,13 +1072,13 @@ stable package may not depend on a pre-release, so the work was built against th
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
 have since been done, some of them in part. What is left, and what each needs:
 
-- **Knockout groups (#383).** The rest of transparency is drawn (item 13). A knockout group is
-  composed as a group that does not knock out, and reported. Composing it needs each object
-  drawn on a layer of its own and laid over the group with a blend that replaces, which costs a
-  layer for every object of the group.
+- **Shape apart from opacity in a knockout group (#383).** Knockout groups are drawn (item 13).
+  An image's or a pattern cell's alpha is taken for shape, `/AIS` and `/TK` are not read, and a
+  group that is not isolated inside a knockout group that is not isolated either is composed
+  isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
+  Transparency, has each.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
-  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
-  `/DefaultRGB` and `/DefaultCMYK` resources; and CalGray and CalRGB arithmetic. A large image goes
+  the inks of a CMYK JPEG, which needs the device to answer them and not RGB. A large image goes
   through a sampled lattice (item 14, "What it costs").
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.

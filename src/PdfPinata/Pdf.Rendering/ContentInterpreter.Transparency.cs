@@ -99,11 +99,11 @@ internal sealed partial class ContentInterpreter
     private ReadSoftMask SoftMaskOf(PdfDictionary dictionary)
     {
         var key = ReferenceIdentity.KeyOf(dictionary);
-        if (!_context.SoftMasks.TryGetValue(key, out var read))
+        if (!_context.SoftMasks.TryGet(key, _resources.Defaults, default, out var read))
         {
             read = ReadMask(dictionary, out var settled);
             if (settled && _context.SoftMasks.Count < RenderContext.MaximumShaders)
-                _context.SoftMasks.Add(key, read);
+                _context.SoftMasks.Keep(key, _resources.Defaults, null, read);
         }
 
         if (read != null && _context.GroupDepth + read.Depth > RenderContext.MaximumGroupDepth)
@@ -155,6 +155,8 @@ internal sealed partial class ContentInterpreter
                 return null;
             }
 
+            // The content is recorded as it is drawn, whatever the /K of the mask's own group
+            // says, which is what Ghostscript does. A knockout group inside it knocks out.
             var group = Record(_context, content, _resources.ForForm(form), _sink.Stream + "/SMask",
                 matrix, box, lockedColor: null);
             return kind == "/Luminosity"
@@ -233,8 +235,30 @@ internal sealed partial class ContentInterpreter
     }
 
     /// <summary>
-    /// Begins a form that is a transparency group, and answers whether a group was begun on the
-    /// device, which <see cref="EndFormGroup"/> is then to end.
+    /// A form that is a transparency group, as it is to be composed where it is drawn now.
+    /// </summary>
+    /// <param name="Asked">How the group is laid down, or null where it needs no group on the device.</param>
+    /// <param name="HasForeignSpace">Whether its blending colour space is one the group is not composed in.</param>
+    private sealed record FormGroup(PageGroup Asked, bool HasForeignSpace);
+
+    /// <summary>What <see cref="BeginFormGroup"/> began, for <see cref="EndFormGroup"/> to end.</summary>
+    /// <param name="OnDevice">Whether a group was begun on the device.</param>
+    /// <param name="Counted">Whether the group counts towards <see cref="RenderContext.GroupDepth"/>.</param>
+    /// <param name="WasInKnockout">What <see cref="_inKnockout"/> was before the group.</param>
+    private readonly record struct BegunGroup(bool OnDevice, bool Counted, bool WasInKnockout);
+
+    // Whether the content being drawn is the content of a knockout group, where every group is
+    // one object of it and is composed as one, however plain.
+    private bool _inKnockout;
+
+    // How many groups this interpreter is recording to offer whole. What is drawn inside one is
+    // recorded with it, groups included.
+    private int _groupsRecording;
+
+    /// <summary>
+    /// Reads how a form that is a transparency group is to be composed, from its <c>/Group</c>
+    /// and from the alpha, the blend mode and the soft mask in force. Null where the form is no
+    /// transparency group.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -245,51 +269,103 @@ internal sealed partial class ContentInterpreter
     /// <para>
     /// <b>Most groups need no layer.</b> One laid down opaque, as Normal and unmasked is the same
     /// picture as its content drawn straight onto the page, unless it knocks out, or is isolated
-    /// and paints in a blend mode, which would then find nothing to blend with. A producer such
-    /// as cairo makes every form a group, so that case is the common one and costs nothing.
+    /// and paints in a blend mode, which would then find nothing to blend with, or is an object
+    /// of a knockout group, which replaces what is under it as one thing. A producer such as
+    /// cairo makes every form a group, so that case is the common one and costs nothing.
     /// </para>
     /// <para>
     /// <b>Isolation is asked for only where it shows.</b> It only changes what a blend mode
     /// inside the group blends with, so a group that paints in none is handed over as isolated
     /// whatever it says, which a device composes exactly and for less.
     /// </para>
-    /// <para>
-    /// Where the device begins no group at all, the state is left as it was and the content is
-    /// drawn piece by piece, each piece at the alpha, in the mode and under the mask.
-    /// </para>
     /// </remarks>
-    private bool BeginFormGroup(PdfDictionary form)
+    /// <param name="form">The form.</param>
+    /// <param name="bounds">The form's <c>/BBox</c> in device space, or null where it has none.</param>
+    private FormGroup FormGroupOf(PdfDictionary form, XRect? bounds)
     {
         var attributes = form.Elements.GetDictionary("/Group");
         if (_observer != null || attributes == null || attributes.Elements.GetNameOrEmpty("/S") != "/Transparency")
-            return false;
+            return null;
 
         var state = State;
         var knocksOut = PdfItemValues.TryGetBoolean(attributes.Elements["/K"], out var knockout) && knockout;
         var isolated = PdfItemValues.TryGetBoolean(attributes.Elements["/I"], out var stated) && stated;
         var blends = UsesBlendModes(form);
 
-        var straight = !knocksOut && state.FillAlpha >= 1 && state.BlendMode == PageBlendMode.Normal
+        var straight = !knocksOut && !_inKnockout && state.FillAlpha >= 1 && state.BlendMode == PageBlendMode.Normal
                        && state.SoftMask == null && !(isolated && blends);
+        if (straight)
+            return new FormGroup(null, false);
 
         // Read before the group is begun: a lazy reference in /CS can throw, and a group the
         // device began would then never be ended.
-        var foreignSpace = !straight && BlendsOutsideRgb(attributes);
-        if (!straight && !TryCompose(new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut,
-                state.SoftMask, bounds: null)))
-            return false;
+        return new FormGroup(
+            new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut, state.SoftMask, bounds),
+            BlendsOutsideRgb(attributes));
+    }
 
-        if (foreignSpace)
+    /// <summary>
+    /// Begins recording a group that is offered to the device whole, and answers what records
+    /// it. Null where the group is drawn into as it is begun: one a device composes from content
+    /// drawn once, one that is nested too deep, which is reported when it is begun, and any group
+    /// inside content that is being recorded already, which is recorded with it.
+    /// </summary>
+    private PictureRecorder BeginRecording(FormGroup group)
+    {
+        if (group.Asked?.IsComposedFromItsContent != true || _isRecording || _groupsRecording > 0
+            || _context.GroupDepth >= RenderContext.MaximumGroupDepth)
+            return null;
+
+        // The render's decoder is this interpreter's guard, which is about to send every call to
+        // the recorder, so the recorder decodes through what the guard sends them to now.
+        return new PictureRecorder(_device.Device.Target, PictureRecorder.MaximumGroupCalls);
+    }
+
+    /// <summary>
+    /// Begins a form's group, and puts the graphics state to what a group is drawn from.
+    /// </summary>
+    /// <remarks>
+    /// Where the device begins no group at all, the state is left as it was and the content is
+    /// drawn piece by piece, each piece at the alpha, in the mode and under the mask.
+    /// </remarks>
+    /// <param name="group">The group, or null where the form is none.</param>
+    /// <param name="recorded">Whether the content is being recorded, to be offered whole when it ends.</param>
+    private BegunGroup BeginFormGroup(FormGroup group, bool recorded)
+    {
+        var before = new BegunGroup(false, false, _inKnockout);
+        if (group == null)
+            return before;
+
+        var asked = group.Asked;
+        if (asked != null)
         {
-            _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
-                "A transparency group's blending colour space is not applied. The group is composed in RGB.");
+            if (recorded)
+            {
+                _groupsRecording++;
+                _context.GroupDepth++;
+            }
+            else if (!TryCompose(asked))
+            {
+                return before;
+            }
+            else if (group.HasForeignSpace)
+            {
+                ReportForeignSpace();
+            }
+
+            _inKnockout = asked.IsKnockout;
         }
 
+        var state = State;
         state.FillAlpha = state.StrokeAlpha = 1;
         state.BlendMode = PageBlendMode.Normal;
         state.SoftMask = null;
-        return !straight;
+        return new BegunGroup(asked != null && !recorded, asked != null, before.WasInKnockout);
     }
+
+    private void ReportForeignSpace() =>
+        _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
+            "A transparency group's blending colour space is not applied. The group is composed in RGB.");
 
     // A group is composed in the device's RGB, so one whose /CS is gray or CMYK blends and
     // averages in a space other than its own.
@@ -299,13 +375,71 @@ internal sealed partial class ContentInterpreter
         return !PdfItemValues.IsNull(stated) && ColorSpaces.Resolve(stated, _context).ComponentCount != 3;
     }
 
-    private void EndFormGroup(bool composed)
+    private void EndFormGroup(BegunGroup begun)
     {
-        if (!composed)
+        _inKnockout = begun.WasInKnockout;
+        if (!begun.Counted)
             return;
 
-        _device.Device.EndGroup();
+        if (begun.OnDevice)
+            _device.Device.EndGroup();
+        else
+            _groupsRecording--;
         _context.GroupDepth--;
+    }
+
+    /// <summary>
+    /// Draws a group that was recorded: whole where the device takes it so, and otherwise as a
+    /// group begun on the device, as asked or plainer, with the picture drawn into it.
+    /// </summary>
+    /// <returns>
+    /// False where the device begins no group at all. Nothing is drawn then, and the caller runs
+    /// the form again from the graphics state it is drawn in, which reports it.
+    /// </returns>
+    private bool TryDrawRecorded(FormGroup group, PagePicture content)
+    {
+        // A group that paints nothing, as one in optional content that is switched off, leaves
+        // what is under it as it was, in whatever mode it would have been laid down.
+        if (content.IsEmpty)
+            return true;
+
+        var asked = group.Asked;
+        if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
+            asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, asked.Bounds);
+
+        var device = _device.Device;
+        _context.GroupDepth++;
+        try
+        {
+            if (!device.TryDrawGroup(asked, content, XMatrix.Identity))
+            {
+                var lost = asked.BeginOn(device);
+                if (lost == GroupLoss.Everything)
+                    return false;
+
+                Report(lost);
+                try
+                {
+                    if (!content.Replay(device, XMatrix.Identity))
+                    {
+                        _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
+                            "A transparency group holds a group the device composed plainer than it asks, or a shader it drew in one colour.");
+                    }
+                }
+                finally
+                {
+                    device.EndGroup();
+                }
+            }
+        }
+        finally
+        {
+            _context.GroupDepth--;
+        }
+
+        if (group.HasForeignSpace)
+            ReportForeignSpace();
+        return true;
     }
 
     /// <summary>
@@ -322,14 +456,24 @@ internal sealed partial class ContentInterpreter
         }
 
         if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
-            asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, null);
+            asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, asked.Bounds);
 
         var lost = asked.BeginOn(_device.Device);
+        Report(lost);
+        if (lost == GroupLoss.Everything)
+            return false;
+
+        _context.GroupDepth++;
+        return true;
+    }
+
+    private void Report(GroupLoss lost)
+    {
         if (lost == GroupLoss.Everything)
         {
             _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
                 "The device does not compose transparency groups. What the form draws is drawn piece by piece, each at the alpha the group is drawn at.");
-            return false;
+            return;
         }
 
         if (lost.HasFlag(GroupLoss.Knockout))
@@ -343,9 +487,6 @@ internal sealed partial class ContentInterpreter
             _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
                 "The device composes this group only as an isolated one. A blend mode inside it finds nothing under the group to blend with.");
         }
-
-        _context.GroupDepth++;
-        return true;
     }
 
     /// <summary>

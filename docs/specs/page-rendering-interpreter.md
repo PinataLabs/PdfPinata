@@ -14,13 +14,13 @@ separate issues, and each has one place here to plug into. The last section name
 | 5 | Diagnostics on `PageRenderResult`, and one exception that escapes | done |
 | 6 | Page geometry: `PageView` | done |
 | 7 | DeviceGray, DeviceRGB and DeviceCMYK | done |
-| 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces | done |
+| 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces (#372), computed since #482 | done |
 | 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done |
 | 10 | Images (#375), CCITTFax and JBIG2 (#385), JPX (#469) | done; JPX is opt-in, through a `PageJpxDecoder` |
 | 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
 | 12 | A limit on the operators of one page | deliberately not done |
 | 13 | Type 3 fonts (#381): each glyph's `/CharProcs` stream run under `/FontMatrix`, `d0` and `d1` | done; `page-rendering.md` item 11 |
-| 14 | Transparency groups, blend modes and soft masks (#383) | done, but for knockout |
+| 14 | Transparency groups, blend modes and soft masks (#383), knockout groups included | done |
 | 15 | Optional content (#386) | done: hidden content is not drawn and not reported |
 | 16 | Shadings and patterns (#382): `sh`, shading patterns, tiling patterns, PDF functions | done |
 | 17 | Separation, DeviceN and Lab colour (#384) | done |
@@ -431,6 +431,7 @@ piece by piece and unmasked.
 ```csharp
 virtual bool TryBeginGroup(PageGroup group);
 virtual void EndGroup();
+virtual bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform);
 ```
 
 Everything drawn between a `TryBeginGroup` that answered true and its `EndGroup` is drawn apart
@@ -448,6 +449,13 @@ and takes the mask from it, so the core still holds no rasterizer.
 answers false to every group. A device that throws from `TryBeginGroup` has declined the group
 too, and what it threw is reported as `OperatorFailed`.
 
+**`TryDrawGroup` hands over a group with everything it draws**, as a picture and the transform to
+replay it under. It is for the groups a device cannot compose while their content is drawn
+through it once, which the next section names. A device that answers true has drawn the group.
+One that answers false has drawn nothing, and the group is begun and ended round its content
+instead. The base answers false. A device that throws has its exception reported as
+`OperatorFailed`, and the group is not drawn again.
+
 ### One mechanism for three features
 
 **A blend mode and a soft mask belong to each object painted** (11.6.3), and a group of one object
@@ -459,8 +467,8 @@ No paint site in the interpreter knows, and none can forget.
 
 **A form with `/Group /S /Transparency` is a group of everything it draws** (11.6.6). It is laid
 down at the nonstroking alpha, in the blend mode and through the soft mask in force at the `Do`,
-and its content starts from both alphas at 1, Normal and no mask. The form's `/BBox` is already
-the clip, so it has no bounds.
+and its content starts from both alphas at 1, Normal and no mask. Its bounds are the form's
+`/BBox` in device space.
 
 **A soft mask is read when `gs` sets it**, with the transform in force then, which is where it
 stays whatever `cm` does afterwards. `/None` takes it off, and `Q` puts back the one before. Its
@@ -490,14 +498,50 @@ state is left as it was and the content is drawn piece by piece, each piece at t
 mode and under the mask, and the render reports `UnsupportedFeature` with the subject `/Group`.
 That last is what a device written before groups gets, and is what every device got before.
 
+### Groups composed from their content
+
+Two kinds of group cannot be composed from one pass over their content (#383).
+
+- **A knockout group** (11.4.6.2). Each object is composed with what was under the group and
+  replaces the objects before it, where a group that does not knock out composes each with what
+  the group holds so far.
+- **A group that is not isolated, laid down in a blend mode or through a soft mask** (11.4.8).
+  It is drawn over a copy of what is under it, and what is laid down is its own colour with that
+  copy taken out again. That takes the content drawn over the copy and drawn on nothing.
+
+`PageGroup.IsComposedFromItsContent` is true for both. The interpreter records such a form with
+a `PictureRecorder` of 262,144 calls in place of the device, the form's `/BBox` clip first, and
+offers the picture to `TryDrawGroup`. The mask's work is spent as for any group. A device that
+declines is asked the three times above, and the picture is replayed between the two calls. A
+device that begins no group at all has the form run again piece by piece.
+
+**An object of a knockout group is one paint call of its content, or one group it holds.**
+Inside a knockout group every form that is a group stays one, even laid down opaque as Normal,
+because drawn straight its pieces would each be an object and knock one another out.
+
+**A group inside a recorded one is not recorded apart.** The recorder keeps it as a call that
+holds a picture of its own, which is how every picture keeps a group now, and `Replay` offers
+it to `TryDrawGroup` first. So a knockout group inside a tiling cell or a soft mask reaches the
+device whole as well.
+
+**A group that draws more than the recorder keeps is run again** and composed as it is drawn,
+which is what happened before, and the render reports `LimitReached` with the subject `/Group`.
+A form that is run twice reports each of its own problems twice, counted on the one entry, and
+the forms the first run entered are taken back off the count `FormVisits` keeps.
+
+**The recorder decodes through the device the guard was sending calls to.** The render's decoder
+is the interpreter's guard, which sends every call to the recorder while a group is recorded,
+so a recorder that asked the guard to decode a JPEG would be asked itself, without end.
+
 ### A picture
 
-`PictureRecorder` takes every group and keeps the two calls. `PagePicture.Replay` makes them again
-under the transform it is given, with the group's bounds and its mask's transform taken through
-it. A device is asked the same three times as by the interpreter (`PageGroup.BeginOn` is both),
-and `Replay` answers false where it did not begin the group as it was. A device that declines
-all three is handed the content ungrouped. So a tiling cell and a soft mask may themselves hold
-groups and masks.
+`PictureRecorder` takes every group and keeps it as one call that holds the group's content as a
+picture of its own. `PagePicture.Replay` draws it under the transform it is given, with the
+group's bounds and its mask's transform taken through it: offered to `TryDrawGroup` first, and
+otherwise begun, replayed and ended. A device is asked the same three times as by the
+interpreter (`PageGroup.Draw` is both), and `Replay` answers false where it did not compose the
+group as it was. A device that declines all three is handed the content ungrouped. So a tiling
+cell and a soft mask may themselves hold groups and masks.
 
 **What a picture loses on replay is counted on the device.** A device replays a cell or a mask
 inside its own `TryFill` or `EndGroup`, whose answers say nothing of the picture. So `Replay`
@@ -505,8 +549,7 @@ counts each replay that left something out on the device it drew onto, as
 `PageDevice.IncompleteReplays`, and the interpreter's guard reports `UnsupportedFeature` with the
 subject `/Group` when a call it made raised that count. A device that replays a picture onto a
 device of its own, as the Skia device records a cell, calls `NoteIncompleteReplay` when that
-device's count has grown. So a knockout group inside a tiling cell or a soft mask is still
-composed without knockout on the Skia device, and `IsComplete` is now false.
+device's count has grown.
 
 ### The Skia device
 
@@ -514,20 +557,47 @@ A group is a layer: `SaveLayer`, with the alpha and the `SKBlendMode` in the pai
 restored with. All sixteen modes are Skia's own, and its formulas are the standard's.
 
 A group that is not isolated begins as a copy of what is under it (`InitializeWithPrevious`), and
-is laid back over that. Where what is under it is opaque, or nothing, that is exact: the page on
-its background. Where it is partly transparent, inside an isolated group, the copy is counted
-twice and the result is too heavy. An exact answer needs the copy taken back out, which a canvas
-cannot do. Since the interpreter asks for such a group only where the content blends, the error
-is confined to a blend mode inside a group that is not isolated, drawn over something
-translucent inside an isolated group.
+is put back **in place of** that, not over it: the layer is restored with `Src`, or at an alpha
+with an arithmetic blender that takes so much of the layer and the rest of what was there. Laid
+over what it was copied from, the copy was counted twice wherever it was partly transparent,
+inside an isolated group, and the result was too heavy (#481). A group that is not isolated and
+is laid down through a soft mask is composed from its content, below, when it is offered whole,
+and over its copy as before when it is not.
 
 A soft mask is drawn into a second layer, restored onto the group's with `DstIn`, which keeps of
 the group as much as the mask layer has alpha. For a luminosity mask the layer is first filled
 with the backdrop, and a colour matrix turns what was drawn into alpha: 0.30 of red, 0.59 of
 green and 0.11 of blue. The transfer table is a colour table on that alpha.
 
-It declines two groups: a knockout group, and one that is not isolated and is itself laid down
-in a blend mode other than Normal. Both are then composed as the next plainer group.
+`TryBeginGroup` declines two groups: a knockout group, and one that is not isolated and is
+itself laid down in a blend mode other than Normal. `TryDrawGroup` composes both.
+
+**A group that is not isolated, laid down in a blend mode or through a mask**, takes four layers.
+The outer begins as a copy of what is under the group and is restored in the blend mode, at the
+alpha. Inside it a second copy is restored through a runtime blender, `Remove`, which leaves
+`colour - copy x (1 - alpha)`: the group's own colour (11.4.8). Onto that second copy the content
+is drawn, which gives the colour with the copy mixed in. Then the content is drawn once more on
+an empty layer, restored through a second blender, `TakeAlpha`, which keeps the colour under it
+and takes the layer's alpha: the alpha of the group alone. The mask multiplies the result. Both
+blenders are SkSL, compiled once a process. Where SkiaSharp cannot compile them the group is
+declined, and composed isolated and reported as before.
+
+**A knockout group** replays its content in a pass that changes what each paint call does. An
+object first erases what the group holds where the object has shape (`DstOut`, at alpha 1), and
+is then added at its alpha (`Plus`), which leaves `(1 - shape) x before + shape x alpha x colour`
+with the coverage of an anti-aliased edge counted in the shape. An object at alpha 1 is drawn
+once. An object that is itself a group is replayed twice: opaque and unmasked into a `DstOut`
+layer for its shape, and as it is into a `Plus` layer at its alpha. Where the knockout group is
+not isolated, each object blends with what is under the group and not with the objects before
+it, so the content is first replayed to see which blend modes its objects are painted in, and
+then once for each mode on a layer of its own, where the objects of the other modes only erase.
+Each layer is laid over the copy in its mode. What one mode's layer keeps lies where no other's
+does, so the order of the layers does not show.
+
+**The clip is narrowed to whole pixels round the group's bounds, with a hard edge**, before any
+of those layers begins, and the `/BBox` clip is the first call of the picture. A layer restored
+under an anti-aliased clip is mixed with what was there along the clip's edge, and that mixture
+would be taken for the group's content.
 
 `SKCanvasSaveLayerRec.Bounds` is not set. With SkiaSharp 4.156.4 a layer begun through
 `SaveLayer(in SKCanvasSaveLayerRec)` with bounds drew nothing, so a bounded layer is begun through
@@ -545,12 +615,38 @@ it, has none.
 | Soft mask work | 2^24 calls a render: a mask's calls, and those of the masks its own groups are laid down through, each time something is painted under it | `LimitReached`, subject `/SMask`. What is painted under a mask from there on is drawn unmasked. |
 | Forms looked through for a blend mode | 256 for one group | The group is taken to blend. |
 
+| A group recorded to be composed from its content | 262,144 calls, those of the groups inside it counted | `LimitReached`, subject `/Group`: the form is run again and composed as it is drawn. A device that declines knockout then reports `/K` as well. |
+| Groups the Skia device composes from their content, one inside another | 2 | The group is declined, composed plainer and reported with the subject `/K` or `/Group`. An object of a knockout group that is itself a group is not counted, only a group begun inside one. |
+| Draws the Skia device makes inside groups composed from their content | 2^22 a render | As above, for every such group from there on. |
+
 A device draws each group on a layer the size of the clip, or of the group's bounds, so the
-depth is what bounds the layers alive at once.
+depth is what bounds the layers alive at once. A group composed from its content holds up to
+four such layers and draws its content two or three times, and once more for each blend mode
+its objects are painted in where it knocks out over a backdrop, which is what the last two rows
+bound.
 
 ### What was left out
 
-- **Knockout groups**, as above.
+- **Shape apart from opacity.** A canvas has one alpha. In a knockout group the alpha of an
+  image, of a stencil and of a pattern's cell is taken for shape, so such an object erases only
+  as much as it is opaque, and a nested group's shape is where its content paints at all, drawn
+  opaque. `/AIS` and `/TK` are not read. None of it is reported.
+- **The `/K` of a soft mask's own group.** A mask's `/G` is recorded as its content is drawn,
+  so two objects of it that overlap are composed one over the other whatever its `/K` says.
+  Ghostscript does the same. A knockout group drawn inside the mask's group knocks out.
+- **Two blend modes at one anti-aliased edge.** Where two objects of a knockout group that is
+  not isolated are painted in different modes and share an edge, the pixels of that edge hold
+  some of each, composed one after the other. Not reported.
+- **A group that is not isolated as an object of a knockout group that is not isolated
+  either.** It is composed on nothing, as if isolated, and reported with the subject `/Group`.
+  Inside an isolated knockout group there is nothing under it to blend with, so that case is
+  exact. Ghostscript draws it differently from an isolated group there, by up to 40 levels in a
+  channel; ISO 32000-1 11.4.6.2 gives it the knockout group's initial backdrop, which is empty.
+- **An anti-aliased clip round a group composed from its content.** The group's own `/BBox`
+  is inside the picture, but a clip path in force where the form is drawn, or the `/BBox` of a
+  group nested in a recorded one, still mixes the layers with what was there along its edge. A
+  group that is not isolated and is laid down in a blend mode shows a trace of that mode along
+  such an edge. Not reported.
 - **The blending colour space.** `/CS` is not applied, and a page's own `/Group` is not read.
   Everything is blended in RGB. A composed group whose `/CS` is not of three components is
   reported as `UnsupportedFeature` with the subject `/CS`.
@@ -562,7 +658,6 @@ depth is what bounds the layers alive at once.
 - **A soft mask kept as pixels.** The Skia device draws the mask's picture again for each object
   painted under it. A paragraph under one mask draws it once a glyph, into a layer the size of
   the glyph.
-- **A blend mode against a translucent backdrop in a group that is not isolated**, as above.
 
 ## Annotations
 
@@ -756,6 +851,8 @@ wrongly without saying so.
 so that `IsComplete` is false for a page a viewer would show differently. The subject is `/BM`
 for a blend mode drawn as Normal, `/SMask` for a mask not applied, `/K` for a knockout group
 composed without knockout, and `/Group` for a group composed as isolated or drawn piece by piece.
+The Skia device composes both kinds, so it reports them only past the limits in
+[Transparency](#transparency).
 A group that is the same picture drawn straight is not reported, because a producer such as cairo
 makes every form a group. [Transparency](#transparency) has the rules.
 
@@ -940,7 +1037,7 @@ None of these edits `ContentInterpreter`.
 | #374 standard 14 | `StandardFontGlyphSource`, which reads `RequiredSeams.FontResolver` only when a glyph is drawn, never for invisible text or extraction. AFM widths are `RenderFont`'s, from `Core14Metrics`, and not the source's. The resolver's face is read by `PinataLabs.Typography`'s `FontProgram`, and a code's glyph is found by name, then by the name's character through the face's `cmap`. Built: `page-rendering.md` item 5 | The last branch of `BuiltInGlyphSources.Select` |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
-| #383 groups | Done: a form drawn between `TryBeginGroup` and `EndGroup`, and a soft mask recorded apart. See Transparency | `ContentInterpreter.Transparency.cs`, `PaintRouter`, and two `virtual` members |
+| #383 groups | Done: a form drawn between `TryBeginGroup` and `EndGroup`, or recorded and handed to `TryDrawGroup` where it knocks out or has to be told apart from its backdrop, and a soft mask recorded apart. See Transparency | `ContentInterpreter.Transparency.cs`, `PaintRouter`, and three `virtual` members |
 
 **The font rows hold for a font whose glyphs are outlines, set along x in codes of a fixed
 length**: TrueType, CFF, Type 1 and the standard 14. Three kinds of font are not that, and each
@@ -1028,6 +1125,20 @@ except where this says otherwise.
   Ghostscript draws Lab relative to its white and the same numbers are one colour under any white
   point. L\* is held to 0 to 100 and a\* and b\* to `/Range`. Within one step in 255 of
   Ghostscript.
+- **`/CalGray` and `/CalRGB`** are a `CalibratedColorSpace`: each component is raised to its
+  `/Gamma` (default 1), taken to XYZ by `/Matrix` (default identity; for CalGray the white point
+  scaled by Y), adapted from the `/WhitePoint` to D50 by the Bradford transform, and finished by
+  the step Lab shares (`XyzToSrgb`). The Bradford choice was measured against Ghostscript 10.08:
+  von Kries (HPE) and plain XYZ scaling were up to 40 levels off for a D65 file, and Bradford is
+  within two. `/BlackPoint` is ignored, because Ghostscript draws a CalGray and a CalRGB the same
+  with one. A colour outside sRGB is held to it a channel at a time, and Ghostscript's own
+  clipping differs there: it draws the pure green of an sRGB-like CalRGB with red 19. A missing
+  or unreadable `/WhitePoint` (X, Y and Z, with Y 1), a `/Gamma` that is not above zero or is not
+  one number for CalGray and three for CalRGB, or a `/Matrix` that is not nine numbers is reported
+  as `InvalidValue` with the family, and the space is the plain device space. Neither space is
+  intent-sensitive and neither goes through a profile. An image in one is coloured as a Lab
+  image is: a one-component 8-bit image has a table of 256 colours, and a JPEG of one or three
+  components is taken back from the device's RGB to its components first.
 - **Where Lab bytes are spread** is the one place this follows the standard and not Ghostscript.
   An image's samples and an Indexed table's bytes are spread over `/Range` (ISO 32000-1 8.9.5.2
   and 8.6.6.3, and pdf.js). Ghostscript reads them as ICC's 8-bit Lab, -128 to 127, whatever
@@ -1069,6 +1180,19 @@ transparency group's `/BC` is read in all ask it. With no colour management `Ren
 answers the plain ones and reads nothing, so the path a DeviceRGB colour takes has no test for
 colour management on it.
 
+**Default colour spaces.** `ResourceScope` knows the scope that drew it, and its `Defaults` are
+the three definitions it names, or else its parent's: a `DefaultSpaces` record, equal where the
+definitions are the same objects, and `DefaultSpaces.None` for a page that names none.
+`ColorSpaces.Device(name, resources, context)` is the one place a device name becomes a space
+for painting. It answers `RenderColor`'s device space, or the space the scope's default for it
+resolves to, read once a render into `RenderContext.DefaultSpaces`. The scope travels through a
+resolution in `ColorSpaces.Nesting` beside the arrays already open, so an Indexed base, a
+Separation alternate and a shading's or an image's space are substituted, and the resolution of
+an ICCBased alternate drops it. `ColorSpaces.Resolve(definition, context)`, with no scope, is for a
+transparency group's `/CS`, which is never substituted. Images, shadings and tiling patterns are
+kept apart for each `DefaultSpaces` they are read under, and so are soft masks, so a page that
+names no default keeps exactly what it kept before.
+
 **`ManagedColorSpace`** holds a profile's conversions, the space it falls back to and the render.
 `ToRgb` asks for the conversion of the intent and converts through it; where there is none, or it
 throws, it answers the fallback's colour and the render has been told. `BatchFor(intent)` hands
@@ -1086,8 +1210,9 @@ keep, and a conversion that would take it past `MaximumLatticeBytes` (16 MB) con
 `page-rendering.md` item 14, "What it costs", has the measurements behind the grid.
 
 **What is kept, and where.** `PdfDocument.RenderColorCacheFor(management)` answers the document's
-`RenderColorCache`, replaced when another management object arrives. It reads the output intent
-and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a
+`RenderColorCache`, replaced when another management object arrives. It reads each
+`/OutputIntents` array once, the page's own where it names a profile or else the catalog's, which
+`RenderColor` asks for the page it was made for, and each ICCBased stream once, keeps profiles of the same bytes as one, and keeps a
 `ProfileConversions` for each: a converter for each of the four intents, made when first asked
 for, and whether the profile is the output space. `ProfileConversions.For` is the one place
 `CreateConverter` is called, inside a `catch` that lets through only what `Unrecoverable.Is`. A

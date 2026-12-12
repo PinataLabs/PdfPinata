@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -14,16 +13,15 @@ internal static partial class ColorSpaces
     /// any other family.
     /// </summary>
     /// <remarks>
-    /// <c>/CalGray</c> and <c>/CalRGB</c> are plain DeviceGray and DeviceRGB: their white point,
-    /// gamma and matrix are not applied. They are the plain spaces under colour management too,
-    /// because a space that states its own calibration is not the output intent's colours.
-    /// Nothing is reported, because the colour is close and no more can be said of it.
+    /// <c>/CalGray</c> and <c>/CalRGB</c> are <see cref="CalibratedColorSpace"/>: their white
+    /// point, gamma and matrix are applied, and not through a profile, so colour management does
+    /// not change them. A space that states its own calibration is not the output intent's
+    /// colours. One whose dictionary cannot be read is reported and is the plain device space.
     /// </remarks>
     private static RenderColorSpace ResolveFamily(string family, PdfArray array, RenderContext context,
-        List<PdfItem> open) => family switch
+        Nesting open) => family switch
     {
-        "/CalGray" => RenderColor.Plain(1),
-        "/CalRGB" => RenderColor.Plain(3),
+        "/CalGray" or "/CalRGB" => ResolveCalibrated(family, array, context),
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
         "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
@@ -56,7 +54,7 @@ internal static partial class ColorSpaces
     /// shading whose function cannot be read is not drawn.
     /// </summary>
     private static RenderColorSpace ResolveTintTransform(string family, PdfArray array, RenderContext context,
-        List<PdfItem> open)
+        Nesting open)
     {
         var componentCount = ComponentCountOf(family, array);
         if (array.Elements.Count < 4 || componentCount is < 1 or > PdfFunction.MaximumArity)
@@ -76,7 +74,12 @@ internal static partial class ColorSpaces
         if (alternate is UnsupportedColorSpace)
             return new PaintsNothingColorSpace(componentCount);
 
-        if (alternate is IndexedColorSpace or PatternColorSpace or TintTransformColorSpace || alternate.PaintsNothing)
+        // A device alternate may be drawn in a default that is a Separation or a DeviceN space, as
+        // Ghostscript draws it; what is not allowed is an alternate the definition names as one.
+        var namesADeviceSpace = PdfItemValues.TryGetName(PdfReference.Dereference(array.Elements[2]), out var named)
+                                && context.Color.DeviceSpace(named) != null;
+        if (!namesADeviceSpace && (alternate is IndexedColorSpace or PatternColorSpace or TintTransformColorSpace
+                                   || alternate.PaintsNothing))
         {
             Invalid(context, family,
                 "The alternate space is an Indexed, a Pattern, a Separation or a DeviceN space, which cannot be an alternate. It paints nothing.");
@@ -97,7 +100,7 @@ internal static partial class ColorSpaces
         return new TintTransformColorSpace(family, componentCount, alternate, tintTransform, context);
     }
 
-    private static RenderColorSpace ResolveIndexed(PdfArray array, RenderContext context, List<PdfItem> open)
+    private static RenderColorSpace ResolveIndexed(PdfArray array, RenderContext context, Nesting open)
     {
         if (array.Elements.Count < 4)
         {
@@ -153,7 +156,7 @@ internal static partial class ColorSpaces
             : null;
     }
 
-    private static RenderColorSpace ResolveIccBased(PdfArray array, RenderContext context, List<PdfItem> open)
+    private static RenderColorSpace ResolveIccBased(PdfArray array, RenderContext context, Nesting open)
     {
         var profile = array.Elements.Count > 1 ? PdfReference.Dereference(array.Elements[1]) as PdfDictionary : null;
         if (profile == null)
@@ -178,12 +181,12 @@ internal static partial class ColorSpaces
     /// there is neither.
     /// </summary>
     private static RenderColorSpace StandInFor(PdfDictionary profile, int componentCount, RenderContext context,
-        List<PdfItem> open)
+        Nesting open)
     {
         var alternate = profile.Elements["/Alternate"];
         if (!PdfItemValues.IsNull(alternate))
         {
-            var space = ResolveNested(alternate, context, open,
+            var space = ResolveNested(alternate, context, open with { Resources = null },
                 "The profile's /N is used in its place when it names a device space.");
             if (space is not UnsupportedColorSpace)
             {

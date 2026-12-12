@@ -20,7 +20,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// <c>/Mask</c> and the <c>/SMask</c> applied. A <c>/DCTDecode</c> stream is handed to
 /// <see cref="PageDevice.DecodeImage"/>, because this library carries no imaging dependency. What
 /// the device answers is RGB already, and goes through the same masks as any other image. An
-/// image's colour space is resolved through <see cref="ColorSpaces.Resolve"/>.
+/// image's colour space is resolved through <see cref="ColorSpaces.Resolve(PdfItem, ResourceScope, RenderContext)"/>.
 /// </remarks>
 internal static partial class PageImages
 {
@@ -172,7 +172,7 @@ internal static partial class PageImages
                 if (space.DrawnIn is ManagedColorSpace && !isConverted)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
 
-                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace
+                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace or CalibratedColorSpace
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
@@ -278,7 +278,7 @@ internal static partial class PageImages
                                                      && PdfItemValues.TryGetName(array.Elements[0], out var family)
                                                      && family == "/Indexed";
 
-            var space = ColorSpaces.Resolve(definition, context);
+            var space = ColorSpaces.Resolve(definition, resources, context);
             if (space.PaintsNothing)
                 return null;
 
@@ -883,7 +883,7 @@ internal static partial class PageImages
         }
 
         /// <summary>
-        /// A JPEG in a space whose RGB is not its components, Separation, DeviceN or Lab: the
+        /// A JPEG in a space whose RGB is not its components, Separation, DeviceN, Lab, CalGray or CalRGB: the
         /// device's answer taken back to the components it is of, and coloured as any other
         /// image's samples are. Of four components or more the device has made RGB of the inks
         /// already, and the image is reported and not drawn.
