@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
@@ -59,12 +60,15 @@ internal static class PageImages
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
     /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
-    /// <param name="intent">The rendering intent of the graphics state, which the image's <c>/Intent</c> overrides.</param>
+    /// <param name="intent">The rendering intent the image is drawn under, which <see cref="IntentOf"/> answers.</param>
+    /// <param name="isIntentSensitive">Whether another intent would have given other colours.</param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, RenderContext context, PageRenderingIntent intent)
+        PageDevice device, RenderContext context, PageRenderingIntent intent, out bool isIntentSensitive)
     {
-        var reader = new ImageReader(name, resources, device, context, IntentOf(image, intent));
-        return reader.Read(image, reader.DataOf(image, "The image"));
+        var reader = new ImageReader(name, resources, device, context, intent);
+        var read = reader.Read(image, reader.DataOf(image, "The image"));
+        isIntentSensitive = reader.IsIntentSensitive;
+        return read;
     }
 
     /// <summary>
@@ -111,6 +115,9 @@ internal static class PageImages
     {
         private readonly DiagnosticSink _sink = context.Sink;
 
+        /// <summary>Whether the image read is in a space whose colours depend on the rendering intent.</summary>
+        internal bool IsIntentSensitive { get; private set; }
+
         internal byte[] DataOf(PdfDictionary image, string what)
         {
             if (image.Stream?.Value is { } data)
@@ -138,6 +145,7 @@ internal static class PageImages
             // The colour space is read first because the number of its components is what bounds
             // the filters' output.
             var space = ColorSpaceOf(image, out var isIndexed);
+            IsIntentSensitive = space is { IsIntentSensitive: true };
             if (space == null
                 || !TryUnfilter(image, encoded, ImageSamples.LengthOf(width, height, space.ComponentCount, DeclaredBits(image)),
                     "The image", out data, out isJpeg))
@@ -146,7 +154,14 @@ internal static class PageImages
             byte[] rgba;
             if (isJpeg)
             {
-                rgba = space.DrawnIn is TintTransformColorSpace or LabColorSpace
+                // Through a profile a JPEG of one or of three components is converted as any other
+                // image's samples are. Of four the device has made RGB of the inks already, and it
+                // is drawn as it is with no colour management.
+                var isConverted = space.DrawnIn is ManagedColorSpace && space.ComponentCount is 1 or 3;
+                if (space.DrawnIn is ManagedColorSpace && !isConverted)
+                    Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
+
+                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
@@ -601,6 +616,9 @@ internal static class PageImages
         /// </summary>
         private byte[] Colourise(ImageSamples samples, RenderColorSpace space, double[] decode, int[] colourKey)
         {
+            if (space.BatchFor(intent) is { } conversion && ColouriseInRuns(samples, conversion, decode, colourKey) is { } converted)
+                return converted;
+
             var count = samples.Components;
             var max = samples.MaxValue;
             var raw = new int[count];
@@ -667,6 +685,87 @@ internal static class PageImages
             return rgba;
         }
 
+        /// <summary>
+        /// The samples as RGBA through a profile's conversion, <see cref="ColorConversion.BatchSize"/>
+        /// of them at a time, because a conversion asked for one colour at a time costs several
+        /// times what it does asked for a run. Null where the conversion threw, and then the
+        /// samples are coloured one at a time, in the space the profile's stands for.
+        /// </summary>
+        private static byte[] ColouriseInRuns(ImageSamples samples, ColorConversion conversion, double[] decode, int[] colourKey)
+        {
+            var count = samples.Components;
+            var max = samples.MaxValue;
+            var total = (long)samples.Width * samples.Height;
+            var rgba = new byte[total * 4];
+            var components = ArrayPool<float>.Shared.Rent(ColorConversion.BatchSize * count);
+            var rgb = ArrayPool<float>.Shared.Rent(ColorConversion.BatchSize * 3);
+            try
+            {
+                // One component of up to 8 bits has at most 256 colours, which is one run for
+                // however many samples there are.
+                if (count == 1 && samples.BitsPerComponent <= 8)
+                {
+                    for (var value = 0; value <= max; value++)
+                        components[value] = ColorConversion.Unit(decode[0] + value * (decode[1] - decode[0]) / max);
+
+                    if (!conversion.TryRun(components.AsSpan(0, max + 1), rgb.AsSpan(0, (max + 1) * 3)))
+                        return null;
+
+                    var table = new byte[(max + 1) * 3];
+                    for (var at = 0; at < table.Length; at++)
+                        table[at] = ToByte(rgb[at]);
+
+                    Span<int> one = stackalloc int[1];
+                    for (var pixel = 0L; pixel < total; pixel++)
+                    {
+                        one[0] = samples.Read((int)(pixel % samples.Width), (int)(pixel / samples.Width), 0);
+                        Array.Copy(table, one[0] * 3, rgba, pixel * 4, 3);
+                        rgba[pixel * 4 + 3] = colourKey != null && IsKeyedOut(one, colourKey) ? (byte)0 : (byte)255;
+                    }
+
+                    return rgba;
+                }
+
+                Span<int> raw = stackalloc int[count];
+                for (var first = 0L; first < total; first += ColorConversion.BatchSize)
+                {
+                    var run = (int)Math.Min(ColorConversion.BatchSize, total - first);
+                    for (var index = 0; index < run; index++)
+                    {
+                        var pixel = first + index;
+                        var x = (int)(pixel % samples.Width);
+                        var y = (int)(pixel / samples.Width);
+                        for (var component = 0; component < count; component++)
+                        {
+                            raw[component] = samples.Read(x, y, component);
+                            components[index * count + component] = ColorConversion.Unit(
+                                decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max);
+                        }
+
+                        rgba[pixel * 4 + 3] = colourKey != null && IsKeyedOut(raw, colourKey) ? (byte)0 : (byte)255;
+                    }
+
+                    if (!conversion.TryRun(components.AsSpan(0, run * count), rgb.AsSpan(0, run * 3)))
+                        return null;
+
+                    for (var index = 0; index < run; index++)
+                    {
+                        var at = (first + index) * 4;
+                        rgba[at] = ToByte(rgb[index * 3]);
+                        rgba[at + 1] = ToByte(rgb[index * 3 + 1]);
+                        rgba[at + 2] = ToByte(rgb[index * 3 + 2]);
+                    }
+                }
+
+                return rgba;
+            }
+            finally
+            {
+                ArrayPool<float>.Shared.Return(components);
+                ArrayPool<float>.Shared.Return(rgb);
+            }
+        }
+
         /// <summary>The colour of one sample's components, each through <c>/Decode</c> first.</summary>
         private PagePaint ToRgb(RenderColorSpace space, int[] raw, double[] decode, int max, double[] components)
         {
@@ -693,7 +792,8 @@ internal static class PageImages
             to[at + 2] = ToByte(colour.Blue);
         }
 
-        private static byte ToByte(double unit) => (byte)Math.Round(Math.Max(0, Math.Min(1, unit)) * 255);
+        // The comparison is written so that NaN, which a converter may answer, falls to 0.
+        private static byte ToByte(double unit) => unit > 0 ? (byte)Math.Round(Math.Min(1, unit) * 255) : (byte)0;
 
         // ----- JPEG ----------------------------------------------------------------------------
 

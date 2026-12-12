@@ -192,28 +192,37 @@ internal sealed partial class ContentInterpreter
     /// An image whose <c>/ColorSpace</c> names a space of the resources is not kept: two forms can
     /// draw it with different resources, and so in different colours.
     /// </para>
+    /// <para>
+    /// An image in a space drawn through a profile is kept for each rendering intent it is drawn
+    /// under, its own <c>/Intent</c> or else the graphics state's. Every other image is kept once.
+    /// </para>
     /// </remarks>
     private PageImage ImageOf(PdfDictionary image, string name)
     {
         var key = ReferenceIdentity.KeyOf(image);
-        if (_context.Images.TryGetValue(key, out var samples))
+
+        // Only a render with colour management has colours the intent changes, so only it reads
+        // the image's own /Intent before it knows whether the image is kept.
+        var intent = _color.IsManaged ? PageImages.IntentOf(image, State.Intent) : default;
+        if (_context.Images.TryGet(key, intent, out var samples))
             return samples;
 
-        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, State.Intent);
+        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, out var isIntentSensitive);
         var bytes = samples?.Data.Length ?? 0;
         if (!PageImages.NamesAResourceSpace(image))
         {
+            PageRenderingIntent? under = isIntentSensitive ? intent : null;
             if (bytes <= SmallImageBytes)
             {
                 if (_context.SmallImageBytesKept + bytes <= MaximumSmallImageBytesKept)
                 {
-                    _context.Images[key] = samples;
+                    _context.Images.Keep(key, under, samples);
                     _context.SmallImageBytesKept += bytes;
                 }
             }
             else if (_context.ImageBytesKept + bytes <= MaximumImageBytesKept)
             {
-                _context.Images[key] = samples;
+                _context.Images.Keep(key, under, samples);
                 _context.ImageBytesKept += bytes;
             }
         }

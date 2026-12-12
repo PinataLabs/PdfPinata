@@ -11,12 +11,19 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 internal sealed class ReadShading
 {
-    internal ReadShading(PageShader plain, PageShader overBackground, PagePath box)
+    internal ReadShading(PageShader plain, PageShader overBackground, PagePath box, bool isIntentSensitive)
     {
         Plain = plain;
         OverBackground = overBackground;
         Box = box;
+        IsIntentSensitive = isIntentSensitive;
     }
+
+    /// <summary>
+    /// Whether the shading's colours depend on the rendering intent it was read under, so that
+    /// it is read again for another.
+    /// </summary>
+    internal bool IsIntentSensitive { get; }
 
     /// <summary>The shading alone, which is what <c>sh</c> paints: it ignores <c>/Background</c>.</summary>
     internal PageShader Plain { get; }
@@ -94,7 +101,7 @@ internal static class Shadings
             return null;
 
         var plain = make(null);
-        return new ReadShading(plain, background == null ? plain : make(background), BoxOf(shading));
+        return new ReadShading(plain, background == null ? plain : make(background), BoxOf(shading), space.IsIntentSensitive);
     }
 
     /// <summary>Types 2 and 3, but for the background, which is the one thing two shaders of one shading differ in.</summary>

@@ -119,10 +119,6 @@ internal static class FakeProfile
         Drawn.Add(document, resources, "/ColorSpace", name,
             new PdfArray(document, new PdfName("/ICCBased"), Stream(document, profile, n, alternate).Reference));
 
-    /// <summary>The PDF text of an ICCBased space of a profile, to write inside another space's.</summary>
-    public static string SpaceText(PdfDocument document, byte[] profile) =>
-        "[/ICCBased " + Stream(document, profile).Reference + "]";
-
     /// <summary>Gives the document one output intent of a profile.</summary>
     public static void SetOutputIntent(PdfDocument document, byte[] profile)
     {

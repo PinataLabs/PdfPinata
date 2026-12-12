@@ -37,7 +37,7 @@ internal sealed class RenderContext
     /// </summary>
     internal const long MaximumSoftMaskWork = 1L << 24;
 
-    private readonly Dictionary<object, ReadShading> _shadings = new(ReferenceIdentity.Instance);
+    private readonly KeptByIntent<ReadShading> _shadings = new();
     private readonly Dictionary<object, List<(PagePaint? Tint, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
 
     /// <param name="fonts">The fonts read so far.</param>
@@ -92,7 +92,7 @@ internal sealed class RenderContext
     /// Each image XObject's samples as they were decoded the first time it was drawn, or null where
     /// they could not be. See <c>ContentInterpreter.ImageOf</c>.
     /// </summary>
-    internal Dictionary<object, PageImage> Images { get; } = new(ReferenceIdentity.Instance);
+    internal KeptByIntent<PageImage> Images { get; } = new();
 
     /// <summary>
     /// How many bytes of samples <see cref="Images"/> holds of images larger than
@@ -146,18 +146,19 @@ internal sealed class RenderContext
 
     /// <summary>
     /// A shading dictionary as it was read the first time it was painted with, which may be null
-    /// for one that could not be read.
+    /// for one that could not be read. One whose colours depend on the rendering intent is read
+    /// once for each intent it is painted under.
     /// </summary>
     internal ReadShading ShadingOf(PdfDictionary shading, string subject, PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
-        if (_shadings.TryGetValue(key, out var read))
+        if (_shadings.TryGet(key, intent, out var read))
             return read;
 
         var kept = _shadings.Count < MaximumShaders;
         read = Shadings.Read(shading, kept, this, subject, intent);
         if (kept)
-            _shadings.Add(key, read);
+            _shadings.Keep(key, read is { IsIntentSensitive: true } ? intent : null, read);
         return read;
     }
 

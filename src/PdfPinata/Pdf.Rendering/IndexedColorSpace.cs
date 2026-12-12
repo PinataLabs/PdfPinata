@@ -64,6 +64,9 @@ internal sealed class IndexedColorSpace : RenderColorSpace
     private PagePaint[] BuildPalette(PageRenderingIntent intent)
     {
         var palette = new PagePaint[HighValue + 1];
+        if (_base.BatchFor(intent) is { } conversion && TryConvert(conversion, palette))
+            return palette;
+
         var components = new double[_base.ComponentCount];
         for (var entry = 0; entry < palette.Length; entry++)
         {
@@ -72,6 +75,28 @@ internal sealed class IndexedColorSpace : RenderColorSpace
         }
 
         return palette;
+    }
+
+    /// <summary>The whole table through a profile's conversion in one run, which is at most 256 colours.</summary>
+    private bool TryConvert(ColorConversion conversion, PagePaint[] palette)
+    {
+        var count = conversion.ComponentCount;
+        Span<double> entry = stackalloc double[count];
+        Span<float> components = stackalloc float[palette.Length * count];
+        for (var index = 0; index < palette.Length; index++)
+        {
+            Entry(index, entry);
+            for (var component = 0; component < count; component++)
+                components[index * count + component] = ColorConversion.Unit(entry[component]);
+        }
+
+        Span<float> rgb = stackalloc float[palette.Length * 3];
+        if (!conversion.TryRun(components, rgb))
+            return false;
+
+        for (var index = 0; index < palette.Length; index++)
+            palette[index] = new PagePaint(rgb[index * 3], rgb[index * 3 + 1], rgb[index * 3 + 2]);
+        return true;
     }
 
     private void Entry(int entry, Span<double> into)

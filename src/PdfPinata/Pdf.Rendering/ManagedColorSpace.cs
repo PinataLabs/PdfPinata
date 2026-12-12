@@ -25,15 +25,17 @@ internal sealed class ManagedColorSpace(ProfileConversions profile, RenderColorS
 
     internal override bool IsIntentSensitive => true;
 
+    internal override ColorConversion BatchFor(PageRenderingIntent intent) => color.ConversionOf(profile, intent);
+
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
-        if (color.ConversionOf(profile, intent) is { } conversion)
+        if (BatchFor(intent) is { } conversion)
         {
             if (conversion.TryOne(components, out var converted))
                 return converted;
 
             // It threw just now, which the render is told by asking again.
-            color.ConversionOf(profile, intent);
+            BatchFor(intent);
         }
 
         return fallback.ToRgb(components, intent);

@@ -359,6 +359,6 @@ internal sealed class ColorConversion
         return true;
     }
 
-    // The comparison is written so that NaN, which compares false with everything, falls to 0.
-    private static float Unit(double value) => value > 0 ? (float)Math.Min(value, 1) : 0;
+    /// <summary>A component as a converter is handed it: held between 0 and 1, and 0 where it is not a number.</summary>
+    internal static float Unit(double value) => value > 0 ? (float)Math.Min(value, 1) : 0;
 }

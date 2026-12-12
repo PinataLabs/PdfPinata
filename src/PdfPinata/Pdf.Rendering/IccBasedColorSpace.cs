@@ -22,6 +22,8 @@ internal sealed class IccBasedColorSpace(RenderColorSpace stand) : RenderColorSp
 
     internal override bool IsIntentSensitive => stand.IsIntentSensitive;
 
+    internal override ColorConversion BatchFor(PageRenderingIntent intent) => stand.BatchFor(intent);
+
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
         stand.ToRgb(components, intent);
 }

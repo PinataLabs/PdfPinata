@@ -49,6 +49,14 @@ internal abstract class RenderColorSpace
     internal virtual bool IsIntentSensitive => false;
 
     /// <summary>
+    /// The conversion that takes this space's own components a run at a time, or null where it
+    /// has none: every space not drawn through a profile, and a profile that cannot be applied.
+    /// An image asks once and hands over its samples in batches, in place of one
+    /// <see cref="ToRgb"/> for each.
+    /// </summary>
+    internal virtual ColorConversion BatchFor(PageRenderingIntent intent) => null;
+
+    /// <summary>
     /// The least and the most a component may be: what an image's samples and an Indexed
     /// table's bytes are spread over when nothing says otherwise.
     /// </summary>
