@@ -35,7 +35,6 @@ internal sealed partial class ContentInterpreter
         if (intent == state.Intent)
             return;
 
-        var was = state.Intent;
         state.Intent = intent;
         if (_colorsLocked)
             return;
@@ -44,13 +43,9 @@ internal sealed partial class ContentInterpreter
             state.FillColor = state.FillSpace.ToRgb(state.FillComponents, intent);
         if (state.StrokeComponents != null)
             state.StrokeColor = state.StrokeSpace.ToRgb(state.StrokeComponents, intent);
-        if (state.FillPattern != null && ChangesWith(state.FillPattern, was, intent))
+        if (state.FillPattern != null)
             state.FillColor = PaintTiling(state.FillPattern, intent);
-        if (state.StrokePattern != null && ChangesWith(state.StrokePattern, was, intent))
+        if (state.StrokePattern != null)
             state.StrokeColor = PaintTiling(state.StrokePattern, intent);
     }
-
-    /// <summary>Whether the intent changes the tint, so that the cell is not drawn again for nothing.</summary>
-    private static bool ChangesWith(TilingSelection selection, PageRenderingIntent was, PageRenderingIntent intent) =>
-        !selection.Underlying.ToRgb(selection.Tint, was).Equals(selection.Underlying.ToRgb(selection.Tint, intent));
 }
