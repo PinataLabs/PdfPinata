@@ -247,6 +247,7 @@ drawn on whole pixels. No pixel was over the threshold of 64 in any of them.
 | the same in an ICCBased CMYK space, no default profile | 0.056 | |
 | an ICCBased CMYK image | 0.115 | |
 | a DeviceCMYK image | 0.115 | 19.6 |
+| the same samples as a CMYK JPEG, four ways (#482) | 0.48 to 0.51 | 19.5 to 19.6 |
 | an ICCBased image in Adobe RGB | 0.046 | 11.4 |
 | an axial shading in DeviceCMYK | 1.125 | |
 
@@ -258,7 +259,66 @@ Setting `GS_OPTIONS` changes Ghostscript for every test of that project, so the 
 comparisons that were already there were measured again. They are rendered with no colour
 management, so they measure the formula against the profile: the Adobe JPEG went from 27.3 to
 19.3, and the four with no marker from 3.7, 2.7, 12.7 and 11.0 to 2.3, 12.7, 13.7 and 11.7. Their
-limits were brought down to 21 and 16.
+limits were brought down to 21 and 16. They measure the same now that a CMYK JPEG is drawn from
+its stored samples, below: with no colour management the inks were already the right ones for
+those five files, and only their colour is the formula's.
+
+### The inks of a CMYK JPEG (#482)
+
+A JPEG is decoded by the device, and `DecodeImage` answers RGB. For a JPEG of four components
+that RGB is the inks multiplied together, so nothing said of the inks could be applied: not a
+profile, not a `/Decode` array, not a colour key, not a tint transform. Such a JPEG is now asked
+of `PageDevice.DecodeComponents` first, which answers the samples as they are stored, and
+`PageImages` colours them as it does any image of 8 bits. Where a device answers null, which the
+base class does, the image is drawn from `DecodeImage`'s RGB with the reports it always had.
+
+- **As stored is what a `/DCTDecode` filter puts out**: after the transform out of YCCK, and with
+  an Adobe inversion left in. Ghostscript's filter was measured to put out exactly that, and to
+  apply `/Decode` and the colour key to it as to an image with no filter. A PDF that embeds
+  Photoshop's inverted inks says `/Decode [1 0 1 0 1 0 1 0]`, and that array now does the
+  inverting, where before the codec did it and the array was taken as applied.
+- **It is asked only of an image in a space of four components**, managed or not, and before
+  `DecodeImage`, so no image is decoded twice. A JPEG of one or three components is drawn as it
+  was: the device's RGB is its components. A soft mask is not asked either.
+- **SkiaSharp cannot answer the samples, so the device works them out** from two decodes.
+  `SKCodec` answers `R = c * k / 255` for a JPEG of four components and nothing else. A copy of
+  the file whose black has a quantisation table of zeros has a black of 128 in every sample, so
+  its red, green and blue are the three colours, halved. A copy whose other three components are
+  flattened gives black the same way. In a YCCK file the three flattened components come out of
+  the transform as 127 and not 128, which the device allows for. This is what #413 did for a file
+  with no marker, made general, and `DecodeImage` for such a file is now made of the same samples.
+- **Each sample is read to within one level of 255**, because the product with 128 halves what it
+  multiplies. Measured on a picture of noise in each of the three kinds of file: at most 1 from
+  libjpeg-turbo's own samples and 0.49 on average.
+- **`/ColorTransform` in `/DecodeParms` is still not applied, and still reported.** Ghostscript
+  10.08 was measured to ignore it for a JPEG of four components, with an Adobe marker or without.
+- **ImagePastel was looked at first** and could not do it. Its JPEG decoder decodes into pixel
+  types alone and turns CMYK and YCCK to RGB itself, so a decoder given through
+  `PageRenderOptions`, as JPX has, would need a feature in ImagePastel.
+
+What `CmykJpegFidelityTests` measured, at 72 DPI, a sample to a pixel, against Ghostscript with
+FOGRA39. The picture is the DeviceCMYK image's above, stored four ways: with an Adobe marker and
+no transform, in YCCK, with no marker, and inverted in YCCK as Photoshop writes it. No pixel was
+over the threshold in the right-hand column of numbers.
+
+| page | from the device's RGB, as it was | from the stored samples |
+|---|---|---|
+| each file with the `/Decode` its inks ask for, default profile | 106.3, 106.2, 19.6, 19.6 | 0.514, 0.480, 0.514, 0.490 |
+| each file with the other `/Decode`, default profile | 16.9, 16.9, 103.7, 104.4 | 0.402, 0.395, 0.402, 0.391 |
+| a `/Decode` that is neither | 82.9 | 0.335 |
+| a colour key | 49.7 | 0.345 |
+| an ICCBased space of four components | 106.3 | 0.514 |
+| a DeviceN space of four colorants | 136.6, not drawn | 0.483 |
+| seven of the first eight with no colour management | 16.9 to 106.3 | 16.7 to 19.6 |
+
+The 106 and the 104 are pictures drawn in their inverse inks, which were reported. The 0.4 to 0.5
+that is left is the one level a sample is read to and the level or so by which Ghostscript's
+decoder and libjpeg-turbo differ, against 0.115 for the same samples with no JPEG in the way.
+
+It costs a second decode and the conversion every CMYK image costs. A JPEG of twelve million
+samples drawn from the device's RGB took about 300 ms. From its stored samples it takes about 930
+ms with no colour management, about 430 of it the two decodes, and about 3.9 seconds through
+FOGRA39, nearly all of it the conversion "What it costs" below puts a number to.
 
 ### What it costs
 
@@ -270,10 +330,14 @@ bring that down and was left out: the first thing wanted was the right colours.
 
 ### What was left out
 
-- **The inks of a CMYK JPEG.** A JPEG is decoded by the device, which answers RGB, so the inks
-  are gone before a profile could be applied. A JPEG of four components in a managed space is
-  drawn as it was and the render reports `UnsupportedFeature`. One of one or three components is
-  converted, because the device's RGB is its components.
+- **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
+  them. A device that does not override `DecodeComponents` draws such a JPEG as it was, and in a
+  managed space the render reports `UnsupportedFeature`.
+- **A CMYK JPEG that uses or defines all four quantisation table identifiers.** The copies the
+  Skia device decodes each need one the file leaves free. Such a file is drawn from its RGB where
+  it has an Adobe marker, and not drawn where it has none, as before.
+- **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
+  a sample's own value can fall either side of it.
 - **`/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` resources**, which let a page say what its
   device colours mean.
 - **CalGray and CalRGB arithmetic**, which is still the device space.
@@ -449,7 +513,9 @@ The core decodes an image XObject or inline image into one neutral sample buffer
 DCT is the one filter decoded outside the core, by `SKCodec` in the Skia package, because the core
 carries no imaging dependency. The device decodes it *for* the core, through
 `PageDevice.DecodeImage`, and hands the samples back, so the `/Decode` array and the masks are
-applied in one place and a device draws only finished samples. CCITTFax and JBIG2 are decoded in
+applied in one place and a device draws only finished samples. A JPEG of four components is asked
+of `PageDevice.DecodeComponents` first, which answers its inks and not RGB (item 14, "The inks of
+a CMYK JPEG"). CCITTFax and JBIG2 are decoded in
 the core, by the `CCITTFaxDecode` and `JBIG2Decode` filters (#385); JPX by a decoder the caller gives (item 15). An image the
 renderer cannot
 decode is skipped and reported. `page-rendering-interpreter.md` says how it was built (#375).
@@ -954,7 +1020,7 @@ have since been done, some of them in part. What is left, and what each needs:
   drawn on a layer of its own and laid over the group with a blend that replaces, which costs a
   layer for every object of the group.
 - **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
-  the inks of a CMYK JPEG, which needs the device to answer them and not RGB; `/DefaultGray`,
+  `/DefaultGray`,
   `/DefaultRGB` and `/DefaultCMYK` resources; CalGray and CalRGB arithmetic; and a sampled lattice, so
   that a CMYK image does not cost 240 ns a sample.
 - **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor

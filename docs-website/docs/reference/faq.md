@@ -183,7 +183,7 @@ DeviceCMYK by a simple formula, which is fast and is not what a press prints. Th
 output intent through their profiles:
 `page.ToSKBitmap(new PageRenderOptions { ColorManagement = IccColorManagement.Default })`. It
 carries the FOGRA39 coated profile for DeviceCMYK where a document does not say, and costs time on
-CMYK images. A CMYK JPEG is still drawn without a profile.
+CMYK images. A CMYK JPEG goes through the profile too.
 
 JPEG 2000 (JPX) images are opt-in in the same way, because the decoder is not part of the core
 package. The same `PdfPinata.Rendering.ImagePastel` package supplies one:

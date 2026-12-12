@@ -42,6 +42,7 @@ void Fill(PagePath path, XMatrix transform, XFillMode fillMode, PagePaint paint)
 void Stroke(PagePath path, XMatrix transform, PageStroke stroke, PagePaint paint);
 void DrawImage(PageImage image, XMatrix transform, PagePaint paint);
 virtual PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data);   // null: cannot
+virtual PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data);   // null: cannot
 virtual bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint);    // false: cannot
 virtual bool TryStroke(PagePath path, XMatrix transform, PageStroke stroke, PageShaderPaint paint);
 virtual bool TryDrawStencil(PageImage mask, XMatrix transform, PageShaderPaint paint);
@@ -72,7 +73,7 @@ unshared, each time anew.
 **It is a class and not an interface**, so that shadings, patterns, blend modes and transparency
 groups can arrive as `virtual` members whose base body says the device cannot draw them.
 `DecodeImage` was the first of that kind, the three `Try…` members for shadings and patterns
-the next, and `TryBeginGroup` and `EndGroup` the last so far. An interface could only do that with a default member, which
+the next, then `TryBeginGroup` and `EndGroup`, and `DecodeComponents` the last so far. An interface could only do that with a default member, which
 the netstandard2.1 runtime kept for Unity does not take.
 
 The line cap, the line join and the fill rule are `XLineCap`, `XLineJoin` and `XFillMode`. They
@@ -94,11 +95,22 @@ in step.
   `DecodeImage`, and the core applies the masks to what comes back. The other way round, a JPEG
   crossing the seam with its masks beside it, would have made every device compose a soft mask
   for that one case. What comes back is RGB and not the JPEG's own components, because a codec
-  turns a CMYK JPEG to RGB itself and `SKCodec` has no way to hand back the four inks. So the
-  core applies a JPEG's `/Decode` array and colour key to that RGB only where the RGB is the
-  image's own components: a JPEG of one component or of three.
-- **A JPEG's colours come back with any Adobe inversion undone.** That is the codec's convention,
-  and `DecodeImage` states it. A JPEG of four components with an Adobe `APP14` marker stores its
+  turns a CMYK JPEG to RGB itself. So the core applies a JPEG's `/Decode` array and colour key to
+  that RGB only where the RGB is the image's own components: a JPEG of one component or of three.
+- **A JPEG of four components is asked for its samples as they are stored** (#482), through
+  `DecodeComponents`, which answers a `PageImageComponents`: four bytes a sample, after the
+  transform out of YCCK and with an Adobe inversion left in, which is what a `/DCTDecode` filter
+  puts out. It is asked only where the image's space has four components, and before
+  `DecodeImage`. The core then applies `/Decode`, the colour key and the colour space as to any
+  image of 8 bits, so a profile, a DeviceN space and an inverting `/Decode` all mean what the file
+  says. `PageImageComponents` is a type of its own and not a third `PageImageFormat`, because a
+  `PageImage` is what `DrawImage` is handed and no device is ever to draw inks. `GuardedDevice`
+  and the recorder of a pattern's cell pass the question on, as they do `DecodeImage`. `SKCodec`
+  has no way to hand back the four inks, and the last paragraph of the next point says how
+  `SkiaPageDevice` gets them.
+- **From a device that answers no stored samples, a JPEG's colours come back with any Adobe
+  inversion undone.** That is the codec's convention, and `DecodeImage` states it. What follows
+  is what the core does with a JPEG of four components where `DecodeComponents` answered null. A JPEG of four components with an Adobe `APP14` marker stores its
   inks inverted, as Photoshop writes them. A PDF reads the samples as they are stored, so a file
   embedding such a JPEG says `/Decode [1 0 1 0 1 0 1 0]` to invert them back, and SkiaSharp
   decodes a cyan one to `rgb(1,255,255)`, which is what Ghostscript draws for that file. The core
@@ -109,10 +121,12 @@ in step.
   on a JPEG of four components is reported and not applied.
 
   SkiaSharp inverts every JPEG of four components, marker or no marker, so for a file with no
-  marker `SkiaPageDevice` undoes it (#413): it decodes two copies in which one component's
-  quantisation table is zeros, which makes that component's samples 128, one without black and one
-  without cyan. Skia's `R = c * k / 255` then gives each ink to within a level, and the device
-  answers the RGB of the inks as they are stored. The zero table goes in just before the first
+  marker `SkiaPageDevice` undoes it (#413): it decodes two copies in which a quantisation table of
+  zeros makes some components' samples 128, one without black and one without the other three.
+  Skia's `R = c * k / 255` then gives each sample to within a level, and the device answers the
+  RGB of the inks as they are stored. `DecodeComponents` answers the same samples with no RGB made
+  of them, for a file with a marker too (#482). A marker that says YCCK changes one number: the
+  three flattened components come out of the transform as 127. The zero table goes in just before the first
   scan under an identifier the file never defines, because a decoder takes a table as it stands
   when the scan starts and a later definition of the same identifier would overwrite it. The
   file's own decode is never made, as its size is in the header and a JPEG has no alpha. A file
@@ -903,7 +917,8 @@ over 65536, which is what stops 300 one pixel images naming 2 billion columns fr
 76.8 GiB between them.
 
 **DCT is the one filter the core does not undo.** The filters before it are undone, and the JPEG
-that is left is handed to `PageDevice.DecodeImage`; one followed by another filter is reported,
+that is left is handed to `PageDevice.DecodeImage`, or to `DecodeComponents` where the image is
+in a space of four components; one followed by another filter is reported,
 because what a JPEG decoder answers is not bytes a filter reads. The JPEG's own size is the image's
 size. An image in a space this version cannot resolve is reported and not drawn, rather than drawn
 as a block of fallback colour.
@@ -1087,8 +1102,10 @@ it once in each render that meets it. `KeptByIntent<T>` is what a render keeps o
 shadings: one entry where the intent does not matter, and one for each intent where it does.
 
 **A JPEG** in a managed space of one or three components goes through `ReadJpegComponents`, as a
-Separation's does, and is converted from the device's samples. Of four components it is drawn as
-the device answers it and reported as `UnsupportedFeature`.
+Separation's does, and is converted from the device's samples. Of four components it is
+converted from the samples `DecodeComponents` answers, through `Colourise` as an image with no
+filter is. Where the device answers none it is drawn as the device's RGB and reported as
+`UnsupportedFeature`.
 
 `ColorManagementTests` and `ColorManagementImageTests` pin all of it with `FakeColorManagement`,
 which does no colour science: red is a colour's last component, green its first, and blue says
