@@ -13,16 +13,15 @@ internal static partial class ColorSpaces
     /// any other family.
     /// </summary>
     /// <remarks>
-    /// <c>/CalGray</c> and <c>/CalRGB</c> are plain DeviceGray and DeviceRGB: their white point,
-    /// gamma and matrix are not applied. They are the plain spaces under colour management too,
-    /// because a space that states its own calibration is not the output intent's colours.
-    /// Nothing is reported, because the colour is close and no more can be said of it.
+    /// <c>/CalGray</c> and <c>/CalRGB</c> are <see cref="CalibratedColorSpace"/>: their white
+    /// point, gamma and matrix are applied, and not through a profile, so colour management does
+    /// not change them. A space that states its own calibration is not the output intent's
+    /// colours. One whose dictionary cannot be read is reported and is the plain device space.
     /// </remarks>
     private static RenderColorSpace ResolveFamily(string family, PdfArray array, RenderContext context,
         Nesting open) => family switch
     {
-        "/CalGray" => RenderColor.Plain(1),
-        "/CalRGB" => RenderColor.Plain(3),
+        "/CalGray" or "/CalRGB" => ResolveCalibrated(family, array, context),
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
         "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
