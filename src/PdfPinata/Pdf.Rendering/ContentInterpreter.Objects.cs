@@ -213,15 +213,19 @@ internal sealed partial class ContentInterpreter
         // A recorded cell or group may be drawn larger than it is recorded, so it is decoded whole.
         var reduction = _isRecording ? 0 : PageImages.JpxReductionFor(image, State.Ctm);
         var isKept = _context.Images.TryGet(key, intent, out var kept);
-        if (isKept && kept.Reduction <= reduction)
+        if (isKept && (kept.Reduction <= reduction || reduction <= kept.FailsAt))
             return kept.Samples;
 
         var samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, intent, reduction,
             out var isIntentSensitive, out var reduced);
 
-        // A larger draw that could not be decoded keeps, and draws, the smaller one that could.
+        // A larger draw that could not be decoded draws the smaller one that could, and is not tried
+        // again at its size or larger.
         if (samples == null && isKept && kept.Samples != null)
+        {
+            _context.Images.Keep(key, isIntentSensitive ? intent : null, kept with { FailsAt = Math.Max(kept.FailsAt, reduction) });
             return kept.Samples;
+        }
 
         if (!PageImages.NamesAResourceSpace(image)
             && TryReserveImageBytes(samples?.Data.Length ?? 0, isKept ? kept.Samples?.Data.Length ?? 0 : 0))

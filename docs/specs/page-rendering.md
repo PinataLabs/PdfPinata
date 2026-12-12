@@ -588,7 +588,7 @@ Without it, the image is drawn by its number of components.
   again, and a smaller one uses what is kept. What is kept is the level the decoder answered, which
   may be fewer than it was allowed, and it is kept with the samples, so an image kept for two
   rendering intents keeps one for each. A larger draw that cannot be decoded draws the smaller
-  image kept, and keeps it. A tiling cell is recorded once and drawn at sizes the
+  image kept, keeps it, and is not tried again at that size or larger. A tiling cell is recorded once and drawn at sizes the
   recording does not know, so an image in one is decoded at full size.
 - **The decoder clamps the reduction** to the fewest levels any component's coding style in the
   main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A

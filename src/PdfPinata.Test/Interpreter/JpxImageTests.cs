@@ -478,15 +478,25 @@ public class JpxImageTests
     [Test]
     public void ALargerDrawThatCannotBeDecodedDrawsTheSmallerOneKept()
     {
-        var page = "q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q q 1 0 0 1 0 0 cm /Im1 Do Q";
+        var page = "q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q q 1 0 0 1 0 0 cm /Im1 Do Q q 64 0 0 64 0 0 cm /Im1 Do Q";
+        var decodes = 0;
 
         var drawn = Drawn.Page(page, Resources((_, image) => Set(image, ("/Width", 64), ("/Height", 64), ("/ColorSpace", "/DeviceGray"))),
             jpxDecoder: new Fake(
-                _ => Image(1, 1, [new PageJpxComponent(1, 1, 1, 1, 8, false, new int[1])]),
-                _ => throw new InvalidOperationException("Out of memory.")));
+                _ =>
+                {
+                    decodes++;
+                    return Image(1, 1, [new PageJpxComponent(1, 1, 1, 1, 8, false, new int[1])]);
+                },
+                _ =>
+                {
+                    decodes++;
+                    throw new InvalidOperationException("Out of memory.");
+                }));
 
-        drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(1, 1, 1);
+        drawn.Device.Images.Select(call => call.Image.Width).Should().Equal(1, 1, 1, 1);
         drawn.Problems.Should().Equal("UnsupportedImage /Im1");
+        decodes.Should().Be(2);
     }
 
     [Test]
