@@ -261,6 +261,54 @@ public class SkiaPageDeviceTransparencyTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    // Where the two halves of the knockout group overlap, the mask is half opaque. Drawn as the
+    // mask's own content, with the /K on the mask's group, they make three quarters, because
+    // Ghostscript does not knock out there and this follows it.
+    [Test]
+    [Arguments("/Inner Do", "<< /S /Transparency >>", 128, 0, 128)]
+    [Arguments(GreenThenBlue, "<< /S /Transparency /I true /K true >>", 64, 0, 191)]
+    public void AKnockoutGroupInsideASoftMaskKnocksOutAndTheMasksOwnGroupDoesNot(string content, string group, int red, int green, int blue)
+    {
+        var (pixel, result) = Drawn(Page(Red + "/GS1 gs 0 0 1 rg 50 50 100 50 re f", (document, page) =>
+        {
+            var inner = Form(document, GreenThenBlue, ("/Group", "<< /S /Transparency /I true /K true >>"), ("/Resources", HalfAndMultiply));
+            State(document, page, "/GS1", ("/SMask", HandWritten.Object(document,
+                ("/S", "/Alpha"), ("/G", Form(document, content, ("/Group", group),
+                    ("/Resources", HandWritten.Object(document,
+                        ("/ExtGState", "<< /Half << /ca 0.5 >> >>"),
+                        ("/XObject", HandWritten.Object(document, ("/Inner", inner))))))))));
+        }));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // The image is decoded by the device while the group it is in is being recorded.
+    [Test]
+    public void AJpegInAKnockoutGroupIsDecodedAndDrawn()
+    {
+        using var source = new SKBitmap(16, 8);
+        source.Erase(new SKColor(0, 0, 255));
+        using var jpeg = source.Encode(SKEncodedImageFormat.Jpeg, 100);
+
+        var (pixel, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+        {
+            HandWritten.Image(document, page, "/Im1", jpeg.ToArray(), image =>
+            {
+                image.Elements.SetInteger("/Width", 16);
+                image.Elements.SetInteger("/Height", 8);
+                image.Elements.SetName("/ColorSpace", "/DeviceRGB");
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements.SetName("/Filter", "/DCTDecode");
+            });
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f q 100 0 0 50 50 50 cm /Im1 Do Q", ("/Group", Knockout)));
+        }));
+
+        ShouldBe(pixel, 0, 0, 254);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
     [Test]
     public void AKnockoutGroupInAPatternCellKnocksOut()
     {

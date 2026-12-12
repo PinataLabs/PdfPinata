@@ -165,11 +165,13 @@ public class GroupCompositionFidelityTests
             nameof(AKnockoutGroupInATilingPatternsCell), 1.0);
 
     [Test]
-    public void AKnockoutGroupThatASoftMaskIsDrawnFrom() =>
+    public void AKnockoutGroupInTheGroupASoftMaskIsDrawnFrom() =>
         ShouldBeWithinAndComplete(Page("/Cut gs 1 0.9 0.1 rg 0 0 200 150 re f",
                 (document, page) => State(document, page, "/Cut", ("/SMask", HandWritten.Object(document,
-                    ("/S", "/Alpha"), ("/G", Form(document, Overlapping, ("/Group", IsolatedKnockout))))))),
-            nameof(AKnockoutGroupThatASoftMaskIsDrawnFrom), 1.0);
+                    ("/S", "/Alpha"), ("/G", Form(document, "/Inner Do", ("/Group", Transparency),
+                        ("/Resources", HandWritten.Object(document, ("/XObject", HandWritten.Object(document,
+                            ("/Inner", Form(document, Overlapping, ("/Group", IsolatedKnockout))))))))))))),
+            nameof(AKnockoutGroupInTheGroupASoftMaskIsDrawnFrom), 1.0, 0.006);
 
     // The group multiplies and screens against the stripes inside itself, and is then laid onto
     // them in a mode of its own, so its colour has to be told apart from theirs first.

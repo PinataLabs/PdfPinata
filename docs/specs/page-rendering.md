@@ -921,12 +921,12 @@ What the comparison with Ghostscript measured when it was written, at 144 DPI
 | a knockout group at an alpha beside one that does not knock out | 0.640 |
 | a knockout group whose objects are a group, a shading, an image and a stencil | 0.219 |
 | a knockout group in a tiling pattern's cell | 0.201 |
-| a knockout group a soft mask is drawn from | 0.387 |
+| a knockout group inside the group a soft mask is drawn from | 0.642 |
 | a group that is not isolated laid down in Screen, Multiply, Difference and Luminosity | 0.276, 0.421, 0.533, 0.388 |
 | a group that is not isolated laid down through a soft mask | 0.400 |
 | a group that is not isolated over a partly transparent backdrop inside an isolated group (#481) | 0.287 |
 
-The two that stroke across a knockout group have 0.0021 and 0.0030 of their pixels over 64, all
+The three that stroke across a knockout group have 0.0021 to 0.0030 of their pixels over 64, all
 along the stroke's anti-aliased edge, and the others none.
 
 What remains is anti-aliasing, and in the third row the image, which Ghostscript does not

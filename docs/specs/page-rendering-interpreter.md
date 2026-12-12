@@ -526,7 +526,12 @@ device whole as well.
 
 **A group that draws more than the recorder keeps is run again** and composed as it is drawn,
 which is what happened before, and the render reports `LimitReached` with the subject `/Group`.
-A form that is run twice reports each of its own problems twice, counted on the one entry.
+A form that is run twice reports each of its own problems twice, counted on the one entry, and
+the forms the first run entered are taken back off the count `FormVisits` keeps.
+
+**The recorder decodes through the device the guard was sending calls to.** The render's decoder
+is the interpreter's guard, which sends every call to the recorder while a group is recorded,
+so a recorder that asked the guard to decode a JPEG would be asked itself, without end.
 
 ### A picture
 
@@ -626,6 +631,9 @@ bound.
   image, of a stencil and of a pattern's cell is taken for shape, so such an object erases only
   as much as it is opaque, and a nested group's shape is where its content paints at all, drawn
   opaque. `/AIS` and `/TK` are not read. None of it is reported.
+- **The `/K` of a soft mask's own group.** A mask's `/G` is recorded as its content is drawn,
+  so two objects of it that overlap are composed one over the other whatever its `/K` says.
+  Ghostscript does the same. A knockout group drawn inside the mask's group knocks out.
 - **Two blend modes at one anti-aliased edge.** Where two objects of a knockout group that is
   not isolated are painted in different modes and share an edge, the pixels of that edge hold
   some of each, composed one after the other. Not reported.
