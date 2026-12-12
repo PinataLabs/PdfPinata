@@ -21,7 +21,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// profile, or else through <see cref="PageColorManagement.DefaultCmykProfile"/>, or else
 /// plainly. DeviceRGB and DeviceGray are drawn through the output intent where it has as many
 /// components and is not the RGB a device paints already, and plainly otherwise. The output intent
-/// is the page's own where it has one (ISO 32000-2 14.11.5), and the document's otherwise.
+/// is the page's own where it names one (ISO 32000-2 14.11.5), and the document's otherwise.
 /// </para>
 /// <para>
 /// These are the device spaces themselves. Where the resources name a <c>/DefaultGray</c>,

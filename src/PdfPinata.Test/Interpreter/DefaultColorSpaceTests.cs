@@ -180,6 +180,30 @@ public class DefaultColorSpaceTests
     }
 
     [Test]
+    public void TheSameSoftMaskSetUnderDifferentDefaultsIsReadInEach()
+    {
+        const string Masked = "/GS1 gs 0 0 5 5 re f";
+        var drawn = Drawn.Saved("/Fm1 Do " + Masked, (document, resources) =>
+        {
+            var group = Drawn.Stream(document, "1 g 0 0 10 10 re f", ("/Type", "/XObject"), ("/Subtype", "/Form"),
+                ("/BBox", "[0 0 10 10]"), ("/Group", "<< /S /Transparency >>"));
+            var state = Drawn.Object(document, ("/SMask", Drawn.Object(document, ("/S", "/Luminosity"), ("/G", group))));
+            Drawn.Add(document, resources, "/ExtGState", "/GS1", state);
+
+            var red = FormWith(document, Masked, GrayDrawnRed);
+            Drawn.Add(document, red.Elements.GetDictionary("/Resources"), "/ExtGState", "/GS1", state);
+            Drawn.Add(document, resources, "/XObject", "/Fm1", red);
+        }, composes: _ => true);
+
+        drawn.Device.Groups.Select(masked =>
+        {
+            var mask = new RecordingDevice();
+            masked.SoftMask.Group.Replay(mask, XMatrix.Identity);
+            return mask.Fills.Single().Paint;
+        }).Should().Equal(Red, White);
+    }
+
+    [Test]
     [Arguments("/DeviceRGB")]
     [Arguments("[/Indexed /DeviceGray 0 <00>]")]
     [Arguments("/Pattern")]
@@ -256,5 +280,22 @@ public class DefaultColorSpaceTests
 
         management.Created.Should().ContainSingle().Which.Profile.Data.ToArray().Should().Equal(pages);
         Fills(drawn).Single().Red.Should().BeApproximately(0.4, 1e-6);
+    }
+
+    [Test]
+    [Arguments("[]")]
+    [Arguments("null")]
+    public void APageWhoseOutputIntentsNameNoProfileIsDrawnThroughTheDocuments(string pageIntents)
+    {
+        var management = new FakeColorManagement();
+        var documents = FakeProfile.Bytes(FakeProfile.Cmyk, marker: 1);
+
+        Drawn.Saved("0.1 0.2 0.3 0.4 k" + Fill, (document, _) =>
+        {
+            FakeProfile.SetOutputIntent(document, documents);
+            document.Pages[0].Elements["/OutputIntents"] = new PdfLiteral(pageIntents);
+        }, colorManagement: management);
+
+        management.Created.Should().ContainSingle().Which.Profile.Data.ToArray().Should().Equal(documents);
     }
 }

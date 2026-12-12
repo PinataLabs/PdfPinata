@@ -126,9 +126,10 @@ internal sealed class RenderContext
 
     /// <summary>
     /// Each soft mask dictionary as it was read the first time a <c>gs</c> set it, or null where
-    /// it could not be. No more than <see cref="MaximumShaders"/> are kept.
+    /// it could not be, apart for each set of default colour spaces it was set under. No more than
+    /// <see cref="MaximumShaders"/> are kept.
     /// </summary>
-    internal Dictionary<object, ContentInterpreter.ReadSoftMask> SoftMasks { get; } = new(ReferenceIdentity.Instance);
+    internal KeptByIntent<ContentInterpreter.ReadSoftMask> SoftMasks { get; } = new();
 
     /// <summary>
     /// What each definition named as <c>/DefaultGray</c>, <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>

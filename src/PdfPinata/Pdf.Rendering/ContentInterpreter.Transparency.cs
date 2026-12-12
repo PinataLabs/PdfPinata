@@ -99,11 +99,11 @@ internal sealed partial class ContentInterpreter
     private ReadSoftMask SoftMaskOf(PdfDictionary dictionary)
     {
         var key = ReferenceIdentity.KeyOf(dictionary);
-        if (!_context.SoftMasks.TryGetValue(key, out var read))
+        if (!_context.SoftMasks.TryGet(key, _resources.Defaults, default, out var read))
         {
             read = ReadMask(dictionary, out var settled);
             if (settled && _context.SoftMasks.Count < RenderContext.MaximumShaders)
-                _context.SoftMasks.Add(key, read);
+                _context.SoftMasks.Keep(key, _resources.Defaults, null, read);
         }
 
         if (read != null && _context.GroupDepth + read.Depth > RenderContext.MaximumGroupDepth)

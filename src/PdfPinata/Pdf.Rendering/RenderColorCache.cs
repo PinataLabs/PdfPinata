@@ -48,7 +48,7 @@ internal sealed class RenderColorCache
 
     /// <summary>
     /// The profile of the first entry of a page's <c>/OutputIntents</c> that has a
-    /// <c>/DestOutputProfile</c> (ISO 32000-2 14.11.5), or of the catalog's where the page has
+    /// <c>/DestOutputProfile</c> (ISO 32000-2 14.11.5), or of the catalog's where the page's name
     /// none (ISO 32000-1 14.11.5). Each array is read once, so pages that share one share the
     /// profile. Neither a profile nor a reason where neither names one.
     /// </summary>
@@ -57,24 +57,31 @@ internal sealed class RenderColorCache
     {
         try
         {
-            if ((PdfReference.Dereference(page?.Elements["/OutputIntents"])
-                 ?? PdfReference.Dereference(_document?.Catalog.Elements["/OutputIntents"])) is not PdfArray intents)
-                return default;
-
-            var key = ReferenceIdentity.KeyOf(intents);
-            if (!_outputIntents.TryGetValue(key, out var read))
-            {
-                read = ReadOutputIntent(intents);
-                if (_outputIntents.Count < MaximumProfiles)
-                    _outputIntents.Add(key, read);
-            }
-
-            return read;
+            var read = OutputIntentIn(page?.Elements["/OutputIntents"]);
+            return read.Profile != null || read.WhyNot != null
+                ? read
+                : OutputIntentIn(_document?.Catalog.Elements["/OutputIntents"]);
         }
         catch (Exception ex) when (!Unrecoverable.Is(ex))
         {
             return new ReadProfile("The output intents could not be read: " + ex.Message);
         }
+    }
+
+    private ReadProfile OutputIntentIn(PdfItem item)
+    {
+        if (PdfReference.Dereference(item) is not PdfArray intents)
+            return default;
+
+        var key = ReferenceIdentity.KeyOf(intents);
+        if (!_outputIntents.TryGetValue(key, out var read))
+        {
+            read = ReadOutputIntent(intents);
+            if (_outputIntents.Count < MaximumProfiles)
+                _outputIntents.Add(key, read);
+        }
+
+        return read;
     }
 
     /// <summary>

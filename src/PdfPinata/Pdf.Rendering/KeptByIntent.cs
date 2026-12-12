@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace PdfPinata.Pdf.Rendering;
 
 /// <summary>
-/// What a render keeps of the objects it has read, an image's samples or a shading: once where
+/// What a render keeps of the objects it has read, an image's samples, a shading or a soft mask: once where
 /// the rendering intent does not change it, and once for each intent where it does, and apart for
 /// each set of <see cref="DefaultSpaces"/> it is drawn under.
 /// </summary>

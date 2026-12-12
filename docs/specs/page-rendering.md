@@ -155,8 +155,8 @@ Three places, each for a reason.
   without colour management: see "Default colour spaces" below. What follows is for a device
   space no default stands in for.
 - **DeviceCMYK** goes through the first `/OutputIntents` entry that has a `/DestOutputProfile`,
-  when that profile is CMYK. The entries are the page's own where it has them (ISO 32000-2
-  14.11.5), and the document's otherwise. Otherwise it goes through
+  when that profile is CMYK. The entries are the page's own where one of them names a profile
+  (ISO 32000-2 14.11.5), and the document's otherwise. Otherwise it goes through
   `PageColorManagement.DefaultCmykProfile`, and where that is null it is complement and multiply,
   as with no colour management.
 - **DeviceRGB and DeviceGray** go through the output intent's profile when it has three
@@ -194,8 +194,8 @@ space is drawn in its alternate and the render reports `LimitReached`. A convert
 last 4096 single colours it was asked for, because a page sets the same few over and over. An
 image is converted 4096 samples at a time, an 8-bit image of one component as one run of its 256
 levels, and a palette as one run of its entries. An image and a shading are kept once for each
-intent they are drawn under, and only where their colours depend on it, and apart for each set of
-default colour spaces they are drawn under.
+intent they are drawn under, and only where their colours depend on it. They, tiling patterns and
+soft masks are also kept apart for each set of default colour spaces they are drawn under.
 
 ### Default colour spaces
 
@@ -322,9 +322,6 @@ bring that down and was left out: the first thing wanted was the right colours.
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
   13 says. Colour management changes what colours go into the group, not what space they are
   blended in.
-- **A soft mask read under one set of default colour spaces and set again under another.** A
-  soft mask is read once a render, where a `gs` first sets it, so one set from two forms whose
-  resources name different defaults is drawn in the first one's in both.
 
 ## Item 4 — embedded TrueType
 
