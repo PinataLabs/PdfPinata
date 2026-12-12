@@ -132,10 +132,10 @@ internal sealed partial class ContentInterpreter
     private int _floor;
     private int _uncountedSaves;
 
-    internal ContentInterpreter(PageDevice device, PageView view, RenderFontCache fonts,
+    internal ContentInterpreter(PdfPage page, PageDevice device, PageView view, RenderFontCache fonts,
         Func<PdfDictionary, PageGlyphSource> glyphSources, PageOptionalContent optionalContent = null,
         RenderColorCache colors = null, PageJpxDecoder jpxDecoder = null)
-        : this(new RenderContext(fonts, glyphSources, colors) { OptionalContentSelection = optionalContent, JpxDecoder = jpxDecoder }, device,
+        : this(new RenderContext(fonts, glyphSources, colors, page) { OptionalContentSelection = optionalContent, JpxDecoder = jpxDecoder }, device,
             view.Transform, view.Box, lockedColor: null, isRecording: false)
     {
         _view = view;
@@ -472,12 +472,12 @@ internal sealed partial class ContentInterpreter
             case OpCodeName.gs: SetExtGState(op); break;
 
             // Colour.
-            case OpCodeName.g: SetColor(op, false, _color.DeviceGray); break;
-            case OpCodeName.G: SetColor(op, true, _color.DeviceGray); break;
-            case OpCodeName.rg: SetColor(op, false, _color.DeviceRgb); break;
-            case OpCodeName.RG: SetColor(op, true, _color.DeviceRgb); break;
-            case OpCodeName.k: SetColor(op, false, _color.DeviceCmyk); break;
-            case OpCodeName.K: SetColor(op, true, _color.DeviceCmyk); break;
+            case OpCodeName.g: SetColor(op, false, Device("/DeviceGray")); break;
+            case OpCodeName.G: SetColor(op, true, Device("/DeviceGray")); break;
+            case OpCodeName.rg: SetColor(op, false, Device("/DeviceRGB")); break;
+            case OpCodeName.RG: SetColor(op, true, Device("/DeviceRGB")); break;
+            case OpCodeName.k: SetColor(op, false, Device("/DeviceCMYK")); break;
+            case OpCodeName.K: SetColor(op, true, Device("/DeviceCMYK")); break;
             case OpCodeName.cs: SetColorSpace(op, false); break;
             case OpCodeName.CS: SetColorSpace(op, true); break;
             case OpCodeName.sc:
@@ -689,6 +689,9 @@ internal sealed partial class ContentInterpreter
         else
             State.Stroke = State.Stroke.WithDash(pattern, phase);
     }
+
+    /// <summary>The space a device space's colour is drawn in here, which the resources may name a default for.</summary>
+    private RenderColorSpace Device(string name) => ColorSpaces.Device(name, _resources, _context);
 
     /// <summary><c>g</c>, <c>G</c>, <c>rg</c>, <c>RG</c>, <c>k</c> and <c>K</c>: a space and a colour in it at once.</summary>
     private void SetColor(COperator op, bool stroking, RenderColorSpace space)

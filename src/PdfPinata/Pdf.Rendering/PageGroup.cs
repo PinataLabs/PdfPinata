@@ -191,6 +191,43 @@ public sealed class PageGroup
         return GroupLoss.Everything;
     }
 
+    /// <summary>
+    /// Whether a device has to draw what the group draws more than once to compose it: a knockout
+    /// group, and one that is not isolated and is laid down in a blend mode or through a mask.
+    /// Page rendering records such a group and offers it through <see cref="PageDevice.TryDrawGroup"/>.
+    /// </summary>
+    internal bool IsComposedFromItsContent =>
+        IsKnockout || (!IsIsolated && (BlendMode != PageBlendMode.Normal || SoftMask != null));
+
+    /// <summary>
+    /// Draws a group whose content is a picture: whole where the device takes it so, and
+    /// otherwise begun as <see cref="BeginOn"/> begins it, replayed and ended.
+    /// </summary>
+    /// <param name="device">What to draw onto.</param>
+    /// <param name="content">What the group draws.</param>
+    /// <param name="transform">Maps the content's coordinates to the device's.</param>
+    /// <param name="complete">False where the content holds something the device drew plainer than it asks.</param>
+    /// <returns>What the device left out of this group.</returns>
+    internal GroupLoss Draw(PageDevice device, PagePicture content, XMatrix transform, out bool complete)
+    {
+        complete = true;
+        if (device.TryDrawGroup(this, content, transform))
+            return GroupLoss.None;
+
+        var lost = BeginOn(device);
+        try
+        {
+            complete = content.Replay(device, transform);
+        }
+        finally
+        {
+            if (lost != GroupLoss.Everything)
+                device.EndGroup();
+        }
+
+        return lost;
+    }
+
     /// <summary>The group as it is under a transform that follows its own.</summary>
     internal PageGroup Under(XMatrix transform)
     {

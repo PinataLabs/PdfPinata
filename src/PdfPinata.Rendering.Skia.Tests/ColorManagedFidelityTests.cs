@@ -43,8 +43,18 @@ public class ColorManagedFidelityTests
         "1 0 1 0", "0.5 0.5 0.5 0.5", "0.2 0.1 0.6 0", "0 0 0 0.5", "1 1 1 1", "0.75 0.68 0.67 0.9"
     ];
 
-    private static string Squares(string setColour) => string.Join(" ", Inks.Select((ink, index) =>
-        $"{ink} {setColour} {index % 6 * 20} {index / 6 * 20} 20 20 re f"));
+    private static readonly string[] Lights =
+    [
+        "1 0 0", "0 1 0", "0 0 1", "1 1 0", "0 1 1", "1 0 1",
+        "0.5 0.5 0.5", "0.2 0.4 0.6", "0.9 0.6 0.1", "0 0 0", "1 1 1", "0.3 0.7 0.2"
+    ];
+
+    private static readonly string[] LightsAdobeRgbDoesNotClipToSrgbs = Lights[6..];
+
+    private static string Squares(string setColour) => Squares(Inks, setColour);
+
+    private static string Squares(string[] colours, string setColour) => string.Join(" ", colours.Select((colour, index) =>
+        $"{colour} {setColour} {index % 6 * 20} {index / 6 * 20} 20 20 re f"));
 
     // 16 by 16 samples: cyan across, magenta down, yellow and black rising along the diagonals.
     private static byte[] CmykSamples() =>
@@ -72,6 +82,23 @@ public class ColorManagedFidelityTests
                 image.Elements.SetInteger("/BitsPerComponent", 8);
                 image.Elements["/ColorSpace"] = space(document);
             }));
+
+    // The 16 by 16 samples each drawn as a block of `block` by `block`, so that the image has more
+    // samples than a lattice has points and the same colours in the same shares as the image above.
+    private static PdfDocument LargeImagePage(byte[] samples, int components, int block, System.Func<PdfDocument, PdfItem> space)
+    {
+        var side = 16 * block;
+        var large = Enumerable.Range(0, side * side).SelectMany(pixel =>
+            samples.Skip((pixel / side / block * 16 + pixel % side / block) * components).Take(components)).ToArray();
+        return HandWritten.Page($"q {side} 0 0 {side} 0 0 cm /Im1 Do Q", side, side, (document, page) =>
+            HandWritten.Image(document, page, "/Im1", large, image =>
+            {
+                image.Elements.SetInteger("/Width", side);
+                image.Elements.SetInteger("/Height", side);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements["/ColorSpace"] = space(document);
+            }));
+    }
 
     // What the comparisons below are worth: rendered with no colour management, the same pages
     // measured 30.0 for the fills, 19.6 for the CMYK image and 11.4 for the RGB one.
@@ -163,6 +190,28 @@ public class ColorManagedFidelityTests
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
     }
 
+    // 448 by 448 samples, past the 21 to the fourth points of a CMYK lattice. Measured 0.145 and
+    // 0, where the same colours converted one at a time measure 0.115, which is the limit's base.
+    [Test]
+    public void ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPoints()
+    {
+        var document = LargeImagePage(CmykSamples(), 4, 28, _ => new PdfName("/DeviceCMYK"));
+
+        Fidelity.Of(document, nameof(ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPoints), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.115 + 0.05, shareOverThreshold: 0);
+    }
+
+    // 208 by 208 samples, past the 33 cubed points of an RGB lattice. Measured 0.092 and 0, where
+    // the same colours converted one at a time measure 0.046, which is the limit's base.
+    [Test]
+    public void AnIccBasedImageInAnRgbThatIsNotSrgbOfMoreSamplesThanTheLatticeHasPoints()
+    {
+        var document = LargeImagePage(RgbSamples(), 3, 13, document => Profiles.IccBased(document, Profiles.AdobeRgb, 3));
+
+        Fidelity.Of(document, nameof(AnIccBasedImageInAnRgbThatIsNotSrgbOfMoreSamplesThanTheLatticeHasPoints), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.046 + 0.05, shareOverThreshold: 0);
+    }
+
     // Measured 1.125 and 0. The difference is faint vertical bands the whole way along: page
     // rendering converts the shading's colours at its stops and the device blends between them in
     // RGB, where Ghostscript converts the inks of each band it paints.
@@ -197,6 +246,96 @@ public class ColorManagedFidelityTests
             });
 
         Fidelity.Of(document, nameof(AnUncolouredTilingPatternSelectedBeforeTheIntentChanges), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    private static void SetDefault(PdfDocument document, PdfPage page, string name, byte[] profile, int components) =>
+        HandWritten.Resource(document, page, "/ColorSpace", name, Profiles.IccBased(document, profile, components));
+
+    // Measured 0.056 and 0, and 30.0 with the default not read. With no default CMYK profile only
+    // /DefaultCMYK can have drawn these colours; Ghostscript draws DeviceCMYK through FOGRA39
+    // whether it reads the default or not, and does read it.
+    [Test]
+    public void DeviceCmykFillsThroughTheDefaultCmykSpace()
+    {
+        var document = HandWritten.Page(Squares("k"), 120, 40, (document, page) =>
+            SetDefault(document, page, "/DefaultCMYK", Profiles.Fogra39, 4));
+
+        Fidelity.Of(document, nameof(DeviceCmykFillsThroughTheDefaultCmykSpace), WithNoDefaultCmyk)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.115 and 0, and 19.6 with the default not read.
+    [Test]
+    public void ADeviceCmykImageThroughTheDefaultCmykSpace()
+    {
+        var document = ImagePage(CmykSamples(), _ => new PdfName("/DeviceCMYK"));
+        SetDefault(document, document.Pages[0], "/DefaultCMYK", Profiles.Fogra39, 4);
+
+        Fidelity.Of(document, nameof(ADeviceCmykImageThroughTheDefaultCmykSpace), WithNoDefaultCmyk)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.083 and 0, and 6.04 with the default not read.
+    [Test]
+    public void DeviceRgbFillsThroughTheDefaultRgbSpace()
+    {
+        var document = HandWritten.Page(Squares(Lights, "rg") + " /DeviceRGB cs 0.8 0.2 0.4 sc 0 0 10 10 re f", 120, 40,
+            (document, page) => SetDefault(document, page, "/DefaultRGB", Profiles.AdobeRgb, 3));
+
+        Fidelity.Of(document, nameof(DeviceRgbFillsThroughTheDefaultRgbSpace), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.046 and 0, as the same samples measure in an ICCBased space of the same profile,
+    // and 11.4 with the default not read.
+    [Test]
+    public void ADeviceRgbImageThroughTheDefaultRgbSpace()
+    {
+        var document = ImagePage(RgbSamples(), _ => new PdfName("/DeviceRGB"));
+        SetDefault(document, document.Pages[0], "/DefaultRGB", Profiles.AdobeRgb, 3);
+
+        Fidelity.Of(document, nameof(ADeviceRgbImageThroughTheDefaultRgbSpace), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.250 and 0, and 5.94 with no default read. The form's squares are drawn through
+    // Adobe RGB and the page's after the form as they are, which is what Ghostscript draws: the
+    // form's default is the form's alone.
+    [Test]
+    public void AFormsOwnDefaultRgbSpaceIsDrawnInTheFormAlone()
+    {
+        var row = Squares(LightsAdobeRgbDoesNotClipToSrgbs, "rg");
+        var document = HandWritten.Page("/Fm1 Do 1 0 0 1 0 20 cm " + row, 120, 40, (document, page) =>
+        {
+            var form = HandWritten.Stream(document, row,
+                ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 120 40]"));
+            var colorSpaces = new PdfDictionary(document);
+            colorSpaces.Elements["/DefaultRGB"] = Profiles.IccBased(document, Profiles.AdobeRgb, 3);
+            var resources = new PdfDictionary(document);
+            resources.Elements["/ColorSpace"] = colorSpaces;
+            form.Elements["/Resources"] = resources;
+            HandWritten.Resource(document, page, "/XObject", "/Fm1", form);
+        });
+
+        Fidelity.Of(document, nameof(AFormsOwnDefaultRgbSpaceIsDrawnInTheFormAlone), Managed)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.056 and 0, and 30.0 with the page's intent not read. Ghostscript does not read a
+    // page's output intent, and is compared with because it draws DeviceCMYK through the profile
+    // the page's intent names; with no default CMYK profile, only that intent can have drawn these.
+    [Test]
+    public void DeviceCmykFillsThroughThePagesOwnOutputIntent()
+    {
+        var document = HandWritten.Page(Squares("k"), 120, 40, (document, page) =>
+        {
+            Profiles.SetCmykOutputIntent(document, Profiles.Fogra39);
+            page.Elements["/OutputIntents"] = document.Internals.Catalog.Elements["/OutputIntents"];
+            document.Internals.Catalog.Elements.Remove("/OutputIntents");
+        });
+
+        Fidelity.Of(document, nameof(DeviceCmykFillsThroughThePagesOwnOutputIntent), WithNoDefaultCmyk)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
     }
 }
