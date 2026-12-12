@@ -164,7 +164,11 @@ The rendering intent is the graphics state's, set by `ri` and by `/RI` of an `/E
 and restored by `q` and `Q`, and relative colorimetric at the start. An image's own `/Intent`
 replaces it for that image, and for the `/Matte` of its soft mask. A colour set under one intent
 and painted under another is converted under the one in force when it is painted, so a colour of
-a profile's space keeps its components; a colour of any other space keeps nothing, as before.
+a profile's space keeps its components; a colour of any other space keeps nothing, as before. A pattern is
+the exception: the tint of an uncoloured tiling pattern and the colours of a shading pattern are
+converted when the pattern is selected, and an `ri` between `scn` and the paint does not convert
+them again. Converting them again would mean selecting the pattern again under the resources and
+the space it was selected in, which may be a form's that has since ended, and no file seen does it.
 
 ### The fast path, and what is kept
 

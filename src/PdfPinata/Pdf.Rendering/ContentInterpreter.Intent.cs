@@ -23,6 +23,8 @@ internal sealed partial class ContentInterpreter
     /// force when it is painted. So a colour whose RGB depends on the intent is converted again
     /// here, from the components the state kept for that. No other colour keeps any, and the
     /// colours of content that paints in one locked colour are not its own to convert.
+    /// A pattern is not converted again: its colours were read when it was selected, under
+    /// resources and a space that may since have ended.
     /// </remarks>
     private void SetRenderingIntent(string name)
     {
