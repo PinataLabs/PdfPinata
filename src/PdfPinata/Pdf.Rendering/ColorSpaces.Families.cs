@@ -21,8 +21,8 @@ internal static partial class ColorSpaces
     private static RenderColorSpace ResolveFamily(string family, PdfArray array, RenderContext context,
         List<PdfItem> open) => family switch
     {
-        "/CalGray" => DeviceGray,
-        "/CalRGB" => DeviceRgb,
+        "/CalGray" => RenderColor.None.DeviceGray,
+        "/CalRGB" => RenderColor.None.DeviceRgb,
         "/Indexed" => ResolveIndexed(array, context, open),
         "/ICCBased" => ResolveIccBased(array, context, open),
         "/Separation" or "/DeviceN" => ResolveTintTransform(family, array, context, open),
@@ -180,9 +180,9 @@ internal static partial class ColorSpaces
 
         switch (componentCount)
         {
-            case 1: return new IccBasedColorSpace(DeviceGray);
-            case 3: return new IccBasedColorSpace(DeviceRgb);
-            case 4: return new IccBasedColorSpace(DeviceCmyk);
+            case 1: return new IccBasedColorSpace(context.Color.DeviceGray);
+            case 3: return new IccBasedColorSpace(context.Color.DeviceRgb);
+            case 4: return new IccBasedColorSpace(context.Color.DeviceCmyk);
             default:
                 Invalid(context, "/ICCBased", "The profile's /N is not 1, 3 or 4, and it names no alternate that can be used.");
                 return new UnsupportedColorSpace(-1, Fallback);

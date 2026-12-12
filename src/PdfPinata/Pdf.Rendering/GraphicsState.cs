@@ -32,8 +32,8 @@ internal sealed class GraphicsState
     /// </summary>
     internal XMatrix Ctm;
 
-    internal RenderColorSpace FillSpace = ColorSpaces.DeviceGray;
-    internal RenderColorSpace StrokeSpace = ColorSpaces.DeviceGray;
+    internal RenderColorSpace FillSpace = RenderColor.None.DeviceGray;
+    internal RenderColorSpace StrokeSpace = RenderColor.None.DeviceGray;
 
     /// <summary>
     /// What fills are painted with: a colour as RGB or a pattern, resolved when it was set and
@@ -42,6 +42,9 @@ internal sealed class GraphicsState
     internal RenderPaint FillColor = new PagePaint(0, 0, 0);
 
     internal RenderPaint StrokeColor = new PagePaint(0, 0, 0);
+
+    /// <summary>The rendering intent, which <c>ri</c> and a graphics state dictionary's <c>/RI</c> set.</summary>
+    internal PageRenderingIntent Intent;
 
     /// <summary><c>/ca</c>.</summary>
     internal double FillAlpha = 1;

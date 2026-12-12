@@ -40,7 +40,7 @@ internal sealed partial class ContentInterpreter
         }
 
         // Null has been reported.
-        var read = _context.ShadingOf(shading, name);
+        var read = _context.ShadingOf(shading, name, State.Intent);
         if (read == null || _surface.IsEmpty || !IsUsable(State.Ctm, name))
             return;
 
@@ -110,7 +110,7 @@ internal sealed partial class ContentInterpreter
                 }
 
                 // Null has been reported.
-                var read = _context.ShadingOf(shading, name);
+                var read = _context.ShadingOf(shading, name, State.Intent);
                 return read == null
                     ? RenderPaint.Nothing
                     : new RenderPaint(new ShadedPaint(read.OverBackground, toDevice, read.Box));
@@ -181,7 +181,7 @@ internal sealed partial class ContentInterpreter
             return null;
         }
 
-        return underlying.ToRgb(components);
+        return underlying.ToRgb(components, State.Intent);
     }
 
     /// <summary>

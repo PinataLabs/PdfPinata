@@ -49,6 +49,9 @@ internal sealed class RenderContext
 
     internal DiagnosticSink Sink { get; } = new();
 
+    /// <summary>What each device colour space is in this render.</summary>
+    internal RenderColor Color { get; init; } = RenderColor.None;
+
     /// <summary>Every function the render reads, each once.</summary>
     internal FunctionReader Functions { get; }
 
@@ -140,14 +143,14 @@ internal sealed class RenderContext
     /// A shading dictionary as it was read the first time it was painted with, which may be null
     /// for one that could not be read.
     /// </summary>
-    internal ReadShading ShadingOf(PdfDictionary shading, string subject)
+    internal ReadShading ShadingOf(PdfDictionary shading, string subject, PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
         if (_shadings.TryGetValue(key, out var read))
             return read;
 
         var kept = _shadings.Count < MaximumShaders;
-        read = Shadings.Read(shading, kept, this, subject);
+        read = Shadings.Read(shading, kept, this, subject, intent);
         if (kept)
             _shadings.Add(key, read);
         return read;

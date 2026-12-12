@@ -40,7 +40,8 @@ internal sealed class IndexedColorSpace : RenderColorSpace
     /// <summary>The space the table's colours are in.</summary>
     internal RenderColorSpace Base => _base;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => Lookup(EntryOf(components[0]));
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
+        Lookup(EntryOf(components[0]), intent);
 
     /// <summary>The components in <see cref="Base"/> of the entry a colour in this space names.</summary>
     internal void BaseComponents(double index, Span<double> into) => Entry(EntryOf(index), into);
@@ -49,20 +50,20 @@ internal sealed class IndexedColorSpace : RenderColorSpace
         double.IsNaN(index) ? 0 : (int)Math.Round(Math.Clamp(index, 0, HighValue), MidpointRounding.AwayFromZero);
 
     /// <summary>The colour at an index, which may be any integer: one outside the table is held to its ends.</summary>
-    internal PagePaint Lookup(int index)
+    internal PagePaint Lookup(int index, PageRenderingIntent intent)
     {
-        _palette ??= BuildPalette();
+        _palette ??= BuildPalette(intent);
         return _palette[Math.Clamp(index, 0, HighValue)];
     }
 
-    private PagePaint[] BuildPalette()
+    private PagePaint[] BuildPalette(PageRenderingIntent intent)
     {
         var palette = new PagePaint[HighValue + 1];
         var components = new double[_base.ComponentCount];
         for (var entry = 0; entry < palette.Length; entry++)
         {
             Entry(entry, components);
-            palette[entry] = _base.ToRgb(components);
+            palette[entry] = _base.ToRgb(components, intent);
         }
 
         return palette;

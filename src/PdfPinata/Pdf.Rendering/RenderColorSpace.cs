@@ -20,10 +20,13 @@ internal abstract class RenderColorSpace
     internal abstract int ComponentCount { get; }
 
     /// <summary>
-    /// The colour selecting the space sets (ISO 32000-1 8.6.3): every component 0 unless the
-    /// space says otherwise.
+    /// The components of the colour selecting the space sets (ISO 32000-1 8.6.3): every one 0
+    /// unless the space says otherwise.
     /// </summary>
-    internal virtual PagePaint InitialColor => ToRgb(new double[Math.Max(ComponentCount, 0)]);
+    internal virtual double[] InitialComponents => new double[Math.Max(ComponentCount, 0)];
+
+    /// <summary>The colour selecting the space sets: <see cref="InitialComponents"/> as RGB.</summary>
+    internal virtual PagePaint InitialColor(PageRenderingIntent intent) => ToRgb(InitialComponents, intent);
 
     /// <summary>
     /// Whether painting in the space leaves the page as it was: a Separation of the colorant
@@ -47,14 +50,19 @@ internal abstract class RenderColorSpace
     /// The colour as RGB. Never throws: the components are whatever the content gave, as many as
     /// <see cref="ComponentCount"/> where that is known, and may be out of range.
     /// </summary>
-    internal abstract PagePaint ToRgb(ReadOnlySpan<double> components);
+    /// <param name="components">The colour.</param>
+    /// <param name="intent">
+    /// The rendering intent the colour is painted under. It is an argument and not something a
+    /// space keeps, because a space outlives the <c>ri</c> that changes it.
+    /// </param>
+    internal abstract PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent);
 }
 
 internal sealed class DeviceGrayColorSpace : RenderColorSpace
 {
     internal override int ComponentCount => 1;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) =>
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
         new(components[0], components[0], components[0]);
 }
 
@@ -62,7 +70,7 @@ internal sealed class DeviceRgbColorSpace : RenderColorSpace
 {
     internal override int ComponentCount => 3;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) =>
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
         new(components[0], components[1], components[2]);
 }
 
@@ -75,9 +83,9 @@ internal sealed class DeviceCmykColorSpace : RenderColorSpace
     internal override int ComponentCount => 4;
 
     /// <summary>Black is no ink but the black, where every other space starts at zero.</summary>
-    internal override PagePaint InitialColor => new(0, 0, 0);
+    internal override double[] InitialComponents => [0, 0, 0, 1];
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components)
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
         var white = 1 - Unit(components[3]);
         return new PagePaint((1 - Unit(components[0])) * white, (1 - Unit(components[1])) * white,
@@ -111,9 +119,9 @@ internal sealed class PatternColorSpace : RenderColorSpace
 
     internal override int ComponentCount => Underlying?.ComponentCount ?? 0;
 
-    internal override PagePaint InitialColor => default;
+    internal override PagePaint InitialColor(PageRenderingIntent intent) => default;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => default;
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) => default;
 }
 
 /// <summary>
@@ -133,9 +141,9 @@ internal sealed class UnsupportedColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
-    internal override PagePaint InitialColor => _fallback;
+    internal override PagePaint InitialColor(PageRenderingIntent intent) => _fallback;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => _fallback;
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) => _fallback;
 }
 
 /// <summary>
@@ -149,5 +157,5 @@ internal sealed class PaintsNothingColorSpace(int componentCount) : RenderColorS
 
     internal override bool PaintsNothing => true;
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => new(0, 0, 0);
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) => new(0, 0, 0);
 }

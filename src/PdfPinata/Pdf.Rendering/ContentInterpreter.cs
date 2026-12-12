@@ -85,6 +85,7 @@ internal sealed partial class ContentInterpreter
     internal const long MaximumSmallImageBytesKept = 64L << 20;
 
     private readonly RenderContext _context;
+    private readonly RenderColor _color;
     private readonly PaintRouter _device;
     private readonly PageView _view;
     private readonly RenderFontCache _fonts;
@@ -150,6 +151,7 @@ internal sealed partial class ContentInterpreter
         bool colorsLocked, bool isRecording)
     {
         _context = context;
+        _color = context.Color;
         _sink = context.Sink;
         _fonts = context.Fonts;
         _glyphSources = context.GlyphSources;
@@ -455,12 +457,12 @@ internal sealed partial class ContentInterpreter
             case OpCodeName.gs: SetExtGState(op); break;
 
             // Colour.
-            case OpCodeName.g: SetColor(op, false, ColorSpaces.DeviceGray); break;
-            case OpCodeName.G: SetColor(op, true, ColorSpaces.DeviceGray); break;
-            case OpCodeName.rg: SetColor(op, false, ColorSpaces.DeviceRgb); break;
-            case OpCodeName.RG: SetColor(op, true, ColorSpaces.DeviceRgb); break;
-            case OpCodeName.k: SetColor(op, false, ColorSpaces.DeviceCmyk); break;
-            case OpCodeName.K: SetColor(op, true, ColorSpaces.DeviceCmyk); break;
+            case OpCodeName.g: SetColor(op, false, _color.DeviceGray); break;
+            case OpCodeName.G: SetColor(op, true, _color.DeviceGray); break;
+            case OpCodeName.rg: SetColor(op, false, _color.DeviceRgb); break;
+            case OpCodeName.RG: SetColor(op, true, _color.DeviceRgb); break;
+            case OpCodeName.k: SetColor(op, false, _color.DeviceCmyk); break;
+            case OpCodeName.K: SetColor(op, true, _color.DeviceCmyk); break;
             case OpCodeName.cs: SetColorSpace(op, false); break;
             case OpCodeName.CS: SetColorSpace(op, true); break;
             case OpCodeName.sc:
@@ -526,8 +528,10 @@ internal sealed partial class ContentInterpreter
             case OpCodeName.BX: _compatibilityDepth++; break;
             case OpCodeName.EX: _compatibilityDepth = Math.Max(0, _compatibilityDepth - 1); break;
 
-            // Everything else says nothing about what is drawn: the rest of marked content, the rendering
-            // intent and the flatness, and the glyph metrics of a Type 3 font.
+            case OpCodeName.ri: SetRenderingIntent(op); break;
+
+            // Everything else says nothing about what is drawn: the rest of marked content, the
+            // flatness, and the glyph metrics of a Type 3 font.
         }
     }
 
@@ -676,7 +680,7 @@ internal sealed partial class ContentInterpreter
     {
         Span<double> components = stackalloc double[space.ComponentCount];
         if (Read(op, components))
-            SetColor(stroking, space, space.ToRgb(components));
+            SetColor(stroking, space, space.ToRgb(components, State.Intent));
     }
 
     /// <summary>Where every operator that sets a colour ends.</summary>
@@ -713,7 +717,7 @@ internal sealed partial class ContentInterpreter
         // A name the resources do not hold has been reported, and leaves the colour as it was.
         var space = ColorSpaces.ResolveName(name, _resources, _context);
         if (space != null)
-            SetColor(stroking, space, space is PatternColorSpace ? RenderPaint.Nothing : space.InitialColor);
+            SetColor(stroking, space, space is PatternColorSpace ? RenderPaint.Nothing : space.InitialColor(State.Intent));
     }
 
     /// <summary><c>sc</c>, <c>SC</c>, <c>scn</c> and <c>SCN</c>.</summary>
@@ -736,7 +740,7 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
-        SetColor(stroking, space, space.ToRgb(components));
+        SetColor(stroking, space, space.ToRgb(components, State.Intent));
     }
 
     /// <summary>Reads the last operands as numbers, or reports the operator and answers false.</summary>

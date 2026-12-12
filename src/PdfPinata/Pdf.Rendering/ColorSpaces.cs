@@ -9,10 +9,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 internal static partial class ColorSpaces
 {
-    internal static readonly RenderColorSpace DeviceGray = new DeviceGrayColorSpace();
-    internal static readonly RenderColorSpace DeviceRgb = new DeviceRgbColorSpace();
-    internal static readonly RenderColorSpace DeviceCmyk = new DeviceCmykColorSpace();
-
     /// <summary>
     /// The space the operand of <c>cs</c> or <c>CS</c> names: one of the device spaces,
     /// <c>/Pattern</c>, or an entry of the <c>/ColorSpace</c> resources.
@@ -20,7 +16,7 @@ internal static partial class ColorSpaces
     /// <returns>The space, or null when the resources hold nothing by that name, which is reported.</returns>
     internal static RenderColorSpace ResolveName(string name, ResourceScope resources, RenderContext context)
     {
-        var device = DeviceSpace(name);
+        var device = context.Color.DeviceSpace(name);
         if (device != null)
             return device;
 
@@ -60,7 +56,7 @@ internal static partial class ColorSpaces
     {
         definition = PdfReference.Dereference(definition);
         if (PdfItemValues.TryGetName(definition, out var name))
-            return DeviceSpace(name) ?? (name == "/Pattern" ? PatternColorSpace.Plain : Unsupported(name, -1, context, consequence));
+            return context.Color.DeviceSpace(name) ?? (name == "/Pattern" ? PatternColorSpace.Plain : Unsupported(name, -1, context, consequence));
 
         if (definition is not PdfArray array || array.Elements.Count == 0
             || !PdfItemValues.TryGetName(array.Elements[0], out var family))
@@ -83,7 +79,7 @@ internal static partial class ColorSpaces
         open.Add(array);
         try
         {
-            return ResolveFamily(family, array, context, open) ?? DeviceSpace(family)
+            return ResolveFamily(family, array, context, open) ?? context.Color.DeviceSpace(family)
                    ?? Unsupported(family, ComponentCountOf(family, array), context, consequence);
         }
         finally
@@ -114,14 +110,6 @@ internal static partial class ColorSpaces
 
         return new PatternColorSpace(Resolve(underlying, context));
     }
-
-    private static RenderColorSpace DeviceSpace(string name) => name switch
-    {
-        "/DeviceGray" => DeviceGray,
-        "/DeviceRGB" => DeviceRgb,
-        "/DeviceCMYK" => DeviceCmyk,
-        _ => null
-    };
 
     /// <summary>What an unsupported space draws in: black, which is what colour starts as.</summary>
     private static PagePaint Fallback => new(0, 0, 0);

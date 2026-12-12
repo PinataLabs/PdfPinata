@@ -19,5 +19,6 @@ internal sealed class IccBasedColorSpace(RenderColorSpace stand) : RenderColorSp
 
     internal override (double Low, double High) RangeOf(int component) => stand.RangeOf(component);
 
-    internal override PagePaint ToRgb(ReadOnlySpan<double> components) => stand.ToRgb(components);
+    internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent) =>
+        stand.ToRgb(components, intent);
 }

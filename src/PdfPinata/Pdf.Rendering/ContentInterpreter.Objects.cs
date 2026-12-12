@@ -199,7 +199,7 @@ internal sealed partial class ContentInterpreter
         if (_context.Images.TryGetValue(key, out var samples))
             return samples;
 
-        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context);
+        samples = PageImages.ReadXObject(image, name, _resources, _device.Device, _context, State.Intent);
         var bytes = samples?.Data.Length ?? 0;
         if (!PageImages.NamesAResourceSpace(image))
         {
@@ -360,7 +360,7 @@ internal sealed partial class ContentInterpreter
     private void DrawInlineImage(COperator op)
     {
         if (op is CInlineImage image && !_device.Hidden && _observer == null)
-            DrawImage(PageImages.ReadInline(image, _resources, _device.Device, _context));
+            DrawImage(PageImages.ReadInline(image, _resources, _device.Device, _context, State.Intent));
     }
 
     /// <summary>
@@ -413,6 +413,8 @@ internal sealed partial class ContentInterpreter
             State.FillAlpha = new PagePaint(0, 0, 0, fillAlpha).Alpha;
         if (elements.GetArray("/Font") is { } font)
             SetFontOf(font, name);
+        if (PdfItemValues.TryGetName(PdfReference.Dereference(elements["/RI"]), out var intent))
+            SetRenderingIntent(intent);
 
         if (_observer != null)
             return;

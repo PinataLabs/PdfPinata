@@ -59,10 +59,11 @@ internal static class PageImages
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
     /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
+    /// <param name="intent">The rendering intent of the graphics state, which the image's <c>/Intent</c> overrides.</param>
     internal static PageImage ReadXObject(PdfDictionary image, string name, ResourceScope resources,
-        PageDevice device, RenderContext context)
+        PageDevice device, RenderContext context, PageRenderingIntent intent)
     {
-        var reader = new ImageReader(name, resources, device, context);
+        var reader = new ImageReader(name, resources, device, context, IntentOf(image, intent));
         return reader.Read(image, reader.DataOf(image, "The image"));
     }
 
@@ -81,8 +82,9 @@ internal static class PageImages
     /// <param name="resources">For a colour space the image names.</param>
     /// <param name="device">Asked to decode what this library cannot.</param>
     /// <param name="context">The render: where a failure is reported, and what colours the samples.</param>
+    /// <param name="intent">The rendering intent of the graphics state, which the image's <c>/Intent</c> overrides.</param>
     internal static PageImage ReadInline(CInlineImage image, ResourceScope resources, PageDevice device,
-        RenderContext context)
+        RenderContext context, PageRenderingIntent intent)
     {
         var dictionary = InlineImageDictionary.Read(image.ImageDictionary);
         if (dictionary == null)
@@ -91,11 +93,21 @@ internal static class PageImages
             return null;
         }
 
-        return new ImageReader("BI", resources, device, context).Read(dictionary, image.Data);
+        return new ImageReader("BI", resources, device, context, IntentOf(dictionary, intent)).Read(dictionary, image.Data);
     }
 
+    /// <summary>
+    /// The rendering intent an image is drawn under: its own <c>/Intent</c>, or the graphics
+    /// state's where it names none (ISO 32000-1 8.9.5, Table 89).
+    /// </summary>
+    internal static PageRenderingIntent IntentOf(PdfDictionary image, PageRenderingIntent inherited) =>
+        PdfItemValues.TryGetName(PdfReference.Dereference(image.Elements["/Intent"]), out var name)
+            ? RenderingIntents.Of(name)
+            : inherited;
+
     /// <summary>One image read for one draw, and what its reports are about.</summary>
-    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context)
+    private sealed class ImageReader(string subject, ResourceScope resources, PageDevice device, RenderContext context,
+        PageRenderingIntent intent)
     {
         private readonly DiagnosticSink _sink = context.Sink;
 
@@ -587,7 +599,7 @@ internal static class PageImages
         /// through the colour space to RGB. A sample whose every component falls in the colour
         /// key is transparent.
         /// </summary>
-        private static byte[] Colourise(ImageSamples samples, RenderColorSpace space, double[] decode, int[] colourKey)
+        private byte[] Colourise(ImageSamples samples, RenderColorSpace space, double[] decode, int[] colourKey)
         {
             var count = samples.Components;
             var max = samples.MaxValue;
@@ -656,11 +668,11 @@ internal static class PageImages
         }
 
         /// <summary>The colour of one sample's components, each through <c>/Decode</c> first.</summary>
-        private static PagePaint ToRgb(RenderColorSpace space, int[] raw, double[] decode, int max, double[] components)
+        private PagePaint ToRgb(RenderColorSpace space, int[] raw, double[] decode, int max, double[] components)
         {
             for (var component = 0; component < raw.Length; component++)
                 components[component] = decode[component * 2] + raw[component] * (decode[component * 2 + 1] - decode[component * 2]) / max;
-            return space.ToRgb(components);
+            return space.ToRgb(components, intent);
         }
 
         private static bool IsKeyedOut(ReadOnlySpan<int> samples, int[] ranges)
@@ -1048,7 +1060,7 @@ internal static class PageImages
                 return null;
             }
 
-            var colour = space.ToRgb(matte);
+            var colour = space.ToRgb(matte, intent);
             return [colour.Red * 255, colour.Green * 255, colour.Blue * 255];
         }
 
