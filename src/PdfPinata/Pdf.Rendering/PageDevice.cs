@@ -190,4 +190,22 @@ public abstract class PageDevice
     public virtual void EndGroup()
     {
     }
+
+    /// <summary>
+    /// How many times a <see cref="PagePicture"/> drawn onto this device left out part of what it
+    /// holds: a group begun plainer than it asked, or a shader drawn in one colour.
+    /// </summary>
+    /// <remarks>
+    /// A device replays a pattern's cell or a soft mask inside its own <see cref="TryFill"/> or
+    /// <see cref="EndGroup"/>, whose answers say nothing of the picture, so this count is how page
+    /// rendering learns of it and reports <see cref="PageRenderProblem.UnsupportedFeature"/>.
+    /// </remarks>
+    protected internal int IncompleteReplays { get; private set; }
+
+    /// <summary>
+    /// Counts one more <see cref="IncompleteReplays"/>. <see cref="PagePicture.Replay"/> calls it on
+    /// the device it draws onto. A device that replays a picture onto another device of its own,
+    /// such as one recording a cell, calls it when that device's count has grown.
+    /// </summary>
+    protected internal void NoteIncompleteReplay() => IncompleteReplays++;
 }

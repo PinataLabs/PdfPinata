@@ -275,10 +275,25 @@ internal sealed partial class ContentInterpreter
                 state.SoftMask, bounds: null)))
             return false;
 
+        if (!straight)
+            ReportBlendingSpace(attributes);
+
         state.FillAlpha = state.StrokeAlpha = 1;
         state.BlendMode = PageBlendMode.Normal;
         state.SoftMask = null;
         return !straight;
+    }
+
+    // A group is composed in the device's RGB, so one whose /CS is gray or CMYK blends and
+    // averages in a space other than its own.
+    private void ReportBlendingSpace(PdfDictionary attributes)
+    {
+        var stated = attributes.Elements["/CS"];
+        if (PdfItemValues.IsNull(stated) || ColorSpaces.Resolve(stated, _context).ComponentCount == 3)
+            return;
+
+        _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
+            "A transparency group's blending colour space is not applied. The group is composed in RGB.");
     }
 
     private void EndFormGroup(bool composed)

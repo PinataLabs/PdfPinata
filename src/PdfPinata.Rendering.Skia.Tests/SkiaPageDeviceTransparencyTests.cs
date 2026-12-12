@@ -185,6 +185,44 @@ public class SkiaPageDeviceTransparencyTests
     }
 
     [Test]
+    public void AKnockoutGroupInAPatternCellIsComposedWithoutKnockoutAndReported()
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Pattern cs /T0 scn 0 0 200 150 re f", (document, page) =>
+        {
+            var group = Form(document, "0 1 0 rg 0 0 10 10 re f", ("/Group", "<< /S /Transparency /K true >>"),
+                ("/BBox", "[0 0 10 10]"), ("/Resources", "<< >>"));
+            HandWritten.Resource(document, page, "/Pattern", "/T0", HandWritten.Stream(document, "/Half gs /Fm0 Do",
+                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"),
+                ("/XStep", "10"), ("/YStep", "10"),
+                ("/Resources", HandWritten.Object(document,
+                    ("/XObject", HandWritten.Object(document, ("/Fm0", group))),
+                    ("/ExtGState", "<< /Half << /ca 0.5 >> >>")))));
+        }));
+
+        ShouldBe(pixel, 128, 128, 0);
+        result.IsComplete.Should().BeFalse();
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Group");
+    }
+
+    [Test]
+    [Arguments("/DeviceRGB", true)]
+    [Arguments("/DeviceCMYK", false)]
+    [Arguments("/DeviceGray", false)]
+    public void AGroupIsComposedInRgbAndReportedWhereItsBlendingSpaceIsAnother(string space, bool complete)
+    {
+        var (pixel, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
+        {
+            State(document, page, "/GS1", ("/ca", "0.5"));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency /CS " + space + " >>"), ("/Resources", "<< >>")));
+        }));
+
+        ShouldBe(pixel, 128, 128, 0);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should()
+            .Equal(complete ? [] : ["UnsupportedFeature /CS"]);
+    }
+
+    [Test]
     public void APictureComposesWhatABitmapDoes()
     {
         var page = Page(Red + "/GS1 gs /Mul gs 0 0.5 1 rg 50 50 100 50 re f", (document, page) =>

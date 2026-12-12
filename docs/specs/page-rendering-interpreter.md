@@ -498,10 +498,14 @@ and `Replay` answers false where it did not begin the group as it was. A device 
 all three is handed the content ungrouped. So a tiling cell and a soft mask may themselves hold
 groups and masks.
 
-**What a picture loses on replay is not reported.** A device replays a cell or a mask inside its
-own `TryFill` or `EndGroup`, and has no way to say what it left out but the answer to those. So a
-knockout group inside a tiling cell or a soft mask is composed without knockout on the Skia
-device, and `IsComplete` does not say so.
+**What a picture loses on replay is counted on the device.** A device replays a cell or a mask
+inside its own `TryFill` or `EndGroup`, whose answers say nothing of the picture. So `Replay`
+counts each replay that left something out on the device it drew onto, as
+`PageDevice.IncompleteReplays`, and the interpreter's guard reports `UnsupportedFeature` with the
+subject `/Group` when a call it made raised that count. A device that replays a picture onto a
+device of its own, as the Skia device records a cell, calls `NoteIncompleteReplay` when that
+device's count has grown. So a knockout group inside a tiling cell or a soft mask is still
+composed without knockout on the Skia device, and `IsComplete` is now false.
 
 ### The Skia device
 
@@ -547,7 +551,8 @@ depth is what bounds the layers alive at once.
 
 - **Knockout groups**, as above.
 - **The blending colour space.** `/CS` is not applied, and a page's own `/Group` is not read.
-  Everything is blended in RGB.
+  Everything is blended in RGB. A composed group whose `/CS` is not of three components is
+  reported as `UnsupportedFeature` with the subject `/CS`.
 - **A fill and a stroke as one object.** `B` in a blend mode or at an alpha paints the fill and
   then the stroke, each on its own, as it always did. PDF 2.0 makes the two one object.
 - **`/AIS`, `/TK`, `/SMaskInData`**, and an annotation's `/BM`, `/CA` and `/ca`. An annotation's

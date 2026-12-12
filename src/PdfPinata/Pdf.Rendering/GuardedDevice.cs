@@ -145,6 +145,7 @@ internal sealed class GuardedDevice : PageDevice
     // time in a fallback colour.
     public override bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint)
     {
+        var incomplete = _device.IncompleteReplays;
         try
         {
             return _device.TryFill(path, transform, fillMode, paint);
@@ -154,10 +155,15 @@ internal sealed class GuardedDevice : PageDevice
             Report(ex);
             return true;
         }
+        finally
+        {
+            ReportIncompleteReplays(incomplete);
+        }
     }
 
     public override bool TryStroke(PagePath path, XMatrix transform, PageStroke stroke, PageShaderPaint paint)
     {
+        var incomplete = _device.IncompleteReplays;
         try
         {
             return _device.TryStroke(path, transform, stroke, paint);
@@ -167,10 +173,15 @@ internal sealed class GuardedDevice : PageDevice
             Report(ex);
             return true;
         }
+        finally
+        {
+            ReportIncompleteReplays(incomplete);
+        }
     }
 
     public override bool TryDrawStencil(PageImage mask, XMatrix transform, PageShaderPaint paint)
     {
+        var incomplete = _device.IncompleteReplays;
         try
         {
             return _device.TryDrawStencil(mask, transform, paint);
@@ -179,6 +190,10 @@ internal sealed class GuardedDevice : PageDevice
         {
             Report(ex);
             return true;
+        }
+        finally
+        {
+            ReportIncompleteReplays(incomplete);
         }
     }
 
@@ -197,6 +212,7 @@ internal sealed class GuardedDevice : PageDevice
 
     public override void EndGroup()
     {
+        var incomplete = _device.IncompleteReplays;
         try
         {
             _device.EndGroup();
@@ -204,6 +220,21 @@ internal sealed class GuardedDevice : PageDevice
         catch (Exception ex) when (!Unrecoverable.Is(ex))
         {
             Report(ex);
+        }
+        finally
+        {
+            ReportIncompleteReplays(incomplete);
+        }
+    }
+
+    // A pattern's cell or a soft mask is replayed inside the call that draws through it, and the
+    // call's own answer says nothing of what the replay left out.
+    private void ReportIncompleteReplays(int before)
+    {
+        if (_device.IncompleteReplays != before)
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
+                "A pattern's cell or a soft mask holds a group the device composed plainer than it asks, or a shader it drew in one colour.");
         }
     }
 

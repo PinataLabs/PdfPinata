@@ -581,8 +581,8 @@ ask about.
   device declines such a group, the interpreter composes it without knockout, and the render
   reports `UnsupportedFeature` with the subject `/K`.
 - **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
-  group that asks to be blended in DeviceCMYK is blended in the RGB its colours were turned to,
-  and that is not reported: no colour here is managed yet (#472).
+  group that asks to be blended in DeviceCMYK or DeviceGray is blended in the RGB its colours
+  were turned to, and reported as `UnsupportedFeature` with the subject `/CS`.
 
 What the comparison with Ghostscript measured when it was written, at 144 DPI
 (`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.

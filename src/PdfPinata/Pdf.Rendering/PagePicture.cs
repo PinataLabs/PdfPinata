@@ -125,6 +125,8 @@ public sealed class PagePicture
                 Close(device, open);
         }
 
+        if (!complete)
+            device.NoteIncompleteReplay();
         return complete;
     }
 

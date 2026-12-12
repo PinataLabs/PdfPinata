@@ -625,7 +625,11 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(tile);
         using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true))
+        {
             tiling.Cell.Replay(cell, XMatrix.Identity);
+            if (cell.IncompleteReplays > 0)
+                NoteIncompleteReplay();
+        }
         using var picture = recorder.EndRecording();
         return PictureShader(picture, tile, SKShaderTileMode.Repeat, _antiAlias ? SKFilterMode.Linear : SKFilterMode.Nearest);
     }
