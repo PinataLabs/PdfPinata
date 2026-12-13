@@ -44,13 +44,33 @@ internal sealed class RenderColorCache
 
     /// <param name="management">What converts.</param>
     /// <param name="document">The document, or null for a page that has none, which has no output intent.</param>
+    /// <exception cref="ArgumentException">The colour management's output profile is not of three components.</exception>
     internal RenderColorCache(PageColorManagement management, PdfDocument document)
     {
         Management = management;
         _document = document;
+
+        if (management.OutputProfile is { } output)
+        {
+            if (output.ComponentCount != 3)
+            {
+                throw new ArgumentException(
+                    $"The colour management's output profile has colours of {output.ComponentCount} components. A page is rendered to RGB, so it has to be an RGB profile.",
+                    "colorManagement");
+            }
+
+            Srgb = new ProfileConversions(PageColorProfile.Read(PdfOutputIntents.SrgbProfile), "sRGB");
+        }
     }
 
     internal PageColorManagement Management { get; }
+
+    /// <summary>
+    /// sRGB as a source: what the colour page rendering works out in sRGB itself is converted
+    /// through where the colour management names an output profile. Null where it names none, and
+    /// then the output is sRGB and nothing is read.
+    /// </summary>
+    internal ProfileConversions Srgb { get; }
 
     /// <summary>What the lattices of this document's conversions keep, which <see cref="MaximumLatticeBytes"/> bounds.</summary>
     internal int LatticeBytes { get; set; }

@@ -25,7 +25,9 @@ public sealed class PageRenderOptions
 
     /// <summary>
     /// What the region is painted with before the page is drawn. White by default.
-    /// <see cref="SKColors.Transparent"/> paints nothing.
+    /// <see cref="SKColors.Transparent"/> paints nothing. It is an sRGB colour. A bitmap or an
+    /// image made in another output profile has it converted to that profile. A canvas or a
+    /// picture is painted with its numbers as they are.
     /// </summary>
     public SKColor Background { get; init; } = SKColors.White;
 
@@ -48,6 +50,12 @@ public sealed class PageRenderOptions
     /// package, or a caller's own. Null, the default, draws DeviceCMYK by complement and multiply
     /// and an ICCBased space in its alternate, and reads no profile.
     /// </summary>
+    /// <remarks>
+    /// It also says which RGB space the page is rendered to, as its
+    /// <see cref="PageColorManagement.OutputProfile"/>: sRGB unless it names another, such as
+    /// <c>new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3)</c>.
+    /// A bitmap or an image is tagged with that profile.
+    /// </remarks>
     public PageColorManagement ColorManagement { get; init; }
 
     /// <summary>

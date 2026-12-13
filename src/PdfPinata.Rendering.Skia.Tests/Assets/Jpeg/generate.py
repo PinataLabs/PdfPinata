@@ -9,6 +9,10 @@ may hold: with an Adobe marker and no transform, with an Adobe marker and the sa
 with no marker at all. Its /DCTDecode filter then reads each one back into a .cmyk file beside it,
 four bytes a sample, which is what a PDF's image is made of: the samples after the transform out
 of YCCK, with nothing inverted. Run it again and the files come out the same.
+
+Ghostscript writes at most two quantisation tables, so the files whose four components each have
+a table of their own are made from two of its files here: each component is pointed at a table of
+its own, every one a different multiple of the file's, and Ghostscript reads the result back.
 """
 
 import shutil
@@ -24,22 +28,51 @@ inks = np.stack([x * 17, y * 17, (15 - x) * 8, (x + y) * 4], axis=-1).astype(np.
 ghostscript = shutil.which("gswin64c") or shutil.which("gs")
 
 
+def run(program):
+    subprocess.run([ghostscript, "-q", "-dNOSAFER", "-dBATCH", "-dNOPAUSE", "-dNODISPLAY", "-"],
+                   input=program.encode(), check=True)
+
+
 def write(name, samples, options):
     samples.tofile("samples.raw")
-    program = f"""
+    run(f"""
 /source (samples.raw) (r) file def
 /target ({name}.jpg) (w) file def
 /encoder target << /Columns 16 /Rows 16 /Colors 4 /QFactor 0.25 {options} >> /DCTEncode filter def
 encoder source 1024 string readstring pop writestring
 encoder closefile target closefile
+quit
+""")
+    read(name)
+
+
+def read(name):
+    run(f"""
 /decoder ({name}.jpg) (r) file /DCTDecode filter def
 /target ({name}.cmyk) (w) file def
 target decoder 1024 string readstring pop writestring
 target closefile
 quit
-"""
-    subprocess.run([ghostscript, "-q", "-dNOSAFER", "-dBATCH", "-dNOPAUSE", "-dNODISPLAY", "-"],
-                   input=program.encode(), check=True)
+""")
+
+
+def with_four_tables(name, source):
+    """Writes source with a table of its own for each component, the kth k + 1 times table 0."""
+    jpeg = bytearray(open(source + ".jpg", "rb").read())
+    at = 2
+    while jpeg[at + 1] not in (0xC0, 0xC1, 0xC2):
+        at += 2 + (jpeg[at + 2] << 8 | jpeg[at + 3])
+    frame = at
+    at = 2
+    while not (jpeg[at + 1] == 0xDB and jpeg[at + 4] == 0):
+        at += 2 + (jpeg[at + 2] << 8 | jpeg[at + 3])
+    zero = jpeg[at + 5:at + 69]
+    tables = bytearray([0xFF, 0xDB]) + (2 + 4 * 65).to_bytes(2, "big")
+    for k in range(4):
+        tables += bytes([k]) + bytes(min(255, value * (k + 1)) for value in zero)
+        jpeg[frame + 10 + 3 * k + 2] = k
+    open(name + ".jpg", "wb").write(jpeg[:frame] + tables + jpeg[frame:])
+    read(name)
 
 
 # The inks as they are, under each of the three ways a JPEG may say what its components are.
@@ -49,3 +82,8 @@ write("cmyk-inks-nomarker", inks, "/ColorTransform 0 /NoMarker true")
 
 # What Photoshop writes: every ink inverted, in YCCK. A PDF draws it with /Decode [1 0 1 0 1 0 1 0].
 write("cmyk-inverted-ycck", 255 - inks, "/ColorTransform 1")
+
+# Each component under a quantisation table of its own, so that the four identifiers a JPEG has
+# are all taken: with no marker, and in YCCK.
+with_four_tables("cmyk-fourtables-nomarker", "cmyk-inks-nomarker")
+with_four_tables("cmyk-fourtables-ycck", "cmyk-inks-ycck")

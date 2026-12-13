@@ -26,9 +26,10 @@ namespace PdfPinata.Rendering.Skia.Tests;
 /// Helvetica. So Ghostscript is not asked to draw the font. It draws <see cref="Embedded"/>, a
 /// page of the same characters in the same places from Liberation Sans embedded whole, which is
 /// the face the resolver serves here. The text is Latin, Greek and Cyrillic, which that face has.
-/// What is left is how the two draw one TrueType face: 1.04 mean and 0.0058 over the threshold,
-/// measured. The last two tests show what the tolerances are for: the same text an em apart
-/// measured 6.95, and one line of two in the wrong letters 5.43.
+/// What is left is how the two draw one TrueType face: 1.16 mean and 0.0068 over the threshold,
+/// measured. The last three tests show what the tolerances are for: the same text an em apart
+/// measured 8.57, one line of two in the wrong letters 5.69, and the glyphs drawn at the face's
+/// widths and not fitted to the font's 10.22.
 /// </para>
 /// </remarks>
 [Rasterizing]
@@ -95,35 +96,52 @@ public class CompositeFontWithoutProgramTests
             withFontResolver: true, ghostscriptDraws: Embedded()).MeanChannelDifference.Should().BeGreaterThan(4);
     }
 
+    [Test]
+    public void GlyphsNotFittedToTheirWidthsAreFurtherFromGhostscriptThanTheToleranceAllows() =>
+        Fidelity.Of(Right("/MS-Mincho"), nameof(GlyphsNotFittedToTheirWidthsAreFurtherFromGhostscriptThanTheToleranceAllows), TwiceTheSize,
+            withFontResolver: true, ghostscriptDraws: Embedded(fitted: false)).MeanChannelDifference.Should().BeGreaterThan(4);
+
     private static PageRenderOptions TwiceTheSize => new() { Scale = 2 };
 
     private static PdfDocument Right(string baseFont) => Page(string.Format(Lines, Latin, GreekAndCyrillic), Japanese(baseFont));
 
     /// <summary>
     /// The page <see cref="Right"/> is, with nothing left to a font resolver: the same characters
-    /// from Liberation Sans embedded whole, each CID a character, half an em for the Latin letters
-    /// and an em for the rest.
+    /// from Liberation Sans embedded whole, each CID a character, each glyph placed by a matrix of
+    /// its own where the font's width puts it. Half an em for the Latin letters and an em for the
+    /// rest, and a glyph is fitted to that as pdf.js and PDFium fit one: squeezed across where the
+    /// face's is wider, centred where it is narrower.
     /// </summary>
-    private static PdfDocument Embedded()
+    /// <param name="fitted">False to draw each glyph at the face's own width where the font's puts it, as this library drew one before it fitted them.</param>
+    private static PdfDocument Embedded(bool fitted = true)
     {
         const string text = "Hamburgefonstiv", wide = "\u0391\u0392\u0393\u0394\u0395\u0410\u0411\u0412\u0413\u0414";
         var bytes = Asset("LiberationSans-Regular.ttf");
         var program = PinataLabs.Typography.FontProgram.Load(bytes);
         var glyphs = new byte[2 * 0x500];
-        foreach (var character in text + wide)
+        var content = new System.Text.StringBuilder("BT /F1 1 Tf ");
+        foreach (var (line, width, y) in new[] { (text, 0.5, 80.0), (wide, 1.0, 40.0) })
         {
-            program.TryGetGlyphIdFromCmap(3, 1, character, out var glyph).Should().BeTrue();
-            glyphs[2 * character] = (byte)(glyph >> 8);
-            glyphs[2 * character + 1] = (byte)glyph;
+            var x = 12.0;
+            foreach (var character in line)
+            {
+                program.TryGetGlyphIdFromCmap(3, 1, character, out var glyph).Should().BeTrue();
+                glyphs[2 * character] = (byte)(glyph >> 8);
+                glyphs[2 * character + 1] = (byte)glyph;
+                program.TryGetAdvanceWidth(glyph, out var units).Should().BeTrue();
+                var advance = units * program.FontMatrix.M11;
+                var (scale, shift) = !fitted ? (1.0, 0.0) : advance > width ? (width / advance, 0.0) : (1.0, (width - advance) / 2);
+                content.Append(FormattableString.Invariant($"{24 * scale} 0 0 24 {x + 24 * shift} {y} Tm <{FontProgramFonts.Hex(character.ToString())}> Tj "));
+                x += 24 * width;
+            }
         }
 
-        return Page(string.Format(Lines, $"<{FontProgramFonts.Hex(text)}>", $"<{FontProgramFonts.Hex(wide)}>"), document =>
+        return Page(content.Append("ET").ToString(), document =>
         {
             var font = Japanese("/Embedded")(document);
             font.Elements.SetName("/Encoding", "/Identity-H");
             var descendant = font.Elements.GetArray("/DescendantFonts").Elements.GetDictionary(0);
             descendant.Elements.GetDictionary("/CIDSystemInfo").Elements.SetString("/Ordering", "Identity");
-            descendant.Elements["/W"] = new PdfArray(document, new PdfInteger(0x20), new PdfInteger(0x7E), new PdfInteger(500));
             descendant.Elements["/CIDToGIDMap"] = HandWritten.Stream(document, System.Text.Encoding.Latin1.GetString(glyphs)).Reference;
             descendant.Elements.GetDictionary("/FontDescriptor").Elements["/FontFile2"] = HandWritten.Stream(document, System.Text.Encoding.Latin1.GetString(bytes)).Reference;
             return font;

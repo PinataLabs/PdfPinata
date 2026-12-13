@@ -33,7 +33,7 @@ internal static partial class ColorSpaces
     /// <c>[/Lab dictionary]</c>. A <c>/Range</c> that is not two intervals is reported and taken
     /// as the default, -100 to 100 for both a* and b*.
     /// </summary>
-    private static LabColorSpace ResolveLab(PdfArray array, RenderContext context)
+    private static RenderColorSpace ResolveLab(PdfArray array, RenderContext context)
     {
         var dictionary = array.Elements.Count > 1 ? PdfReference.Dereference(array.Elements[1]) as PdfDictionary : null;
         var range = PdfFunction.Intervals(dictionary?.Elements["/Range"]);
@@ -44,7 +44,7 @@ internal static partial class ColorSpaces
             range = [-100, 100, -100, 100];
         }
 
-        return new LabColorSpace(range[0], range[1], range[2], range[3]);
+        return context.Color.FromSrgb(new LabColorSpace(range[0], range[1], range[2], range[3]));
     }
 
     /// <summary>

@@ -51,6 +51,9 @@ internal sealed class RenderColor
     private RenderColorSpace _deviceGray;
     private RenderColorSpace _deviceRgb;
     private RenderColorSpace _deviceCmyk;
+    private RenderColorSpace _srgbGray;
+    private RenderColorSpace _srgbRgb;
+    private RenderColorSpace _srgbCmyk;
 
     private RenderColor()
     {
@@ -87,6 +90,24 @@ internal sealed class RenderColor
         3 => PlainRgb,
         _ => PlainCmyk
     };
+
+    internal RenderColorSpace Unmanaged(int componentCount)
+    {
+        if (!ConvertsSrgb)
+            return Plain(componentCount);
+
+        return componentCount switch
+        {
+            1 => _srgbGray ??= new SrgbChainColorSpace(PlainGray, _cache.Srgb, this),
+            3 => _srgbRgb ??= new ManagedColorSpace(_cache.Srgb, PlainRgb, this),
+            _ => _srgbCmyk ??= new SrgbChainColorSpace(PlainCmyk, _cache.Srgb, this)
+        };
+    }
+
+    internal RenderColorSpace FromSrgb(RenderColorSpace computed) =>
+        ConvertsSrgb ? new SrgbChainColorSpace(computed, _cache.Srgb, this) : computed;
+
+    private bool ConvertsSrgb => _cache?.Srgb is { } srgb && !srgb.IsOutputSpace(_cache);
 
     /// <summary>
     /// The device space of a name itself, or null for any other name. What content painting in it
@@ -175,6 +196,7 @@ internal sealed class RenderColor
                 "/ICCBased" => InItsAlternate,
                 "/JPXDecode" => ByItsComponents,
                 "/OutputIntents" => " Device colour of as many components is drawn as it is with no colour management.",
+                "sRGB" => " Colour worked out in sRGB is drawn as sRGB numbers.",
                 _ => Plainly
             });
         }
@@ -184,13 +206,17 @@ internal sealed class RenderColor
 
     private RenderColorSpace DeviceSpaceOf(int componentCount)
     {
-        var plain = Plain(componentCount);
         var profile = Named(_cache.OutputIntentOf(_page), "/OutputIntents", " The page is drawn as one that has no output intent.")
             is { } intent && intent.ComponentCount == componentCount
                 ? intent
                 : componentCount == 4 ? Named(_cache.DefaultCmyk, "DefaultCmyk", Plainly) : null;
 
-        return profile == null || profile.IsOutputSpace(_cache) ? plain : new ManagedColorSpace(profile, plain, this);
+        if (profile == null)
+            return Unmanaged(componentCount);
+
+        return profile.IsOutputSpace(_cache)
+            ? Plain(componentCount)
+            : new ManagedColorSpace(profile, Unmanaged(componentCount), this);
     }
 
     private ProfileConversions Named(ReadProfile read, string subject, string consequence)

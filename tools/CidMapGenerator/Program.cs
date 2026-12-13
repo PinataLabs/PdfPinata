@@ -1,7 +1,7 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using PdfPinata.Pdf.Rendering;
 
 var cmapResources = Option("--cmap-resources");
 var mappingResources = Option("--mapping-resources");
@@ -27,7 +27,7 @@ foreach (var (ordering, directory, maps) in collections)
 {
     var characters = CharactersOf(Path.Combine(mappingResources, "pdf2unicode", $"Adobe-{ordering}-UCS2"));
     var orderingIndex = entries.Count;
-    entries.Add(new Entry(ordering, 0, 0, 0, OrderingPayload(characters))
+    entries.Add(new Entry(ordering, 0, 0, 0, CidMapCodec.WriteOrdering(characters))
     {
         Checksum = Checksum(characters.Select((character, cid) => ((uint)cid, character)))
     });
@@ -38,12 +38,12 @@ foreach (var (ordering, directory, maps) in collections)
         foreach (var name in map.EndsWith("-H", StringComparison.Ordinal) ? [map] : map.Length == 0 ? ["H", "V"] : new[] { map + "-H", map + "-V" })
         {
             var cids = Flatten(Path.Combine(cmapResources, directory, "CMap", name));
-            var candidates = new List<(int Base, Dictionary<uint, int> Under)> { (0, []) };
+            var candidates = new List<(int Base, Dictionary<uint, int> Under)> { (CidMapCodec.OverNothing, []) };
             Dictionary<uint, int> inverse = [];
             if (name.StartsWith("Uni", StringComparison.Ordinal))
             {
-                var mode = name.Contains("UTF16") ? 2 : 1;
-                inverse = Inverse(characters, mode == 2);
+                var mode = name.Contains("UTF16") ? CidMapCodec.OverInverseOfUtf16 : CidMapCodec.OverInverseOfBmp;
+                inverse = Inverse(characters, mode == CidMapCodec.OverInverseOfUtf16);
                 candidates.Add((mode, inverse));
             }
 
@@ -52,17 +52,17 @@ foreach (var (ordering, directory, maps) in collections)
             foreach (var (index, under) in written)
             {
                 if (under.Keys.All(code => cids.ContainsKey(code) || inverse.ContainsKey(code)))
-                    candidates.Add((3 + index, under));
+                    candidates.Add((CidMapCodec.FirstMapBase + index, under));
             }
 
             var best = candidates
-                .Select(candidate => (candidate.Base, Payload: MapPayload(Over(cids, candidate.Under))))
+                .Select(candidate => (candidate.Base, Payload: CidMapCodec.WriteMap(Over(cids, candidate.Under))))
                 .MinBy(candidate => candidate.Payload.Length);
             var read = best.Base switch
             {
-                0 => new SortedDictionary<uint, int>(),
-                1 or 2 => new SortedDictionary<uint, int>(Inverse(characters, best.Base == 2)),
-                _ => new SortedDictionary<uint, int>(entries[best.Base - 3].Read)
+                CidMapCodec.OverNothing => new SortedDictionary<uint, int>(),
+                CidMapCodec.OverInverseOfBmp or CidMapCodec.OverInverseOfUtf16 => new SortedDictionary<uint, int>(Inverse(characters, best.Base == CidMapCodec.OverInverseOfUtf16)),
+                _ => new SortedDictionary<uint, int>(entries[best.Base - CidMapCodec.FirstMapBase].Read)
             };
             foreach (var (code, cid) in cids)
                 read[code] = cid;
@@ -78,21 +78,7 @@ foreach (var (ordering, directory, maps) in collections)
 }
 
 var file = new MemoryStream();
-file.Write("PCID"u8);
-file.WriteByte(1);
-WriteVarint(file, (ulong)entries.Count);
-foreach (var entry in entries)
-{
-    file.WriteByte((byte)entry.Name.Length);
-    file.Write(Encoding.ASCII.GetBytes(entry.Name));
-    file.WriteByte((byte)entry.Kind);
-    WriteVarint(file, (ulong)entry.Ordering);
-    WriteVarint(file, (ulong)entry.Base);
-    WriteVarint(file, (ulong)entry.Payload.Length);
-}
-
-foreach (var entry in entries)
-    file.Write(entry.Payload);
+CidMapCodec.WriteFile(file, entries.Select(entry => (entry.Name, entry.Kind == 1, entry.Ordering, entry.Base, entry.Payload)).ToList());
 
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
 File.WriteAllBytes(output, file.ToArray());
@@ -101,7 +87,7 @@ Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(checksums)));
 File.WriteAllLines(checksums, entries.Select(entry => $"{entry.Name} {entry.Checksum:X16}"));
 
 foreach (var entry in entries)
-    Console.WriteLine($"{entry.Name,-18} {(entry.Kind == 0 ? "ordering" : entry.Base switch { 0 => "", 1 or 2 => "over the inverse", _ => "over " + entries[entry.Base - 3].Name }),-24} {entry.Payload.Length,7}");
+    Console.WriteLine($"{entry.Name,-18} {(entry.Kind == 0 ? "ordering" : entry.Base switch { CidMapCodec.OverNothing => "", CidMapCodec.OverInverseOfBmp or CidMapCodec.OverInverseOfUtf16 => "over the inverse", _ => "over " + entries[entry.Base - CidMapCodec.FirstMapBase].Name }),-24} {entry.Payload.Length,7}");
 Console.WriteLine($"{output}: {file.Length} bytes, {entries.Count} entries");
 return 0;
 
@@ -111,22 +97,33 @@ string Option(string name)
     return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
 
+// A code no cidchar or cidrange maps, here or in a CMap used, is the CID a notdefchar or
+// notdefrange names, one CID for every code of a range (ISO 32000-1 9.7.6.3). Adobe's name a
+// space for the control codes. The file
+// has no notdef entries of its own, so they are written as mappings, below every other.
 static Dictionary<uint, int> Flatten(string path)
 {
-    var text = File.ReadAllText(path, Encoding.Latin1);
     var cids = new Dictionary<uint, int>();
-    var lengths = new Dictionary<uint, int>();
+    var notdef = new Dictionary<uint, int>();
+    Read(path, cids, notdef);
+    foreach (var (code, cid) in notdef)
+        cids.TryAdd(code, cid);
+    return cids;
+}
+
+static void Read(string path, Dictionary<uint, int> cids, Dictionary<uint, int> notdef)
+{
+    var text = File.ReadAllText(path, Encoding.Latin1);
     var used = Regex.Match(text, @"/(\S+)\s+usecmap");
     if (used.Success)
-    {
-        foreach (var (code, cid) in Flatten(Path.Combine(Path.GetDirectoryName(path), used.Groups[1].Value)))
-            cids[code] = cid;
-    }
+        Read(Path.Combine(Path.GetDirectoryName(path), used.Groups[1].Value), cids, notdef);
 
-    foreach (Match block in Regex.Matches(text, @"begincid(range|char)(.*?)endcid(?:range|char)", RegexOptions.Singleline))
+    var lengths = new Dictionary<uint, int>();
+    foreach (Match block in Regex.Matches(text, @"begin(cid|notdef)(range|char)(.*?)end(?:cid|notdef)(?:range|char)", RegexOptions.Singleline))
     {
-        var tokens = block.Groups[2].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-        var isRange = block.Groups[1].Value == "range";
+        var into = block.Groups[1].Value == "cid" ? cids : notdef;
+        var tokens = block.Groups[3].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        var isRange = block.Groups[2].Value == "range";
         for (var at = 0; at < tokens.Length; at += isRange ? 3 : 2)
         {
             var low = uint.Parse(tokens[at].Trim('<', '>'), NumberStyles.HexNumber);
@@ -138,14 +135,12 @@ static Dictionary<uint, int> Flatten(string path)
                 if (lengths.TryGetValue(code, out var other) && other != length)
                     throw new InvalidDataException($"{path}: the code {code:X} is written in {other} bytes and in {length}.");
                 lengths[code] = length;
-                cids[code] = cid + (int)(code - low);
+                into[code] = into == cids ? cid + (int)(code - low) : cid;
                 if (code == high)
                     break;
             }
         }
     }
-
-    return cids;
 }
 
 static int[] CharactersOf(string path)
@@ -200,22 +195,7 @@ static int[] CharactersOf(string path)
 static Dictionary<uint, int> Inverse(int[] characters, bool utf16)
 {
     var inverse = new Dictionary<uint, int>();
-    for (var cid = 1; cid < characters.Length; cid++)
-    {
-        var character = characters[cid];
-        if (character == 0 || (character > 0xFFFF && !utf16))
-            continue;
-
-        var code = (uint)character;
-        if (character > 0xFFFF)
-        {
-            var pair = char.ConvertFromUtf32(character);
-            code = (uint)pair[0] << 16 | pair[1];
-        }
-
-        inverse.TryAdd(code, cid);
-    }
-
+    CidMapCodec.AddInverse(characters, utf16, inverse);
     return inverse;
 }
 
@@ -231,46 +211,6 @@ static SortedDictionary<uint, int> Over(Dictionary<uint, int> cids, Dictionary<u
     return over;
 }
 
-static byte[] OrderingPayload(int[] characters)
-{
-    var raw = new MemoryStream();
-    WriteVarint(raw, (ulong)characters.Length);
-    var expected = 0;
-    foreach (var character in characters)
-    {
-        WriteVarint(raw, ZigZag(character - expected));
-        expected = character + 1;
-    }
-
-    return Deflate(raw.ToArray());
-}
-
-static byte[] MapPayload(SortedDictionary<uint, int> cids)
-{
-    var runs = new List<(uint Code, int Length, int Cid)>();
-    foreach (var (code, cid) in cids)
-    {
-        if (runs.Count > 0 && runs[^1] is var last && last.Code + (uint)last.Length == code && last.Cid + last.Length == cid)
-            runs[^1] = (last.Code, last.Length + 1, last.Cid);
-        else
-            runs.Add((code, 1, cid));
-    }
-
-    var raw = new MemoryStream();
-    WriteVarint(raw, (ulong)runs.Count);
-    long nextCode = 0, nextCid = 0;
-    foreach (var (code, length, cid) in runs)
-    {
-        WriteVarint(raw, ZigZag(code - nextCode));
-        WriteVarint(raw, (ulong)(length - 1));
-        WriteVarint(raw, ZigZag(cid - nextCid));
-        nextCode = code + length;
-        nextCid = cid + length;
-    }
-
-    return Deflate(raw.ToArray());
-}
-
 static ulong Checksum(IEnumerable<(uint Key, int Value)> pairs)
 {
     var hash = 14695981039346656037UL;
@@ -284,23 +224,6 @@ static ulong Checksum(IEnumerable<(uint Key, int Value)> pairs)
     }
 
     return hash;
-}
-
-static ulong ZigZag(long value) => (ulong)(value << 1 ^ value >> 63);
-
-static void WriteVarint(Stream stream, ulong value)
-{
-    for (; value >= 0x80; value >>= 7)
-        stream.WriteByte((byte)(value | 0x80));
-    stream.WriteByte((byte)value);
-}
-
-static byte[] Deflate(byte[] raw)
-{
-    var deflated = new MemoryStream();
-    using (var deflate = new DeflateStream(deflated, CompressionLevel.SmallestSize, leaveOpen: true))
-        deflate.Write(raw);
-    return deflated.ToArray();
 }
 
 internal sealed record Entry(string Name, int Kind, int Ordering, int Base, byte[] Payload)

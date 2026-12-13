@@ -37,7 +37,9 @@ public static class PageRendering
     /// <param name="colorManagement">
     /// What draws colour through ICC profiles, or null. With it, an ICCBased space is drawn through
     /// its profile, DeviceCMYK through the document's output intent or the colour management's
-    /// default CMYK profile, and the rendering intent is honoured. Null, the default, draws as a
+    /// default CMYK profile, and the rendering intent is honoured. The colours a device is handed
+    /// are in the colour management's <see cref="PageColorManagement.OutputProfile"/>, which is
+    /// sRGB unless it says otherwise. Null, the default, draws as a
     /// render always has: no profile is read, and DeviceCMYK is complement and multiply. A profile
     /// that cannot be applied is drawn that way too, and reported as
     /// <see cref="PageRenderProblem.UnsupportedColorProfile"/>.
@@ -60,10 +62,14 @@ public static class PageRendering
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="device"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The <see cref="PageColorManagement.OutputProfile"/> of <paramref name="colorManagement"/> is
+    /// not an RGB profile. It is a mistake in the colour management and not a defect in the file.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The page draws a font that has no font program and <c>GlobalFontSettings.FontResolver</c> is
-    /// not set. This is the one thing about rendering a page that throws: it is a mistake in how
-    /// the library was set up and not a defect in the file.
+    /// not set. Like the output profile, it is a mistake in how the library was set up and not a
+    /// defect in the file.
     /// </exception>
     public static PageRenderResult Render(PdfPage page, PageDevice device, PageView view = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, bool annotations = true,

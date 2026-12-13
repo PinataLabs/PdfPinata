@@ -620,7 +620,9 @@ internal sealed partial class ContentInterpreter
     /// A glyph whose outline is a line, of a font program of PaintType 2, is stroked where a mode
     /// fills and does not stroke: in the fill colour, with the font's own pen and the line state's
     /// caps and joins. A mode that fills and strokes fills its outline and strokes it with the line
-    /// state, as it does any glyph's. Both are what Ghostscript draws.
+    /// state, as it does any glyph's. Both are what Ghostscript draws. A glyph of a face that stands
+    /// in for the font is placed by its <see cref="GlyphFit"/>, and where bold is simulated a mode
+    /// that fills also strokes it in the fill colour, as this library writes a simulated bold.
     /// </remarks>
     /// <param name="text">The text object.</param>
     /// <param name="font">The font selected.</param>
@@ -640,9 +642,10 @@ internal sealed partial class ContentInterpreter
         string why;
         double centrelineWidth = 0;
         var isCentreline = false;
+        GlyphFit fit;
         try
         {
-            outline = font.OutlineOf(code, out why);
+            outline = font.OutlineOf(code, out why, out fit);
             isCentreline = outline != null && state.RenderMode is TextRenderMode.Fill or TextRenderMode.FillClip
                 && font.TryGetCentrelineWidth(out centrelineWidth);
         }
@@ -660,7 +663,7 @@ internal sealed partial class ContentInterpreter
         }
 
         // The outline is in text space before the type size: this takes it to user space.
-        var glyphToUser = TextToUser(text, x, y);
+        var glyphToUser = XMatrix.Multiply(fit.Placement, TextToUser(text, x, y));
         var glyphToDevice = XMatrix.Multiply(glyphToUser, state.Ctm);
         if (outline.IsEmpty || !IsFinite(glyphToDevice))
             return;
@@ -693,6 +696,11 @@ internal sealed partial class ContentInterpreter
             else
             {
                 _device.Fill(outline, glyphToDevice, XFillMode.Winding, state.FillPaint);
+                if (fit.BoldStroke > 0)
+                {
+                    var pen = new PageStroke(fit.BoldStroke, state.Stroke.LineCap, state.Stroke.LineJoin, state.Stroke.MiterLimit, [], 0);
+                    _device.Stroke(outline, glyphToDevice, pen, state.FillPaint);
+                }
             }
         }
 

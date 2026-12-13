@@ -25,6 +25,8 @@ internal sealed class ManagedColorSpace(ProfileConversions profile, RenderColorS
 
     internal override bool IsIntentSensitive => true;
 
+    internal override bool IsColourOfItsDecodedJpeg => false;
+
     internal override ColorConversion BatchFor(PageRenderingIntent intent) => color.ConversionOf(profile, intent);
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
