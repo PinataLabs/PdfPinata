@@ -174,10 +174,10 @@ internal static partial class PageImages
             }
             else if (codec == Codec.Jpeg)
             {
-                // Through a profile a JPEG of one or of three components is converted as any other
-                // image's samples are. Of four, where its RGB is exact or the device did not answer
-                // the samples as they are stored, it has made RGB of the inks already, and that is
-                // drawn as it is with no colour management.
+                // In a space the device does not decode, a JPEG of one or of three components is
+                // coloured as any other image's samples are. Of four through a profile, where the
+                // device did not answer the samples as they are stored, it has made RGB of the inks
+                // already, and that is drawn as it is with no colour management.
                 var isOfInksThroughAProfile = space.ComponentCount == 4
                                               && space.DrawnIn is ManagedColorSpace or SrgbChainColorSpace;
                 if (isOfInksThroughAProfile)

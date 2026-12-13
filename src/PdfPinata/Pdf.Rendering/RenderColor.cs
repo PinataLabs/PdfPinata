@@ -24,6 +24,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// is the page's own where it names one (ISO 32000-2 14.11.5), and the document's otherwise.
 /// </para>
 /// <para>
+/// Plainly is as sRGB. Where the colour management names an output profile that is not sRGB,
+/// colour drawn plainly is converted from sRGB to it, as <see cref="Unmanaged"/> answers.
+/// </para>
+/// <para>
 /// These are the device spaces themselves. Where the resources name a <c>/DefaultGray</c>,
 /// <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>, colour in a device space is drawn in that instead,
 /// and <see cref="ColorSpaces.Device"/> is what answers it.
