@@ -421,7 +421,7 @@ internal sealed class RenderFont
     /// vertical writing, as <c>/V</c> and every one whose name ends in <c>-V</c> are, or a CMap
     /// stream whose dictionary says <c>/WMode 1</c>.
     /// </summary>
-    private static bool IsVerticalCMap(PdfItem encoding) =>
+    internal static bool IsVerticalCMap(PdfItem encoding) =>
         PdfItemValues.TryGetName(encoding, out var name)
             ? name == "/V" || name.EndsWith("-V", StringComparison.Ordinal)
             : PdfReference.Dereference(encoding) is PdfDictionary { Stream: not null } cmap

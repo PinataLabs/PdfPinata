@@ -33,8 +33,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// producer laid it out, and each glyph is fitted to its width as pdf.js and PDFium fit one: a
 /// glyph of the face wider than the width is squeezed across to it, and a narrower one is centred
 /// in it (<see cref="RenderFont"/>). A bold or italic the resolver says to simulate is drawn by
-/// stroking or slanting the glyph. In vertical writing a glyph is the one the face has for the
-/// character, and not its vertical form.
+/// stroking or slanting the glyph. In vertical writing a glyph is the face's vertical form of the
+/// character where it has one (<see cref="VerticalForms"/>).
 /// </para>
 /// <para>
 /// Nothing is kept here. A face is kept by the document's <see cref="RenderFontCache"/> under
@@ -52,12 +52,14 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
     private readonly CompositeEncoding _encoding;
     private readonly FaceRequest _request;
     private readonly bool _isSerif;
+    private readonly bool _isVertical;
 
-    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, bool isSerif, RenderFontCache cache)
+    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, bool isSerif, bool isVertical, RenderFontCache cache)
     {
         _encoding = encoding;
         _request = request;
         _isSerif = isSerif;
+        _isVertical = isVertical;
         _cache = cache;
     }
 
@@ -76,7 +78,8 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
         var comma = baseFont.IndexOf(',');
         var family = LegacyFontNames.FamilyOf(comma >= 0 ? baseFont.Substring(0, comma) : baseFont, encoding.Ordering);
         var isSerif = descriptor != null && PdfItemValues.TryGetInteger(descriptor.Elements["/Flags"], out var flags) && (flags & Serif) != 0;
-        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), isSerif, cache);
+        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), isSerif,
+            RenderFont.IsVerticalCMap(font.Elements["/Encoding"]), cache);
     }
 
     public override PagePath GetOutline(int code)
@@ -93,7 +96,7 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 
         var face = FaceOf(_request);
         if (face.Program != null && SubstituteFace.TryGetGlyph(face.Program, character, out var glyph))
-            return new ChosenGlyph(_request, glyph);
+            return Chosen(_request, face, character, glyph);
 
         if (character <= char.MaxValue && char.IsWhiteSpace((char)character))
             return new ChosenGlyph(NothingToDraw, 0);
@@ -111,8 +114,9 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
                     continue;
 
                 var request = _cache.RequestFor(family, _request.IsBold, _request.IsItalic);
-                if (FaceOf(request).Program is { } program && SubstituteFace.TryGetGlyph(program, character, out glyph))
-                    return new ChosenGlyph(request, glyph);
+                var other = FaceOf(request);
+                if (other.Program is { } program && SubstituteFace.TryGetGlyph(program, character, out glyph))
+                    return Chosen(request, other, character, glyph);
             }
         }
 
@@ -134,6 +138,10 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
             throw new InvalidOperationException($"The font resolver's face for {request.Name} has no outline for a glyph.");
         return sink.ToPath();
     }
+
+    /// <summary>A face's glyph for a character, or in vertical writing its vertical form.</summary>
+    private ChosenGlyph Chosen(FaceRequest request, SubstituteFace face, int character, ushort glyph) =>
+        new(request, _isVertical ? _cache.Data(FontDataKind.VerticalForms, request, _ => VerticalForms.Read(face)).Of(character, glyph) : glyph);
 
     internal override SubstituteGlyph? SubstituteOf(ChosenGlyph chosen) =>
         chosen.Owner is FaceRequest request && FaceOf(request).Program != null ? FaceOf(request).Of(chosen.Glyph) : null;

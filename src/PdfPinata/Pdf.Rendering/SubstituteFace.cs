@@ -111,6 +111,9 @@ internal sealed class SubstituteFace : IFontData
     /// <summary>Whether the resolver says the face has no italic of its own and italic is to be simulated.</summary>
     public bool IsSlanted { get; private init; }
 
+    /// <summary>The name the resolver gave the face, by which <see cref="VerticalForms"/> asks for it again.</summary>
+    public string FaceName { get; private init; }
+
     public long HeldBytes => Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unserved.Length;
 
     public long ReadBytes { get; private init; }
@@ -155,6 +158,7 @@ internal sealed class SubstituteFace : IFontData
             {
                 ReadBytes = bytes.Length,
                 Program = program,
+                FaceName = info.FaceName,
                 BoldStroke = request.IsBold && info.MustSimulateBold ? info.BoldSimulation.StrokeWidth : 0,
                 IsSlanted = request.IsItalic && info.MustSimulateItalic
             };

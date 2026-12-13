@@ -361,6 +361,29 @@ public class CompositeFontWithoutProgramTests
     }
 
     [Test]
+    public void VerticalWritingDrawsACharacterInTheFacesVerticalFormOfIt()
+    {
+        // VerticalForms.ttf draws U+3001 as a box low on the left, and its vertical form high on
+        // the right; U+30FC as a bar across, and down. U+3042 it does not have at all.
+        PinnedFontResolver.Register("Vertical Forms Test", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "VerticalForms.ttf")));
+        var font = (string encoding) => Font("/Vertical-Forms-Test", encoding, "Japan1");
+
+        var across = Shown("BT /F1 10 Tf 50 50 Td <300130FC> Tj ET", font("/UniJIS-UCS2-H")).Device.Fills.Select(Box).ToArray();
+        var down = Shown("BT /F1 10 Tf 50 50 Td <300130FC> Tj ET", font("/UniJIS-UCS2-V")).Device.Fills.Select(Box).ToArray();
+
+        across.Should().Equal((1, 2, 2), (1, 8, 1));
+        down.Should().Equal((7, 2, 2), (4.5, 1, 8));
+    }
+
+    /// <summary>Where a glyph's outline starts across from its origin, and how wide and high it is, at 10 points.</summary>
+    private static (double Left, double Width, double Height) Box(RecordingDevice.Call fill)
+    {
+        var points = fill.Path.Points.ToArray().Select(point => fill.Transform.Transform(point)).ToArray();
+        var (left, top) = (points.Min(point => point.X), points.Min(point => point.Y));
+        return (Math.Round(left - fill.Transform.OffsetX, 6), Math.Round(points.Max(point => point.X) - left, 6), Math.Round(points.Max(point => point.Y) - top, 6));
+    }
+
+    [Test]
     public void VerticalWritingPlacesEachGlyphByItsPositionVectorAndMovesDown()
     {
         var drawn = Shown("BT /F1 10 Tf 50 50 Td <00410042> Tj ET", Font("/MS-Mincho", "/UniJIS-UCS2-V", "Japan1"));

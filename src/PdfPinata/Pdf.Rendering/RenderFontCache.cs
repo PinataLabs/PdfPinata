@@ -75,7 +75,10 @@ internal enum FontDataKind
     /// Of a list of <see cref="DefaultCjkFamilies"/>, those the font resolver serves a face of
     /// their own for. Kept under the list, which is no object of the file either.
     /// </summary>
-    DistinctFaces
+    DistinctFaces,
+
+    /// <summary>The vertical forms of the face the font resolver serves for a request, kept under the request.</summary>
+    VerticalForms
 }
 
 /// <summary>
