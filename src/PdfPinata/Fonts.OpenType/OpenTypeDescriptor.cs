@@ -120,15 +120,8 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
         AverageWidth = FontFace.os2.xAvgCharWidth > 0 ? FontFace.os2.xAvgCharWidth : MeanOfNonZeroAdvances();
     }
 
-    /// <summary>
-    /// The average advance width, in design units: OS/2 xAvgCharWidth, or what OpenType defines it
-    /// as where a face leaves it at zero.
-    /// </summary>
     public int AverageWidth { get; private set; }
 
-    /// <summary>
-    /// The largest advance width, in design units: hhea advanceWidthMax.
-    /// </summary>
     public int MaxWidth { get; private set; }
 
     private int MeanOfNonZeroAdvances()

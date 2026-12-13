@@ -103,12 +103,12 @@ public sealed class XFontMetrics
     public int MaxWidth { get; }
 
     /// <summary>
-    /// Gets the width of horizontal stems. Always 0: no table of an OpenType face states it.
+    /// Gets the width of horizontal stems. Always 0.
     /// </summary>
     public int StemH { get; }
 
     /// <summary>
-    /// Gets the width of vertical stems. Always 0: no table of an OpenType face states it.
+    /// Gets the width of vertical stems. Always 0.
     /// </summary>
     public int StemV { get; }
 

@@ -118,9 +118,6 @@ public class XFontDescriptionTests
     [Test]
     public void TheStemWidthsAreNeverFilledIn()
     {
-        // No table of an OpenType face states a stem width, so both are zero. They are part of
-        // the public surface, so a caller can ask and will get nothing; pinned here so that
-        // reading real values into them shows up as a change rather than as a surprise.
         var metrics = new XFont(Family, EmSize).Metrics;
 
         metrics.StemV.Should().Be(0);
