@@ -1,5 +1,6 @@
 using System;
 using PdfPinata.Fonts;
+using PdfPinata.Internal;
 using TypographyFontProgram = PinataLabs.Typography.FontProgram;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -19,17 +20,21 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>Which face.</b> The resolver is asked for the family <c>/BaseFont</c> names, less a subset
 /// tag and a style after a comma, in the bold and italic <see cref="FaceRequest.StyleOf"/> reads.
+/// A name in the legacy code page of the font's ordering is decoded first (<see cref="LegacyFontNames"/>).
 /// A resolver that answers every family, as <c>FontResolverBase</c> does unless told to answer
 /// null, serves a face with no glyph for the text of a font it does not have. So each character
 /// the face lacks is asked of the font fallback, as text that is drawn is, and the first family it
-/// names whose face has the glyph draws it. With no fallback set, or none that has it, the
-/// character is not drawn and is reported.
+/// names whose face has the glyph draws it. With no fallback set, the families
+/// <see cref="DefaultCjkFamilies"/> lists for the font's ordering are asked instead. Where none
+/// has it, the character is not drawn and is reported.
 /// </para>
 /// <para>
-/// <b>Nothing is read from a face but outlines.</b> The widths are the font's <c>/W</c> and
-/// <c>/DW</c>, so the text is placed where its producer laid it out. A glyph is drawn at its own
-/// width, which for a face of another design is not always the width the font gives it. In
-/// vertical writing a glyph is the one the face has for the character, and not its vertical form.
+/// <b>The widths are the font's.</b> The text is placed by <c>/W</c> and <c>/DW</c>, where its
+/// producer laid it out, and each glyph is fitted to its width as pdf.js and PDFium fit one: a
+/// glyph of the face wider than the width is squeezed across to it, and a narrower one is centred
+/// in it (<see cref="RenderFont"/>). A bold or italic the resolver says to simulate is drawn by
+/// stroking or slanting the glyph. In vertical writing a glyph is the face's vertical form of the
+/// character where it has one (<see cref="VerticalForms"/>).
 /// </para>
 /// <para>
 /// Nothing is kept here. A face is kept by the document's <see cref="RenderFontCache"/> under
@@ -39,16 +44,22 @@ namespace PdfPinata.Pdf.Rendering;
 /// </remarks>
 internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 {
+    private const int Serif = 1 << 1;
+
     private static readonly object NothingToDraw = new();
 
     private readonly RenderFontCache _cache;
     private readonly CompositeEncoding _encoding;
     private readonly FaceRequest _request;
+    private readonly bool _isSerif;
+    private readonly bool _isVertical;
 
-    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, RenderFontCache cache)
+    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, bool isSerif, bool isVertical, RenderFontCache cache)
     {
         _encoding = encoding;
         _request = request;
+        _isSerif = isSerif;
+        _isVertical = isVertical;
         _cache = cache;
     }
 
@@ -65,8 +76,10 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 
         var (isBold, isItalic) = FaceRequest.StyleOf(baseFont, descriptor);
         var comma = baseFont.IndexOf(',');
-        var family = comma >= 0 ? baseFont.Substring(0, comma) : baseFont;
-        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), cache);
+        var family = LegacyFontNames.FamilyOf(comma >= 0 ? baseFont.Substring(0, comma) : baseFont, encoding.Ordering);
+        var isSerif = descriptor != null && PdfItemValues.TryGetInteger(descriptor.Elements["/Flags"], out var flags) && (flags & Serif) != 0;
+        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), isSerif,
+            RenderFont.IsVerticalCMap(font.Elements["/Encoding"]), cache);
     }
 
     public override PagePath GetOutline(int code)
@@ -83,12 +96,16 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 
         var face = FaceOf(_request);
         if (face.Program != null && SubstituteFace.TryGetGlyph(face.Program, character, out var glyph))
-            return new ChosenGlyph(_request, glyph);
+            return Chosen(_request, face, character, glyph);
 
         if (character <= char.MaxValue && char.IsWhiteSpace((char)character))
             return new ChosenGlyph(NothingToDraw, 0);
 
-        var families = GlobalFontSettings.FontFallback?.FamiliesFor(character, _request.IsBold, _request.IsItalic);
+        var families = GlobalFontSettings.FontFallback is { } fallback
+            ? fallback.FamiliesFor(character, _request.IsBold, _request.IsItalic)
+            : DefaultCjkFamilies.For(_encoding.Ordering, _isSerif) is { } defaults
+                ? _cache.Data(FontDataKind.DistinctFaces, defaults, DistinctFaces.Of).Families
+                : null;
         if (families != null)
         {
             foreach (var family in families)
@@ -97,8 +114,9 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
                     continue;
 
                 var request = _cache.RequestFor(family, _request.IsBold, _request.IsItalic);
-                if (FaceOf(request).Program is { } program && SubstituteFace.TryGetGlyph(program, character, out glyph))
-                    return new ChosenGlyph(request, glyph);
+                var other = FaceOf(request);
+                if (other.Program is { } program && SubstituteFace.TryGetGlyph(program, character, out glyph))
+                    return Chosen(request, other, character, glyph);
             }
         }
 
@@ -120,6 +138,13 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
             throw new InvalidOperationException($"The font resolver's face for {request.Name} has no outline for a glyph.");
         return sink.ToPath();
     }
+
+    /// <summary>A face's glyph for a character, or in vertical writing its vertical form.</summary>
+    private ChosenGlyph Chosen(FaceRequest request, SubstituteFace face, int character, ushort glyph) =>
+        new(request, _isVertical ? _cache.Data(FontDataKind.VerticalForms, request, _ => VerticalForms.Read(face)).Of(character, glyph) : glyph);
+
+    internal override SubstituteGlyph? SubstituteOf(ChosenGlyph chosen) =>
+        chosen.Owner is FaceRequest request && FaceOf(request).Program != null ? FaceOf(request).Of(chosen.Glyph) : null;
 
     /// <exception cref="UnsetSeamException">No resolver is set.</exception>
     private SubstituteFace FaceOf(FaceRequest request) => _cache.Data(FontDataKind.SubstituteFace, request, SubstituteFace.Read);
