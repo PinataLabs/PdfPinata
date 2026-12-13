@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **Widow control no longer leaves the first line of a three-line paragraph alone at the foot of a page.** Where two lines of such a paragraph fit at the foot of a page, the paragraph started there, and the one line left over could not stand alone on the next page, so a line was taken back and the first line stayed behind alone. The paragraph now goes to the next page whole when it fits there, and a heading kept with it by `KeepWithNext` goes with it. A paragraph that fits on no page is split as before. **This moves page breaks**: a document with such a paragraph at the foot of a page ends that page up to two lines earlier, and can gain a page. (#520)
+
 ### Signatures & Metadata
 
 #### Security

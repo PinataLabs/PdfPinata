@@ -481,6 +481,9 @@ internal class TopDownFormatter
         if (formatInfo.IsStarting && !formatInfo.StartingIsComplete)
             return true;
 
+        if (SplitsAParagraphTooShortToSplit(idx, renderer))
+            return true;
+
         if (layoutInfo.KeepTogether && !formatInfo.IsComplete)
             return true;
 
@@ -489,6 +492,35 @@ internal class TopDownFormatter
 
         var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
         return NextElementsDontFit(idx, area, layoutInfo.MarginBottom);
+    }
+
+    /// <summary>
+    /// Whether the element is a paragraph under widow control that starts on this area with two
+    /// lines, and that the next area holds whole in so few lines that it may not be split.
+    /// </summary>
+    /// <remarks>
+    /// Two lines are enough to start a paragraph, so a paragraph of three starts here and leaves
+    /// one line for the next area. That line may not stand alone, and the one line the next area
+    /// can take back leaves the first line alone here. The paragraph renderer keeps such a
+    /// paragraph together when it formats it whole, so it is formatted whole on the next area and
+    /// asked. A paragraph the next area does not hold whole is split as before, or it would never
+    /// be placed.
+    /// </remarks>
+    private bool SplitsAParagraphTooShortToSplit(int idx, Renderer renderer)
+    {
+        if (renderer.RenderInfo.FormatInfo is not ParagraphFormatInfo
+            {
+                widowControl: true, isStarting: true, isEnding: false, LineCount: 2
+            })
+            return false;
+
+        var nextArea = areaProvider.ProbeNextArea();
+        if (nextArea == null)
+            return false;
+
+        var whole = Renderer.Create(gfx, documentRenderer, elements[idx], areaProvider.AreaFieldInfos);
+        whole.Format(nextArea, null);
+        return whole.RenderInfo.FormatInfo.IsComplete && whole.RenderInfo.LayoutInfo.KeepTogether;
     }
 
     /// <summary>
@@ -537,6 +569,9 @@ internal class TopDownFormatter
                 return true;
 
             currRenderer.Format(area, null);
+            if (SplitsAParagraphTooShortToSplit(index, currRenderer))
+                return true;
+
             var verdict = KeptElementVerdict(currRenderer);
             if (verdict.HasValue)
                 return verdict.Value;

@@ -70,6 +70,23 @@ public class WidowControlTests
     }
 
     /// <summary>
+    ///   A heading kept with the paragraph goes over with it. Two lines of the paragraph fit under
+    ///   the heading, which used to be enough to leave the heading where it was.
+    /// </summary>
+    [Test]
+    public void AHeadingKeptWithTheParagraphGoesOverWithIt()
+    {
+        var document = Arranged(pageHeight: 52, widowControl: true);
+        var section = document.LastSection;
+        var heading = new Paragraph();
+        heading.AddText("Heading");
+        heading.Format.KeepWithNext = true;
+        section.Elements.InsertObject(1, heading);
+
+        LinesOnEachPageOf(document).Should().Equal([1, 4]);
+    }
+
+    /// <summary>
     ///   A page holds two lines, so the paragraph fits on none and has to split. Every line is
     ///   still drawn and no page is left empty.
     /// </summary>
