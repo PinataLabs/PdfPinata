@@ -704,7 +704,7 @@ public class XmpMetadataTests
         var bytes = Save(document =>
         {
             document.Options.WriteXmpMetadata = true;
-            document.Info.Title = "Quarterly\u0000 report\u000B\u001F￾￿";
+            document.Info.Title = "Quarterly\u0000 report\u000B\u001F\uFFFE\uFFFF";
             document.Info.Author = "Tab\there";
         });
 
@@ -715,6 +715,41 @@ public class XmpMetadataTests
             .Should().Be("Quarterly report");
         packet.Descendants(dc + "creator").Descendants(rdf + "li").Single().Value
             .Should().Be("Tab\there", "a tab is one of the three control characters XML allows");
+    }
+
+    [Test]
+    public void AnInfoEntryCarriesExactlyTheTextItsPacketCarries()
+    {
+        // PDF/A-1 holds every /Info entry to the XMP property it is written as, so leaving a
+        // character out of the packet alone would trade an unparseable packet for a mismatch.
+        var bytes = Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA1B)(document);
+            document.Info.Title = "A\u0000B\u000BC\uFFFE\uFFFFD";
+            document.Info.Author = "Lone\uD800 high, lone\uDC00 low";
+            document.Info.Subject = "Kept \U0001F600 pair";
+        });
+
+        var info = Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info;
+        var packet = ParsePacket(bytes);
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        string Packet(XName name) => packet.Descendants(name).Descendants().Last().Value;
+
+        info.Title.Should().Be("ABCD");
+        Packet(dc + "title").Should().Be(info.Title);
+        info.Author.Should().Be("Lone high, lone low", "a surrogate with no partner is not a character at all");
+        Packet(dc + "creator").Should().Be(info.Author);
+        info.Subject.Should().Be("Kept \U0001F600 pair");
+        Packet(dc + "description").Should().Be(info.Subject);
+    }
+
+    [Test]
+    public void ADocumentWritingNoPacketKeepsItsInfoAsItWas()
+    {
+        var bytes = Save(document => document.Info.Title = "A\u0000B");
+
+        Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info.Title
+            .Should().Be("A\u0000B", "only a packet has to agree with /Info, and this document writes none");
     }
 
     [Test]
