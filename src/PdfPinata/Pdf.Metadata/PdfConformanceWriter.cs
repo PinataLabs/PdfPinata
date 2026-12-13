@@ -60,6 +60,8 @@ internal static class PdfConformanceWriter
         if (!claimsConformance && !claimsAccessibility && strategy != PdfMetadataStrategy.AutoGenerate)
             return;
 
+        KeepInfoToWhatXmlCanWrite(document.Info);
+
         if (claimsConformance)
         {
             Enforce(document);
@@ -73,6 +75,32 @@ internal static class PdfConformanceWriter
             EnforceAccessibility(document);
 
         AttachMetadata(document);
+    }
+
+    /// <summary>
+    /// Leaves out of the information dictionary what the packet built from it has to leave out.
+    /// </summary>
+    /// <remarks>
+    /// PDF/A-1 holds every entry to the property it is written as, so a title the packet cannot
+    /// carry whole would otherwise trade an unparseable packet for a mismatch. Before the checks,
+    /// so a title made of nothing else is refused as missing rather than written empty.
+    /// </remarks>
+    private static void KeepInfoToWhatXmlCanWrite(PdfDocumentInformation info)
+    {
+        string[] keys =
+        [
+            PdfDocumentInformation.Keys.Title, PdfDocumentInformation.Keys.Author,
+            PdfDocumentInformation.Keys.Subject, PdfDocumentInformation.Keys.Keywords,
+            PdfDocumentInformation.Keys.Creator, PdfDocumentInformation.Keys.Producer
+        ];
+
+        foreach (var key in keys)
+        {
+            var value = info.Elements.GetString(key);
+            var writable = XmpMetadata.WithoutWhatXmlCannotWrite(value);
+            if (!ReferenceEquals(writable, value))
+                info.Elements.SetString(key, writable, PdfStringEncoding.Unicode);
+        }
     }
 
     private static string ClaimName(PdfDocumentOptions options) =>

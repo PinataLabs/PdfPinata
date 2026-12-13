@@ -411,34 +411,43 @@ public sealed class XmpMetadata
     private static string Iso8601(DateTime? value) =>
         value is { } date ? PdfDateFormat.Xmp(date) : null;
 
+    private static string Escape(string value) => WithoutWhatXmlCannotWrite(value)
+        .Replace("&", "&amp;")
+        .Replace("<", "&lt;")
+        .Replace(">", "&gt;");
+
     /// <summary>
-    /// A value made fit to stand as XML text: markup escaped, and every character XML 1.0 has no way
-    /// to write at all left out — the controls other than tab, line feed and carriage return, and
-    /// U+FFFE and U+FFFF. Not even a character reference can carry one, and a PDF string may hold any
-    /// of them, so writing one through would give a packet no parser accepts.
+    /// The value with every character XML 1.0 has no way to write left out: the controls other than
+    /// tab, line feed and carriage return, U+FFFE and U+FFFF, and a surrogate with no partner. Not
+    /// even a character reference can carry one, and a PDF string may hold any of them.
     /// </summary>
-    private static string Escape(string value)
+    internal static string WithoutWhatXmlCannotWrite(string value)
     {
-        StringBuilder escaped = null;
+        StringBuilder kept = null;
         for (var idx = 0; idx < value.Length; idx++)
         {
             var ch = value[idx];
-            var replacement = ch switch
+            if (char.IsHighSurrogate(ch) && idx + 1 < value.Length && char.IsLowSurrogate(value[idx + 1]))
             {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;",
-                < ' ' and not ('\t' or '\n' or '\r') or '￾' or '￿' => "",
-                _ => null
+                kept?.Append(ch).Append(value[idx + 1]);
+                idx++;
+                continue;
+            }
+
+            var writable = ch switch
+            {
+                < ' ' => ch is '\t' or '\n' or '\r',
+                '\uFFFE' or '\uFFFF' => false,
+                _ => !char.IsSurrogate(ch)
             };
 
-            if (replacement != null)
-                (escaped ??= new StringBuilder(value, 0, idx, value.Length + 16)).Append(replacement);
+            if (!writable)
+                kept ??= new StringBuilder(value, 0, idx, value.Length);
             else
-                escaped?.Append(ch);
+                kept?.Append(ch);
         }
 
-        return escaped?.ToString() ?? value;
+        return kept?.ToString() ?? value;
     }
 
     /// <summary>

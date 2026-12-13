@@ -130,6 +130,18 @@ public class XmpMetadataTests
     }
 
     [Test]
+    public void ATitleOfNothingXmlCanWriteIsNoTitle()
+    {
+        var saving = () => Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA2B)(document);
+            document.Info.Title = "\u0000\uFFFE";
+        });
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*has to have a title*");
+    }
+
+    [Test]
     public void AnRgbDocumentThatNamesNoProfileIsGivenTheOneThatDescribesIt()
     {
         // Colours written as RGB by a library nobody told otherwise are sRGB, so supplying it is a
