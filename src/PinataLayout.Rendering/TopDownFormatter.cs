@@ -138,8 +138,16 @@ internal class TopDownFormatter
             return;
         }
 
-        if (state.PrevFormatInfo == null)
-            state.Area = state.Area.Lower(DistanceBefore(renderer.InitialLayoutInfo, state.PrevBottomMargin));
+        var distanceBefore = state.PrevFormatInfo == null
+            ? DistanceBefore(renderer.InitialLayoutInfo, state.PrevBottomMargin)
+            : 0;
+
+        // An element outside the flow is formatted where the next one in it would start, but the
+        // flow does not move for it: the elements either side space against each other, as if it
+        // were not there.
+        var inFlow = IsPlacedAfterPreviousElement(renderer.InitialLayoutInfo);
+        if (inFlow)
+            state.Area = state.Area.Lower(distanceBefore);
 
         // Room for whatever footnotes this element carries, taken off the bottom of the area
         // before the element is laid out in it - so the element sees the space that is really
@@ -152,7 +160,7 @@ internal class TopDownFormatter
         // enough for what would otherwise be a fixed point.
         state.Area = state.Area.Shorten(ReserveFootnotes(docObj, state.Area));
 
-        renderer.Format(state.Area, state.PrevFormatInfo);
+        renderer.Format(inFlow ? state.Area : state.Area.Lower(distanceBefore), state.PrevFormatInfo);
         areaProvider.PositionHorizontally(renderer.RenderInfo.LayoutInfo);
         var pagebreakBefore = BreaksAreaBefore(state, renderer);
 
@@ -261,9 +269,9 @@ internal class TopDownFormatter
         state.IsFirstOnPage = false;
         areaProvider.PositionVertically(renderInfo.LayoutInfo);
 
-        state.PrevBottomMargin = 0;
         if (IsPlacedAfterPreviousElement(renderInfo.LayoutInfo))
         {
+            state.PrevBottomMargin = 0;
             // A shape the text runs beside does not push what follows it down the page;
             // it stands in the area the following elements are laid out in. That is the
             // whole difference between wrapping around a shape and being placed after

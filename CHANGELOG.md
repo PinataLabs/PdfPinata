@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **A shape outside the flow no longer moves the paragraphs around it.** A text frame or image positioned on the page or margin, or one the text runs through (`WrapStyle.None` or `Through`), takes no space, but the paragraph after it was spaced from it rather than from the paragraph before. The space between the two paragraphs was the first's space after plus the second's space before, where without the shape it is the larger of the two. They are now spaced against each other as if the shape were not there, and the shape stays where it was drawn. A shape the text wraps around is in the flow and is unchanged. (#522)
+
 ### Signatures & Metadata
 
 #### Security
