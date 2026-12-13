@@ -63,7 +63,7 @@ public class SameFullNameFontTests
             .Select(program => program.AdvanceInThousandths(glyphOfH))
             .ToList();
 
-        advances.Should().BeEquivalentTo([1100 * 1000 / UnitsPerEm, 1600 * 1000 / UnitsPerEm],
+        advances.Should().BeEquivalentTo([1100 * 1000.0 / UnitsPerEm, 1600 * 1000.0 / UnitsPerEm],
             "each face is embedded from its own file, not the first file of that name");
     }
 
