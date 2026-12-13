@@ -573,7 +573,7 @@ added at its opacity (11.3.3). For most objects the shape is whole wherever the 
   one alpha, so nothing changes there and no group is made.
 
 **The glyphs of one text object knock one another out** (`/TK`, 11.7.4.2, true by default).
-From the first glyph shown in a blend mode or at an alpha, the interpreter records the text
+From the first glyph shown in a blend mode, at an alpha or through a soft mask, the interpreter records the text
 object's glyphs with a `PictureRecorder` and tests each glyph's device bounds against the ones
 before it. At `ET`, or at the first operator that saves, restores or paints anything else, the
 picture is drawn. Where no two bounds overlapped it is replayed as it is, which is what the
@@ -581,7 +581,14 @@ glyphs would have been. Otherwise it is offered to `TryDrawGroup` as a knockout 
 unless a glyph blends. A device that declines has the glyphs as they came and the render
 reports `UnsupportedFeature` with the subject `/TK`. Opaque Normal text, invisible text, Type 3
 glyphs and `/TK false` are never recorded. A glyph filled and stroked (`Tr 2`) is two objects,
-so its stroke replaces its fill under it.
+so its stroke replaces its fill under it. Recording begins at the first such glyph, so the
+glyphs the text object painted before it are already on the page and cannot be replaced: while
+text knocks out, the device bounds of each glyph painted outside a recording are kept as one
+rectangle, and a recorded glyph that may lie over it is reported as `UnsupportedFeature`, subject
+`/TK`. Recording every text object from `BT` would replace them, and was not done: it puts every
+glyph of every page through a picture to serve a text object that mixes opaque and translucent
+glyphs over one another, which is rare. A recording that overflows the picture, which the limit
+on glyphs below keeps from happening, is reported as `LimitReached`, subject `/TK`.
 
 **A group inside a recorded one is not recorded apart.** The recorder keeps it as a call that
 holds a picture of its own, which is how every picture keeps a group now, and `Replay` offers
@@ -718,6 +725,9 @@ bound.
 
 - **`/AIS` on a group composed apart.** A group that is not isolated, in a knockout group that
   is not isolated either, has an alpha that is shape taken for opacity. Not reported.
+- **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first
+  translucent one in the same text object is drawn as it comes and is not replaced by a later
+  glyph over it. Reported, as above.
 - **Text knockout past what is kept, and for Type 3 glyphs.** A text object of more than 32,768
   glyphs knocks out among the first 32,768 and is reported. A Type 3 glyph is a content stream
   of its own objects and is drawn as it comes.

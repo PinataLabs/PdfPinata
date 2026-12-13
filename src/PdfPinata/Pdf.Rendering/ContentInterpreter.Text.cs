@@ -34,6 +34,12 @@ internal sealed class TextObject
     internal bool GroupIsFull;
 
     /// <summary>
+    /// Where the glyphs the text object painted while text knocks out, and kept none, lie. Those
+    /// kept after them do not replace them.
+    /// </summary>
+    internal DeviceArea Painted = new();
+
+    /// <summary>
     /// The most points of glyph outline one text object clips to, about 64 MB. Each glyph shown
     /// in a clip mode is copied into the clip, so a few bytes of text showing one glyph of 65,536
     /// points tens of thousands of times would otherwise be billions of points.
@@ -64,9 +70,7 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
     internal const int MaximumObjects = PictureRecorder.MaximumGroupCalls / 8;
 
     private readonly List<XRect> _drawn = [];
-    private double _left = double.PositiveInfinity, _top = double.PositiveInfinity;
-    private double _right = double.NegativeInfinity, _bottom = double.NegativeInfinity;
-    private bool _isUnbounded;
+    private DeviceArea _area = new();
 
     internal PictureRecorder Recorder { get; } = recorder;
 
@@ -85,24 +89,30 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
     /// <summary>Whether any object was painted in a blend mode, which blends with what is under the text.</summary>
     internal bool Blends { get; set; }
 
+    /// <summary>Where the glyphs the text object painted before these were kept lie.</summary>
+    internal DeviceArea Earlier { get; init; } = new();
+
+    /// <summary>
+    /// Whether an object may lie over a glyph painted before these were kept, which it ought to
+    /// replace and cannot.
+    /// </summary>
+    internal bool OverlapsEarlier { get; private set; }
+
     /// <summary>A rectangle of device space every object lies in, or null where one of them has none.</summary>
-    internal XRect? Bounds =>
-        _isUnbounded || Count == 0 ? null : new XRect(_left, _top, _right - _left, _bottom - _top);
+    internal XRect? Bounds => _area.Bounds;
 
     /// <summary>Notes one more object, by the rectangle of device space it lies in.</summary>
     internal void Add(XRect? drawn)
     {
         Count++;
+        OverlapsEarlier |= Earlier.Overlaps(drawn);
+        _area.Add(drawn);
         if (drawn is not { } bounds)
         {
-            _isUnbounded = Overlaps = true;
+            Overlaps = true;
             return;
         }
 
-        _left = Math.Min(_left, bounds.Left);
-        _top = Math.Min(_top, bounds.Top);
-        _right = Math.Max(_right, bounds.Right);
-        _bottom = Math.Max(_bottom, bounds.Bottom);
         if (Overlaps)
             return;
 
@@ -123,6 +133,40 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
 
         _drawn.Add(bounds);
     }
+}
+
+/// <summary>A rectangle of device space that grows to hold each rectangle added to it.</summary>
+internal struct DeviceArea()
+{
+    private double _left = double.PositiveInfinity, _top = double.PositiveInfinity;
+    private double _right = double.NegativeInfinity, _bottom = double.NegativeInfinity;
+    private bool _isUnbounded;
+
+    private readonly bool IsEmpty => !_isUnbounded && _left > _right;
+
+    /// <summary>The rectangle, or null where nothing was added or one of them was no rectangle.</summary>
+    internal readonly XRect? Bounds =>
+        _isUnbounded || IsEmpty ? null : new XRect(_left, _top, _right - _left, _bottom - _top);
+
+    /// <summary>Adds a rectangle, or null for one that is not known, which may be anywhere.</summary>
+    internal void Add(XRect? rect)
+    {
+        if (rect is not { } known)
+        {
+            _isUnbounded = true;
+            return;
+        }
+
+        _left = Math.Min(_left, known.Left);
+        _top = Math.Min(_top, known.Top);
+        _right = Math.Max(_right, known.Right);
+        _bottom = Math.Max(_bottom, known.Bottom);
+    }
+
+    /// <summary>Whether a rectangle, or one that is not known, may share a pixel with the area.</summary>
+    internal readonly bool Overlaps(XRect? rect) =>
+        !IsEmpty && (_isUnbounded || rect is not { } known
+                     || (known.Left < _right && _left < known.Right && known.Top < _bottom && _top < known.Bottom));
 }
 
 // Text state, text positioning and text showing.
@@ -374,7 +418,8 @@ internal sealed partial class ContentInterpreter
         var mode = state.RenderMode;
         var fills = mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip or TextRenderMode.FillStrokeClip;
         var strokes = mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip or TextRenderMode.FillStrokeClip;
-        var composed = state.BlendMode != PageBlendMode.Normal || (fills && state.FillAlpha < 1) || (strokes && state.StrokeAlpha < 1);
+        var composed = state.BlendMode != PageBlendMode.Normal || (fills && state.FillAlpha < 1) || (strokes && state.StrokeAlpha < 1)
+                       || ((fills || strokes) && state.SoftMask != null);
         if (!composed || !state.TextKnockout || text.GroupIsFull || _observer != null || font.Type3 != null || !font.HasGlyphs
             || _device.Hidden)
             return;
@@ -391,7 +436,7 @@ internal sealed partial class ContentInterpreter
         var recorder = new PictureRecorder(guard.Target, PictureRecorder.MaximumGroupCalls);
         text.Group = new TextGroup(recorder, guard.Redirect(recorder), _device.InKnockout)
         {
-            Blends = state.BlendMode != PageBlendMode.Normal
+            Blends = state.BlendMode != PageBlendMode.Normal, Earlier = text.Painted
         };
         _device.Followed = text.Group;
         _device.InKnockout = true;
@@ -420,6 +465,21 @@ internal sealed partial class ContentInterpreter
             return;
 
         var group = LeaveTextGroup(text);
+        if (group.Count > 0)
+            text.Painted.Add(group.Bounds);
+
+        if (group.OverlapsEarlier)
+        {
+            _sink.Report(PageRenderProblem.UnsupportedFeature, "/TK",
+                "Glyphs painted at an alpha, in a blend mode or through a soft mask lie over glyphs the text object painted before them, which they do not knock out.");
+        }
+
+        if (group.Recorder.Overflowed)
+        {
+            _sink.Report(PageRenderProblem.LimitReached, "/TK",
+                "The glyphs of a text object that knock one another out draw more than is kept. What comes after the limit is not drawn.");
+        }
+
         var content = group.Recorder.ToPicture();
         if (content.IsEmpty)
             return;
@@ -614,6 +674,12 @@ internal sealed partial class ContentInterpreter
         }
 
         var mode = state.RenderMode;
+        if (text.Group == null && state.TextKnockout && mode is not (TextRenderMode.Invisible or TextRenderMode.Clip)
+            && _observer == null && !_device.Hidden)
+        {
+            NotePainted(text, outline, glyphToDevice, mode);
+        }
+
         if (mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip
             or TextRenderMode.FillStrokeClip)
         {
@@ -638,6 +704,27 @@ internal sealed partial class ContentInterpreter
 
         if (mode >= TextRenderMode.FillClip)
             AddToClip(text, outline, glyphToDevice);
+    }
+
+    /// <summary>
+    /// Notes where a glyph painted outside a kept group lies, so that glyphs kept after it that
+    /// lie over it can be reported: they ought to replace it, and it is already drawn.
+    /// </summary>
+    private void NotePainted(TextObject text, PagePath outline, XMatrix glyphToDevice, TextRenderMode mode)
+    {
+        if (DeviceBounds.Of(outline, glyphToDevice, 0) is not { } bounds)
+            return;
+
+        if (mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip or TextRenderMode.FillStrokeClip)
+        {
+            var ctm = State.Ctm;
+            var stroke = State.Stroke;
+            var reach = stroke.Width / 2 * Math.Max(stroke.MiterLimit, 1.5) * Math.Sqrt(Math.Abs(ctm.M11 * ctm.M22 - ctm.M12 * ctm.M21));
+            if (double.IsFinite(reach))
+                bounds.Inflate(reach, reach);
+        }
+
+        text.Painted.Add(bounds);
     }
 
     /// <summary>

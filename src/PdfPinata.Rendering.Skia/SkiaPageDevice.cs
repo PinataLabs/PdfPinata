@@ -88,7 +88,11 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private uint _surveyed;
 
     // Which object of the content the pass in force is at, counted from 0, where the pass tells
-    // one object from another.
+    // one object from another. An index is how one pass names an object to another, as a Survey
+    // names a group to compose apart and a pass with an Only names it again, so every pass over
+    // the same content has to count the same calls in the same order. A call that returns
+    // before StepsFor or TryDrawGroup counts it has to return in every pass alike, as TryPaint
+    // does for a shader it cannot build in any.
     private int _object;
 
     // The objects of the knockout group being composed over what is under it that are groups
