@@ -152,6 +152,34 @@ public class CompositeFontWithoutProgramTests
     }
 
     [Test]
+    public void ACodeToUnicodeGivesALetterAndACombiningMarkIsDrawnAsTheLetterTheyCompose()
+    {
+        var drawn = Shown(At + "<0005> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <0005> <00650301> endbfchar", w: [5, 5, 556]));
+        var helvetica = Shown(At + "<E9> Tj ET", document =>
+        {
+            var font = Standard("/Helvetica")(document);
+            font.Elements.SetName("/Encoding", "/WinAnsiEncoding");
+            return font;
+        });
+
+        drawn.Problems.Should().BeEmpty();
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACodeToUnicodeGivesSeveralCharactersAndNoOrderingDoesIsDrawnAsTheFirst()
+    {
+        // As pdf.js and PDFium draw a ligature no font program has.
+        var drawn = Shown(At + "<0005> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <0005> <00660069> endbfchar", w: [5, 5, 278]));
+        var helvetica = Shown(At + "(f) Tj ET", Standard("/Helvetica"));
+
+        drawn.Problems.Should().BeEmpty();
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
     public void ACidNothingGivesACharacterIsReportedAndTheTextGoesOnPastIt()
     {
         var drawn = Shown(At + "<00050022> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
