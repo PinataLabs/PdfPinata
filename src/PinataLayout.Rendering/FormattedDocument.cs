@@ -453,7 +453,9 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             }
         }
 
-        return shortened ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
+        // A header and footer leaving no room at all overprint the body, as they always did,
+        // rather than push it off the page.
+        return shortened && top < bottom ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
