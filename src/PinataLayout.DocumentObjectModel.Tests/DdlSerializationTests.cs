@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.IO;
 using PinataLayout.DocumentObjectModel.Shapes.Charts;
 using PinataLayout.DocumentObjectModel.Tables;
+using PinataLayout.DocumentObjectModel.Visitors;
 using PdfPinata.Text;
 using TUnit.Core;
 
@@ -74,21 +75,18 @@ public class DdlSerializationTests
     }
 
     [Test]
-    public void ASuperscriptFontWritesSuperscriptAlone()
+    public void ASuperscriptRunReadBackInASubscriptStyleIsStillSuperscriptOnceFlattened()
     {
-        // Turning superscript on turns subscript off, and reading it back does the same, so the
-        // off is not written: an older reader taking "Subscript = false" after "Superscript = true"
-        // would turn superscript off again.
-        var document = DocumentWithAParagraph(out var paragraph);
-        paragraph.Format.Font.Superscript = true;
+        var document = new Document();
+        document.Styles.AddStyle("Lowered", Style.DefaultParagraphFontName).Font.Subscript = true;
+        document.AddSection().AddParagraph().AddFormattedText("2", "Lowered").Superscript = true;
 
-        var ddl = DdlWriter.WriteToString(paragraph);
-        var again = RoundTrip(document).LastSection.Elements[0] as Paragraph;
+        var again = RoundTrip(document);
+        new PdfFlattenVisitor().Visit(again);
 
-        ddl.Should().Contain("Superscript = true").And.NotContain("Subscript");
-        // ReSharper disable once PossibleNullReferenceException
-        again.Format.Font.Superscript.Should().BeTrue();
-        again.Format.Font.Subscript.Should().BeFalse();
+        var run = (FormattedText)((Paragraph)again.LastSection.Elements[0]).Elements[0];
+        run.Font.Superscript.Should().BeTrue();
+        run.Font.Subscript.Should().BeFalse("the run turned superscript on, which turns subscript off");
     }
 
     [Test]
