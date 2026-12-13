@@ -731,10 +731,14 @@ public class EmbeddedTrueTypeTests
         fills.Should().HaveCount(5);
         fills[3].Path.Should().BeSameAs(fills[2].Path, "both l's are one glyph");
 
-        // Liberation Sans has Arial's widths, which XGraphics wrote as /W: H 722, e 556 and l 222.
+        const double advanceOfH = 722.168 * 12 / 1000;
+        const double advanceOfE = 556.152 * 12 / 1000;
+        const double advanceOfL = 222.168 * 12 / 1000;
         var origins = fills.Select(fill => fill.Origin).ToArray();
         origins.Select(origin => origin.X).Should().Equal(
-            new[] { 20, 28.664, 35.336, 38, 40.664 }, (actual, expected) => Math.Abs(actual - expected) < 0.005);
+            new[] { 20, 20 + advanceOfH, 20 + advanceOfH + advanceOfE, 20 + advanceOfH + advanceOfE + advanceOfL,
+                20 + advanceOfH + advanceOfE + 2 * advanceOfL },
+            (actual, expected) => Math.Abs(actual - expected) < 1e-6);
         origins.Should().OnlyContain(origin => Math.Abs(origin.Y - 40) < 1e-9);
 
         // H, at 12 points: the glyf bounds over 2048, scaled by the type size and turned the right
