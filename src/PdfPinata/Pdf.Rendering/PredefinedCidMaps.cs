@@ -140,12 +140,14 @@ internal sealed class CidRuns
     private readonly uint[] _first;
     private readonly uint[] _last;
     private readonly int[] _cid;
+    private readonly bool _constant;
 
-    private CidRuns(uint[] first, uint[] last, int[] cid)
+    private CidRuns(uint[] first, uint[] last, int[] cid, bool constant = false)
     {
         _first = first;
         _last = last;
         _cid = cid;
+        _constant = constant;
     }
 
     /// <summary>About how many bytes this holds.</summary>
@@ -175,7 +177,9 @@ internal sealed class CidRuns
     }
 
     /// <summary>Runs as they are written, which must not overlap. They are sorted here.</summary>
-    internal static CidRuns Of(List<(uint First, uint Last, int Cid)> runs)
+    /// <param name="runs">The runs.</param>
+    /// <param name="constant">Whether every code of a run maps to its one CID, as a <c>notdefrange</c> says, and not to consecutive ones.</param>
+    internal static CidRuns Of(List<(uint First, uint Last, int Cid)> runs, bool constant = false)
     {
         runs.Sort(static (a, b) => a.First.CompareTo(b.First));
         var first = new uint[runs.Count];
@@ -183,7 +187,7 @@ internal sealed class CidRuns
         var cid = new int[runs.Count];
         for (var index = 0; index < runs.Count; index++)
             (first[index], last[index], cid[index]) = runs[index];
-        return new CidRuns(first, last, cid);
+        return new CidRuns(first, last, cid, constant);
     }
 
     /// <summary>The CID a code maps to, or -1 where no run holds it.</summary>
@@ -198,7 +202,7 @@ internal sealed class CidRuns
             else if (code > _last[middle])
                 low = middle + 1;
             else
-                return (int)(_cid[middle] + (code - _first[middle]));
+                return _constant ? _cid[middle] : (int)(_cid[middle] + (code - _first[middle]));
         }
 
         return -1;
@@ -210,7 +214,7 @@ internal sealed class CidRuns
         {
             for (var code = _first[run]; ; code++)
             {
-                cids[code] = (int)(_cid[run] + (code - _first[run]));
+                cids[code] = _constant ? _cid[run] : (int)(_cid[run] + (code - _first[run]));
                 if (code == _last[run])
                     break;
             }

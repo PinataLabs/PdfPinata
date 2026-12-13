@@ -80,6 +80,47 @@ public class StandardFontTests
     }
 
     [Test]
+    public void AGlyphOfAFontWithNoProgramIsSqueezedToItsWidthWhereTheFacesIsWider()
+    {
+        // As pdf.js and PDFium fit one. Liberation Sans advances its A 1366 of 2048 of an em.
+        var plain = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", Font("/Helvetica")).Device.Fills.Single();
+        var narrow = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", WithWidthOfA(Font("/Verdana", "/TrueType", flags: 32), 500)).Device.Fills.Single();
+
+        narrow.Transform.M11.Should().BeApproximately(plain.Transform.M11 * 0.5 / (1366.0 / 2048), 1e-9);
+        narrow.Origin.Should().Be(plain.Origin);
+    }
+
+    [Test]
+    public void AGlyphOfAFontWithNoProgramIsCentredInItsWidthWhereTheFacesIsNarrowerAndNotStretched()
+    {
+        var plain = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", Font("/Helvetica")).Device.Fills.Single();
+        var wide = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", WithWidthOfA(Font("/Verdana", "/TrueType", flags: 32), 1000)).Device.Fills.Single();
+
+        wide.Transform.M11.Should().Be(plain.Transform.M11);
+        wide.Origin.X.Should().BeApproximately(20 + 10 * (1 - 1366.0 / 2048) / 2, 1e-9);
+    }
+
+    [Test]
+    public void AStandardFontIsDrawnAtItsFacesWidthWhateverItsWidthsSay()
+    {
+        // The face a platform installs for one of the 14 has its widths, so a different number is
+        // the producer's spacing and not a narrower design.
+        var plain = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", Font("/Helvetica")).Device.Fills.Single();
+        var stated = Shown("BT /F1 10 Tf 20 50 Td (A) Tj ET", WithWidthOfA(Font("/Helvetica"), 500)).Device.Fills.Single();
+
+        stated.Transform.Should().Be(plain.Transform);
+    }
+
+    private static Func<PdfDocument, PdfDictionary> WithWidthOfA(Func<PdfDocument, PdfDictionary> font, double width) => document =>
+    {
+        var dictionary = font(document);
+        dictionary.Elements.SetInteger("/FirstChar", 65);
+        dictionary.Elements.SetInteger("/LastChar", 65);
+        dictionary.Elements["/Widths"] = new PdfArray(document, new PdfReal(width));
+        return dictionary;
+    };
+
+    [Test]
     public void FontsDrawnInOneFaceShareItsOutlines()
     {
         var drawn = Shown("BT /F1 10 Tf (A) Tj /F2 10 Tf (A) Tj /F3 10 Tf (A) Tj ET",

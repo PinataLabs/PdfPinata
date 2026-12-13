@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
@@ -26,6 +27,9 @@ namespace PdfPinata.Test.Interpreter;
 public class CompositeFontWithoutProgramTests
 {
     private const string At = "BT /F1 10 Tf 20 50 Td ";
+
+    /// <summary>How far Liberation Sans advances its A, in ems: 1366 of 2048.</summary>
+    private const double LiberationSansA = 1366.0 / 2048;
 
     private static Func<PdfDocument, PdfDictionary> Font(string baseFont, string encoding, string ordering,
         string toUnicode = null, string cmap = null, params object[] w) => document =>
@@ -90,10 +94,13 @@ public class CompositeFontWithoutProgramTests
         // Shift-JIS 41 is a half-width A, CID 264, which /W makes half an em; 839F is a Greek
         // capital alpha, CID 1011, an em wide by /DW.
         var drawn = Shown(At + "<41839F42> Tj ET", Font("/MS-Mincho", "/90ms-RKSJ-H", "Japan1", w: [231, 632, 500]));
-        var helvetica = Shown(At + "(A) Tj ET", Standard("/Helvetica"));
+
+        // The face's A is wider than half an em, so it is squeezed to it.
+        var helvetica = Shown(FormattableString.Invariant($"BT /F1 1 Tf {10 * 0.5 / LiberationSansA} 0 0 10 20 50 Tm (A) Tj ET"), Standard("/Helvetica"));
 
         drawn.Problems.Should().BeEmpty();
-        drawn.Device.Fills.Select(fill => fill.Origin).Should().Equal(new XPoint(20, 50), new XPoint(25, 50), new XPoint(35, 50));
+        // The alpha's glyph is narrower than its em, so it is centred in it.
+        drawn.Device.Fills.Select(fill => fill.Origin).Should().Equal(new XPoint(20, 50), new XPoint(26.6650390625, 50), new XPoint(35, 50));
         Drawing(drawn)[0].Should().Be(Drawing(helvetica).Single());
     }
 
@@ -135,7 +142,7 @@ public class CompositeFontWithoutProgramTests
     public void ToUnicodeIsReadBeforeTheOrdering()
     {
         // CID 34 of Adobe-Japan1 is A, and this file says its code is a B.
-        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <0042> endbfchar"));
+        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <0042> endbfchar", w: [34, 34, 667]));
         var helvetica = Shown(At + "(B) Tj ET", Standard("/Helvetica"));
 
         Drawing(drawn).Should().Equal(Drawing(helvetica));
@@ -145,9 +152,37 @@ public class CompositeFontWithoutProgramTests
     public void ACodeToUnicodeGivesSeveralCharactersIsDrawnByItsOrdering()
     {
         // One glyph cannot be two characters, so the ordering is asked, and it says A.
-        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <00660069> endbfchar"));
+        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <00660069> endbfchar", w: [34, 34, 667]));
         var helvetica = Shown(At + "(A) Tj ET", Standard("/Helvetica"));
 
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACodeToUnicodeGivesALetterAndACombiningMarkIsDrawnAsTheLetterTheyCompose()
+    {
+        var drawn = Shown(At + "<0005> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <0005> <00650301> endbfchar", w: [5, 5, 556]));
+        var helvetica = Shown(At + "<E9> Tj ET", document =>
+        {
+            var font = Standard("/Helvetica")(document);
+            font.Elements.SetName("/Encoding", "/WinAnsiEncoding");
+            return font;
+        });
+
+        drawn.Problems.Should().BeEmpty();
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACodeToUnicodeGivesSeveralCharactersAndNoOrderingDoesIsDrawnAsTheFirst()
+    {
+        // As pdf.js and PDFium draw a ligature no font program has.
+        var drawn = Shown(At + "<0005> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <0005> <00660069> endbfchar", w: [5, 5, 278]));
+        var helvetica = Shown(At + "(f) Tj ET", Standard("/Helvetica"));
+
+        drawn.Problems.Should().BeEmpty();
         Drawing(drawn).Should().Equal(Drawing(helvetica));
     }
 
@@ -159,7 +194,8 @@ public class CompositeFontWithoutProgramTests
 
         drawn.Problems.Should().Equal("MissingGlyph /F1");
         drawn.Result.Diagnostics.Single().Message.Should().Contain("what character");
-        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(23, 50));
+        // A at /DW, an em, where its glyph is two thirds of one: centred, a sixth of an em in.
+        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(23 + 1.6650390625, 50));
     }
 
     [Test]
@@ -169,16 +205,72 @@ public class CompositeFontWithoutProgramTests
         var drawn = Shown(At + "<027900220279> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1"));
 
         drawn.Problems.Should().BeEmpty();
-        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(30, 50));
+        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(30 + 1.6650390625, 50));
     }
 
     [Test]
     public void BoldIsReadFromTheNameAndAskedOfTheResolverWithoutTheStyle()
     {
-        var bold = Shown(At + "<0022> Tj ET", Font("/MS-Gothic,Bold", "/Identity-H", "Japan1"));
+        var bold = Shown(At + "<0022> Tj ET", Font("/MS-Gothic,Bold", "/Identity-H", "Japan1", w: [34, 34, 722]));
         var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
 
         Drawing(bold).Should().Equal(Drawing(helveticaBold));
+    }
+
+    [Test]
+    public void ItalicIsSimulatedBySlantingTheGlyphWhereTheResolverSaysTheFaceHasNoItalic()
+    {
+        // The test resolver serves Source Code Pro in its regular face alone, and says to simulate
+        // a style. The library slants a simulated italic by sin 20 degrees when it writes one.
+        var italic = Shown(At + "<0022> Tj ET", Font("/Source-Code-Pro,Italic", "/Identity-H", "Japan1", w: [34, 34, 600])).Device;
+        var regular = Shown(At + "<0022> Tj ET", Font("/Source-Code-Pro", "/Identity-H", "Japan1", w: [34, 34, 600])).Device;
+
+        italic.Strokes.Should().BeEmpty();
+        var (slanted, upright) = (italic.Fills.Single().Transform, regular.Fills.Single().Transform);
+        slanted.Should().Be(new XMatrix(upright.M11, upright.M12, upright.M21 + 10 * Math.Sin(Math.PI / 9), upright.M22, upright.OffsetX, upright.OffsetY));
+    }
+
+    [Test]
+    public void BoldIsSimulatedByStrokingTheGlyphInItsFillColourWhereTheResolverSaysTheFaceHasNoBold()
+    {
+        var bold = Shown("BT 1 0 0 rg /F1 10 Tf 20 50 Td <0022> Tj ET", Font("/Source-Code-Pro,Bold", "/Identity-H", "Japan1", w: [34, 34, 600])).Device;
+        var regular = Shown(At + "<0022> Tj ET", Font("/Source-Code-Pro", "/Identity-H", "Japan1", w: [34, 34, 600])).Device;
+
+        var stroke = bold.Strokes.Single();
+        stroke.Path.Should().BeSameAs(bold.Fills.Single().Path);
+        stroke.Transform.Should().Be(bold.Fills.Single().Transform);
+        stroke.Stroke.Width.Should().Be(XBoldSimulation.Default.StrokeWidth);
+        stroke.Paint.Should().Be(new PagePaint(1, 0, 0));
+        regular.Strokes.Should().BeEmpty();
+    }
+
+    [Test]
+    [Arguments("9FE096BE92A9", "Yu Mincho")]
+    [Arguments("83658358836796BE92A9", "\u30C6\u30B9\u30C8\u660E\u671D")]
+    public void AFamilyNamedInShiftJisIsAskedOfTheResolverDecodedAndByItsEnglishNameWhereItHasOne(string shiftJis, string family)
+    {
+        // The test resolver serves every family it does not know in Liberation Sans, and the one
+        // registered here in Liberation Sans Bold: 游明朝 is Yu Mincho, and テスト明朝 has no English name.
+        PinnedFontResolver.Register(family, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "LiberationSans-Bold.ttf")));
+        var name = "/" + string.Concat(Convert.FromHexString(shiftJis).Select(b => (char)b));
+
+        var drawn = Shown(At + "<0022> Tj ET", Font(name, "/Identity-H", "Japan1", w: [34, 34, 722]));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(drawn).Should().Equal(Drawing(helveticaBold));
+    }
+
+    [Test]
+    public void ANameThatIsNotWholeInTheOrderingsCodePageIsAskedForAsItIsWritten()
+    {
+        // 80 is no byte of Shift-JIS, though 8365 after it would be テ.
+        const string written = "\u0080\u0083e";
+        PinnedFontResolver.Register(written, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "LiberationSans-Bold.ttf")));
+
+        var drawn = Shown(At + "<0022> Tj ET", Font("/" + written, "/Identity-H", "Japan1", w: [34, 34, 722]));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(drawn).Should().Equal(Drawing(helveticaBold));
     }
 
     [Test]
@@ -198,7 +290,9 @@ public class CompositeFontWithoutProgramTests
     [Test]
     public void AFamilyTheResolverDoesNotServeIsReportedWithItsNameAndNotItsSubsetTag()
     {
-        var drawn = Shown(At + "<0022> Tj ET", Font("/ABCDEF+" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Japan1"));
+        // An ordering of no language, or the families installed for it would draw the A.
+        var drawn = Shown(At + "<0022> Tj ET", Font("/ABCDEF+" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Identity",
+            "1 beginbfchar <0022> <0041> endbfchar"));
 
         drawn.Device.Fills.Should().BeEmpty();
         drawn.Problems.Should().Equal("MissingGlyph /F1");
@@ -235,6 +329,58 @@ public class CompositeFontWithoutProgramTests
             drawn.Problems.Should().BeEmpty();
             drawn.Device.Fills.Should().ContainSingle();
         }
+    }
+
+    [Test]
+    public void WithNoFontFallbackACharacterTheFaceLacksIsAskedOfTheFamiliesInstalledForTheOrderingsLanguage()
+    {
+        // IPAexGothic is on the list for Adobe-Japan1. The test resolver serves it here in a
+        // Devanagari face, so that it has a character Liberation Sans, which every other family
+        // on the list is served in, does not. U+0917 is one no other test asks a fallback for.
+        PinnedFontResolver.Register("IPAexGothic", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
+        var toUnicode = "1 beginbfchar <0005> <0917> endbfchar";
+
+        var japanese = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Japan1", toUnicode));
+        var identity = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Identity", toUnicode));
+
+        japanese.Problems.Should().BeEmpty();
+        japanese.Device.Fills.Should().ContainSingle();
+        identity.Problems.Should().Equal(["MissingGlyph /F1"], "an ordering that says no language has no families");
+    }
+
+    [Test]
+    public void AFontFallbackThatIsSetIsAskedInsteadOfTheFamiliesInstalledForTheOrderingsLanguage()
+    {
+        PinnedFontResolver.Register("IPAexGothic", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
+
+        using (SeamScope.FontFallback(new OnlyFor(0x0917, PinnedFontResolver.UnservedFamilyName)))
+        {
+            var drawn = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Japan1", "1 beginbfchar <0005> <0917> endbfchar"));
+            drawn.Problems.Should().Equal("MissingGlyph /F1");
+        }
+    }
+
+    [Test]
+    public void VerticalWritingDrawsACharacterInTheFacesVerticalFormOfIt()
+    {
+        // VerticalForms.ttf draws U+3001 as a box low on the left, and its vertical form high on
+        // the right; U+30FC as a bar across, and down. U+3042 it does not have at all.
+        PinnedFontResolver.Register("Vertical Forms Test", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "VerticalForms.ttf")));
+        var font = (string encoding) => Font("/Vertical-Forms-Test", encoding, "Japan1");
+
+        var across = Shown("BT /F1 10 Tf 50 50 Td <300130FC> Tj ET", font("/UniJIS-UCS2-H")).Device.Fills.Select(Box).ToArray();
+        var down = Shown("BT /F1 10 Tf 50 50 Td <300130FC> Tj ET", font("/UniJIS-UCS2-V")).Device.Fills.Select(Box).ToArray();
+
+        across.Should().Equal((1, 2, 2), (1, 8, 1));
+        down.Should().Equal((7, 2, 2), (4.5, 1, 8));
+    }
+
+    /// <summary>Where a glyph's outline starts across from its origin, and how wide and high it is, at 10 points.</summary>
+    private static (double Left, double Width, double Height) Box(RecordingDevice.Call fill)
+    {
+        var points = fill.Path.Points.ToArray().Select(point => fill.Transform.Transform(point)).ToArray();
+        var (left, top) = (points.Min(point => point.X), points.Min(point => point.Y));
+        return (Math.Round(left - fill.Transform.OffsetX, 6), Math.Round(points.Max(point => point.X) - left, 6), Math.Round(points.Max(point => point.Y) - top, 6));
     }
 
     [Test]

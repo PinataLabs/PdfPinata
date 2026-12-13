@@ -97,22 +97,33 @@ string Option(string name)
     return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
 
+// A code no cidchar or cidrange maps, here or in a CMap used, is the CID a notdefchar or
+// notdefrange names, one CID for every code of a range (ISO 32000-1 9.7.6.3). Adobe's name a
+// space for the control codes. The file
+// has no notdef entries of its own, so they are written as mappings, below every other.
 static Dictionary<uint, int> Flatten(string path)
 {
-    var text = File.ReadAllText(path, Encoding.Latin1);
     var cids = new Dictionary<uint, int>();
-    var lengths = new Dictionary<uint, int>();
+    var notdef = new Dictionary<uint, int>();
+    Read(path, cids, notdef);
+    foreach (var (code, cid) in notdef)
+        cids.TryAdd(code, cid);
+    return cids;
+}
+
+static void Read(string path, Dictionary<uint, int> cids, Dictionary<uint, int> notdef)
+{
+    var text = File.ReadAllText(path, Encoding.Latin1);
     var used = Regex.Match(text, @"/(\S+)\s+usecmap");
     if (used.Success)
-    {
-        foreach (var (code, cid) in Flatten(Path.Combine(Path.GetDirectoryName(path), used.Groups[1].Value)))
-            cids[code] = cid;
-    }
+        Read(Path.Combine(Path.GetDirectoryName(path), used.Groups[1].Value), cids, notdef);
 
-    foreach (Match block in Regex.Matches(text, @"begincid(range|char)(.*?)endcid(?:range|char)", RegexOptions.Singleline))
+    var lengths = new Dictionary<uint, int>();
+    foreach (Match block in Regex.Matches(text, @"begin(cid|notdef)(range|char)(.*?)end(?:cid|notdef)(?:range|char)", RegexOptions.Singleline))
     {
-        var tokens = block.Groups[2].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-        var isRange = block.Groups[1].Value == "range";
+        var into = block.Groups[1].Value == "cid" ? cids : notdef;
+        var tokens = block.Groups[3].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        var isRange = block.Groups[2].Value == "range";
         for (var at = 0; at < tokens.Length; at += isRange ? 3 : 2)
         {
             var low = uint.Parse(tokens[at].Trim('<', '>'), NumberStyles.HexNumber);
@@ -124,14 +135,12 @@ static Dictionary<uint, int> Flatten(string path)
                 if (lengths.TryGetValue(code, out var other) && other != length)
                     throw new InvalidDataException($"{path}: the code {code:X} is written in {other} bytes and in {length}.");
                 lengths[code] = length;
-                cids[code] = cid + (int)(code - low);
+                into[code] = into == cids ? cid + (int)(code - low) : cid;
                 if (code == high)
                     break;
             }
         }
     }
-
-    return cids;
 }
 
 static int[] CharactersOf(string path)

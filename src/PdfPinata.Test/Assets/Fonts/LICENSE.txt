@@ -39,6 +39,12 @@ NotoSansDevanagari-Regular.ttf
 	only face here that can tell a shaper that reorders from one that does
 	not, and the only one whose clusters span more than one character.
 
+VerticalForms.ttf
+	Written for these tests by generate-vertical-forms.py beside it: four
+	boxes and a GSUB 'vert' feature, and nothing taken from another font.
+	Carried because no other face here has vertical forms, which page
+	rendering draws a composite font's vertical text in.
+
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
 
