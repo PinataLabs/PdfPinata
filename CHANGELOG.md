@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### Fonts & Text
+
+#### Fixed
+
+- **A viewer draws a line of text to the end it was measured to.** The glyph widths a font dictionary states, `/W` for an Identity-H font and `/Widths` for a WinAnsi one, were cut down to whole thousandths of an em, while layout measured with the exact advances. A viewer moves the pen by the stated width after each glyph, so every glyph of a face that is not 1000 units to the em, which is every 2048-unit TrueType face, was drawn up to a thousandth of an em short: a line of 115 glyphs of Liberation Sans at 12 pt ended 0.52 pt before its measured end, right-aligned and justified lines stopped short of their edge, and text selection drifted from the glyphs. Widths are now written to three decimals, the precision of a `TJ` displacement, which holds a hundred glyphs at 12 pt within 0.0006 pt. A width that is a whole number is written without a fraction, so a face of 1000 units to the em is written as it was. The bytes of every other document with an embedded font change (#525).
+
 ### PinataLayout & DDL
 
 #### Fixed
