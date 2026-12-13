@@ -1,7 +1,10 @@
 using System.Linq;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
+using PinataLayout.DocumentObjectModel.Fields;
 using PinataLayout.Rendering.Tests.Helpers;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -135,6 +138,20 @@ public class WidowControlTests
     }
 
     [Test]
+    public void AHeadingIsNotLeftBehindByTheHeadingKeptWithItAndTheParagraph()
+    {
+        // Two headings, six points and a line fill the page, and five lines do not fit on one.
+        var document = OneLineThenThree(pageHeight: 52);
+        PutHeadingBeforeTheLast(document);
+        PutHeadingBeforeTheLast(document);
+        var elements = document.LastSection.Elements;
+        ((Paragraph)elements[elements.Count - 2]).Format.SpaceBefore = Unit.FromPoint(6);
+
+        LinesOnEachPageOf(document).Should().Equal([1, 3, 2],
+            "the second heading stays under the first, and the paragraph splits under both");
+    }
+
+    [Test]
     public void AParagraphTallerThanAPageStillSplits()
     {
         var document = ThreeLines(PageHolding(lines: 2));
@@ -211,6 +228,23 @@ public class WidowControlTests
         PutFirstBefore(document);
 
         LinesOnEachPageOf(document).Should().Equal([3, 2]);
+    }
+
+    [Test]
+    public void ABookmarkInAParagraphThatStaysIsWhereTheParagraphIs()
+    {
+        const double pageHeight = 40;
+        var document = Lines(4, pageHeight);
+        ((Paragraph)document.LastSection.Elements[0]).Elements.InsertObject(0, new BookmarkField("mark"));
+        PutFirstBefore(document);
+        document.LastSection.AddParagraph().AddHyperlink("mark").AddText("Link");
+
+        var pdf = Rendered.Of(document);
+        var link = pdf.Pages[1].Annotations.OfType<PdfAnnotation>().Single();
+        var destination = (PdfArray)(link.Elements["/Dest"] ?? ((PdfDictionary)link.Elements["/A"]).Elements["/D"]);
+
+        destination.Elements.GetReal(3).Should().BeApproximately(pageHeight - LineHeight, 0.01,
+            "the paragraph starts under the first line of the first page, and the link goes there");
     }
 
     [Test]
