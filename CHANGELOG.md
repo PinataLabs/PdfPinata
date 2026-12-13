@@ -98,6 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Widow control no longer leaves the first line of a three-line paragraph alone at the foot of a page.** Where two lines of such a paragraph fit at the foot of a page, the paragraph started there, and the one line left over could not stand alone on the next page, so a line was taken back and the first line stayed behind alone. The paragraph now goes to the next page whole when it fits there with the space before it, its footnotes and a heading kept with it by `KeepWithNext`, and the heading goes with it. A paragraph that does not fit there whole is split as before. **This moves page breaks**: a document with such a paragraph at the foot of a page ends that page one line earlier, and can gain a page. (#520)
 
+### Fonts & Text
+
+#### Fixed
+
+- **A viewer draws a line of text to the end it was measured to.** The glyph widths a font dictionary states, `/W` for an Identity-H font and `/Widths` for a WinAnsi one, were cut down to whole thousandths of an em, while layout measured with the exact advances. A viewer moves the pen by the stated width after each glyph, so every glyph of a face that is not 1000 units to the em, which is every 2048-unit TrueType face, was drawn up to a thousandth of an em short: a line of 115 glyphs of Liberation Sans at 12 pt ended 0.52 pt before its measured end, right-aligned and justified lines stopped short of their edge, and text selection drifted from the glyphs. Widths are now written to three decimals, the precision of a `TJ` displacement, which holds a hundred glyphs at 12 pt within 0.0006 pt. A width that is a whole number is written without a fraction, so a face of 1000 units to the em is written as it was. The bytes of every other document with an embedded font change (#525).
+
 ### Signatures & Metadata
 
 #### Security

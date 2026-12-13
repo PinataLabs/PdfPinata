@@ -43,7 +43,7 @@ public class CidWidthArrayTests
         var font = new TrueTypeGlyphs(File.ReadAllBytes(
             PathHelper.GetInstance().GetAssetPath("Fonts", "LiberationSans-Regular.ttf")));
 
-        var widths = new Dictionary<int, int>();
+        var widths = new Dictionary<int, double>();
         foreach (var entry in Entries(WidthArrayOf(Saved(Alphabet))))
         {
             for (var offset = 0; offset < entry.Widths.Count; offset++)
@@ -55,13 +55,14 @@ public class CidWidthArrayTests
                 "the glyph for '{0}' is drawn, so /W has to give it a width", character);
 
         foreach (var (cid, width) in widths)
-            width.Should().Be(font.AdvanceInThousandths(cid),
-                "CID {0} is the glyph index of the same number, and its width is the font's", cid);
+            width.Should().BeApproximately(font.AdvanceInThousandths(cid), 0.0005,
+                "CID {0} is the glyph index of the same number, and its width is the font's, to the "
+                + "three decimals it is written with", cid);
     }
 
     // ── Arranging and reading ───────────────────────────────────────────────────────────────────
 
-    private sealed record Entry(int First, IReadOnlyList<int> Widths);
+    private sealed record Entry(int First, IReadOnlyList<double> Widths);
 
     /// <summary>
     ///   The entries of a <c>/W</c> array, every one of which this library writes in the
@@ -75,7 +76,7 @@ public class CidWidthArrayTests
             var first = w.Elements.GetInteger(at);
             var widths = (PdfArray)w.Elements[at + 1];
             entries.Add(new Entry(first,
-                [..Enumerable.Range(0, widths.Elements.Count).Select(widths.Elements.GetInteger)]));
+                [..Enumerable.Range(0, widths.Elements.Count).Select(widths.Elements.GetReal)]));
         }
         return entries;
     }
