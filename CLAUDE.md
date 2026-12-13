@@ -347,7 +347,9 @@ the first three throw a descriptive `InvalidOperationException` when read unset:
   whole of what most documents need. Reading it answers the registered `FontResolver` when that
   resolver implements `IFontFallback` too, so a resolver that already knows what is installed need
   not be registered twice. **Nothing about coverage is looked at while it is null** — that is what
-  keeps the common path free.
+  keeps the common path free. The one reader that does anything when it is null is page rendering
+  of a composite font with no font program, which then asks `DefaultCjkFamilies` for its ordering;
+  nothing that writes or measures text does.
 
 Note the asymmetry between the last two and `FontResolver`: a new member on `IFontResolver` would
 break every consumer who has written one, and netstandard2.1 rules out a default interface method

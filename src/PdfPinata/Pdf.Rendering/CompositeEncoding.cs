@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -15,7 +16,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// A name this version has no data for is read as <c>Identity</c> is, and <see cref="Note"/> says so.
 /// </para>
 /// <para>
-/// <b>The character.</b> What <c>/ToUnicode</c> maps the code to, where that is one character.
+/// <b>The character.</b> What <c>/ToUnicode</c> maps the code to, where that is one character or composes to one.
 /// Otherwise the character Adobe gives the CID in the font's ordering, where that is Adobe-Japan1,
 /// Adobe-GB1, Adobe-CNS1 or Adobe-Korea1. A predefined CMap's CIDs are of its own ordering
 /// whatever the font's <c>/CIDSystemInfo</c> says. This is how pdf.js reads such a font, and it is
@@ -42,6 +43,9 @@ internal sealed class CompositeEncoding
         _ordering = ordering;
         Note = note;
     }
+
+    /// <summary>The ordering the font's CIDs are of, as <c>/CIDSystemInfo</c> writes it, or null.</summary>
+    internal string Ordering => _ordering;
 
     /// <summary>Whether a code is its CID.</summary>
     internal bool IsIdentity => _stream == null && _predefined == null;
@@ -85,27 +89,37 @@ internal sealed class CompositeEncoding
     internal string MapNote => _stream != null ? Map.Note : null;
 
     /// <summary>
-    /// The one character a code stands for, as a Unicode code point, or 0 where nothing says, or
-    /// what says names several.
+    /// The character a code is drawn as, as a Unicode code point, or 0 where nothing says.
     /// </summary>
+    /// <remarks>
+    /// What <c>/ToUnicode</c> maps the code to, where that is one character once composed, as a
+    /// kana and a separate voiced sound mark are; else the character the font's ordering gives
+    /// the CID; else the first of the characters <c>/ToUnicode</c> gives, which is what pdf.js and
+    /// PDFium draw for a ligature.
+    /// </remarks>
     /// <param name="code">The code as shown, or null where only its CID is known.</param>
     /// <param name="cid">Its CID.</param>
     /// <exception cref="FontDataNotReadException">The data is not kept, and the page has read all the font data it may.</exception>
     internal int CharacterOf(int? code, int cid)
     {
+        var first = 0;
         if (code is { } shown && _toUnicode != null
-            && _cache.Data(FontDataKind.ToUnicode, _toUnicode, RenderFont.ReadToUnicode)[shown] is { Length: > 0 } text
-            && OneCharacterOf(text) is > 0 and var said)
+            && _cache.Data(FontDataKind.ToUnicode, _toUnicode, RenderFont.ReadToUnicode)[shown] is { Length: > 0 } text)
         {
-            return said;
+            if (OneCharacterOf(text) is > 0 and var said)
+                return said;
+            first = ScalarAt(text, 0, out _);
         }
 
-        return PredefinedCidMaps.CharactersOf(_ordering)?.Of(cid) ?? 0;
+        return PredefinedCidMaps.CharactersOf(_ordering)?.Of(cid) is > 0 and var ofOrdering ? ofOrdering : first;
     }
 
     private CidMap Map => _cache.Data(FontDataKind.CidMap, _stream, CidMap.Read);
 
-    /// <summary>The character a text is, alone or before its variation selector, or 0 for any other text.</summary>
+    /// <summary>
+    /// The character a text is, alone or before its variation selector, or composed by Unicode
+    /// normalization form C; or 0 for any other text.
+    /// </summary>
     private static int OneCharacterOf(string text)
     {
         var first = ScalarAt(text, 0, out var length);
@@ -113,7 +127,24 @@ internal sealed class CompositeEncoding
             return first;
 
         var selector = ScalarAt(text, length, out var selectorLength);
-        return selector is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF && length + selectorLength == text.Length ? first : 0;
+        if (selector is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF && length + selectorLength == text.Length)
+            return first;
+
+        var composed = Composed(text);
+        return composed.Length < text.Length && ScalarAt(composed, 0, out length) is > 0 and var one && length == composed.Length ? one : 0;
+    }
+
+    private static string Composed(string text)
+    {
+        try
+        {
+            return text.Normalize(NormalizationForm.FormC);
+        }
+        catch (Exception ex) when (ex is PlatformNotSupportedException or ArgumentException)
+        {
+            // Invariant globalization may not normalize, and an unpaired surrogate cannot be.
+            return text;
+        }
     }
 
     private static int ScalarAt(string text, int at, out int length)

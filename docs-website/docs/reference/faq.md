@@ -174,8 +174,8 @@ API is marked experimental (`PPEXP001`) and will change. It draws text, paths, i
 shadings, patterns, transparency and annotations, but not yet all of everything. What is not drawn
 as the file says:
 
-- JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a CIELab or
-  vendor-specific colour box is not read.
+- JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a
+  vendor-specific colour box is not read, and the next box in the file is used.
 - Inside a knockout transparency group, an image or pattern is treated as a solid shape with
   partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.
@@ -183,8 +183,6 @@ as the file says:
 - A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
   Ghostscript, MuPDF and PDFium read it. A CMYK JPEG's samples are read to within one level, so a
   colour key whose edge is a sample's own value can fall either side of it.
-- In a Chinese, Japanese or Korean font the file does not embed, glyphs are drawn at the
-  substitute face's own widths and without their vertical forms.
 
 Each of these is tracked as an issue on GitHub.
 
@@ -205,15 +203,20 @@ converted, or both.
 A font the file does not embed is drawn in the face `GlobalFontSettings.FontResolver` serves for
 it: Arial for Helvetica, Times New Roman for Times, Courier New for Courier, and Symbol and
 ZapfDingbats by name. Its widths come from the file or from Adobe's metrics, so the text stays where
-it was laid out. A page that draws such a font with no resolver set throws the resolver's own
+it was laid out. A glyph of the face that is wider than the width the file gives it is squeezed to
+fit, and a narrower one is centred, as pdf.js and PDFium draw it. A bold or italic that the resolver
+says to simulate is drawn by stroking or slanting the glyph. A page that draws such a font with no resolver set throws the resolver's own
 `InvalidOperationException`; a page whose fonts are all embedded needs none.
 
 A composite (Type 0) font the file does not embed, as Chinese, Japanese and Korean text is often
-written, is drawn in the face the resolver serves for its name: MS Mincho for `MS-Mincho`. The
-resolver of a backend answers a family it does not have with some other face, which has no glyph
-for such text. Set `GlobalFontSettings.FontFallback` to name the families to try for a character
-the face lacks, for example `new FontFallbackList("MS Gothic", "Noto Sans CJK JP")`. A character
-that no face has is skipped and listed. The predefined CMaps of ISO 32000-1 and the characters of
+written, is drawn in the face the resolver serves for its name: MS Mincho for `MS-Mincho`, and for a name
+written in Shift-JIS or another legacy code page, the family that name decodes to. The resolver of
+a backend answers a family it does not have with some other face, which has no glyph for such text.
+So a character the face lacks is asked of the families that Windows, macOS and Linux install for
+the font's language, such as Yu Gothic, MS Gothic, Hiragino Sans and Noto Sans CJK JP for Japanese.
+Set `GlobalFontSettings.FontFallback` to choose the families yourself, for example
+`new FontFallbackList("MS Gothic", "Noto Sans CJK JP")`. In vertical text the face's vertical forms
+are drawn. A character that no face has is skipped and listed. The predefined CMaps of ISO 32000-1 and the characters of
 Adobe-Japan1, Adobe-GB1, Adobe-CNS1 and Adobe-Korea1 are in the core package, so such a file needs
 neither a CMap nor a `/ToUnicode` map of its own.
 

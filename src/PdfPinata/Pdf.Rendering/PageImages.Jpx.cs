@@ -79,6 +79,7 @@ internal static partial class PageImages
     private sealed partial class ImageReader
     {
         private const uint EnumeratedCmyk = 12;
+        private const uint EnumeratedCielab = 14;
         private const uint EnumeratedSrgb = 16;
         private const uint EnumeratedGray = 17;
         private const uint EnumeratedSycc = 18;
@@ -121,19 +122,23 @@ internal static partial class PageImages
                 return null;
 
             IsIntentSensitive = plan.Space is { IsIntentSensitive: true };
-            var samples = Pack(decoded, plan, isIndexed, usesOpacity, smaskInData == 2, out var alpha);
+            var count = plan.Space.ComponentCount;
+            var samples = Pack(decoded, plan, isIndexed, usesOpacity, smaskInData == 2, ColourKeyOf(image, count), out var alpha);
             if (samples == null)
                 return null;
 
-            var count = plan.Space.ComponentCount;
-            var decode = new double[count * 2];
-            for (var component = 0; component < count; component++)
+            var decode = plan.Decode;
+            if (decode == null)
             {
-                (decode[component * 2], decode[component * 2 + 1]) =
-                    isIndexed ? (0, samples.MaxValue) : plan.Space.RangeOf(component);
+                decode = new double[count * 2];
+                for (var component = 0; component < count; component++)
+                {
+                    (decode[component * 2], decode[component * 2 + 1]) =
+                        isIndexed ? (0, samples.MaxValue) : plan.Space.RangeOf(component);
+                }
             }
 
-            var rgba = Colourise(samples, plan.Space, decode, ColourKeyOf(image, count));
+            var rgba = Colourise(samples, plan.Space, decode, null);
             if (alpha != null)
                 MultiplyAlpha(rgba, alpha);
             return Masked(image, rgba, decoded.Width, decoded.Height, plan.Space);
@@ -152,7 +157,7 @@ internal static partial class PageImages
             width = decoded.Width;
             height = decoded.Height;
             var plan = new JpxPlan(RenderColor.Plain(1), [new JpxSource(0, -1)], null, false);
-            var samples = Pack(decoded, plan, false, false, false, out _);
+            var samples = Pack(decoded, plan, false, false, false, null, out _);
             if (samples == null)
                 return null;
 
@@ -215,6 +220,9 @@ internal static partial class PageImages
         private sealed record JpxPlan(RenderColorSpace Space, JpxSource[] Colours, JpxSource? Opacity, bool IsPremultiplied)
         {
             internal bool IsSycc { get; init; }
+
+            /// <summary>What the least and the most sample of each colour stand for, or null for the space's ranges.</summary>
+            internal double[] Decode { get; init; }
         }
 
         private bool TryPlan(PdfDictionary image, PageJpxImage decoded, RenderColorSpace space, int smaskInData,
@@ -262,14 +270,22 @@ internal static partial class PageImages
                 var count = colours.Count > 0 ? colours.Count
                     : withOpacity && opacity == null && channels.Length is 2 or 4 ? channels.Length - 1
                     : channels.Length - (opacity != null ? 1 : 0);
-                space = FileSpaceOf(image, decoded, count, isExact: colours.Count > 0, out var isSycc);
+                space = FileSpaceOf(image, decoded, count, isExact: colours.Count > 0, out var isSycc, out var lab);
                 if (space == null)
                     return false;
 
                 plan = Planned(space, channels, colours, opacity, isPremultiplied, withOpacity);
-                if (plan != null)
-                    plan = plan with { IsSycc = isSycc };
-                return plan != null;
+                if (plan == null)
+                    return false;
+
+                plan = plan with { IsSycc = isSycc };
+                if (lab != null)
+                {
+                    var decode = lab.Decode(plan.Colours.Select(colour => JpxChannelReader.DepthOf(decoded, colour)).ToArray());
+                    plan = plan with { Space = new LabColorSpace(decode[2], decode[3], decode[4], decode[5]), Decode = decode };
+                }
+
+                return true;
             }
 
             // A /ColorSpace reads the colours in the order they are encoded, whatever cdef says of them.
@@ -366,14 +382,26 @@ internal static partial class PageImages
         /// name fewer, and the channels past them are not drawn (ITU-T T.800 I.5.3.6).
         /// </param>
         /// <param name="isSycc">Whether the space is sYCC, whose samples are turned to RGB.</param>
+        /// <param name="lab">
+        /// For CIELab, the box's ranges and offsets, which make the space and say what the samples
+        /// stand for once their depths are known; otherwise null.
+        /// </param>
         private RenderColorSpace FileSpaceOf(PdfDictionary image, PageJpxImage decoded, int colours, bool isExact,
-            out bool isSycc)
+            out bool isSycc, out JpxCieLab lab)
         {
             isSycc = false;
+            lab = null;
             bool Fits(int count) => isExact ? count == colours : count <= colours;
 
             foreach (var specification in decoded.ColorSpecifications.OrderByDescending(specification => specification.Precedence))
             {
+                if (!specification.VendorColorSpace.IsEmpty)
+                {
+                    Report(PageRenderProblem.UnsupportedFeature,
+                        $"The image's JPEG 2000 colour box gives a vendor colour space, {VendorOf(specification.VendorColorSpace.Span)}, which is not drawn, and the next box is tried.");
+                    continue;
+                }
+
                 if (!specification.IccProfile.IsEmpty)
                 {
                     if (!PageColorProfile.TryRead(specification.IccProfile, out var profile, out var whyNot))
@@ -398,9 +426,16 @@ internal static partial class PageImages
                         return RenderColor.Plain(3);
                     case EnumeratedCmyk when Fits(4):
                         return context.Color.DeviceCmyk;
+                    case EnumeratedCielab when Fits(3):
+                        lab = JpxCieLab.Of(specification.EnumeratedParameters.Span, out var isRead);
+                        if (!isRead)
+                            Report(PageRenderProblem.InvalidValue, "The image's JPEG 2000 CIELab parameters are not seven numbers of four bytes, and its defaults are drawn.");
+
+                        // Three colours for now: the Lab space is made once the depths of its channels are known.
+                        return RenderColor.Plain(3);
                 }
 
-                if (specification.EnumeratedColorSpace is not (EnumeratedSrgb or EnumeratedGray or EnumeratedSycc or EnumeratedCmyk))
+                if (specification.EnumeratedColorSpace is not (EnumeratedSrgb or EnumeratedGray or EnumeratedSycc or EnumeratedCmyk or EnumeratedCielab))
                 {
                     Report(PageRenderProblem.UnsupportedFeature,
                         $"The image's JPEG 2000 colour space {specification.EnumeratedColorSpace} is not drawn, and the image is drawn in the device space of its {colours} colours.");
@@ -413,6 +448,13 @@ internal static partial class PageImages
             Report(PageRenderProblem.UnsupportedImage,
                 $"The image is JPEG 2000 of {colours} colours and names no colour space, so it is not drawn.");
             return null;
+        }
+
+        /// <summary>A vendor colour space's UUID, in the form it is written, or what of it the box holds.</summary>
+        private static string VendorOf(ReadOnlySpan<byte> data)
+        {
+            var hex = BitConverter.ToString(data.Slice(0, Math.Min(16, data.Length)).ToArray()).Replace("-", "").ToLowerInvariant();
+            return hex.Length < 32 ? hex : $"{hex.Substring(0, 8)}-{hex.Substring(8, 4)}-{hex.Substring(12, 4)}-{hex.Substring(16, 4)}-{hex.Substring(20)}";
         }
 
         /// <summary>The device space of so many components, or null for a count that has none.</summary>
@@ -431,10 +473,12 @@ internal static partial class PageImages
         /// image's own grid: a component sampled more coarsely is read at the nearest sample.
         /// Signed samples are moved up to start at 0. An Indexed space reads the values as they
         /// are, as indices; every other is scaled to the depth written. The opacity, where it is
-        /// used, is answered as alpha, and divided out of colours stored multiplied by it.
+        /// used, is answered as alpha, and divided out of colours stored multiplied by it. A colour
+        /// key is compared with each colour's value at its own depth, before it is scaled, and a
+        /// sample it covers is clear in the alpha.
         /// </summary>
         private static ImageSamples Pack(PageJpxImage decoded, JpxPlan plan, bool isIndexed, bool usesOpacity,
-            bool smaskSaysPremultiplied, out byte[] alpha)
+            bool smaskSaysPremultiplied, int[] colourKey, out byte[] alpha)
         {
             alpha = null;
             var width = decoded.Width;
@@ -454,31 +498,32 @@ internal static partial class PageImages
             var maximum = (1 << bits) - 1;
             var bytes = bits / 8;
             var data = new byte[(long)width * height * colours.Length * bytes];
-            if (opacity != null)
+            if (opacity != null || colourKey != null)
                 alpha = new byte[(long)width * height];
 
             Span<double> unit = stackalloc double[colours.Length];
+            Span<int> values = stackalloc int[colours.Length];
             var at = 0L;
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
                 {
-                    var opaque = 1.0;
-                    if (opacity != null)
-                    {
-                        opaque = opacity.Unit(x, y);
-                        alpha[(long)y * width + x] = ToByte(opaque);
-                    }
+                    for (var index = 0; index < colours.Length; index++)
+                        values[index] = readers[index].Value(x, y);
+
+                    var opaque = opacity?.Unit(x, y) ?? 1.0;
+                    if (alpha != null)
+                        alpha[(long)y * width + x] = colourKey != null && IsKeyedOut(values, colourKey) ? (byte)0 : ToByte(opaque);
 
                     for (var index = 0; index < colours.Length; index++)
                     {
                         if (isIndexed)
                         {
-                            unit[index] = Math.Min(readers[index].Value(x, y), maximum);
+                            unit[index] = Math.Min(values[index], maximum);
                             continue;
                         }
 
-                        var colour = readers[index].Unit(x, y);
+                        var colour = (double)values[index] / readers[index].Maximum;
                         unit[index] = divides ? opaque > 0 ? Math.Min(1, colour / opaque) : 0 : colour;
                     }
 
@@ -511,9 +556,66 @@ internal static partial class PageImages
     }
 
     /// <summary>
+    /// The ranges and offsets of a CIELab colour box (ITU-T T.801 M.11.7.4): a sample s of n bits
+    /// stands for (s - offset) * range / (2^n - 1). With no parameters they are T.801's defaults,
+    /// which put L* from 0 to 100, a* from -85.3 to 84.7 and b* from -75.3 to 124.7 at 8 bits.
+    /// </summary>
+    /// <remarks>
+    /// The illuminant is not read. Lab is drawn relative to the white it names, as
+    /// <see cref="LabColorSpace"/> draws a PDF Lab space whatever its <c>/WhitePoint</c>.
+    /// </remarks>
+    private sealed class JpxCieLab
+    {
+        private readonly long[] _ranges = [100, 170, 200];
+        private readonly double[] _offsets;
+
+        private JpxCieLab(double[] offsets) => _offsets = offsets;
+
+        /// <summary>The box's parameters, or the defaults where it has none or they cannot be read, which <paramref name="isRead"/> says.</summary>
+        internal static JpxCieLab Of(ReadOnlySpan<byte> parameters, out bool isRead)
+        {
+            isRead = parameters.Length is 0 or >= 24;
+            if (parameters.Length < 24)
+                return new JpxCieLab(null);
+
+            var lab = new JpxCieLab(new double[3]);
+            for (var component = 0; component < 3; component++)
+            {
+                lab._ranges[component] = ReadUInt32(parameters, component * 8);
+                lab._offsets[component] = ReadUInt32(parameters, component * 8 + 4);
+            }
+
+            return lab;
+        }
+
+        /// <summary>The least and the most L*, a* and b* each stand for, read at these depths.</summary>
+        internal double[] Decode(int[] depths)
+        {
+            var decode = new double[6];
+            for (var component = 0; component < 3; component++)
+            {
+                var depth = depths[component];
+                var offset = _offsets?[component] ?? component switch
+                {
+                    0 => 0,
+                    1 => Math.Pow(2, depth - 1),
+                    _ => Math.Pow(2, depth - 2) + Math.Pow(2, depth - 3)
+                };
+                var low = -offset * _ranges[component] / ((1 << depth) - 1);
+                (decode[component * 2], decode[component * 2 + 1]) = (low, low + _ranges[component]);
+            }
+
+            return decode;
+        }
+
+        private static long ReadUInt32(ReadOnlySpan<byte> data, int at) =>
+            (long)data[at] << 24 | (long)data[at + 1] << 16 | (long)data[at + 2] << 8 | data[at + 3];
+    }
+
+    /// <summary>
     /// Reads one channel of a decoded JPX image at a position of the image's grid: the component
     /// sample that covers it, moved up from signed, and through the palette where the channel
-    /// names a column of it.
+    /// names a column of it, moved up from signed where the column is.
     /// </summary>
     private sealed class JpxChannelReader
     {
@@ -525,6 +627,7 @@ internal static partial class PageImages
         private readonly int _componentMaximum;
         private readonly PageJpxPalette _palette;
         private readonly int _column;
+        private readonly long _paletteOffset;
         private readonly int _shift;
 
         internal JpxChannelReader(PageJpxImage image, JpxSource source)
@@ -536,21 +639,31 @@ internal static partial class PageImages
             _rows = Positions(image.Height, image.OriginY, component.VerticalSeparation, component.Height);
             _offset = component.IsSigned ? 1 << (component.BitDepth - 1) : 0;
             _componentMaximum = (1 << component.BitDepth) - 1;
-            Depth = component.BitDepth;
+            Depth = DepthOf(image, source);
             if (source.PaletteColumn >= 0 && image.Palette is { } palette)
             {
                 _palette = palette;
                 _column = source.PaletteColumn;
-                var depth = palette.BitDepths[_column];
-                _shift = Math.Max(0, Math.Min(depth, 31) - 16);
-                Depth = Math.Clamp(depth, 1, 16);
+
+                // A column deeper than 31 bits is answered as its top 31, and a signed one is moved up to start at 0.
+                var stored = Math.Min(palette.BitDepths[_column], 31);
+                _shift = Math.Max(0, stored - 16);
+                if (_column < palette.IsSigned.Count && palette.IsSigned[_column])
+                    _paletteOffset = 1L << (stored - 1);
             }
         }
 
-        /// <summary>The channel's bit depth, at most 16.</summary>
+        /// <summary>The channel's bit depth, at most 16: its palette column's where it has one, or else its component's.</summary>
         internal int Depth { get; }
 
-        private int Maximum => (1 << Depth) - 1;
+        /// <summary>The most a value is, 2^<see cref="Depth"/> - 1.</summary>
+        internal int Maximum => (1 << Depth) - 1;
+
+        /// <summary>The bit depth a channel is read at, as <see cref="Depth"/>.</summary>
+        internal static int DepthOf(PageJpxImage image, JpxSource source) =>
+            source.PaletteColumn >= 0 && image.Palette is { } palette
+                ? Math.Clamp(palette.BitDepths[source.PaletteColumn], 1, 16)
+                : image.Components[source.Component].BitDepth;
 
         /// <summary>The value at a position, from 0 to 2^<see cref="Depth"/> - 1.</summary>
         internal int Value(int x, int y)
@@ -561,7 +674,7 @@ internal static partial class PageImages
 
             var entry = Math.Min(value, _palette.EntryCount - 1);
             var columns = _palette.BitDepths.Count;
-            return Math.Clamp(_palette.Entries.Span[entry * columns + _column] >> _shift, 0, Maximum);
+            return (int)Math.Clamp(_palette.Entries.Span[entry * columns + _column] + _paletteOffset >> _shift, 0, Maximum);
         }
 
         /// <summary>The value at a position, from 0 to 1.</summary>
