@@ -174,8 +174,8 @@ API is marked experimental (`PPEXP001`) and will change. It draws text, paths, i
 shadings, patterns, transparency and annotations, but not yet all of everything. What is not drawn
 as the file says:
 
-- JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a CIELab or
-  vendor-specific colour box is not read.
+- JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a
+  vendor-specific colour box is not read, and the next box in the file is used.
 - Inside a knockout transparency group, an image or pattern is treated as a solid shape with
   partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.

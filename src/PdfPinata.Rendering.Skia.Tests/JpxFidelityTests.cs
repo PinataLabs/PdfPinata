@@ -117,6 +117,89 @@ public class JpxFidelityTests
         bitmap.GetPixel(0, 0).Should().Be(new SkiaSharp.SKColor(0, 0, 255));
     }
 
+    // Ghostscript 10.08 spreads a CIELab image's a* and b* from -128 to 127 whatever the file
+    // says, as it does a PDF Lab image's whatever its /Range says, so each file is compared with
+    // OpenJPEG's own reading of it, turned to sRGB by LittleCMS, which generate.py writes. Measured
+    // a largest channel difference of 1, where the same samples drawn as RGB differ by up to 255.
+    [Test]
+    [Arguments("cielab.jpx")]
+    [Arguments("cielab-ranges.jpx")]
+    public void ACielabColrBoxIsDrawnAsTheLabItsParametersGive(string asset)
+    {
+        using var bitmap = Saved.Open(Saved.Bytes(Page(asset))).Pages[0].ToSKBitmap(Decoding);
+        using var reference = SkiaSharp.SKBitmap.Decode(Asset(asset.Replace(".jpx", "-openjpeg.png")));
+
+        var actual = Raster.Of(bitmap).Rgb;
+        var expected = Raster.Of(reference).Rgb;
+        actual.Zip(expected, (a, b) => Math.Abs(a - b)).Max().Should().BeLessThanOrEqualTo(1);
+    }
+
+    // Measured 0.007 and 0: where the parameters put a* and b* from -128 to 127, Ghostscript draws them so too.
+    [Test]
+    public void ACielabColrBoxWhoseParametersSpreadItsSamplesAsGhostscriptDoesMatchesGhostscript()
+    {
+        Fidelity.Of(Page("cielab-ranges.jpx"), nameof(ACielabColrBoxWhoseParametersSpreadItsSamplesAsGhostscriptDoesMatchesGhostscript), Decoding)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Ghostscript draws nothing of this file with no /ColorSpace, so it draws it under /DeviceRGB,
+    // which is what the sRGB of the box after the vendor's is. Measured 0.000 and 0.
+    [Test]
+    public void AVendorColrBoxIsReportedAndTheNextBoxUsed()
+    {
+        var document = Page("vendor.jpx");
+        using var bitmap = Rendered(Saved.Open(Saved.Bytes(document)).Pages[0], Decoding, out var result);
+
+        result.Diagnostics.Select(d => d.Problem).Should().Equal(PageRenderProblem.UnsupportedFeature);
+        result.Diagnostics[0].Message.Should().Contain("10111213-1415-1617-1819-1a1b1c1d1e1f");
+        Fidelity.Of(document, nameof(AVendorColrBoxIsReportedAndTheNextBoxUsed), Decoding,
+                ghostscriptDraws: Page("vendor.jpx", ("/ColorSpace", "/DeviceRGB"), ("/BitsPerComponent", 8)))
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Measured 0.000 and 0. Read as unsigned, every entry below 0 would be 0.
+    [Test]
+    public void ASignedPaletteColumnIsMovedUpToStartAtZero()
+    {
+        Fidelity.Of(Page("palette-signed.jp2"), nameof(ASignedPaletteColumnIsMovedUpToStartAtZero), Decoding)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // Grey of 12 bits rising across in steps of 273, keyed from 0 to 1000: the first four columns.
+    // Ghostscript reads the samples right only with /BitsPerComponent 16, which page rendering
+    // ignores. Measured 0.000 and 0; compared at 16 bits, only the first column would be keyed.
+    [Test]
+    public void AColourKeyIsComparedWithTheSamplesAtTheirOwnDepth()
+    {
+        var document = Page("gray12.j2k", ("/ColorSpace", "/DeviceGray"), ("/BitsPerComponent", 16), ("/Mask", new[] { 0, 1000 }));
+        using var bitmap = Saved.Open(Saved.Bytes(document)).Pages[0].ToSKBitmap(Decoding);
+
+        bitmap.GetPixel(3, 0).Should().Be(new SkiaSharp.SKColor(255, 255, 0));
+        bitmap.GetPixel(4, 0).Should().Be(new SkiaSharp.SKColor(68, 68, 68));
+        Fidelity.Of(document, nameof(AColourKeyIsComparedWithTheSamplesAtTheirOwnDepth), Decoding)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+    }
+
+    // The main header says two decomposition levels and the one tile-part header says one. Asked
+    // to discard two, ImagePastel refuses, and the decode is tried again at full size; one it can.
+    [Test]
+    [Arguments("8 0 0 8 0 0 cm", 2, 32)]
+    [Arguments("16 0 0 16 0 0 cm", 1, 16)]
+    public void ATilePartOfFewerLevelsThanTheMainHeaderIsDecodedAgainAtFullSize(string drawn, int reduction, int width)
+    {
+        var decoder = new Recording();
+        var page = Saved.Open(Saved.Bytes(HandWritten.Page($"q {drawn} /Im1 Do Q", 32, 32,
+            (document, page) => HandWritten.Image(document, page, "/Im1", Asset("fewer-levels-in-tile.j2k"),
+                Entries(32, ("/ColorSpace", "/DeviceRGB")))))).Pages[0];
+
+        using var bitmap = Rendered(page, new PageRenderOptions { JpxDecoder = decoder }, out var result);
+
+        result.Diagnostics.Should().BeEmpty();
+        decoder.Requests.Should().Equal(reduction);
+        decoder.Widths.Should().Equal(width);
+        bitmap.GetPixel(0, 31).Red.Should().BeLessThan(16, "the image's left column is drawn, where the page is white");
+    }
+
     [Test]
     public void WithNoDecoderTheImageIsReportedAndTheRestOfThePageDrawn()
     {
@@ -200,6 +283,10 @@ public class JpxFidelityTests
         {
             if (value is int number)
                 image.Elements.SetInteger(key, number);
+            else if (value is int[] numbers)
+                image.Elements[key] = new PdfLiteral("[" + string.Join(" ", numbers) + "]");
+            else if (value is PdfItem item)
+                image.Elements[key] = item;
             else
                 image.Elements.SetName(key, (string)value);
         }
