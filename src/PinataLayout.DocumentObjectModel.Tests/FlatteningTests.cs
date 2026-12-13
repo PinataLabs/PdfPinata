@@ -302,8 +302,6 @@ public class FlatteningTests
         }
     }
 
-    // ----- what a caller attached ---------------------------------------------------------------------
-
     [Test]
     public void EveryWordCutFromATextCarriesTheTagTheTextHad()
     {
