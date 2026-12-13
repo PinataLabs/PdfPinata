@@ -1241,22 +1241,28 @@ stable package may not depend on a pre-release, so the work was built against th
 ## What is still open
 
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
-have since been done, some of them in part. What is left, and what each needs:
+have since been done, some of them in part. What is left is tracked by an issue each:
 
-- **Shape apart from opacity in a knockout group (#383).** Knockout groups are drawn (item 13).
+- **Shape apart from opacity in a knockout group (#493).** Knockout groups are drawn (item 13).
   An image's or a pattern cell's alpha is taken for shape, `/AIS` and `/TK` are not read, and a
   group that is not isolated inside a knockout group that is not isolated either is composed
   isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
   Transparency, has each.
-- **The rest of ICC colour management (#472).** It is built and opt-in (item 14). What it leaves:
-  the inks of a CMYK JPEG from a device that answers RGB alone, and a JPEG's `/ColorTransform`
-  (item 14, "What was left out"). A large image goes through a sampled lattice (item 14, "What it
-  costs").
-- **The rest of JPX (#469).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
+- **The blending colour space of a transparency group (#494).** Groups are composed in RGB, and
+  one whose `/CS` is DeviceCMYK or DeviceGray is reported with the subject `/CS` (item 13).
+- **The rest of the CMYK JPEG (#495).** Its inks are drawn (item 14). What it leaves: a JPEG's
+  `/ColorTransform`, a file that uses all four quantisation table identifiers, and samples exact
+  to the level (item 14, "The inks of a CMYK JPEG" and "What was left out").
+- **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device
+  paints it (item 14, "What was left out").
+- **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
-- **The rest of a composite font with no font program (#491).** It is drawn in the face the font
-  resolver serves (item 5). What it leaves: a glyph is not squeezed to the width the font gives
-  it, vertical forms are not chosen, and Adobe-KR has no data.
+- **The rest of a composite font with no font program (#498).** It is drawn in the face the font
+  resolver serves (item 5). What it leaves: a glyph is not fitted to the width the font gives it,
+  vertical forms are not chosen, Adobe-KR has no data, a `/BaseFont` in a legacy code page finds
+  no family, `notdefrange` is not read, and there is no default CJK fallback.
+- **One CID map codec (#499).** `tools/CidMapGenerator` and `PredefinedCidMaps` each carry the
+  layout of `cid-maps.bin`. Housekeeping, with no change in behaviour.
 
 The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 

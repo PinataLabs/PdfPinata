@@ -170,9 +170,21 @@ or display a PDF either.
 Yes, in a pre-release. The `PdfPinata.Rendering.Skia` package draws an existing page onto a
 SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBitmap()` or
 `page.ToImage(stream, SKEncodedImageFormat.Png)`. It is published as a pre-release first, and its
-API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
+API is marked experimental (`PPEXP001`) and will change. It draws text, paths, images,
+shadings, patterns, transparency and annotations, but not yet all of everything. What is not drawn
+as the file says:
 
-- JPEG 2000 (JPX) images, unless a JPX decoder is given. See below.
+- JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a CIELab or
+  vendor-specific colour box is not read.
+- Inside a knockout transparency group, an image or pattern is treated as a solid shape with
+  partial opacity, and `/AIS` and `/TK` are not read.
+- A transparency group is always blended in RGB, even where it asks for CMYK or gray.
+- The output is always sRGB.
+- A CMYK JPEG's `/ColorTransform` is not applied.
+- In a Chinese, Japanese or Korean font the file does not embed, glyphs are drawn at the
+  substitute face's own widths and without their vertical forms.
+
+Each of these is tracked as an issue on GitHub.
 
 ICC colour management is opt-in. By default an ICCBased colour is drawn in its alternate space and
 DeviceCMYK by a simple formula, which is fast and is not what a press prints. The
