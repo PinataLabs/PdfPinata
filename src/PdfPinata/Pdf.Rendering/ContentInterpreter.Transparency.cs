@@ -245,7 +245,8 @@ internal sealed partial class ContentInterpreter
     /// <param name="OnDevice">Whether a group was begun on the device.</param>
     /// <param name="Counted">Whether the group counts towards <see cref="RenderContext.GroupDepth"/>.</param>
     /// <param name="WasInKnockout">What <see cref="_inKnockout"/> was before the group.</param>
-    private readonly record struct BegunGroup(bool OnDevice, bool Counted, bool WasInKnockout);
+    /// <param name="WasUnderKnockout">What <see cref="PaintRouter.InKnockout"/> was before the group.</param>
+    private readonly record struct BegunGroup(bool OnDevice, bool Counted, bool WasInKnockout, bool WasUnderKnockout);
 
     // Whether the content being drawn is the content of a knockout group, where every group is
     // one object of it and is composed as one, however plain.
@@ -299,8 +300,9 @@ internal sealed partial class ContentInterpreter
 
         // Read before the group is begun: a lazy reference in /CS can throw, and a group the
         // device began would then never be ended.
+        var shaped = state.AlphaIsShape && _device.InKnockout && (state.FillAlpha < 1 || state.SoftMask != null);
         return new FormGroup(
-            new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut, state.SoftMask, bounds),
+            new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut, state.SoftMask, bounds, shaped),
             BlendsOutsideRgb(attributes));
     }
 
@@ -332,7 +334,7 @@ internal sealed partial class ContentInterpreter
     /// <param name="recorded">Whether the content is being recorded, to be offered whole when it ends.</param>
     private BegunGroup BeginFormGroup(FormGroup group, bool recorded)
     {
-        var before = new BegunGroup(false, false, _inKnockout);
+        var before = new BegunGroup(false, false, _inKnockout, _device.InKnockout);
         if (group == null)
             return before;
 
@@ -354,13 +356,14 @@ internal sealed partial class ContentInterpreter
             }
 
             _inKnockout = asked.IsKnockout;
+            _device.InKnockout |= asked.IsKnockout;
         }
 
         var state = State;
         state.FillAlpha = state.StrokeAlpha = 1;
         state.BlendMode = PageBlendMode.Normal;
         state.SoftMask = null;
-        return new BegunGroup(asked != null && !recorded, asked != null, before.WasInKnockout);
+        return new BegunGroup(asked != null && !recorded, asked != null, before.WasInKnockout, before.WasUnderKnockout);
     }
 
     private void ReportForeignSpace() =>
@@ -378,6 +381,7 @@ internal sealed partial class ContentInterpreter
     private void EndFormGroup(BegunGroup begun)
     {
         _inKnockout = begun.WasInKnockout;
+        _device.InKnockout = begun.WasUnderKnockout;
         if (!begun.Counted)
             return;
 
@@ -405,7 +409,7 @@ internal sealed partial class ContentInterpreter
 
         var asked = group.Asked;
         if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
-            asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, asked.Bounds);
+            asked = asked.WithoutSoftMask();
 
         var device = _device.Device;
         _context.GroupDepth++;
@@ -456,7 +460,7 @@ internal sealed partial class ContentInterpreter
         }
 
         if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
-            asked = new PageGroup(asked.BlendMode, asked.Alpha, asked.IsIsolated, asked.IsKnockout, null, asked.Bounds);
+            asked = asked.WithoutSoftMask();
 
         var lost = asked.BeginOn(_device.Device);
         Report(lost);

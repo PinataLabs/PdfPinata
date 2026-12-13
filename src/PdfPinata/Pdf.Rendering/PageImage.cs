@@ -34,12 +34,13 @@ public enum PageImageCodec
 [Experimental("PPEXP001")]
 public sealed class PageImage
 {
-    private PageImage(int width, int height, PageImageFormat format, ReadOnlyMemory<byte> data)
+    private PageImage(int width, int height, PageImageFormat format, ReadOnlyMemory<byte> data, bool alphaIsOpacity = false)
     {
         Width = width;
         Height = height;
         Format = format;
         Data = data;
+        AlphaIsOpacity = alphaIsOpacity;
     }
 
     /// <summary>The width in samples. At least 1.</summary>
@@ -56,6 +57,22 @@ public sealed class PageImage
     /// <see cref="PageImageFormat.Rgba32"/> and one for <see cref="PageImageFormat.Alpha8"/>.
     /// </summary>
     public ReadOnlyMemory<byte> Data { get; }
+
+    /// <summary>
+    /// Whether the alpha of the samples is how opaque the image is and not where it is: true for
+    /// an image whose alpha is a soft mask's, drawn where the alpha is not the shape
+    /// (ISO 32000-1 11.6.4.3). The image then covers its whole rectangle, however transparent, and
+    /// in a knockout group replaces everything under that. False for a stencil mask, and for an
+    /// image whose alpha is an explicit mask's or a colour key's, which is nowhere it has none.
+    /// It changes nothing outside a knockout group.
+    /// </summary>
+    public bool AlphaIsOpacity { get; }
+
+    /// <summary>The image with its alpha as opacity, over the same samples.</summary>
+    internal PageImage WithAlphaAsOpacity(bool alphaIsOpacity) =>
+        alphaIsOpacity == AlphaIsOpacity || Format != PageImageFormat.Rgba32
+            ? this
+            : new PageImage(Width, Height, Format, Data, alphaIsOpacity);
 
     /// <summary>An image of colour samples.</summary>
     /// <param name="width">The width in samples.</param>

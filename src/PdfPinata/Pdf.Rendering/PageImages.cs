@@ -1065,7 +1065,9 @@ internal static partial class PageImages
         /// counts: beyond either, the mask is made the size of the image and the loss of its detail
         /// is reported as <see cref="PageRenderProblem.LimitReached"/>.
         /// </remarks>
-        private PageImage Masked(PdfDictionary image, byte[] rgba, int width, int height, RenderColorSpace space)
+        /// <param name="hasOpacity">Whether the samples already hold an alpha that is the image's own opacity.</param>
+        private PageImage Masked(PdfDictionary image, byte[] rgba, int width, int height, RenderColorSpace space,
+            bool hasOpacity = false)
         {
             var softMask = PdfReference.Dereference(image.Elements["/SMask"]) as PdfDictionary;
             int maskWidth = 0, maskHeight = 0;
@@ -1085,11 +1087,11 @@ internal static partial class PageImages
             }
             else
             {
-                return PageImage.FromRgba32(width, height, rgba);
+                return PageImage.FromRgba32(width, height, rgba).WithAlphaAsOpacity(hasOpacity);
             }
 
             if (alpha == null)
-                return PageImage.FromRgba32(width, height, rgba);
+                return PageImage.FromRgba32(width, height, rgba).WithAlphaAsOpacity(hasOpacity);
 
             var drawnWidth = Math.Max(width, maskWidth);
             var drawnHeight = Math.Max(height, maskHeight);
@@ -1107,7 +1109,8 @@ internal static partial class PageImages
             MultiplyAlpha(rgba, Resample(alpha, maskWidth, maskHeight, drawnWidth, drawnHeight, 1));
             if (softMask != null && ReadMatte(softMask, space) is { } matte)
                 Unmatte(rgba, matte);
-            return PageImage.FromRgba32(drawnWidth, drawnHeight, rgba);
+            // A soft mask is opacity and a stencil is shape (ISO 32000-1 11.6.4.3).
+            return PageImage.FromRgba32(drawnWidth, drawnHeight, rgba).WithAlphaAsOpacity(softMask != null);
         }
 
         /// <summary>

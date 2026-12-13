@@ -141,7 +141,7 @@ internal static partial class PageImages
             var rgba = Colourise(samples, plan.Space, decode, null);
             if (alpha != null)
                 MultiplyAlpha(rgba, alpha);
-            return Masked(image, rgba, decoded.Width, decoded.Height, plan.Space);
+            return Masked(image, rgba, decoded.Width, decoded.Height, plan.Space, usesOpacity);
         }
 
         /// <summary>

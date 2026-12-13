@@ -79,6 +79,18 @@ internal sealed class GraphicsState
     /// </summary>
     internal PageSoftMask SoftMask;
 
+    /// <summary>
+    /// <c>/AIS</c>: whether the alphas and the soft mask say where an object is and not how
+    /// opaque it is, which shows only in a knockout group.
+    /// </summary>
+    internal bool AlphaIsShape;
+
+    /// <summary>
+    /// <c>/TK</c>: whether the glyphs of one text object replace one another where they overlap,
+    /// which shows only where they are painted at an alpha or in a blend mode.
+    /// </summary>
+    internal bool TextKnockout = true;
+
     internal PageStroke Stroke = PageStroke.Initial;
 
     /// <summary>The font <c>Tf</c> selected, or null when it named none the resources hold.</summary>

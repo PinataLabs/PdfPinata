@@ -80,6 +80,36 @@ public sealed class PagePath
     /// <summary>About how many bytes the path holds: its points and verbs, and the three objects they are.</summary>
     internal long HeldBytes => IsEmpty ? 0 : 96 + 16L * _points.Length + _verbs.Length;
 
+    // Kept in an object of its own so that a render on another thread reads it whole or not at all.
+    private sealed record ExtentOf(XRect? Rect);
+
+    private ExtentOf _extent;
+
+    /// <summary>
+    /// The rectangle the points lie in, in the path's own coordinates, or null for a path of no
+    /// points. Worked out once: a glyph's outline is the same instance each time it is drawn,
+    /// and may have tens of thousands of points.
+    /// </summary>
+    internal XRect? Extent => (_extent ??= new ExtentOf(ExtentOfPoints(_points))).Rect;
+
+    private static XRect? ExtentOfPoints(XPoint[] points)
+    {
+        if (points.Length == 0)
+            return null;
+
+        double x0 = double.PositiveInfinity, y0 = double.PositiveInfinity;
+        double x1 = double.NegativeInfinity, y1 = double.NegativeInfinity;
+        foreach (var point in points)
+        {
+            x0 = Math.Min(x0, point.X);
+            y0 = Math.Min(y0, point.Y);
+            x1 = Math.Max(x1, point.X);
+            y1 = Math.Max(y1, point.Y);
+        }
+
+        return new XRect(x0, y0, x1 - x0, y1 - y0);
+    }
+
     /// <summary>The same verbs and points, as an instance that says it is handed over again.</summary>
     internal PagePath Shared() => IsShared || IsEmpty ? this : new PagePath(_verbs, _points, true);
 

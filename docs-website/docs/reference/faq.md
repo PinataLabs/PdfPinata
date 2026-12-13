@@ -176,8 +176,6 @@ as the file says:
 
 - JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a
   vendor-specific colour box is not read, and the next box in the file is used.
-- Inside a knockout transparency group, an image or pattern is treated as a solid shape with
-  partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.
 - A CalGray, CalRGB or Lab colour outside sRGB is held to sRGB, even when the output profile is wider.
 - A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
