@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.DocumentObjectModel.Shapes;
@@ -97,7 +96,7 @@ public class PositionedShapeSpacingTests
 
         var baselines = TextBaselines.Of(Rendered.FirstPageOf(document));
         baselines.Should().HaveCount(2, "the shapes here draw no text");
-        return baselines.Last();
+        return baselines[^1];
     }
 
     private static ImageSource.IImageSource AnImage() =>
