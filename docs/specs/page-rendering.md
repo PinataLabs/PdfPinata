@@ -582,10 +582,9 @@ goes through a lattice either way. The fills measured no difference.
 - **Soft proofing**: drawing content as a press would print it and showing that on a display. It
   is source to press to display inside a converter, which a colour management of its own can do
   through `CreateConverter` with no change to the core, and `IccColorManagement` does not (#506).
-- **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
-  group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
-  13 says. Colour management changes what colours go into the group, not what space they are
-  blended in.
+- **A CMYK blending colour space.** A group that asks for DeviceCMYK is still composed in RGB
+  and reported with the subject `/CS`, as item 13 says. Colour management changes what colours
+  go into the group, not what space they are blended in. A gray group is composed in gray (#494).
 
 ## Item 4 — embedded TrueType
 
@@ -1365,11 +1364,14 @@ ask about.
   knockout. A group of more than 262,144 calls is composed as before and reported.
 - **A group that is not isolated is put back in place of what it copied, not over it** (#481).
   Laid over, the copy was counted twice wherever it was partly transparent.
-- **Colours are blended in RGB.** A group's `/CS` is read only for a luminosity mask's `/BC`. A
-  group that asks to be blended in DeviceCMYK or DeviceGray is blended in the RGB its colours
-  were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That holds with
-  colour management too (#472): the `/BC` goes through the profile of the group's space, and the
-  blending is still in RGB.
+- **Colours are blended in RGB, or in gray where an isolated group or the page asks for it**
+  (#494). An isolated group whose `/CS` is gray, and a page whose `/Group` names gray, is gray
+  whatever is painted into it: each colour is turned to gray before it is blended. A group that
+  is not isolated is composed in the space it is laid down into, as 11.6.6 says and as
+  Ghostscript does. A group or a page that asks for DeviceCMYK is blended in the RGB its
+  colours were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That
+  holds with colour management too (#472): the `/BC` goes through the profile of the group's
+  space, and the blending is still in RGB.
 
 What the comparison with Ghostscript measured when it was written, at 144 DPI
 (`TransparencyFidelityTests`). No share of pixels over 64 was above 0.0009.
@@ -1456,6 +1458,53 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
   pixels over 64. `page-rendering-interpreter.md`, "What was left out", says what exact edges
   would take.
 
+**The blending colour space (#494).** Ghostscript 10.08 was measured first. An isolated group
+that names DeviceGray or CalGray is gray, a page whose group names gray is gray whether or not
+it says `/I`, and a group that is not isolated draws the same pixels whatever `/CS` it names.
+Each test also compares with Ghostscript's drawing of the same content in an RGB group, or for
+the last row in an isolated one.
+
+| test (`GroupBlendingSpaceFidelityTests`) | mean channel difference | the wrong page |
+|---|---|---|
+| an isolated gray group of colours, whole and at an alpha | 0.398, 0.400 | 16.447, 13.262 |
+| a gray group that is drawn straight | 0.180 | 33.573 |
+| a gray group whose colours are blended, DeviceGray and CalGray | 0.469, 0.378 | 32.209 |
+| an image and a shading in a gray group | 0.755 | 19.722 |
+| a gray knockout group, and a gray group in a knockout group | 0.387, 0.452 | 13.662, 13.346 |
+| a page whose group names gray, with `/I` and without | 0.060 | 70.142 |
+| inks in a gray group under colour management, at an alpha and multiplied | 0.513, 0.318 | 7.178, 17.998 |
+| a group that is not isolated and names gray, or CMYK | 0.282 | 33.476, 19.933 |
+
+Before this, a gray group was drawn in colour: the first row measured 16.44 and 13.25 from
+Ghostscript, and the pages of the last row were as they are now. A group or a page
+that names CMYK is still composed in RGB and reported. Under colour management a group of inks
+at an alpha is 3.324 from Ghostscript's CMYK group, and one of RGB colours in blend modes is
+14.016, where the same pages in an RGB group are 0.404 and 0.347.
+`AnIsolatedGroupThatNamesCmykIsComposedInRgbAndReported` holds both numbers, and
+`page-rendering-interpreter.md`, "What was left out", says what composing in CMYK would take.
+
+**A gray page greys opaque colour too, and PDFium does not.** ISO 32000-1 11.6.6 makes the
+page group's space the one everything on the page is composed in, so a page whose group names
+DeviceGray is gray even where nothing on it is transparent. That was checked against two more
+renderers on the page `APageWhoseGroupNamesGrayIsGray` draws, with a group that names DeviceGray,
+with `/I true` as well, and with none, and on the same page painted with an alpha in place of the
+blend modes and painted wholly opaque. The share of pixels in colour, rendered at 72 dpi:
+
+| content | group | PDFium 159.0.8149 (pypdfium2 5.15.2) | MuPDF 1.28.6 (PyMuPDF) | Ghostscript 10.08 |
+|---|---|---|---|---|
+| blend modes | gray, and gray with `/I` | 0.960 | 0.000 | 0.000 |
+| an alpha | gray, and gray with `/I` | 1.000 | 0.000 | 0.000 |
+| opaque | gray, and gray with `/I` | 1.000 | 0.000 | 0.000 |
+| blend modes, an alpha, opaque | none | 0.960, 1.000, 1.000 | 0.960, 1.000, 1.000 | 0.960, 1.000, 1.000 |
+
+MuPDF and Ghostscript grey the page whatever is on it, transparency or none, and PDFium ignores
+the page group's space altogether. This follows the two that agree with the standard.
+
+It costs nothing where no group is gray: the fifty transparency pages take 54.2 ms against
+54.1 ms (7 alternated runs of 40 renders, spread 50.7 to 59.2 ms), and a page of opaque text
+31.0 ms against 31.5 ms. A gray group costs what the same group cost in RGB, except an image
+or a shading painted through the gray filter: that page takes 0.71 ms against 0.53 ms.
+
 **What it costs.** Measured on the fifty pages of the three transparency fidelity classes,
 rendered at 200 by 150 points from a Release build, the median of 40 renders in each of 7
 alternated runs against main. The 35 pages whose pixels did not change take 34.3 ms together
@@ -1507,8 +1556,10 @@ stable package may not depend on a pre-release, so the work was built against th
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
 have since been done, some of them in part. What is left is tracked by an issue each:
 
-- **The blending colour space of a transparency group (#494).** Groups are composed in RGB, and
-  one whose `/CS` is DeviceCMYK or DeviceGray is reported with the subject `/CS` (item 13).
+- **A CMYK blending colour space (#494).** A gray group and a gray page are composed in gray
+  (item 13). An isolated group or a page whose `/CS` is DeviceCMYK is composed in RGB and
+  reported with the subject `/CS`. `page-rendering-interpreter.md`, "What was left out" under
+  Transparency, has what it would take and what it was measured to buy.
 - **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
   quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
   `SKCodec` cannot give, and `/ColorTransform 1` on a file of four components with no marker,

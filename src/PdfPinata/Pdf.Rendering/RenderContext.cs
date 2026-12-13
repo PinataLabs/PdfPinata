@@ -121,6 +121,9 @@ internal sealed class RenderContext
     /// <summary>How many groups are being composed, and soft masks read, one inside another.</summary>
     internal int GroupDepth { get; set; }
 
+    /// <summary>See <see cref="PaintRouter.HasForeignSpace"/>.</summary>
+    internal bool PageHasForeignSpace { get; set; }
+
     /// <summary>How many more calls the render replays out of soft masks.</summary>
     internal long SoftMaskWorkLeft { get; set; } = MaximumSoftMaskWork;
 

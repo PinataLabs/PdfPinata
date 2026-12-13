@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PdfPinata.Drawing;
+using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -293,17 +294,22 @@ internal sealed partial class ContentInterpreter
         var isolated = PdfItemValues.TryGetBoolean(attributes.Elements["/I"], out var stated) && stated;
         var blends = UsesBlendModes(form);
 
-        var straight = !knocksOut && !_inKnockout && state.FillAlpha >= 1 && state.BlendMode == PageBlendMode.Normal
-                       && state.SoftMask == null && !(isolated && blends);
-        if (straight)
-            return new FormGroup(null, false);
-
         // Read before the group is begun: a lazy reference in /CS can throw, and a group the
         // device began would then never be ended.
+        var named = isolated ? BlendingSpaceOf(attributes) : NamedSpace.None;
+        var space = named == NamedSpace.Gray ? PageBlendingSpace.Gray : PageBlendingSpace.Inherited;
+
+        var straight = !knocksOut && !_inKnockout && state.FillAlpha >= 1 && state.BlendMode == PageBlendMode.Normal
+                       && state.SoftMask == null && !(isolated && blends);
+        if (straight && space == PageBlendingSpace.Inherited)
+            return new FormGroup(null, false);
+
+        // A group that would be drawn straight but for its space needs no layer for that.
         var shaped = state.AlphaIsShape && _device.InKnockout && (state.FillAlpha < 1 || state.SoftMask != null);
         return new FormGroup(
-            new PageGroup(state.BlendMode, state.FillAlpha, isolated || !blends, knocksOut, state.SoftMask, bounds, shaped),
-            BlendsOutsideRgb(attributes));
+            new PageGroup(state.BlendMode, state.FillAlpha, !straight && (isolated || !blends), knocksOut, state.SoftMask,
+                bounds, shaped, space),
+            named == NamedSpace.Other);
     }
 
     /// <summary>
@@ -368,14 +374,106 @@ internal sealed partial class ContentInterpreter
 
     private void ReportForeignSpace() =>
         _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
-            "A transparency group's blending colour space is not applied. The group is composed in RGB.");
+            "A transparency group's blending colour space is not applied. The group is composed in the space it is laid down into.");
 
-    // A group is composed in the device's RGB, so one whose /CS is gray or CMYK blends and
-    // averages in a space other than its own.
-    private bool BlendsOutsideRgb(PdfDictionary attributes)
+    /// <summary>What a group's <c>/CS</c> names, as far as how the group is composed goes.</summary>
+    private enum NamedSpace
     {
-        var stated = attributes.Elements["/CS"];
-        return !PdfItemValues.IsNull(stated) && ColorSpaces.Resolve(stated, _context).ComponentCount != 3;
+        /// <summary>Nothing, or a space that cannot be read, which is reported.</summary>
+        None,
+
+        /// <summary>DeviceRGB, CalRGB or an ICCBased space of three components: the device's own.</summary>
+        Rgb,
+
+        /// <summary>DeviceGray, CalGray or an ICCBased space of one component.</summary>
+        Gray,
+
+        /// <summary>
+        /// Any other: DeviceCMYK and an ICCBased space of four components, which are not composed
+        /// in, and a space no group may be composed in, such as Indexed, Separation or Lab.
+        /// </summary>
+        Other
+    }
+
+    // What a group's /CS names, told by family and not by how many components it has: an
+    // Indexed space has one and is no gray. Only an isolated group, and a page's, is composed in
+    // a space of its own (ISO 32000-1 11.6.6). A /CS that cannot be read, such as a lazy
+    // reference whose object the file does not hold as it says, is reported, and the group is
+    // composed as though it named none, as it was before the space was read at all.
+    private NamedSpace BlendingSpaceOf(PdfDictionary attributes)
+    {
+        try
+        {
+            var stated = attributes.Elements["/CS"];
+            if (PdfItemValues.IsNull(stated))
+                return NamedSpace.None;
+
+            return ColorSpaces.Resolve(stated, _context) switch
+            {
+                DeviceGrayColorSpace or CalibratedColorSpace { ComponentCount: 1 } or IccBasedColorSpace { ComponentCount: 1 }
+                    or ManagedColorSpace { ComponentCount: 1 } => NamedSpace.Gray,
+                DeviceRgbColorSpace or CalibratedColorSpace { ComponentCount: 3 } or IccBasedColorSpace { ComponentCount: 3 }
+                    or ManagedColorSpace { ComponentCount: 3 } => NamedSpace.Rgb,
+                _ => NamedSpace.Other
+            };
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex) && ex is not UnsetSeamException)
+        {
+            _sink.Report(PageRenderProblem.InvalidValue, "/CS",
+                "A transparency group's blending colour space cannot be read. The group is composed in the space it is laid down into. "
+                + ex.Message);
+            return NamedSpace.None;
+        }
+    }
+
+    /// <summary>
+    /// Begins the page's own group where its <c>/Group</c> names a gray blending space, which
+    /// everything on the page is then composed in. Any other space but RGB, such as DeviceCMYK,
+    /// is not composed in, and is reported once something on the page is composed at all.
+    /// </summary>
+    /// <remarks>
+    /// It is read outside any operator, so what cannot be read is reported here and the page is
+    /// drawn as though it named no space.
+    /// </remarks>
+    /// <returns>Whether a group was begun on the device, for <see cref="EndPageGroup"/>.</returns>
+    private bool BeginPageGroup(PdfPage page)
+    {
+        if (_observer != null)
+            return false;
+
+        PdfDictionary attributes;
+        try
+        {
+            attributes = page.Elements.GetDictionary("/Group");
+            if (attributes == null || attributes.Elements.GetNameOrEmpty("/S") != "/Transparency")
+                return false;
+        }
+        catch (Exception ex) when (!Unrecoverable.Is(ex) && ex is not UnsetSeamException)
+        {
+            _sink.Report(PageRenderProblem.InvalidValue, "/Group",
+                "The page's transparency group cannot be read. The page is composed in the device's colour space. " + ex.Message);
+            return false;
+        }
+
+        var named = BlendingSpaceOf(attributes);
+        _device.HasForeignSpace = named == NamedSpace.Other;
+        if (named != NamedSpace.Gray)
+            return false;
+
+        var asked = new PageGroup(PageBlendMode.Normal, 1, isIsolated: false, isKnockout: false, null, null,
+            blendingSpace: PageBlendingSpace.Gray);
+        if (_device.Device.TryBeginGroup(asked))
+            return true;
+
+        ReportForeignSpace();
+        return false;
+    }
+
+    private void EndPageGroup(bool begun)
+    {
+        _device.HasForeignSpace = false;
+        if (begun)
+            _device.Device.EndGroup();
     }
 
     private void EndFormGroup(BegunGroup begun)
@@ -412,10 +510,19 @@ internal sealed partial class ContentInterpreter
             asked = asked.WithoutSoftMask();
 
         var device = _device.Device;
+        _device.NoteComposed();
         _context.GroupDepth++;
         try
         {
-            if (!device.TryDrawGroup(asked, content, XMatrix.Identity))
+            if (device.TryDrawGroup(asked, content, XMatrix.Identity))
+            {
+            }
+            else if (asked.BlendingSpace != PageBlendingSpace.Inherited
+                     && device.TryDrawGroup(asked.WithoutBlendingSpace(), content, XMatrix.Identity))
+            {
+                ReportForeignSpace();
+            }
+            else
             {
                 var lost = asked.BeginOn(device);
                 if (lost == GroupLoss.Everything)
@@ -462,7 +569,14 @@ internal sealed partial class ContentInterpreter
         if (asked.SoftMask != null && !_device.TrySpend(asked.SoftMask))
             asked = asked.WithoutSoftMask();
 
+        _device.NoteComposed();
         var lost = asked.BeginOn(_device.Device);
+        if (lost == GroupLoss.Everything && asked.IsOnlyItsBlendingSpace)
+        {
+            ReportForeignSpace();
+            return false;
+        }
+
         Report(lost);
         if (lost == GroupLoss.Everything)
             return false;
@@ -479,6 +593,9 @@ internal sealed partial class ContentInterpreter
                 "The device does not compose transparency groups. What the form draws is drawn piece by piece, each at the alpha the group is drawn at.");
             return;
         }
+
+        if (lost.HasFlag(GroupLoss.Space))
+            ReportForeignSpace();
 
         if (lost.HasFlag(GroupLoss.Knockout))
         {

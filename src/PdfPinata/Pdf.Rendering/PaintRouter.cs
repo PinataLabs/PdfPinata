@@ -72,6 +72,35 @@ internal sealed class PaintRouter
     /// </summary>
     internal TextGroup Followed { get; set; }
 
+    /// <summary>
+    /// Whether the page names a blending colour space it is not composed in, which is reported
+    /// when the first thing on it is composed: painted at an alpha, in a blend mode or through a
+    /// mask, an image under a soft mask, or laid down as a group. A page that composes nothing is the same in any space.
+    /// It is the render's, so that what a pattern's cell or a soft mask composes is noted too,
+    /// though each is drawn by an interpreter and a router of its own.
+    /// </summary>
+    internal bool HasForeignSpace
+    {
+        get => _context.PageHasForeignSpace;
+        set => _context.PageHasForeignSpace = value;
+    }
+
+    internal void NoteComposed()
+    {
+        if (!HasForeignSpace)
+            return;
+
+        HasForeignSpace = false;
+        _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
+            "The page's blending colour space is not applied. What the page composes is blended in the device's colour space.");
+    }
+
+    private void Note(RenderPaint paint)
+    {
+        if (HasForeignSpace && (paint.Color.Alpha < 1 || IsComposed))
+            NoteComposed();
+    }
+
     internal void Clip(PagePath path, XMatrix transform, XFillMode fillMode) => Device.Clip(path, transform, fillMode);
 
     internal void Fill(PagePath path, XMatrix transform, XFillMode fillMode, RenderPaint paint)
@@ -79,6 +108,7 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
+        Note(paint);
         var grouped = IsGrouped && BeginObject(DeviceBounds.Of(path, transform, 0), ref paint);
         if (paint.Shaded == null)
         {
@@ -100,6 +130,7 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
+        Note(paint);
         var grouped = IsGrouped && BeginObject(DeviceBounds.Of(path, transform, FarthestReachOf(stroke)), ref paint);
         if (paint.Shaded == null)
         {
@@ -126,10 +157,14 @@ internal sealed class PaintRouter
         if (stencil && paint.IsNothing)
             return;
 
+        if (HasForeignSpace && image.AlphaIsOpacity)
+            NoteComposed();
+
         // An alpha that is shape takes the image's own with it (ISO 32000-1 11.6.4.3).
         if (_states.Current.AlphaIsShape)
             image = image.WithAlphaAsOpacity(false);
 
+        Note(paint);
         var grouped = IsGrouped && BeginObject(DeviceBounds.Of(0, 0, image.Width, image.Height, transform), ref paint);
         if (!stencil)
         {

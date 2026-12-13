@@ -213,6 +213,13 @@ public abstract class PageDevice
     /// The clip in force bounds the group. Every <see cref="Save"/> made inside it is restored
     /// before <see cref="EndGroup"/>, and groups nest.
     /// </para>
+    /// <para>
+    /// A device that begins groups has to decline one whose <see cref="PageGroup.BlendingSpace"/>
+    /// it does not compose in. It is then asked for the same group in
+    /// <see cref="PageBlendingSpace.Inherited"/>. A group for which
+    /// <see cref="PageGroup.IsOnlyItsBlendingSpace"/> is true needs no layer: what is painted
+    /// until <see cref="EndGroup"/> is painted in that space, straight onto what is under it.
+    /// </para>
     /// </remarks>
     /// <param name="group">How the group is to be laid down when it ends.</param>
     /// <returns>

@@ -47,6 +47,11 @@ namespace PdfPinata.Rendering.Skia;
 /// that is laid down.
 /// </para>
 /// <para>
+/// A group whose <see cref="PageGroup.BlendingSpace"/> is gray is drawn through a colour filter
+/// that turns every colour painted into it to the gray of its luminance before it is blended,
+/// and so is everything inside it. A group that is only its space begins no layer.
+/// </para>
+/// <para>
 /// Two kinds of group are composed from their content drawn more than once, which
 /// <see cref="TryDrawGroup"/> is handed: a knockout group, and a group that is not isolated and
 /// is laid down in a blend mode or through a soft mask. See <see cref="TryDrawGroup"/> for how,
@@ -72,7 +77,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     // is not that.
     private readonly Dictionary<PageShader, SKShader> _sharedShapes = [];
 
-    private readonly Stack<(int SaveCount, PageSoftMask Mask, SKRect? Bounds, bool Passed)> _groups = new();
+    private readonly Stack<(int SaveCount, PageSoftMask Mask, SKRect? Bounds, bool Passed, SKColorFilter Outer)> _groups = new();
 
     // How the calls of the content being replayed are drawn, innermost last. Empty while the
     // content is drawn as it comes.
@@ -285,13 +290,18 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     public override bool TryBeginGroup(PageGroup group)
     {
         ArgumentNullException.ThrowIfNull(group);
-        if (group.IsKnockout || (!group.IsIsolated && group.BlendMode != PageBlendMode.Normal))
+        if (group.IsKnockout || (!group.IsIsolated && group.BlendMode != PageBlendMode.Normal) || !ComposesIn(group.BlendingSpace))
             return false;
 
         SKRect? bounds = group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
         var saved = _canvas.SaveCount;
         _canvas.SetMatrix(_base);
-        if (group.IsIsolated)
+        if (group.IsOnlyItsBlendingSpace)
+        {
+            // Its content drawn straight in its space is the group.
+            bounds = null;
+        }
+        else if (group.IsIsolated)
         {
             using var paint = LaidDown(group.BlendMode, group.Alpha);
             SaveLayer(bounds, paint);
@@ -310,16 +320,52 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var passed = _passes.Count > 0;
         if (passed)
             _passes.Push(default);
-        _groups.Push((saved, group.SoftMask, bounds, passed));
+        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group.BlendingSpace)));
         return true;
     }
+
+    private static bool ComposesIn(PageBlendingSpace space) => space is PageBlendingSpace.Inherited or PageBlendingSpace.Gray;
+
+    // Turns every colour painted from here on to the gray of its luminance, for a group that is
+    // composed in gray, and answers what was in force for Leave. A group that inherits its
+    // space leaves the filter as it is, so a group inside a gray one is gray.
+    private SKColorFilter Enter(PageBlendingSpace space)
+    {
+        var outer = _paint.ColorFilter;
+        if (space == PageBlendingSpace.Gray)
+            _paint.ColorFilter = Gray.Value;
+        return outer;
+    }
+
+    private void Leave(SKColorFilter outer) => _paint.ColorFilter = outer;
+
+    // The gray of a colour as an ICC conversion of sRGB to a gray of the same tone curve gives
+    // it, which is how Ghostscript turns a colour painted into a gray group: the luminance of
+    // the linear colour under D50, 0.2225 of red, 0.7169 of green and 0.0606 of blue, put back
+    // through the curve.
+    private static readonly Lazy<SKColorFilter> Gray = new(() =>
+    {
+        const float Red = 0.2225f, Green = 0.7169f, Blue = 0.0606f;
+        using var linear = SKColorFilter.CreateSrgbToLinearGamma();
+        using var luminance = SKColorFilter.CreateColorMatrix(
+        [
+            Red, Green, Blue, 0, 0,
+            Red, Green, Blue, 0, 0,
+            Red, Green, Blue, 0, 0,
+            0, 0, 0, 1, 0
+        ]);
+        using var curved = SKColorFilter.CreateLinearToSrgbGamma();
+        using var inner = SKColorFilter.CreateCompose(luminance, linear);
+        return SKColorFilter.CreateCompose(curved, inner);
+    });
 
     /// <inheritdoc />
     public override void EndGroup()
     {
-        var (saved, mask, bounds, passed) = _groups.Pop();
+        var (saved, mask, bounds, passed, outer) = _groups.Pop();
         if (passed)
             _passes.Pop();
+        Leave(outer);
 
         try
         {
@@ -377,6 +423,22 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(content);
 
+        if (!ComposesIn(group.BlendingSpace))
+            return false;
+
+        var outer = Enter(group.BlendingSpace);
+        try
+        {
+            return TryDrawGroupInItsSpace(group, content, transform);
+        }
+        finally
+        {
+            Leave(outer);
+        }
+    }
+
+    private bool TryDrawGroupInItsSpace(PageGroup group, PagePicture content, XMatrix transform)
+    {
         var pass = _passes.Count > 0 ? _passes.Peek() : default;
         var index = pass.CountsObjects ? _object++ : 0;
         switch (pass.Kind)
@@ -859,6 +921,10 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         using var filter = MaskFilterOf(mask);
         using var paint = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter };
         SaveLayer(bounds, paint);
+
+        // A mask's group is composed in its own space, whatever the group it masks is.
+        var space = _paint.ColorFilter;
+        _paint.ColorFilter = null;
         try
         {
             if (mask.Kind == PageSoftMaskKind.Luminosity)
@@ -867,6 +933,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
         finally
         {
+            _paint.ColorFilter = space;
             _canvas.RestoreToCount(saved);
         }
     }
@@ -1028,7 +1095,8 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
     /// <param name="data">The encoded bytes.</param>
     /// <returns>
-    /// The samples, or null when they are not a JPEG of four components SkiaSharp can decode.
+    /// The samples, or null when they are not a JPEG of four components SkiaSharp can decode, or
+    /// the file leaves none of a JPEG's four table identifiers free for the copies to use.
     /// </returns>
     public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data)
     {
