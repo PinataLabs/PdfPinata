@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Fixed
 
 - **Widow control no longer leaves the first line of a three-line paragraph alone at the foot of a page.** Where two lines of such a paragraph fit at the foot of a page, the paragraph started there, and the one line left over could not stand alone on the next page, so a line was taken back and the first line stayed behind alone. The paragraph now goes to the next page whole when it fits there with the space before it, its footnotes and a heading kept with it by `KeepWithNext`, and the heading goes with it. A paragraph that does not fit there whole is split as before. **This moves page breaks**: a document with such a paragraph at the foot of a page ends that page one line earlier, and can gain a page. (#520)
+- **A shape outside the flow no longer moves the paragraphs around it.** A text frame or image positioned on the page or margin, or one the text runs through (`WrapStyle.None` or `Through`), takes no space, but the paragraph after it was spaced from it rather than from the paragraph before. The space between the two paragraphs was the first's space after plus the second's space before, where without the shape it is the larger of the two. They are now spaced against each other as if the shape were not there, and the shape stays where it was drawn. A shape the text wraps around is in the flow and is unchanged. (#522)
+- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
 
 ### Fonts & Text
 
@@ -105,23 +107,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A viewer draws a line of text to the end it was measured to.** The glyph widths a font dictionary states, `/W` for an Identity-H font and `/Widths` for a WinAnsi one, were cut down to whole thousandths of an em, while layout measured with the exact advances. A viewer moves the pen by the stated width after each glyph, so every glyph of a face that is not 1000 units to the em, which is every 2048-unit TrueType face, was drawn up to a thousandth of an em short: a line of 115 glyphs of Liberation Sans at 12 pt ended 0.52 pt before its measured end, right-aligned and justified lines stopped short of their edge, and text selection drifted from the glyphs. Widths are now written to three decimals, the precision of a `TJ` displacement, which holds a hundred glyphs at 12 pt within 0.0006 pt. A width that is a whole number is written without a fraction, so a face of 1000 units to the em is written as it was. The bytes of every other document with an embedded font change (#525).
 - **`XFontMetrics.AverageWidth` and `MaxWidth` give the face's own widths.** Both were always 0, because `XFont` built its metrics with zeroes in their place. `AverageWidth` is now the face's OS/2 `xAvgCharWidth`, or the mean of its non-zero advance widths where the face leaves that at 0, as OpenType defines it. `MaxWidth` is the face's `hhea` `advanceWidthMax`. Both are in design units, like the other metrics, and do not depend on the em size or on the backend. `StemV` and `StemH` still read 0. (#524)
 
-### PinataLayout & DDL
-
-#### Fixed
-
-- **A shape outside the flow no longer moves the paragraphs around it.** A text frame or image positioned on the page or margin, or one the text runs through (`WrapStyle.None` or `Through`), takes no space, but the paragraph after it was spaced from it rather than from the paragraph before. The space between the two paragraphs was the first's space after plus the second's space before, where without the shape it is the larger of the two. They are now spaced against each other as if the shape were not there, and the shape stays where it was drawn. A shape the text wraps around is in the flow and is unchanged. (#522)
-
 ### Signatures & Metadata
 
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
-
-### PinataLayout & DDL
-
-#### Fixed
-
-- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
 
 ### Documentation & Samples
 

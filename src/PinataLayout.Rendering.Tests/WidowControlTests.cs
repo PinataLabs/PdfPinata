@@ -185,6 +185,26 @@ public class WidowControlTests
     }
 
     [Test]
+    public void AParagraphStillSplitsWhereATallFooterLeavesTheNextPageTooShortForIt()
+    {
+        // The first page has no footer and holds three lines. Every later page has a footer of
+        // one line over a bottom margin of none, which leaves its body two.
+        var document = OneLineThenThree(PageHolding(lines: 3));
+        var setup = document.LastSection.PageSetup;
+        setup.DifferentFirstPageHeaderFooter = true;
+        setup.FooterDistance = 0;
+        document.LastSection.Footers.Primary.AddParagraph("Zulu");
+
+        var pdf = Rendered.Of(document);
+        var second = Glyphs.For("Second");
+        var linesOfTheParagraph = Enumerable.Range(0, pdf.PageCount)
+            .Select(idx => Glyphs.PlacedOn(pdf.Pages[idx]).Count(placed => placed.Run.SequenceEqual(second)));
+
+        linesOfTheParagraph.Should().Equal([1, 2],
+            "the next page does not hold the paragraph whole, so it splits where it stands");
+    }
+
+    [Test]
     public void AParagraphOfFourLinesLeavesTwoOnEachPage()
     {
         var document = Lines(4, PageHolding(lines: 3));
