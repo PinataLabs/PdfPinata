@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
+using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
@@ -124,5 +126,34 @@ public class TallHeaderFooterTests
         TheBodyEndsAboveTheFooter(pages.Pages[1]);
         BaselinesOfTheWord(pages.Pages[2], "Body").Min().Should().BeLessThan(BaselinesOfTheWord(pages.Pages[1], "Body").Min(),
             "an odd page's footer fits in the margin, so its body runs on down to the margin");
+    }
+
+    private const int Words = 300;
+
+    private static int WordsDrawnWith(int lines, bool inTheFooter)
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
+        Fill(inTheFooter ? section.Footers.Primary : section.Headers.Primary, lines);
+
+        var pages = Rendered.Of(document);
+        return Enumerable.Range(0, pages.PageCount).Sum(index => BaselinesOfTheWord(pages.Pages[index], "Body").Count);
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task AFooterLeavingTheBodyLessThanALineStillDrawsEveryWord()
+    {
+        foreach (var lines in Enumerable.Range(55, 16))
+            (await Interruptibly.Run(() => WordsDrawnWith(lines, inTheFooter: true)))
+                .Should().Be(Words, $"a footer of {lines} lines may crowd the body, but not lose it or never finish");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task AHeaderLeavingTheBodyLessThanALineStillDrawsEveryWord()
+    {
+        foreach (var lines in Enumerable.Range(55, 16))
+            (await Interruptibly.Run(() => WordsDrawnWith(lines, inTheFooter: false)))
+                .Should().Be(Words, $"a header of {lines} lines may crowd the body, but not lose it or never finish");
     }
 }
