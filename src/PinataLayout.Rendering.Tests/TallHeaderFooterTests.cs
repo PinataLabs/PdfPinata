@@ -177,7 +177,7 @@ public class TallHeaderFooterTests
         };
     }
 
-    private static int WordsDrawnWith(int lines, Crowded crowded)
+    private static int WordsDrawnOnThePageWith(int lines, Crowded crowded)
     {
         var document = new Document();
         var section = ASectionOfBody(document, 0);
@@ -185,18 +185,22 @@ public class TallHeaderFooterTests
         Fill(TheOneCrowding(section, crowded), lines);
 
         var pages = Rendered.Of(document);
-        return Enumerable.Range(0, pages.PageCount).Sum(index => BaselinesOfTheWord(pages.Pages[index], "Body").Count);
+        var glyphs = Glyphs.For("Body");
+        return pages.Pages.Cast<PdfPage>().Sum(page => Glyphs.PlacedOn(page).Count(placed =>
+            placed.Run.SequenceEqual(glyphs) &&
+            placed.X >= page.MediaBox.X1 && placed.X < page.MediaBox.X2 &&
+            placed.Y >= page.MediaBox.Y1 && placed.Y < page.MediaBox.Y2));
     }
 
-    [Test, Timeout(60_000)]
+    [Test, Timeout(300_000)]
     [Arguments(Crowded.Footer)]
     [Arguments(Crowded.Header)]
     [Arguments(Crowded.EvenPageFooter)]
     [Arguments(Crowded.FirstPageHeader)]
-    public async Task AHeaderOrFooterLeavingTheBodyRoomForALineOrLessStillDrawsEveryWord(Crowded crowded)
+    public async Task AHeaderOrFooterLeavingTheBodyRoomForALineOrLessStillDrawsEveryWordOnThePage(Crowded crowded)
     {
-        foreach (var lines in Enumerable.Range(55, 16))
-            (await Interruptibly.Run(() => WordsDrawnWith(lines, crowded)))
-                .Should().Be(Words, $"{lines} lines may crowd the body, but not lose it or never finish");
+        foreach (var lines in Enumerable.Range(55, 46))
+            (await Interruptibly.Run(() => WordsDrawnOnThePageWith(lines, crowded)))
+                .Should().Be(Words, $"{lines} lines may crowd the body, but not lose it, push it off the page or never finish");
     }
 }
