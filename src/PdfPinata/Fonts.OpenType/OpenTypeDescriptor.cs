@@ -115,6 +115,30 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
 
         InitializeCapAndXHeight();
         InitializeWidths();
+
+        MaxWidth = FontFace.hhea.advanceWidthMax;
+        AverageWidth = FontFace.os2.xAvgCharWidth > 0 ? FontFace.os2.xAvgCharWidth : MeanOfNonZeroAdvances();
+    }
+
+    public int AverageWidth { get; private set; }
+
+    public int MaxWidth { get; private set; }
+
+    private int MeanOfNonZeroAdvances()
+    {
+        var metrics = FontFace.hmtx.Metrics;
+        long sum = 0;
+        var count = 0;
+        for (var glyph = 0; glyph < FontFace.maxp.numGlyphs; glyph++)
+        {
+            int advance = metrics[Math.Min(glyph, metrics.Length - 1)].advanceWidth;
+            if (advance == 0)
+                continue;
+            sum += advance;
+            count++;
+        }
+
+        return count == 0 ? 0 : (int)Math.Round((double)sum / count);
     }
 
     /// <summary>
