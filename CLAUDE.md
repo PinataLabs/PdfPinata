@@ -61,10 +61,14 @@ it in headless Chromium through `src/SampleBlazorWasm.SmokeTest`. The release wo
 twelve packaged projects alone, so a sample cannot hold up a release, and
 `.github/scripts/verify-packages.sh` fails a release or pre-release unless it produced exactly one
 package per `PACKAGES` entry, all at one version, with no `sixlabors.lic` in any. The vulnerable-package check
-allows five advisories against SixLabors.ImageSharp 2.1.x **permanently**: `PdfPinata.ImageSharp`
-stays on that end-of-life line by decision (#305), and they will never be fixed there. An advisory
-against 4.x fails the build; only if NuGet's data is wrong about it (it still flags 3.2.0, which is
-fixed) does it get a temporary entry, with a note saying when to remove it.
+allows nothing: its list of accepted advisories is empty. It held five against SixLabors.ImageSharp
+2.1.x while `PdfPinata.ImageSharp` shipped on it, and that package is replaced by
+`PdfPinata.ImagePastel` (#350), on `PinataLabs.ImagePastel` 3.0.0, which fixes all five. **NuGet
+cannot audit that package**, because the advisories name `SixLabors.ImageSharp` and its ID is
+different: a clean check says nothing about ImagePastel, and a new advisory against the 2.x line has
+to be looked for by hand in ImagePastel's own repository. An advisory against 4.x fails the build;
+only if NuGet's data is wrong about it (it still flags 3.2.0, which is fixed) does it get a temporary
+entry, with a note saying when to remove it.
 
 **Versions come from git tags, not from the project files.** MinVer (referenced for packable
 projects in `Directory.Build.targets`) versions all twelve packages in lockstep from the latest
@@ -150,9 +154,9 @@ not waited out.
 
 ```
 PdfPinata ─────────────┬── PdfPinata.Skia        (SkiaSharp; the default backend)
-   (no imaging dependency;├── PdfPinata.ImageSharp   (ImageSharp 2.1.x, Fonts 1.0.1; for Unity, Apache-2.0)
+   (no imaging dependency;├── PdfPinata.ImagePastel  (PinataLabs.ImagePastel 3.x, Fonts 1.0.1; Apache-2.0; has the Unity build)
     PinataLabs.Typography)├── PdfPinata.ImageSharp4  (ImageSharp 4.x, Fonts 3.x; net8.0;net10.0;net11.0 only)
-                          │      ▲    (both compile src/ImageSharpBackend; 4 defines IMAGESHARP4)
+                          │      ▲    (both compile src/ImageSharpBackend; 4 defines IMAGESHARP4, this one IMAGEPASTEL)
                           │      └── PdfPinata.ImageSharp4.Tests  (links its tests out of PdfPinata.Test)
                           ├── PdfPinata.HarfBuzz     (HarfBuzzSharp; shaping, any backend)
                           ├── PdfPinata.Signing      (CMS signing; net8.0;net10.0;net11.0 only)
@@ -175,11 +179,11 @@ PdfPinata ─────────────┬── PdfPinata.Skia       
 ```
 
 Seven test projects, and which one a new test belongs in is worth a moment. `PdfPinata.Test`
-is the broad one and the default; it runs the ImageSharp backend on 2.1.x.
+is the broad one and the default; it runs the ImageSharp backend on PinataLabs.ImagePastel.
 `PdfPinata.ImageSharp4.Tests` exists because **one project resolves one ImageSharp version**: it
 holds no tests of its own beyond a few for 4.x alone, and compiles the backend's test files from
 `PdfPinata.Test` by link (with `IMAGESHARP4` defined), so both packages answer to one set. A test of
-the ImageSharp backend goes in `PdfPinata.Test` and, if it is not 2.x-specific, is added to that
+the ImageSharp backend goes in `PdfPinata.Test` and, if it is not ImagePastel-specific, is added to that
 project's link list; each linked file says "Shared" in its class comment. `PinataLayout.DocumentObjectModel.Generators.Tests` drives the
 DOM's source generator through `CSharpGeneratorDriver`. `PinataLayout.Rendering.Tests` covers
 PinataLayout's own layout — paragraphs, tables, fields, the paragraph iterator — and its tagged output,
@@ -355,7 +359,7 @@ Unity's runtime would accept. That is why capability keeps arriving as a seam of
 than as a wider resolver, and it is the answer to "why is this not just on `IFontResolver`".
 
 `PdfPinata.HarfBuzz` is a package of its own rather than a class in a backend, because shaping
-must not oblige a consumer to pick an imaging backend — `PdfPinata.ImageSharp` is pinned to
+must not oblige a consumer to pick an imaging backend — `PdfPinata.ImagePastel` is pinned to
 SixLabors.Fonts 1.0.1 for licence reasons and cannot shape for itself. It takes `HarfBuzzSharp`
 alone, not `SkiaSharp.HarfBuzz`. **The core also offers `TypographyTextShaper`**, a managed shaper over
 PinataLabs.Typography for Blazor WebAssembly and Unity, which needs no native code. It is opt-in and
@@ -363,20 +367,27 @@ never the default: Typography#209 (a hostile font can make shaping run without e
 and it ignores the run's language, so a Marathi run is not shaped as HarfBuzz shapes it
 (`docs/specs/typography-font-programs.md` has the comparison).
 
-**There are two ImageSharp packages, and they are equals.** `PdfPinata.ImageSharp4` (ImageSharp 4.x,
-Fonts 3.x, Six Labors Split License, `net8.0;net10.0;net11.0`) is the one to recommend; `PdfPinata.ImageSharp`
-(2.1.x, Fonts 1.0.1, Apache-2.0) stays for Unity's `netstandard2.1` and for Apache-2.0-only consumers,
-though 2.1.x is end of life with five advisories that will never be fixed. A package is named for the
-major it binds to and never moves to another, so a new licence never arrives through a routine
-update; each one's range stops below the next major and it throws a named
-`InvalidOperationException` if another loads anyway. Both have the same types in the same
-namespaces, so a consumer switches in the project file alone. `docs/specs/imagesharp4-backend.md`
-records the decisions and what was left out.
+**There are two ImageSharp packages, and `PdfPinata.ImagePastel` is the one to recommend.** It is
+`PinataLabs.ImagePastel` 3.x, Pinata Labs' Apache-2.0 fork of ImageSharp 2.1.13, with SixLabors.Fonts
+1.0.1: advisories fixed, no licence key, and a `netstandard2.1` build for Unity (#350).
+`PdfPinata.ImageSharp4` (ImageSharp 4.x, Fonts 3.x, Six Labors Split License, `net8.0;net10.0;net11.0`) is
+for those who want the line Six Labors supports; Pinata Labs maintains ImagePastel alone. It replaces
+`PdfPinata.ImageSharp`, which bound the 2.1.x line that Six Labors ended with five advisories that
+will never be fixed; do not bring that package back. A package is named for the major it binds to
+and never moves to another, so a new licence never arrives through a routine update; each one's range
+stops below the next major and it throws a named `InvalidOperationException` if another loads anyway.
+**ImagePastel's types are in the `PinataLabs.ImagePastel` namespace and assembly, not
+`SixLabors.ImageSharp`**: its 3.0.0 renamed them, which the issue that proposed the package did not
+know. The backend types (`ImageSharpImageSource<TPixel>` and the rest, in `PdfPinata.Utils`) are the
+same in both packages, but a file that names `Rgba32` or `Image` behind a shared test needs
+`#if IMAGEPASTEL` around its `using`, and that is how the shared tests are written. A project may
+reference ImagePastel and SixLabors.ImageSharp together without CS0433; it may not reference both
+Fonts 1.x and Fonts 3.x. `docs/specs/imagesharp4-backend.md` records the decisions and what was left out.
 
-**Their source is in `src/ImageSharpBackend`, not in either project.** Both compile it, and the
-4.x project defines `IMAGESHARP4`; a call whose API differs between the majors goes behind that
-constant, and everything else is shared as it stands, so a fix lands in both. The 4.x build sets its
-decoder options to give 2.x's pixels — an embedded ICC profile is kept, not applied — and draws a
+**Their source is in `src/ImageSharpBackend`, not in either project.** Both compile it, the
+4.x project defines `IMAGESHARP4` and the ImagePastel one `IMAGEPASTEL`; a call whose API differs
+between the two, and the namespace of the imaging library, goes behind those constants, and everything else is shared as it stands, so a fix lands in both. The 4.x build sets its
+decoder options to give 2.1.13's pixels, which ImagePastel 3.0.0 still decodes to (`ImageSharpDecodingParityTests` pins it) — an embedded ICC profile is kept, not applied — and draws a
 colour glyph from its COLR v0 layers or plain outline, as 2.x does. **A JPEG is the one exception**:
 ImageSharp 3 rewrote the decoder and the two differ by up to 2/255 per channel, so never promise a
 byte-identical PDF across a switch for JPEG input.

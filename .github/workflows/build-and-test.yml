@@ -85,12 +85,13 @@ jobs:
       # than the package by name, so an advisory published after these still fails the build until
       # someone reads it.
       #
-      # The five below are permanent. They are against SixLabors.ImageSharp 2.1.x, which
-      # PdfPinata.ImageSharp pins because later releases are under the Six Labors Split License
-      # rather than Apache-2.0. The 2.x line is end of life: they are fixed only in 3.2.0 and 4.1.2
-      # and later, and 2.1.x will never have a release that fixes them. They stay for as long as
-      # PdfPinata.ImageSharp ships. PdfPinata.ImageSharp4, on ImageSharp 4.x and Fonts 3.x, is in
-      # the solution and so is checked here too, and it carries none of them.
+      # The list is empty, and is meant to stay so. It held five permanent entries against
+      # SixLabors.ImageSharp 2.1.x while PdfPinata.ImageSharp shipped on it. That package is
+      # replaced by PdfPinata.ImagePastel (#350), on PinataLabs.ImagePastel 3.0.0, which fixes all
+      # five advisories (ImagePastel#342, PR #343). Its package ID is not SixLabors.ImageSharp, so
+      # NuGet's advisory data cannot flag it either way: that the five are fixed rests on
+      # ImagePastel's own tests, not on this step. PdfPinata.ImageSharp4 is on ImageSharp 4.x and
+      # Fonts 3.x and carries none of them.
       #
       # NuGet's advisory data lags Six Labors' own: it still flags 3.2.0, which has the fixes. If it
       # ever flags the 4.x release PdfPinata.ImageSharp4 resolves in the same way, accept that entry
@@ -98,12 +99,7 @@ jobs:
       # when NuGet's data catches up. Do not widen any entry to the package name.
       - name: Check vulnerable packages
         env:
-          ACCEPTED: |
-            SixLabors.ImageSharp https://github.com/advisories/GHSA-gwg2-r3hj-4w44
-            SixLabors.ImageSharp https://github.com/advisories/GHSA-j3p4-wp97-rph4
-            SixLabors.ImageSharp https://github.com/advisories/GHSA-j9gm-c75j-xc9q
-            SixLabors.ImageSharp https://github.com/advisories/GHSA-wmxv-xphr-5c9g
-            SixLabors.ImageSharp https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+          ACCEPTED: ""
         run: |
           OUTPUT=$(dotnet list src/PdfPinata.slnx package --vulnerable --include-transitive --format json)
           echo "$OUTPUT"

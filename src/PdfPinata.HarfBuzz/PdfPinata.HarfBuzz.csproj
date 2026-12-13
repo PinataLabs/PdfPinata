@@ -11,7 +11,7 @@ Provides HarfBuzzTextShaper, an ITextShaper for GlobalFontSettings.TextShaper, s
     <!--
       HarfBuzzSharp on its own, not SkiaSharp.HarfBuzz. The whole reason this is a package of its
       own rather than a class in PdfPinata.Skia is that shaping must not require the Skia
-      imaging backend - PdfPinata.ImageSharp is pinned to SixLabors.Fonts 1.0.1 for licence
+      imaging backend - PdfPinata.ImagePastel is pinned to SixLabors.Fonts 1.0.1 for licence
       reasons and cannot shape for itself. It targets netstandard2.1, so the Unity leg survives.
     -->
     <PackageReference Include="HarfBuzzSharp" Version="14.2.1.201" />

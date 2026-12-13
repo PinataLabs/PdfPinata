@@ -8,7 +8,11 @@ using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Test.Helpers;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using TUnit.Core;
 using static PdfPinata.Test.Helpers.JpegFrame;
 using static PdfPinata.Test.Helpers.PageInk;

@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0;net10.0;net11.0</TargetFrameworks>
+    <!-- Ship the XML documentation alongside the assembly, so a consumer of the package gets the
+         doc comments as IntelliSense. This project is clean of CS1591, so a public member added
+         without one now warns. Set per project rather than in Directory.Build.props, which is
+         imported before IsPackable is known, or Directory.Build.targets, which is
+         imported after the SDK has already derived DocumentationFile from it. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <DefineConstants>$(DefineConstants);IMAGEPASTEL</DefineConstants>
+    <Description>PinataLabs.ImagePastel imaging and font backend for PdfPinata.
+
+Provides ImageSharpImageSource, ImageSharpFontResolver and ImageSharpGlyphOutlineProvider, built against PinataLabs.ImagePastel 3.x and SixLabors.Fonts 1.0.1. ImagePastel is Pinata Labs' fork of ImageSharp 2.1.x: the same public API in the same SixLabors.ImageSharp namespace, with the 2.1.x security advisories fixed. Both it and Fonts 1.0.1 are under the Apache-2.0 licence, so this package needs no Six Labors licence key.
+
+This is the backend to start with. It is fully managed, targets netstandard2.1 so that Unity can use it, and runs on Blazor WebAssembly. Pinata Labs maintains ImagePastel without Six Labors support. If you want the line Six Labors supports, use PdfPinata.ImageSharp4 instead. Both packages have the same backend types, so switching between them is a change to the project file and to the namespace of the pixel format.
+
+On net8.0 the package runs ImagePastel's netstandard2.1 build, which does not use hardware intrinsics, and net10.0 and net11.0 get a build that does. A measured PNG decode and JPEG encode of a 512 by 512 image were roughly 2.5 to 4 times slower on net8.0 than on net10.0, a few milliseconds each.
+
+This package replaces PdfPinata.ImageSharp. ImagePastel keeps its types in the PinataLabs.ImagePastel namespace, so code that names Rgba32 or Image changes its using from SixLabors.ImageSharp to PinataLabs.ImagePastel. Remove a reference to SixLabors.ImageSharp 2.1.x that only the old package needed.</Description>
+    <summary>ImagePastel backend for PdfPinata</summary>
+    <PackageTags>pdf;imagepastel;imagesharp;images;fonts</PackageTags>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Bound to one major, as the ImageSharp 4 backend binds its own, so that a new major is never
+         taken by a routine update. ImagePastel 3.0.0 is the release that fixes the 2026-10-07
+         ImageSharp 2.x advisories (ImagePastel#342). Its assembly and namespace are
+         PinataLabs.ImagePastel, so a consumer's own code changes its usings to move to it; a package
+         ID of its own is what makes that a choice the consumer makes. See #350. -->
+    <PackageReference Include="PinataLabs.ImagePastel" Version="[3.0.0,4.0.0)" />
+    <PackageReference Include="SixLabors.Fonts" Version="1.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PdfPinata\PdfPinata.csproj" />
+  </ItemGroup>
+
+  <!--
+    The backend's source lives in src/ImageSharpBackend, not here, because two packages compile it:
+    this one against PinataLabs.ImagePastel and PdfPinata.ImageSharp4 against ImageSharp 4.x. The
+    calls that differ between the two sit behind the IMAGESHARP4 constant, which this project does
+    not define. This project defines IMAGEPASTEL for the one thing that differs between the two
+    packages as they stand: the error that names the package. One copy of each file, so a fix
+    reaches both. See #305 and #350.
+  -->
+  <ItemGroup>
+    <Compile Include="..\ImageSharpBackend\*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

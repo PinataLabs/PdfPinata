@@ -10,7 +10,7 @@ namespace PinataLayout.DocumentObjectModel.Shapes;
 /// The seam through which images are decoded. The core package carries no imaging dependency of
 /// its own, so a backend must supply an implementation before any image is loaded — either
 /// <c>SkiaImageSource</c> from PdfPinata.Skia or <c>ImageSharpImageSource</c> from
-/// PdfPinata.ImageSharp.
+/// PdfPinata.ImagePastel.
 /// </summary>
 /// <remarks>
 /// This type ships in the <b>PdfPinata</b> assembly but lives in a PinataLayout namespace, so

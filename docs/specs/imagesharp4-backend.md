@@ -3,6 +3,12 @@
 `PdfPinata.ImageSharp4`, published beside `PdfPinata.ImageSharp`, and why the two are shaped the way
 they are. PinataLabs/PdfPinata#305; built in #306–#311.
 
+> **Superseded in part by #350.** `PdfPinata.ImageSharp`, the 2.1.x package this note is written
+> beside, is replaced by `PdfPinata.ImagePastel`, and the recommendation below to use
+> `PdfPinata.ImageSharp4` over it is reversed. Read "The 2.x package became ImagePastel" at the end
+> first; everything above it is kept as it was decided in #305, with `PdfPinata.ImageSharp` read as
+> the package that no longer exists.
+
 | item | what | status |
 |---|---|---|
 | 1 | `PdfPinata.ImageSharp4` on ImageSharp 4.x and Fonts 3.x, `net8.0;net10.0`, in lockstep with the other nine packages | done (#308, #309) |
@@ -132,3 +138,74 @@ cover it end to end.
 NuGet's advisory data lags Six Labors' own listing; it still flags 3.2.0, which is fixed. If it ever
 flags a 4.x release the same way, the vulnerable-package check needs a temporary allow-list entry
 with a note saying when to remove it — not a permanent one like the 2.x five.
+
+## The 2.x package became ImagePastel (#350)
+
+Six Labors ended the 2.x line and, on 2026-10-07, published five advisories against it that it will
+never fix. #305 left `PdfPinata.ImageSharp` on that line and told readers to avoid it. #350 replaces
+it with **`PdfPinata.ImagePastel`**, which compiles the same `src/ImageSharpBackend` source against
+`PinataLabs.ImagePastel` and keeps SixLabors.Fonts 1.0.1.
+
+| item | what | status |
+|---|---|---|
+| 1 | `PdfPinata.ImagePastel`, `netstandard2.1;net8.0;net10.0;net11.0`, `PinataLabs.ImagePastel` `[3.0.0,4.0.0)` | done |
+| 2 | `PdfPinata.ImageSharp` removed from the solution, `PACKAGES` and the allow-list of advisories | done |
+| 3 | `PdfPinata.Test` runs the backend against ImagePastel | done |
+| 4 | `ImageSharpVersion.Incompatible` has its own message behind `IMAGEPASTEL` | done |
+| 5 | Docs and package descriptions recommend ImagePastel | done |
+| — | Deprecating `PdfPinata.ImageSharp` on nuget.org | a maintainer does it by hand after the first release |
+
+**The five advisories are fixed in ImagePastel 3.0.0**: PinataLabs/ImagePastel#343 closes
+PinataLabs/ImagePastel#342, which covers all five GHSAs. CI cannot check this. The advisories name
+the package `SixLabors.ImageSharp`, so `dotnet list package --vulnerable` never reports on
+`PinataLabs.ImagePastel`, fixed or not. The CI allow-list is empty and stays that way; what keeps
+ImagePastel safe is ImagePastel's own tests and whoever reads its release notes.
+
+**ImagePastel 3.0.0 is not 2.1.13 under another ID.** The issue that proposed this package expected
+`SixLabors.ImageSharp` namespaces and a `PinataLabs.ImageSharp` assembly. The release has the
+assembly and the namespace `PinataLabs.ImagePastel`, assembly version 3.0.0.0, and adds formats
+(JPEG 2000 and JPEG XL among them). The consequences:
+
+- The backend source needs `#if IMAGEPASTEL` around its `using` lines for the imaging library, and
+  around nothing else. Every call it makes compiled unchanged, so the conditional compilation stays
+  where it was.
+- A consumer's own code that names `Rgba32` or `Image` changes its `using` from
+  `SixLabors.ImageSharp…` to `PinataLabs.ImagePastel…`. The backend types in `PdfPinata.Utils` do not
+  change. "Same types in the same namespaces" is true of those and no longer of the imaging
+  library's.
+- **There is no CS0433.** The fork's types are in their own assembly *and* namespace, so a project can
+  reference it and SixLabors.ImageSharp 4.x together. What a project cannot do is take SixLabors.Fonts
+  1.0.1 and 3.x together, so a consumer who needs Fonts 3 still wants `PdfPinata.ImageSharp4` or
+  `PdfPinata.Skia`.
+- The version test asserts major 3, the assembly's own.
+
+**Images decode as 2.1.13 did.** `ImageSharpDecodingParityTests` pins hashes of what 2.1.13 decoded.
+ImagePastel has merged codec fixes for BMP palettes, TIFF, WebP and PNG, and any of them could have
+moved a pin. None did: the PNG hashes and the JPEG reference square pass unchanged on 3.0.0, so no
+pin was edited and the claim above that both packages agree with 2.1.13 stands. A pin that moves in
+a later ImagePastel is to be traced to the fix that moved it before it is updated.
+
+**Which package to recommend.** `PdfPinata.ImagePastel` is the default: Apache-2.0, advisories
+fixed, no licence key, and a Unity build. `PdfPinata.ImageSharp4` is the choice for someone who wants
+the ImageSharp line that Six Labors supports; Pinata Labs maintains ImagePastel alone, and a defect
+found only there is fixed only by Pinata Labs. This is a product decision made when #350 was
+implemented and may be reversed in the docs and descriptions without touching code.
+
+**net8.0 runs the netstandard2.1 build.** ImagePastel ships `net10.0`, `net11.0` and `netstandard2.1`
+assemblies, so net8.0 resolves to the last and loses the hardware intrinsics of the first two.
+Measured on one machine (AVX2, Release, median of nine runs of 30), through `ImageSource.FromBinary`,
+`GetPixels` and `SaveAsJpeg`, run twice per runtime:
+
+| | net8.0 (netstandard2.1 build) | net10.0 (net10.0 build) |
+|---|---|---|
+| decode lenna.png, 512x512 | 12.9 ms | 4.2 to 5.2 ms |
+| encode that image as JPEG | 4.5 to 7.6 ms | 1.5 to 1.7 ms |
+| decode frog-and-toad.jpg, 478x441 | 2.3 to 2.6 ms | 1.5 ms |
+| encode that image as JPEG | 3.3 to 3.7 ms | 1.2 to 1.3 ms |
+
+So net8.0 is about 2.5 to 3 times slower at a PNG decode and 2 to 4 times at a JPEG encode, a few
+milliseconds an image. The two columns differ in the runtime as well as in the ImagePastel build,
+and the measurement does not separate them, so the figure bounds what a net8.0 consumer sees and
+does not isolate the cost of the missing intrinsics. A consumer on net8.0 who needs speed can use
+`PdfPinata.ImageSharp4` or `PdfPinata.Skia`, or move to net10.0.
+

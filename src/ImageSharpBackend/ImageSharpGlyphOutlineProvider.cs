@@ -79,7 +79,7 @@ public sealed class ImageSharpGlyphOutlineProvider : IGlyphOutlineProvider
         // clips and backgrounds an outline cannot hold: merged into one fill, a layer that is only
         // a paint comes out as a filled box. And Fonts 3.2.0 hands an SVG glyph's arcs over with a
         // vertical radius of zero, so a circle arrives as a straight line. Without them, such a
-        // glyph is drawn from its ordinary outline, which is what PdfPinata.ImageSharp draws.
+        // glyph is drawn from its ordinary outline, which is what PdfPinata.ImagePastel draws.
         // See #305.
         var options = new TextOptions(font)
         {

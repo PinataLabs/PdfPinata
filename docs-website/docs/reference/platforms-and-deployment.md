@@ -95,12 +95,13 @@ Unity's scripting runtime cannot load `net8.0` assemblies, so it uses the `netst
 each package. Every package has one except `PdfPinata.Signing` and `PdfPinata.ImageSharp4`, which
 target .NET 8 and later only.
 
-**In Unity, the ImageSharp backend is `PdfPinata.ImageSharp`.** It needs no native libraries, so it
-avoids the work of adding SkiaSharp's native libraries to a Unity build. ImageSharp 2.1 and
+**In Unity, the ImageSharp-based backend is `PdfPinata.ImagePastel`.** It needs no native libraries, so it
+avoids the work of adding SkiaSharp's native libraries to a Unity build. PinataLabs.ImagePastel and
 SixLabors.Fonts 1.0 both target .NET Standard 2.1. ImageSharp 4 targets .NET 8 only, so
-`PdfPinata.ImageSharp4` cannot run in Unity. ImageSharp 2.1 is end of life and has security
-advisories that will never be fixed; [Choose an ImageSharp package](../installation.md#choose-an-imagesharp-package)
-says what that means for you.
+`PdfPinata.ImageSharp4` cannot run in Unity. PinataLabs.ImagePastel is Pinata Labs' fork of
+ImageSharp 2.1 with the 2.1 security advisories fixed;
+[Choose an ImageSharp package](../installation.md#choose-an-imagesharp-package) says what to know
+about it.
 
 The `netstandard2.1` builds are not tested inside Unity. Test your document generation in the Unity
 player you ship.
@@ -108,7 +109,7 @@ player you ship.
 ## Trimming and Native AOT
 
 These packages are marked as trimmable: `PdfPinata`, `PdfPinata.ImageSharp4`,
-`PdfPinata.ImageSharp`, `PdfPinata.Charting`,
+`PdfPinata.ImagePastel`, `PdfPinata.Charting`,
 `PdfPinata.Signing`, `PdfPinata.EInvoice`, `PinataLayout.DocumentObjectModel` and
 `PinataLayout.Rendering`. `PdfPinata.Skia` and `PdfPinata.HarfBuzz` are not marked.
 

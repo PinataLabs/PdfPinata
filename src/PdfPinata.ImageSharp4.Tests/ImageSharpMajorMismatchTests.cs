@@ -11,7 +11,7 @@ namespace PdfPinata.ImageSharp4.Tests;
 /// <summary>
 ///   An application can end up running PdfPinata.ImageSharp4 against an ImageSharp of another major,
 ///   when something else it references pins one, and the two are not binary compatible. The backend
-///   then says which version it needs and which it got, as PdfPinata.ImageSharp does for 2.1.x,
+///   then says which version it needs and which it got, as PdfPinata.ImagePastel does for its own major,
 ///   rather than letting a <c>TypeLoadException</c> from inside it reach the caller.
 ///   <para>
 ///     The mismatch is made for real: the backend and the core are loaded into a load context of

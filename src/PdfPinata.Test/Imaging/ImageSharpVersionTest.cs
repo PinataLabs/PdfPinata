@@ -4,19 +4,24 @@ using AwesomeAssertions;
 using PdfPinata.Test.Helpers;
 using ImageSource = PinataLayout.DocumentObjectModel.Shapes.ImageSource;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel;
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using TUnit.Core;
 
 namespace PdfPinata.Test.Imaging;
 
 /// <summary>
-/// PdfPinata.ImageSharp is compiled against the SixLabors.ImageSharp 2.1.x line and is not
-/// binary compatible with 3.x: the Load(..., out IImageFormat) overloads are gone and the encoder
-/// properties became init-only, which changes their setter signature. Against 3.x the backend
-/// throws MissingMethodException at runtime, which is what issue #348 reported.
-/// PdfPinata.ImageSharp4 compiles the same source against the 4.x line, with the IMAGESHARP4
-/// constant defined, and is held to 4.x the same way.
+/// PdfPinata.ImagePastel is compiled against PinataLabs.ImagePastel 3.x, which has the public API
+/// of SixLabors.ImageSharp 2.1.13, and is not binary compatible with ImageSharp 3.x: the
+/// Load(..., out IImageFormat) overloads are gone and the encoder properties became init-only,
+/// which changes their setter signature. Against 3.x the backend throws MissingMethodException at
+/// runtime, which is what issue #348 reported. PdfPinata.ImageSharp4 compiles the same source
+/// against the 4.x line, with the IMAGESHARP4 constant defined, and is held to 4.x the same way.
 ///
 /// These tests pin that assumption, so raising the dependency fails here rather than in a
 /// consumer's application. Shared: PdfPinata.ImageSharp4.Tests links this file. See #305.
@@ -34,13 +39,15 @@ public class ImageSharpVersionTest
         + "not binary compatible with it. Raising the dependency needs the IMAGESHARP4 branches of "
         + "the shared backend reviewed, not just the version bumped - see #305.";
 #else
-    private const int ExpectedMajor = 2;
+    // PinataLabs.ImagePastel numbers its own releases; 3.x is the fork of ImageSharp 2.1.x with the
+    // advisories fixed, and it keeps that line's API.
+    private const int ExpectedMajor = 3;
 
     private const string WhyThatMajor =
-        "PdfPinata.ImageSharp calls APIs that only exist in the ImageSharp 2.1.x line. "
-        + "Raising the dependency past 3.0 needs ImageSharpImageSource rewritten, not just the "
-        + "version bumped - see issue #348. Consumers who need a newer ImageSharp should use "
-        + "the PdfPinata.Skia backend instead.";
+        "PdfPinata.ImagePastel calls APIs that only exist in ImagePastel's fork of the ImageSharp "
+        + "2.1.x line. A new ImagePastel major needs ImageSharpImageSource reviewed, not just the "
+        + "version bumped - see issues #348 and #350. Consumers who need a newer ImageSharp should "
+        + "use the PdfPinata.ImageSharp4 or PdfPinata.Skia backend instead.";
 #endif
 
     [Test]

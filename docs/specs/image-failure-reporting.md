@@ -27,7 +27,7 @@ PdfPinata has no importer of its own. `XImage.FromStream` goes through the
 - `SkiaImageSource.Decode` throws `InvalidOperationException` naming the image and the
   `SKCodecResult` that failed, and its one `catch` disposes the bitmap and rethrows.
 - `ImageSharpImageSource` catches only `MissingMemberException` and `TypeLoadException`, and only
-  to translate a binding failure against the wrong ImageSharp major (3.x for `PdfPinata.ImageSharp`,
+  to translate a binding failure against the wrong ImageSharp major (another major for `PdfPinata.ImagePastel`,
   anything but 4.x for `PdfPinata.ImageSharp4`) into an explanatory exception with the original as
   `InnerException`.
 

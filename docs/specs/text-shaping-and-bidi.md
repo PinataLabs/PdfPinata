@@ -167,7 +167,7 @@ concurrent tests get the behaviour they would have had with no shaper at all.
 
 **DECISION MADE — a standalone `PdfPinata.HarfBuzz` package**, over `HarfBuzzSharp` 14.2.1.2
 alone rather than `SkiaSharp.HarfBuzz`. The question was whether to accept that shaping requires the
-Skia backend: `PdfPinata.ImageSharp` is pinned to `SixLabors.Fonts` 1.0.1 for licence reasons (the
+Skia backend: `PdfPinata.ImageSharp` (now `PdfPinata.ImagePastel`, #350) is pinned to `SixLabors.Fonts` 1.0.1 for licence reasons (the
 2.0 relicensing) and that version's advanced typography support is limited, so putting the shaper in
 `PdfPinata.Skia` would have made the two backends unequal in a way they currently are not. A
 package of its own costs one more thing to ship and duplicates a native dependency Skia users already

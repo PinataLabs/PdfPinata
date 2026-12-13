@@ -1,6 +1,10 @@
 using PinataLayout.DocumentObjectModel.Shapes;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using TUnit.Core;
 
 namespace PdfPinata.Test.Imaging;

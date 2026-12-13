@@ -25,7 +25,7 @@ namespace PdfPinata.ImageSharp4.Tests;
 ///   <para>
 ///     No glyph the backend draws reaches an arc today, and these tests say why. An arc comes only
 ///     from an OpenType SVG glyph's circles, ellipses and arc commands, and the backend draws SVG
-///     glyphs from their ordinary outlines, as Fonts 1 and so PdfPinata.ImageSharp always did -
+///     glyphs from their ordinary outlines, as Fonts 1 and so PdfPinata.ImagePastel always did -
 ///     not least because Fonts 3.2.0 hands those arcs over with a vertical radius of zero. So the
 ///     arc conversion is tested here directly, through <see cref="IGlyphRenderer"/> on the
 ///     backend's own renderer, which is a private class and is made by reflection; and an SVG glyph
@@ -159,7 +159,7 @@ public class ArcGlyphOutlineTests
         var plain = provider.GetOutlines("o", "Arial", false, false, EmSize).Single();
 
         // Liberation Sans's own "o": two figures, the bowl and its counter, and so no hole where
-        // there should not be one. It is also what PdfPinata.ImageSharp draws, since Fonts 1 reads
+        // there should not be one. It is also what PdfPinata.ImagePastel draws, since Fonts 1 reads
         // no SVG table at all.
         withSvg.Segments.Should().Equal(plain.Segments);
         Flattened(withSvg).Should().HaveCount(2);

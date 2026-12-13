@@ -69,7 +69,7 @@ ImageSource.ImageSourceImpl = new SkiaImageSource();
 GlobalFontSettings.GlyphOutlineProvider = new SkiaGlyphOutlineProvider();
 ```
 
-The two ImageSharp backends, `PdfPinata.ImageSharp4` and `PdfPinata.ImageSharp`, both have
+The two ImageSharp backends, `PdfPinata.ImagePastel` and `PdfPinata.ImageSharp4`, both have
 `ImageSharpFontResolver`, `ImageSharpImageSource<TPixel>` and `ImageSharpGlyphOutlineProvider`, all
 in `PdfPinata.Utils`. `ImageSharpImageSource<TPixel>` has the same name and type parameter as in
 PdfSharpCore. [Choose an ImageSharp package](../installation.md#choose-an-imagesharp-package) says
@@ -186,11 +186,11 @@ These affect you only if you call or implement them:
 
 ## Things to know
 
-- **Keep the packages on one version.** All ten packages are released together with the same
+- **Keep the packages on one version.** All twelve packages are released together with the same
   version number. Upgrade them together.
-- **Each ImageSharp backend needs one major version of ImageSharp.** `PdfPinata.ImageSharp4` needs
-  ImageSharp 4 and `PdfPinata.ImageSharp` needs ImageSharp 2.1. If your application needs
-  ImageSharp 3 for other work, use the Skia backend. See
+- **Each ImageSharp backend needs one major version of its library.** `PdfPinata.ImageSharp4` needs
+  ImageSharp 4 and `PdfPinata.ImagePastel` needs PinataLabs.ImagePastel 3. If your application needs
+  ImageSharp 3 for other work, use `PdfPinata.ImagePastel` or the Skia backend. See
   [Choose an ImageSharp package](../installation.md#choose-an-imagesharp-package).
 - **The Skia backend needs native assets.** Reference the `SkiaSharp.NativeAssets` package for each
   platform you run on; PdfPinata does not choose them for you.

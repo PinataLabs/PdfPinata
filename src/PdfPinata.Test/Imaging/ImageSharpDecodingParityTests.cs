@@ -6,11 +6,20 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.Shapes;
 using PdfPinata.Test.Helpers;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using TUnit.Core;
 #if IMAGESHARP4
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel;
+using PinataLabs.ImagePastel.Formats;
+#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
+#endif
 #endif
 
 namespace PdfPinata.Test.Imaging;
@@ -32,9 +41,10 @@ namespace PdfPinata.Test.Imaging;
 ///   </para>
 ///   <para>
 ///     Shared: PdfPinata.ImageSharp4.Tests links this file, so it runs against both ImageSharp
-///     backends. What it expects was taken from PdfPinata.ImageSharp on ImageSharp 2.1.13; that it
-///     passes in PdfPinata.Test says it is still 2.x's, and that it passes in
-///     PdfPinata.ImageSharp4.Tests says 4.x agrees. A call that differs between ImageSharp majors
+///     backends. What it expects was taken from PdfPinata.ImageSharp on ImageSharp 2.1.13, before
+///     that package was replaced by PdfPinata.ImagePastel (#350); that it passes in PdfPinata.Test
+///     says PinataLabs.ImagePastel 3.0.0, for all its codec fixes, still decodes these files as
+///     2.1.13 did, and that it passes in PdfPinata.ImageSharp4.Tests says 4.x agrees. A call that differs between ImageSharp majors
 ///     goes behind IMAGESHARP4. See #305.
 ///   </para>
 /// </summary>
