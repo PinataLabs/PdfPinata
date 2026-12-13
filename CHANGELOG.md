@@ -104,19 +104,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Fixed
 
 - **A shape outside the flow no longer moves the paragraphs around it.** A text frame or image positioned on the page or margin, or one the text runs through (`WrapStyle.None` or `Through`), takes no space, but the paragraph after it was spaced from it rather than from the paragraph before. The space between the two paragraphs was the first's space after plus the second's space before, where without the shape it is the larger of the two. They are now spaced against each other as if the shape were not there, and the shape stays where it was drawn. A shape the text wraps around is in the flow and is unchanged. (#522)
+- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
+- **A `Tag` set on a `Text` or a `Paragraph` is still there after the document is flattened for rendering.** Flattening cuts a text into one text per word and a paragraph into one paragraph per paragraph break, and it built each piece new, so every piece had a null `Tag`. Each piece now carries the `Tag` of the object it was cut from, the same object on every piece. (#523)
+- **A table cell merged right or down keeps its own right or bottom border when the cell at the far end sets none.** `MergedCellList.GetEffectiveBorders` took the far cell's border for the edge of the span and dropped the merged cell's own one when the far cell had none, so a span reaching the side or foot of the table was drawn with that edge open. The far cell's border still wins wherever it sets one, including one of no width or one made invisible. (#518)
 
 ### Signatures & Metadata
 
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
-
-### PinataLayout & DDL
-
-#### Fixed
-
-- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
-- **A `Tag` set on a `Text` or a `Paragraph` is still there after the document is flattened for rendering.** Flattening cuts a text into one text per word and a paragraph into one paragraph per paragraph break, and it built each piece new, so every piece had a null `Tag`. Each piece now carries the `Tag` of the object it was cut from, the same object on every piece. (#523)
 
 ### Documentation & Samples
 

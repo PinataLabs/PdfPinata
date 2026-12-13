@@ -277,6 +277,81 @@ public class FlatteningTests
     }
 
     [Test]
+    public void ACellMergedRightKeepsItsOwnRightBorderWhenTheCellAtTheFarEndHasNone()
+    {
+        var table = ThreeByThree();
+        table[0, 0].MergeRight = 1;
+        table[0, 0].Borders.Right.Width = "2.25pt";
+
+        var borders = new MergedCellList(table).GetEffectiveBorders(table[0, 0]);
+
+        borders.Right.Width.Point.Should().BeApproximately(2.25, 1e-4);
+    }
+
+    [Test]
+    public void ACellMergedDownKeepsItsOwnBottomBorderWhenTheCellAtTheBottomHasNone()
+    {
+        var table = ThreeByThree();
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Bottom.Width = "2.25pt";
+
+        var borders = new MergedCellList(table).GetEffectiveBorders(table[0, 0]);
+
+        borders.Bottom.Width.Point.Should().BeApproximately(2.25, 1e-4);
+    }
+
+    [Test]
+    public void ACellAtTheFarEndThatOnlyHadItsBorderReadDoesNotTakeTheMergedCellsOwnAway()
+    {
+        var table = ThreeByThree();
+        table[0, 0].MergeRight = 1;
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Right.Width = "2.25pt";
+        table[0, 0].Borders.Bottom.Width = "2.25pt";
+        _ = table[0, 1].Borders.Right;
+        _ = table[1, 0].Borders.Bottom;
+
+        var borders = new MergedCellList(table).GetEffectiveBorders(table[0, 0]);
+
+        borders.Right.Width.Point.Should().BeApproximately(2.25, 1e-4);
+        borders.Bottom.Width.Point.Should().BeApproximately(2.25, 1e-4);
+    }
+
+    [Test]
+    public void AnExplicitZeroWidthAtTheFarEndStillHidesTheMergedCellsOwnBorder()
+    {
+        var table = ThreeByThree();
+        table[0, 0].MergeRight = 1;
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Right.Width = "2.25pt";
+        table[0, 0].Borders.Bottom.Width = "2.25pt";
+        table[0, 1].Borders.Right.Width = 0;
+        table[1, 0].Borders.Bottom.Width = 0;
+
+        var borders = new MergedCellList(table).GetEffectiveBorders(table[0, 0]);
+
+        borders.Right.Width.Point.Should().Be(0);
+        borders.Bottom.Width.Point.Should().Be(0);
+    }
+
+    [Test]
+    public void AHiddenBorderAtTheFarEndStillHidesTheMergedCellsOwnBorder()
+    {
+        var table = ThreeByThree();
+        table[0, 0].MergeRight = 1;
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Right.Width = "2.25pt";
+        table[0, 0].Borders.Bottom.Width = "2.25pt";
+        table[0, 1].Borders.Right.Visible = false;
+        table[1, 0].Borders.Bottom.Visible = false;
+
+        var borders = new MergedCellList(table).GetEffectiveBorders(table[0, 0]);
+
+        borders.Right.Visible.Should().BeFalse();
+        borders.Bottom.Visible.Should().BeFalse();
+    }
+
+    [Test]
     public void ATableWithNothingMergedListsEveryCellItHas()
     {
         var table = ThreeByThree();
