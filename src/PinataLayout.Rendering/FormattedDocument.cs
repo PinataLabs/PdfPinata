@@ -453,17 +453,12 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             }
         }
 
-        // A header and footer leaving no room at all overprint the body, as they always did,
-        // rather than push it off the page.
-        return shortened && top < bottom ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
+        var bodyHasRoomBetweenThem = top < bottom;
+        return shortened && bodyHasRoomBetweenThem ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
 
-    /// <summary>
-    /// The rectangle the page's body text was laid out in - the page less its margins, and less a
-    /// header or footer taller than its margin.
-    /// </summary>
     internal Rectangle ContentRectOf(int page) =>
         pageContentRects.TryGetValue(page, out var rect) ? rect : CalcContentRect(page);
 

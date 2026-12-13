@@ -192,7 +192,7 @@ public class TallHeaderFooterTests
             placed.Y >= page.MediaBox.Y1 && placed.Y < page.MediaBox.Y2));
     }
 
-    [Test, Timeout(300_000)]
+    [Test, Timeout(60_000)]
     [Arguments(Crowded.Footer)]
     [Arguments(Crowded.Header)]
     [Arguments(Crowded.EvenPageFooter)]
