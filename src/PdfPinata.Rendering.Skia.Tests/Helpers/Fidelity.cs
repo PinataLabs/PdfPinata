@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
 using PdfPinata.Test.Helpers;
 
 namespace PdfPinata.Rendering.Skia.Tests.Helpers;
@@ -69,9 +70,11 @@ internal sealed class Fidelity
     /// rendered by <see cref="WithFontResolver"/>, at the scale <paramref name="options"/> gives.
     /// With <paramref name="ghostscriptDraws"/>, Ghostscript rasterizes that document and not the
     /// one rendered, which is how a test shows that a tolerance tells a wrong page from a right one.
+    /// Ghostscript draws into the output profile of the colour management in
+    /// <paramref name="options"/>, or into <paramref name="ghostscriptOutput"/> where that is given.
     /// </summary>
     public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false,
-        PdfDocument ghostscriptDraws = null)
+        PdfDocument ghostscriptDraws = null, PageColorProfile ghostscriptOutput = null)
     {
         options ??= new PageRenderOptions();
         var defaults = new PageRenderOptions();
@@ -84,7 +87,9 @@ internal sealed class Fidelity
         using (var bitmap = withFontResolver ? WithFontResolver.Render(bytes, options.Scale) : Saved.Open(bytes).Pages[0].ToSKBitmap(options))
             actual = Raster.Of(bitmap);
 
-        var expected = Ghostscript.Rasterize(ghostscriptDraws == null ? bytes : Saved.Bytes(ghostscriptDraws), 72 * options.Scale);
+        var output = ghostscriptOutput ?? options.ColorManagement?.OutputProfile;
+        var expected = Ghostscript.Rasterize(ghostscriptDraws == null ? bytes : Saved.Bytes(ghostscriptDraws), 72 * options.Scale,
+            output?.Data.ToArray());
         var region = options.Region;
         var x = region == null ? 0 : (int)Math.Round(region.Value.X * options.Scale);
         var y = region == null ? 0 : (int)Math.Round(region.Value.Y * options.Scale);
