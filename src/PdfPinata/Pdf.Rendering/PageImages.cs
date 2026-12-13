@@ -178,11 +178,12 @@ internal static partial class PageImages
                 // image's samples are. Of four, where its RGB is exact or the device did not answer
                 // the samples as they are stored, it has made RGB of the inks already, and that is
                 // drawn as it is with no colour management.
-                var isConverted = space.DrawnIn is ManagedColorSpace && space.ComponentCount is 1 or 3;
-                if (space.DrawnIn is ManagedColorSpace && !isConverted)
+                var isOfInksThroughAProfile = space.ComponentCount == 4
+                                              && space.DrawnIn is ManagedColorSpace or SrgbChainColorSpace;
+                if (isOfInksThroughAProfile)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
 
-                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace or CalibratedColorSpace
+                rgba = !space.DrawnIn.DeviceDecodesIt && !isOfInksThroughAProfile
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }

@@ -390,12 +390,12 @@ internal static partial class PageImages
                 switch (specification.EnumeratedColorSpace)
                 {
                     case EnumeratedSrgb when Fits(3):
-                        return RenderColor.Plain(3);
+                        return context.Color.Unmanaged(3);
                     case EnumeratedGray when Fits(1):
-                        return RenderColor.Plain(1);
+                        return context.Color.Unmanaged(1);
                     case EnumeratedSycc when Fits(3):
                         isSycc = true;
-                        return RenderColor.Plain(3);
+                        return context.Color.Unmanaged(3);
                     case EnumeratedCmyk when Fits(4):
                         return context.Color.DeviceCmyk;
                 }

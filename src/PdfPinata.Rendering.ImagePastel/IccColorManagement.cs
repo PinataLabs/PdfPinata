@@ -9,7 +9,8 @@ namespace PdfPinata.Rendering.ImagePastel;
 
 /// <summary>
 /// Colour management for page rendering by PinataLabs.ImagePastel's ICC engine: ICCBased colour,
-/// DeviceCMYK and a document's output intent are converted to sRGB through their profiles.
+/// DeviceCMYK and a document's output intent are converted through their profiles to sRGB, or to
+/// the RGB profile the caller names as the output.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,6 +28,8 @@ namespace PdfPinata.Rendering.ImagePastel;
 public sealed class IccColorManagement : PageColorManagement
 {
     private static readonly Lazy<PageColorProfile> Fogra39 = new(ReadFogra39);
+    private static readonly Lazy<PageColorProfile> P3 = new(() => PageColorProfile.Read(IccProfileFactory.CreateDisplayP3().ToByteArray()));
+    private static readonly Lazy<PageColorProfile> Adobe = new(() => PageColorProfile.Read(IccProfileFactory.CreateAdobeRgbCompatible().ToByteArray()));
 
     /// <summary>
     /// DeviceCMYK through <see cref="Fogra39Coated"/> where the document names no CMYK output
@@ -39,6 +42,15 @@ public sealed class IccColorManagement : PageColorManagement
     /// condition most European print work is prepared for.
     /// </summary>
     public static PageColorProfile Fogra39Coated => Fogra39.Value;
+
+    /// <summary>
+    /// Display P3 as an output profile: P3's primaries, a D65 white and sRGB's curve, which is
+    /// what a wide-gamut display of a phone or a laptop shows.
+    /// </summary>
+    public static PageColorProfile DisplayP3 => P3.Value;
+
+    /// <summary>An output profile compatible with Adobe RGB (1998).</summary>
+    public static PageColorProfile AdobeRgb => Adobe.Value;
 
     /// <summary>As <see cref="Default"/>.</summary>
     public IccColorManagement()
@@ -57,18 +69,45 @@ public sealed class IccColorManagement : PageColorManagement
     /// </param>
     /// <exception cref="ArgumentException"><paramref name="defaultCmykProfile"/> is not a CMYK profile.</exception>
     public IccColorManagement(PageColorProfile defaultCmykProfile, bool blackPointCompensation = true)
+        : this(defaultCmykProfile, null, blackPointCompensation)
+    {
+    }
+
+    /// <summary>Colour management that answers in an RGB space other than sRGB.</summary>
+    /// <param name="defaultCmykProfile">
+    /// What DeviceCMYK means in a document whose output intent does not say, or null for no profile.
+    /// </param>
+    /// <param name="outputProfile">
+    /// The RGB profile the page's colours are converted to, such as <see cref="DisplayP3"/> or
+    /// <see cref="AdobeRgb"/>: the space of the pixels a render makes. Null is sRGB.
+    /// </param>
+    /// <param name="blackPointCompensation">
+    /// Whether the darkest colour of a profile is drawn as the darkest the output has.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="defaultCmykProfile"/> is not a CMYK profile, or <paramref name="outputProfile"/>
+    /// is not an RGB one.
+    /// </exception>
+    public IccColorManagement(PageColorProfile defaultCmykProfile, PageColorProfile outputProfile,
+        bool blackPointCompensation = true)
     {
         if (defaultCmykProfile is { ComponentCount: not 4 })
             throw new ArgumentException("The default CMYK profile's colours have " + defaultCmykProfile.ComponentCount + " components, not 4.", nameof(defaultCmykProfile));
+        if (outputProfile is { ComponentCount: not 3 })
+            throw new ArgumentException("The output profile's colours have " + outputProfile.ComponentCount + " components, not 3. A page is rendered to RGB.", nameof(outputProfile));
 
         DefaultCmykProfile = defaultCmykProfile;
+        OutputProfile = outputProfile;
         BlackPointCompensation = blackPointCompensation;
     }
 
     /// <inheritdoc />
     public override PageColorProfile DefaultCmykProfile { get; }
 
-    /// <summary>Whether a profile's darkest colour is drawn as the darkest sRGB has.</summary>
+    /// <inheritdoc />
+    public override PageColorProfile OutputProfile { get; }
+
+    /// <summary>Whether a profile's darkest colour is drawn as the darkest the output has.</summary>
     public bool BlackPointCompensation { get; }
 
     /// <inheritdoc />
@@ -93,8 +132,11 @@ public sealed class IccColorManagement : PageColorManagement
             BlackPointCompensation = BlackPointCompensation
         };
 
-        // A null target is sRGB, which the engine describes itself.
-        return new Converter(new IccColorTransform(new IccProfile(source.Data.ToArray()), null, options), source.ComponentCount);
+        // A null target is sRGB, which the engine describes itself. The output is parsed for each
+        // converter, which is once for a profile and an intent of a document, so that no parsed
+        // profile is shared between threads.
+        var target = OutputProfile == null ? null : new IccProfile(OutputProfile.Data.ToArray());
+        return new Converter(new IccColorTransform(new IccProfile(source.Data.ToArray()), target, options), source.ComponentCount);
     }
 
     private static PageColorProfile ReadFogra39()

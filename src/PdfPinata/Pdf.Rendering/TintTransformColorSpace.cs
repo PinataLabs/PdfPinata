@@ -45,6 +45,8 @@ internal sealed class TintTransformColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
+    internal override bool DeviceDecodesIt => false;
+
     internal override bool IsIntentSensitive => _alternate.IsIntentSensitive;
 
     /// <summary>

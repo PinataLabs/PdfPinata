@@ -16,10 +16,10 @@ internal static partial class ColorSpaces
             : ReadCalibration(dictionary, count, out space);
 
         if (problem == null)
-            return space;
+            return context.Color.FromSrgb(space);
 
         Invalid(context, family, problem + " It is drawn as the device space.");
-        return RenderColor.Plain(count);
+        return context.Color.Unmanaged(count);
     }
 
     private static string ReadCalibration(PdfDictionary dictionary, int count, out RenderColorSpace space)

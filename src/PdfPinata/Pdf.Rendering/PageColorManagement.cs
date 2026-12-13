@@ -40,6 +40,20 @@ public abstract class PageColorManagement
     /// profile. Null, which is what this answers, leaves DeviceCMYK to complement and multiply.
     /// </summary>
     public virtual PageColorProfile DefaultCmykProfile => null;
+
+    /// <summary>
+    /// The RGB profile every converter this makes answers in, and so the space of the numbers a
+    /// device paints. Null, which is what this answers, is sRGB.
+    /// </summary>
+    /// <remarks>
+    /// With a profile here, page rendering asks this to convert the colour it works out in sRGB
+    /// itself as well: DeviceRGB and DeviceGray that no output intent stands behind, DeviceCMYK by
+    /// complement and multiply, CalGray, CalRGB and Lab. A CalGray, CalRGB or Lab colour outside
+    /// sRGB is held to sRGB first. It is read once for a document, and
+    /// <see cref="PageRendering.Render"/> throws <see cref="ArgumentException"/> for a profile
+    /// that is not of three components.
+    /// </remarks>
+    public virtual PageColorProfile OutputProfile => null;
 }
 
 /// <summary>
@@ -56,8 +70,9 @@ public abstract class PageColorConverter
     /// colours in a call.
     /// </param>
     /// <param name="rgb">
-    /// Three numbers for each colour: red, green and blue as the device paints them, the meaning
-    /// <see cref="PagePaint"/> gives them. A number outside 0 to 1 is held to it by the caller.
+    /// Three numbers for each colour: red, green and blue of
+    /// <see cref="PageColorManagement.OutputProfile"/>, or of sRGB where that is null, which is
+    /// how the device paints them. A number outside 0 to 1 is held to it by the caller.
     /// </param>
     public abstract void Convert(ReadOnlySpan<float> components, Span<float> rgb);
 }

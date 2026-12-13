@@ -41,6 +41,12 @@ internal abstract class RenderColorSpace
     internal virtual RenderColorSpace DrawnIn => this;
 
     /// <summary>
+    /// Whether the RGB a device decodes a JPEG in this space to is its colour. Where it is not,
+    /// that RGB is the JPEG's components, each to be taken through the space.
+    /// </summary>
+    internal virtual bool DeviceDecodesIt => true;
+
+    /// <summary>
     /// Whether the rendering intent changes what <see cref="ToRgb"/> answers: true of a space
     /// drawn through a profile, and of an Indexed, Separation or DeviceN space over one. A colour
     /// set in such a space keeps its components, so that it is converted again when the intent

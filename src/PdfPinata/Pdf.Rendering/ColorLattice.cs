@@ -18,6 +18,11 @@ namespace PdfPinata.Pdf.Rendering;
 /// light put four, both through FOGRA39 at 17 points a side.
 /// </para>
 /// <para>
+/// Where the colour management names an output profile the answers are that output's numbers,
+/// and they are still made linear by sRGB's curve. Display P3 has that curve. Adobe RGB has a
+/// gamma of 2.2, and the lattice was measured against its converter rather than assumed to hold.
+/// </para>
+/// <para>
 /// The grid is 33 points a side for three components, as Little CMS samples a transform, and
 /// 21 for four, where Little CMS samples 17: through FOGRA39, an image Ghostscript draws 0.115 of
 /// a level from the colours converted one at a time was 0.198 from them through 17 points a side,
