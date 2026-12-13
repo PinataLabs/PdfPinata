@@ -566,6 +566,7 @@ public partial class Paragraph : DocumentObject, IVisitable
             {
                 Format = Format.Clone(),
                 Style = Style,
+                Tag = Tag,
                 Elements = SubsetElements(startIdx, idx - 1)
             };
             startIdx = idx + 1;
@@ -581,6 +582,7 @@ public partial class Paragraph : DocumentObject, IVisitable
             {
                 Format = Format.Clone(),
                 Style = Style,
+                Tag = Tag,
                 Elements = SubsetElements(startIdx, elements.Count - 1)
             };
             paragraphs.Add(paragraph);
