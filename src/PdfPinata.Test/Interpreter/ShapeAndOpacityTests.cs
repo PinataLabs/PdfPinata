@@ -93,6 +93,39 @@ public class ShapeAndOpacityTests
         drawn.Problems.Should().BeEmpty();
     }
 
+    // A soft mask is how opaque a glyph is, as an alpha is: each glyph is drawn in a group
+    // through the mask, and the groups knock one another out.
+    [Test]
+    public void ATextObjectWhoseGlyphsOverlapUnderASoftMaskIsOfferedWholeAsAKnockoutGroup()
+    {
+        var drawn = Page("/Masked gs " + Crowded, Whole(), (document, resources) =>
+            Drawn.Add(document, resources, "/ExtGState", "/Masked", Drawn.Object(document,
+                ("/SMask", Drawn.Object(document, ("/S", "/Luminosity"),
+                    ("/G", Form(document, "0.5 g 0 0 100 100 re f", ("/Group", "<< /S /Transparency >>"), ("/Resources", "<< >>"))))))));
+
+        var whole = drawn.Device.Wholes.Single();
+        whole.ToString().Should().Be("whole Normal isolated knockout");
+        Replayed(whole.Content).Should().Equal("group", "fill", "end", "group", "fill", "end", "group", "fill", "end");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // Glyphs are kept from the first painted at an alpha, so one painted before it is already
+    // drawn, and one kept that lies over it cannot replace it.
+    [Test]
+    [Arguments("BT /F1 40 Tf -20 Tc 10 40 Td (H) Tj /Half gs (HH) Tj ET", true)]
+    [Arguments("BT /F1 40 Tf -20 Tc 10 40 Td (H) Tj /Half gs 100 0 Td (HH) Tj ET", false)]
+    public void AGlyphKeptOverOnePaintedBeforeItInTheTextObjectIsReported(string content, bool reported)
+    {
+        var drawn = Page(content, Whole());
+
+        Replayed(drawn.Device.Wholes.Single().Content).Should().Equal("fill", "fill");
+        drawn.Device.Fills.Should().ContainSingle("the first glyph was painted before any was kept");
+        if (reported)
+            drawn.Problems.Should().Equal("UnsupportedFeature /TK");
+        else
+            drawn.Problems.Should().BeEmpty();
+    }
+
     // Filled and stroked, a glyph's stroke lies over its own fill.
     [Test]
     public void AGlyphFilledAndStrokedAtAnAlphaIsAGroupOfItsOwn()

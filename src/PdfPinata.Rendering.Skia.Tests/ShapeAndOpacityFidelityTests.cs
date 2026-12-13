@@ -180,7 +180,7 @@ public class ShapeAndOpacityFidelityTests
     // Bitstream Charter, set so close that every letter lies over half of the one before it.
     private const string Crowded = "/F1 72 Tf -30 Tc 10 85 Td (HHHHH) Tj 0 -70 Td (mmmmm) Tj";
 
-    private static PdfDocument Text(string state, string mode, string shown = Crowded) =>
+    private static PdfDocument Text(string state, string mode, string shown = Crowded, bool masked = false) =>
         Page($"/{state} gs 0 0 0.6 rg 1 0.5 0 RG 3 w BT {mode} Tr {shown} ET",
             (document, page) =>
             {
@@ -191,7 +191,21 @@ public class ShapeAndOpacityFidelityTests
                 document.Internals.AddObject(font);
                 HandWritten.Resource(document, page, "/Font", "/F1", font);
                 page.Elements.GetDictionary("/Resources").Elements["/ExtGState"] = new PdfLiteral(States);
+                if (masked)
+                    MaskTheText(document, page);
             });
+
+    // A soft mask of half everywhere, under which text is painted as it is at an alpha of a half.
+    private static void MaskTheText(PdfDocument document, PdfPage page)
+    {
+        var mask = HandWritten.Stream(document, "0.5 g 0 0 200 150 re f",
+            ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 200 150]"),
+            ("/Group", "<< /S /Transparency /CS /DeviceGray >>"), ("/Resources", "<< >>"));
+        PdfDictionary Masked(bool knocksOut) => HandWritten.Object(document,
+            ("/SMask", HandWritten.Object(document, ("/S", "/Luminosity"), ("/G", mask))), ("/TK", knocksOut ? "true" : "false"));
+        page.Elements.GetDictionary("/Resources").Elements["/ExtGState"] =
+            HandWritten.Object(document, ("/Masked", Masked(true)), ("/MaskedApart", Masked(false)));
+    }
 
     // The glyphs of one text object replace one another where they overlap, which /TK asks for
     // unless it is false. Laid one over another, each overlap is darker than the letters.
@@ -201,6 +215,23 @@ public class ShapeAndOpacityFidelityTests
     public void TheGlyphsOfATextObjectKnockOneAnotherOut(string state, double within, double apart) =>
         ShouldBeWithinAndTellApart(Text(state, "0"), Text(state + "Apart", "0"),
             nameof(TheGlyphsOfATextObjectKnockOneAnotherOut) + state, within, apart, 0.002);
+
+    // A soft mask is how opaque the glyphs are, as an alpha is, so they knock one another out
+    // where they overlap. Ghostscript lays the whole text object down through the mask at once,
+    // which is the same picture, and draws the same whatever /TK says; so the page far from its
+    // drawing is this one drawn here with text knockout off, each glyph through the mask in turn.
+    [Test]
+    public void TheGlyphsOfATextObjectUnderASoftMaskKnockOneAnotherOut()
+    {
+        const string name = nameof(TheGlyphsOfATextObjectUnderASoftMaskKnockOneAnotherOut);
+        var options = new PageRenderOptions { Scale = 2 };
+
+        var laidOver = Fidelity.Of(Text("MaskedApart", "0", masked: true), name + "Control", options,
+            ghostscriptDraws: Text("Masked", "0", masked: true));
+        Console.WriteLine($"{name}: mean channel difference with text knockout off {laidOver.MeanChannelDifference:0.000}");
+        Fidelity.Of(Text("Masked", "0", masked: true), name, options).ShouldBeWithin(0.7, 0.002);
+        laidOver.MeanChannelDifference.Should().BeGreaterThan(1.4);
+    }
 
     [Test]
     public void TheGlyphsOfATextObjectAreLaidOverOneAnotherWhereTextKnockoutIsOff() =>

@@ -1214,6 +1214,7 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
 | a group that is not isolated in a knockout group that is not isolated, in Normal and in Multiply | 0.866, 0.816 | 15.614, 7.151 | 15.917, 7.503 |
 | overlapping glyphs of one text object at an alpha, and in Multiply | 0.502, 0.700 | not measured | 1.565, 1.680 |
 | overlapping glyphs with `/TK false` | 0.346 | 0.346 | 1.718 |
+| overlapping glyphs under a soft mask | 0.441 | 1.659 | 1.659 |
 | glyphs filled and stroked at an alpha (`Tr 2`) | 1.011 | 2.944 | 2.944 |
 | two objects of a knockout group in different blend modes that share an edge | 0.462 | 0.462 | 28.444 |
 
@@ -1223,6 +1224,10 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
 - **Text knockout (`/TK`) is honoured.** Ghostscript strokes a whole string after filling it
   where this strokes glyph by glyph, so the `Tr 2` page is set with its letters apart, and the
   text rows are the closest the two come: the glyph edges are all the page has.
+- **A soft mask is opacity for text knockout, as an alpha is.** Ghostscript lays a text object
+  painted under a soft mask down through the mask at once, and draws the same pixels whatever
+  `/TK` says, so the wrong page for that row is this renderer's own drawing with `/TK false`,
+  each glyph through the mask in turn; it is also what this drew before a soft mask counted.
 - **`/AIS` is applied as ISO 32000-1 11.6.4.3 says, and cannot be judged against Ghostscript.**
   Ghostscript 10.08 draws the same pixels for `/AIS true` and `/AIS false`, on a constant alpha
   and on a soft mask, with anti-aliasing and without. A red square at `ca 0.5` with `/AIS true`
