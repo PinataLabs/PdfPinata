@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.IO;
 using PinataLayout.DocumentObjectModel.Shapes.Charts;
 using PinataLayout.DocumentObjectModel.Tables;
+using PinataLayout.DocumentObjectModel.Visitors;
 using PdfPinata.Text;
 using TUnit.Core;
 
@@ -71,6 +72,21 @@ public class DdlSerializationTests
         // ReSharper disable once PossibleNullReferenceException
         again.Format.Font.Subscript.Should().BeTrue();
         again.Format.Font.Superscript.Should().BeFalse();
+    }
+
+    [Test]
+    public void ASuperscriptRunReadBackInASubscriptStyleIsStillSuperscriptOnceFlattened()
+    {
+        var document = new Document();
+        document.Styles.AddStyle("Lowered", Style.DefaultParagraphFontName).Font.Subscript = true;
+        document.AddSection().AddParagraph().AddFormattedText("2", "Lowered").Superscript = true;
+
+        var again = RoundTrip(document);
+        new PdfFlattenVisitor().Visit(again);
+
+        var run = (FormattedText)((Paragraph)again.LastSection.Elements[0]).Elements[0];
+        run.Font.Superscript.Should().BeTrue();
+        run.Font.Subscript.Should().BeFalse("the run turned superscript on, which turns subscript off");
     }
 
     [Test]

@@ -99,7 +99,7 @@ public sealed partial class Font : DocumentObject
 
         if (font.subscript != null)
             Subscript = font.Subscript;
-        else if (font.superscript != null)
+        if (font.superscript != null)
             Superscript = font.Superscript;
 
         if (font.underline != null)
@@ -190,7 +190,8 @@ public sealed partial class Font : DocumentObject
         {
           ThrowIfReadOnly();
             superscript = value;
-            subscript = null;
+            if (value)
+                subscript = false;
         }
     }
     [DV]
@@ -206,7 +207,8 @@ public sealed partial class Font : DocumentObject
         {
           ThrowIfReadOnly();
             subscript = value;
-            superscript = null;
+            if (value)
+                superscript = false;
         }
     }
     [DV]
