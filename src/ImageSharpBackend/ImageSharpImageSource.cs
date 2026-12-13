@@ -401,10 +401,7 @@ internal static class ImageSharpVersion
             + "('ImageSource.ImageSourceImpl = new SkiaImageSource();') which has no such constraint.",
             inner);
 #else
-        return new InvalidOperationException(
-            "The ImageSharp backend was compiled against an ImageSharp that is not the version "
-            + loaded + " loaded at runtime. Define IMAGESHARP4 or IMAGEPASTEL when compiling it.",
-            inner);
+#error The ImageSharp backend is compiled by PdfPinata.ImagePastel, which defines IMAGEPASTEL, or PdfPinata.ImageSharp4, which defines IMAGESHARP4.
 #endif
     }
 }
