@@ -20,7 +20,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
 | 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | done (#372) |
 | 4 | Embedded TrueType font programs | done |
-| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491) |
+| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491), fitted to its widths, in its vertical forms and with a default CJK fallback (#498); Adobe-KR left out |
 | 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | done (#375) |
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | done (#376) |
 | 8 | Diagnostics instead of exceptions | done |
@@ -587,17 +587,20 @@ What was built is `StandardFontGlyphSource`, the last branch of `BuiltInGlyphSou
   `post` table or CFF charset, or else the name's character through the face's Unicode `cmap`.
   For Symbol and ZapfDingbats a symbol `cmap` is also tried by the code, from U+F000 as Windows'
   Symbol maps it.
-- **Nothing but outlines is read from the face.** Widths are `/Widths`, or Adobe's, so text is
-  placed as its producer laid it out whichever face draws it.
+- **Widths are the font's.** Widths are `/Widths`, or Adobe's, so text is placed as its producer
+  laid it out whichever face draws it. A font that is not one of the 14 by name has each glyph
+  fitted to its width (#498), as described under "A glyph fitted to its width" below.
+- **A bold or italic the resolver says to simulate** is drawn by stroking the glyph in its fill
+  colour at the resolver's `XBoldSimulation.StrokeWidth`, or slanting it by sin 20°, as this
+  library writes a simulated style (#498).
 - **A simple font with no program that is not one of the 14** is drawn in the nearest of
   Helvetica, Times and Courier, chosen by its descriptor's flags as pdf.js and MuPDF choose one: Courier where its descriptor says
   fixed pitch, Times where it says serif, Helvetica otherwise; bold for force bold, a
   `/FontWeight` of 600 or more, or "bold" in its name; italic for the italic flag or "italic" or
   "oblique" in its name. Its widths are its own `/Widths`. A symbolic font is substituted the
   same way, and a glyph the face lacks is a `MissingGlyph`.
-- **Left out:** a bold or italic the resolver says to simulate is drawn unsimulated; and the face
-  is kept by request, not by resolver, so a resolver replaced between renders of one document is
-  not asked again.
+- **Left out:** the face is kept by request, not by resolver, so a resolver replaced between
+  renders of one document is not asked again.
 
 The tests reach the resolver two ways. `PdfPinata.Test` draws through
 `PinnedFontResolver`, which serves Liberation Sans for Arial, Source Code Pro (CFF) for Times New
@@ -624,7 +627,8 @@ face can be asked for a glyph: a code is not a CID, and a CID is not a character
 say the code is the CID. A CMap stream is read for its `cidchar` and `cidrange` entries, over
 those of the CMap it names by `usecmap` or `/UseCMap` (`CidMap`). Where that is an Identity CMap,
 or one there is no data for, which is reported, a code the stream does not map is its own CID. A predefined CMap of ISO 32000-1
-Table 118 is known by name (`PredefinedCidMaps`). **This applies to every composite font, with a
+Table 118 is known by name (`PredefinedCidMaps`). A code nothing else maps is the CID a
+`notdefchar` or `notdefrange` names, and CID 0 where none does. **This applies to every composite font, with a
 font program or without**: before it, any CMap but the two Identity ones was reported and its
 codes read as CIDs, so an embedded font written with `90ms-RKSJ-H` drew the wrong glyphs at the
 wrong widths. A name outside Table 118 is still read that way and reported.
@@ -673,17 +677,58 @@ from.
 **Widths** are `/W` and `/DW` by CID, and in vertical writing `/W2` and `/DW2`, so the text is
 placed as its producer laid it out.
 
+**What #498 added.**
+
+- **A glyph fitted to its width.** A glyph of the face that is wider than the width the font
+  gives its code is squeezed across to it, and a narrower one is centred in it, never stretched.
+  That is what pdf.js (`canvas.js`, `showText`, "remeasure") and PDFium (`charposlist.cpp`) do,
+  and it applies to a simple font with no program as well, except one of the 14 by name, whose
+  installed faces have its widths, as both viewers assume. MuPDF stretches both ways and never
+  fits a CJK substitute; Ghostscript shrinks a whole simple font by one factor taken from its
+  lowercase widths, and fits nothing of a CID font. Vertical writing is not fitted, as PDFium
+  does not fit it. The fit is a matrix on the glyph (`GlyphFit`), so the outline a device
+  caches is still the face's.
+- **Simulated bold and italic**, from the `FontResolverInfo` the face was served with, for both
+  kinds of font: see item 5's simple fonts.
+- **Vertical forms.** In vertical writing a character is drawn in the glyph the face's `vert`
+  or `vrt2` substitutes, as PDFium draws it (`cpdf_cidfont.cpp`, `GetVerticalGlyph`). pdf.js and
+  MuPDF keep tables of presentation forms instead. `PinataLabs.Typography` runs the face's `GSUB`:
+  `VerticalForms` shapes the character alone with the two features on and with them as the
+  script plans, and takes the first where the two differ. The face comes from the resolver, so
+  Typography#209 is no way in for a file.
+- **A `/BaseFont` in a legacy code page** is decoded by the predefined CMap of the ordering's
+  code page and the ordering's characters (`LegacyFontNames`): `90ms-RKSJ-H`, `GBK-EUC-H`,
+  `ETenms-B5-H` and `KSCms-UHC-H`. The localized names of the families Windows installs for the
+  four languages are asked for by their English names, which is how `FontResolverBase` knows
+  them; PDFium and pdf.js match the Japanese and Chinese ones by their bytes. No viewer decodes
+  the name in general.
+- **A default family list per ordering** (`DefaultCjkFamilies`), asked for a character the face
+  lacks where `GlobalFontSettings.FontFallback` is null: the families Windows, macOS and Linux
+  distributions install for the language, serif ones first for a font whose flags say serif.
+  pdf.js and PDFium keep lists like it. Only page rendering reads it, so a null fallback still
+  means nothing about coverage is looked at when text is written or measured. Of the list, only
+  the families the resolver serves a face of their own for are read (`DistinctFaces`), so
+  `FontResolverBase`, which answers every family it lacks with one face, reads that face once.
+- **A code `/ToUnicode` gives several characters** is drawn as the one character they compose to
+  by normalization form C, as a kana and a separate voiced sound mark do. Otherwise the ordering
+  is asked, and where it gives nothing the first character is drawn, as pdf.js and PDFium draw a
+  ligature that no font program has.
+- **`notdefchar` and `notdefrange`** are read (ISO 32000-1 9.7.6.3): a code no `cidchar` or
+  `cidrange` maps is the CID they name, every code of a range to the one CID. Adobe's CMaps name a
+  space for the control codes 00 to 1F, CID 231 in `90ms-RKSJ-H`, so such a code advances by a
+  space's width and not by CID 0's. The generator writes those codes into `cid-maps.bin` as
+  mappings under every other, which grew it by 203 bytes. pdf.js, PDFium and MuPDF ignore the
+  entries; Ghostscript, whose CMaps are PostScript, does not.
+
 **Left out.**
 
-- A glyph is drawn at the face's own width. Where the font gives a CID half an em and the face's
-  glyph is wider, the glyphs overlap. No viewer squeezes them.
-- In vertical writing a glyph is the one the face has for the character. The face's `vert`
-  substitutions are not read, so a comma or a long vowel mark stands as it does across.
-- Adobe-KR, the 2018 ordering, has no data. Its fonts are embedded in practice.
-- A code `/ToUnicode` gives several characters is drawn by its ordering, or not at all.
-- A `/BaseFont` written in a legacy code page, as some Japanese producers write `ＭＳ 明朝`, is
-  asked of the resolver as its bytes and finds no family, so the fallback draws it.
-- `notdefrange` is not read. A code a CMap does not map is CID 0.
+- Adobe-KR, the 2018 ordering, has no data. Its characters would cost 8.5 KB deflated (22,897
+  CIDs, against 12.4 KB for Adobe-Korea1). ISO 32000-1 Table 118 has no CMap for it, so a font of
+  it would be written with `Identity-H`, and pdf.js, PDFium, MuPDF and Ghostscript carry no data
+  for it either. No file that uses it unembedded is known.
+- An ordering that names no language, such as Adobe-Identity, has no default families.
+- Vertical forms and the default families are not compared with Ghostscript, which draws such a
+  font in a face of its own build's choosing; `PdfPinata.Test` checks both by the outline drawn.
 
 **Tests.** `PdfPinata.Test/Interpreter/CompositeFontWithoutProgramTests` draws through
 `PinnedFontResolver`, whose Liberation Sans has Latin, Greek and Cyrillic and no kanji, so it
@@ -695,11 +740,12 @@ Fallback, Ubuntu's draws something else (the first version of this test measured
 one and 9.60 against the other), and with `-sCIDFSubstFont` Ghostscript 10.08 stops reading the
 font as a CID font and sets the string's bytes in Helvetica. So Ghostscript is not asked to draw
 the font. It draws a page of the same characters in the same places from Liberation Sans embedded
-whole, which is the face the test's resolver serves. That holds the rendering to the right
-characters, in the resolver's face, at the font's `/W`: 1.04 mean and 0.0058 over the threshold,
-against 1.5 and 0.009 allowed. Two tests show the tolerance tells a wrong page from a right one.
-The same text with every glyph an em apart measures 6.95, and one line of two in the wrong
-letters 5.43.
+whole, which is the face the test's resolver serves, each glyph placed by a matrix of its own
+where the font's width and the fit put it. That holds the rendering to the right characters, in
+the resolver's face, at the font's `/W`: 1.16 mean and 0.0068 over the threshold, against 1.5 and
+0.009 allowed. Three tests show the tolerance tells a wrong page from a right one. The same text
+with every glyph an em apart measures 8.57, one line of two in the wrong letters 5.69, and the
+glyphs drawn at the face's own widths and not fitted 10.22.
 
 ## Item 6 — images
 
@@ -1301,12 +1347,8 @@ have since been done, some of them in part. What is left is tracked by an issue 
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
-- **The rest of a composite font with no font program (#498).** It is drawn in the face the font
-  resolver serves (item 5). What it leaves: a glyph is not fitted to the width the font gives it,
-  vertical forms are not chosen, Adobe-KR has no data, a `/BaseFont` in a legacy code page finds
-  no family, `notdefrange` is not read, and there is no default CJK fallback.
-- **One CID map codec (#499).** `tools/CidMapGenerator` and `PredefinedCidMaps` each carry the
-  layout of `cid-maps.bin`. Housekeeping, with no change in behaviour.
+- **Adobe-KR (#498).** A composite font with no font program whose ordering is Adobe-KR, the
+  2018 one, has no characters to draw by (item 5, "Left out").
 
 The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 
