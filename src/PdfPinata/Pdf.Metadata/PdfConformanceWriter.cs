@@ -78,13 +78,9 @@ internal static class PdfConformanceWriter
     }
 
     /// <summary>
-    /// Leaves out of the information dictionary what the packet built from it has to leave out.
-    /// </summary>
-    /// <remarks>
     /// PDF/A-1 holds every entry to the property it is written as, so a title the packet cannot
-    /// carry whole would otherwise trade an unparseable packet for a mismatch. Before the checks,
-    /// so a title made of nothing else is refused as missing rather than written empty.
-    /// </remarks>
+    /// carry whole would otherwise trade an unparseable packet for a mismatch.
+    /// </summary>
     private static void KeepInfoToWhatXmlCanWrite(PdfDocumentInformation info)
     {
         string[] keys =

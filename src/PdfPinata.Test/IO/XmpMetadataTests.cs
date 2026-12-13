@@ -709,10 +709,6 @@ public class XmpMetadataTests
     [Test]
     public void ACharacterXmlForbidsIsLeftOutRatherThanWritten()
     {
-        // XML 1.0 has no way to write a control character other than a tab, a line feed or a carriage
-        // return, not even as a character reference, and no way to write U+FFFE or U+FFFF. A PDF
-        // string may hold any of them, so a title copied from somewhere else, or read from a file,
-        // would otherwise give a packet no parser accepts — and a PDF/A claim resting on it.
         var bytes = Save(document =>
         {
             document.Options.WriteXmpMetadata = true;
@@ -732,8 +728,6 @@ public class XmpMetadataTests
     [Test]
     public void AnInfoEntryCarriesExactlyTheTextItsPacketCarries()
     {
-        // PDF/A-1 holds every /Info entry to the XMP property it is written as, so leaving a
-        // character out of the packet alone would trade an unparseable packet for a mismatch.
         var bytes = Save(document =>
         {
             Conforming(PdfAConformance.PdfA1B)(document);
