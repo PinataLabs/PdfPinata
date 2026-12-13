@@ -50,7 +50,10 @@ others.
   that map to consecutive CIDs: how far its first code is past the end of the run before, its
   length less one, and how far its first CID is past where the run before would have gone on to.
   A code is its bytes as one number. The generator refuses a CMap in which codes of two lengths
-  are one number, because the reader keeps no length.
+  are one number, because the reader keeps no length. A code that only a `notdefchar` or
+  `notdefrange` names is written as mapped to that CID, below every `cidchar` and `cidrange` of
+  the CMap and of those it uses. Every code of a `notdefrange` maps to the one CID it names. In
+  Adobe's CMaps these are the control codes, mapped to a space.
 
 **Most CMaps are written over another**, and hold only what differs:
 

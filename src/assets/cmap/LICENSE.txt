@@ -9,8 +9,8 @@ because where a checked-in binary came from, and whether it may be shipped, is a
 fact about the repository - and this is where somebody asking will look.
 
 cid-maps.bin
-	116402 bytes. sha256
-	5257760fe2f3dbfe6f91032d70d2c98a6ff32ae6f8294ab5c8b8f8784db0d0df
+	116605 bytes. sha256
+	8afaa61d55664d06da139a3508e553be04db4002e30a960e95ffbc516ebebb22
 	Derived from two of Adobe's repositories, both under the BSD 3-Clause
 	licence below:
 	https://github.com/adobe-type-tools/cmap-resources
