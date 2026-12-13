@@ -27,6 +27,14 @@ namespace PdfPinata.Rendering.Skia;
 /// that return a picture or a bitmap do not, and a caller who needs to know renders onto a canvas
 /// of their own.
 /// </para>
+/// <para>
+/// <b>The colours drawn are numbers of the colour management's output profile</b>, which is sRGB
+/// unless <see cref="PageColorManagement.OutputProfile"/> says otherwise. The methods that make
+/// a bitmap or an image tag it with that profile. The methods that draw onto a canvas or record
+/// a picture paint the numbers and tag nothing, so with an output that is not sRGB, draw onto a
+/// canvas that has no colour space and tag the pixels afterwards. A canvas that has one takes
+/// every colour drawn onto it for sRGB and converts it again.
+/// </para>
 /// </remarks>
 public static class SkiaPageRendering
 {
@@ -43,7 +51,9 @@ public static class SkiaPageRendering
     /// <returns>What was left out of the page, and why.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="canvas"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The scale is not a positive finite number, or the box is not a box.</exception>
-    /// <exception cref="ArgumentException">The region has no area.</exception>
+    /// <exception cref="ArgumentException">
+    /// The region has no area, or the colour management's output profile is not an RGB profile.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The page draws a font that has no font program and <c>GlobalFontSettings.FontResolver</c> is not set.
     /// </exception>
@@ -52,7 +62,8 @@ public static class SkiaPageRendering
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(canvas);
         var view = ViewOf(page, options);
-        return Render(page, canvas, view, options ?? Defaults, recording: false);
+        options ??= Defaults;
+        return Render(page, canvas, view, options, options.Background, recording: false);
     }
 
     /// <summary>Draws a page of a document onto a canvas.</summary>
@@ -82,7 +93,9 @@ public static class SkiaPageRendering
     /// <returns>The picture. The caller disposes it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The scale is not a positive finite number, or the box is not a box.</exception>
-    /// <exception cref="ArgumentException">The region has no area.</exception>
+    /// <exception cref="ArgumentException">
+    /// The region has no area, or the colour management's output profile is not an RGB profile.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The page draws a font that has no font program and <c>GlobalFontSettings.FontResolver</c> is not set.
     /// </exception>
@@ -92,7 +105,8 @@ public static class SkiaPageRendering
         var view = ViewOf(page, options);
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(SKRect.Create(view.PixelWidth, view.PixelHeight));
-        Render(page, canvas, view, options ?? Defaults, recording: true);
+        options ??= Defaults;
+        Render(page, canvas, view, options, options.Background, recording: true);
         return recorder.EndRecording();
     }
 
@@ -110,13 +124,21 @@ public static class SkiaPageRendering
     /// </summary>
     /// <param name="page">The page.</param>
     /// <param name="options">How to render it, or null for the defaults.</param>
-    /// <returns>The bitmap, in the platform's colour type, its alpha premultiplied. The caller disposes it.</returns>
+    /// <returns>
+    /// The bitmap, in the platform's colour type, its alpha premultiplied. Its colour space is that
+    /// of the colour management's output profile, and it has none where that names none. The
+    /// caller disposes it.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The scale is not a positive finite number, the box is not a box, or the bitmap would be too
     /// large to allocate.
     /// </exception>
-    /// <exception cref="ArgumentException">The region has no area.</exception>
+    /// <exception cref="ArgumentException">
+    /// The region has no area, or the colour management's output profile is not an RGB profile, or
+    /// it is one SkiaSharp cannot describe as a colour space, which it does for a profile of three
+    /// curves and a matrix. Render onto a canvas of your own for the numbers of such a profile.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The page draws a font that has no font program and <c>GlobalFontSettings.FontResolver</c> is not set.
     /// </exception>
@@ -143,12 +165,19 @@ public static class SkiaPageRendering
     /// </param>
     /// <param name="options">How to render it, or null for the defaults.</param>
     /// <returns>What was left out of the page, and why.</returns>
+    /// <remarks>
+    /// Where the colour management names an output profile, the image carries it, so a viewer
+    /// that reads profiles shows the colours the page has.
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> or <paramref name="stream"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The quality is not from 0 to 100, the scale is not a positive finite number, the box is not
     /// a box, or the bitmap would be too large to allocate.
     /// </exception>
-    /// <exception cref="ArgumentException">The region has no area.</exception>
+    /// <exception cref="ArgumentException">
+    /// The region has no area, or the colour management's output profile is not an RGB profile or
+    /// is one SkiaSharp cannot describe as a colour space.
+    /// </exception>
     /// <exception cref="NotSupportedException">SkiaSharp cannot encode <paramref name="format"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// The page draws a font that has no font program and <c>GlobalFontSettings.FontResolver</c> is not set.
@@ -189,7 +218,7 @@ public static class SkiaPageRendering
     }
 
     private static PageRenderResult Render(PdfPage page, SKCanvas canvas, PageView view, PageRenderOptions options,
-        bool recording)
+        SKColor background, bool recording)
     {
         // Whole pixels, so that the last column and row are painted and clipped all the way across
         // rather than blended into whatever the canvas held.
@@ -197,8 +226,8 @@ public static class SkiaPageRendering
         var saved = canvas.Save();
         try
         {
-            using (var background = new SKPaint { Color = options.Background, Style = SKPaintStyle.Fill })
-                canvas.DrawRect(region, background);
+            using (var paint = new SKPaint { Color = background, Style = SKPaintStyle.Fill })
+                canvas.DrawRect(region, paint);
             canvas.ClipRect(region, SKClipOperation.Intersect, antialias: false);
 
             using var device = new SkiaPageDevice(canvas, options.AntiAlias, recording);
@@ -215,8 +244,10 @@ public static class SkiaPageRendering
     private static SKBitmap ToSKBitmap(PdfPage page, PageRenderOptions options, out PageRenderResult result)
     {
         ArgumentNullException.ThrowIfNull(page);
+        options ??= Defaults;
         var view = ViewOf(page, options);
-        var info = new SKImageInfo(view.PixelWidth, view.PixelHeight);
+        using var output = OutputSpaceOf(options);
+        var info = new SKImageInfo(view.PixelWidth, view.PixelHeight, SKImageInfo.PlatformColorType, SKAlphaType.Premul, output);
         var bitmap = new SKBitmap();
         // SKImageInfo works a row's bytes out in checked int arithmetic, so a row too long for an
         // int throws OverflowException from inside TryAllocPixels rather than failing it.
@@ -230,8 +261,19 @@ public static class SkiaPageRendering
         try
         {
             bitmap.Erase(SKColors.Transparent);
-            using (var canvas = new SKCanvas(bitmap))
-                result = Render(page, canvas, view, options ?? Defaults, recording: false);
+            if (output == null)
+            {
+                using var canvas = new SKCanvas(bitmap);
+                result = Render(page, canvas, view, options, options.Background, recording: false);
+            }
+            else
+            {
+                // The page's colours are the output's numbers already. Drawn onto the tagged
+                // bitmap, Skia would take them for sRGB and convert them a second time.
+                using var surface = SKSurface.Create(info.WithColorSpace(null), bitmap.GetPixels(), bitmap.RowBytes);
+                result = Render(page, surface.Canvas, view, options, In(output, options.Background), recording: false);
+            }
+
             return bitmap;
         }
         catch
@@ -239,6 +281,32 @@ public static class SkiaPageRendering
             bitmap.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The colour space of the colour management's output profile, or null where it names none.
+    /// A profile that is not RGB answers null too, and the render is what refuses it.
+    /// </summary>
+    private static SKColorSpace OutputSpaceOf(PageRenderOptions options)
+    {
+        if (options.ColorManagement?.OutputProfile is not { ComponentCount: 3 } profile)
+            return null;
+
+        // Skia reads a profile it cannot describe as no profile at all, or as one it makes no colour space of.
+        using var icc = SKColorSpaceIccProfile.Create(profile.Data.Span);
+        return (icc == null ? null : SKColorSpace.CreateIcc(icc))
+               ?? throw new ArgumentException(
+                   "SkiaSharp cannot describe the colour management's output profile, which it does for a profile of three curves and a matrix, so a bitmap cannot be tagged with it. Render onto a canvas of your own instead.",
+                   nameof(options));
+    }
+
+    /// <summary>An sRGB colour as the numbers of another colour space.</summary>
+    private static SKColor In(SKColorSpace space, SKColor srgb)
+    {
+        using var pixel = new SKBitmap(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Unpremul, space));
+        pixel.Erase(srgb);
+        var rgba = pixel.GetPixelSpan();
+        return new SKColor(rgba[0], rgba[1], rgba[2], rgba[3]);
     }
 
     private static PdfPage PageOf(PdfDocument document, int pageIndex)
