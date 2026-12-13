@@ -151,27 +151,20 @@ public class MergedCellList : List<Cell>
 
   /// <summary>
   /// A cell merged right or down is drawn to the far side of the last cell it covers, so that
-  /// cell's right or bottom border is the one it takes - or none, where that cell has none.
+  /// cell's right or bottom border is the one it takes where that cell sets one - even one of no
+  /// width, or hidden. Where it sets none, the merged cell keeps its own.
   /// </summary>
   private static void TakeOuterBordersOfMergedCells(Cell cell, Borders borders)
   {
-    if (cell.mergeRight > 0)
-    {
-      var rightBorderCell = cell.Table[cell.Row.Index, cell.MergedRightColumnIndex];
-      if (rightBorderCell.borders is { right: not null })
-        borders.Right = rightBorderCell.borders.right.Clone();
-      else
-        borders.right = null;
-    }
+    if (cell.mergeRight > 0
+        && cell.Table[cell.Row.Index, cell.MergedRightColumnIndex].borders?.right is { } right
+        && !right.IsNull())
+      borders.Right = right.Clone();
 
-    if (cell.mergeDown > 0)
-    {
-      var bottomBorderCell = cell.Table[cell.MergedBottomRowIndex, cell.Column.Index];
-      if (bottomBorderCell.borders is { bottom: not null })
-        borders.Bottom = bottomBorderCell.borders.bottom.Clone();
-      else
-        borders.bottom = null;
-    }
+    if (cell.mergeDown > 0
+        && cell.Table[cell.MergedBottomRowIndex, cell.Column.Index].borders?.bottom is { } bottom
+        && !bottom.IsNull())
+      borders.Bottom = bottom.Clone();
   }
 
   /// <summary>
