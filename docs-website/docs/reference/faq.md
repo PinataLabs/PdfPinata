@@ -179,7 +179,7 @@ as the file says:
 - Inside a knockout transparency group, an image or pattern is treated as a solid shape with
   partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.
-- The output is always sRGB.
+- A CalGray, CalRGB or Lab colour outside sRGB is held to sRGB, even when the output profile is wider.
 - A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
   Ghostscript, MuPDF and PDFium read it. A CMYK JPEG's samples are read to within one level, so a
   colour key whose edge is a sample's own value can fall either side of it.
@@ -193,6 +193,12 @@ output intent through their profiles:
 `page.ToSKBitmap(new PageRenderOptions { ColorManagement = IccColorManagement.Default })`. It
 carries the FOGRA39 coated profile for DeviceCMYK where a document does not say, and costs time on
 CMYK images. A CMYK JPEG goes through the profile too.
+
+The same colour management chooses the output space. It is sRGB unless you name another RGB
+profile: `new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3)`
+renders into Display P3, and `IccColorManagement.AdobeRgb` into Adobe RGB. `ToSKBitmap` and
+`ToImage` tag the bitmap with that profile, so a PNG or JPEG carries it. `Render(canvas)` paints
+the profile's numbers and tags nothing, so draw onto a canvas that has no colour space of its own.
 
 JPEG 2000 (JPX) images are opt-in in the same way, because the decoder is not part of the core
 package. The same `PdfPinata.Rendering.ImagePastel` package supplies one:

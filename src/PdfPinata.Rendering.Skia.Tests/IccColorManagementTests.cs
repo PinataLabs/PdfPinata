@@ -265,8 +265,9 @@ public class IccColorManagementTests
     /// engine makes of the same colour converted alone: the most, and the mean, in levels of 255.
     /// </summary>
     private static (int Most, double Mean) DistanceFromTheConverter(PdfItem space, PageColorProfile profile, int side,
-        Func<PdfDocument, PdfItem> spaceOf = null)
+        Func<PdfDocument, PdfItem> spaceOf = null, IccColorManagement management = null)
     {
+        management ??= IccColorManagement.Default;
         var components = profile.ComponentCount;
         var random = new Random(482);
         var samples = new byte[side * side * components];
@@ -282,10 +283,10 @@ public class IccColorManagementTests
             }));
         using var bitmap = new SKBitmap(side, side);
         using var canvas = new SKCanvas(bitmap);
-        Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = IccColorManagement.Default })
+        Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = management })
             .IsComplete.Should().BeTrue();
 
-        var exact = Converted(IccColorManagement.Default, profile, PageRenderingIntent.RelativeColorimetric,
+        var exact = Converted(management, profile, PageRenderingIntent.RelativeColorimetric,
             samples.Select(sample => sample / 255f).ToArray());
         var expected = Bytes(exact);
         var most = 0;
@@ -325,5 +326,73 @@ public class IccColorManagementTests
 
         most.Should().BeLessThanOrEqualTo(2);
         mean.Should().BeLessThanOrEqualTo(0.08);
+    }
+
+    [Test]
+    public void AnOutputProfileThatIsNotRgbIsRefused()
+    {
+        var act = () => new IccColorManagement(null, IccColorManagement.Fogra39Coated);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*4 components*");
+    }
+
+    [Test]
+    public void TheOutputIsSrgbUnlessACallerNamesAnother()
+    {
+        IccColorManagement.Default.OutputProfile.Should().BeNull();
+        new IccColorManagement(null, IccColorManagement.AdobeRgb).OutputProfile.Should().BeSameAs(IccColorManagement.AdobeRgb);
+    }
+
+    [Test]
+    public void SrgbRedIsInsideDisplayP3()
+    {
+        var management = new IccColorManagement(null, IccColorManagement.DisplayP3);
+
+        var rgb = Converted(management, PageColorProfile.Read(Profiles.Srgb), PageRenderingIntent.RelativeColorimetric, 1, 0, 0);
+
+        rgb[0].Should().BeApproximately(0.917f, 1f / 255);
+        rgb[1].Should().BeApproximately(0.200f, 1f / 255);
+        rgb[2].Should().BeApproximately(0.139f, 1f / 255);
+    }
+
+    // The lattice is made linear by sRGB's curve, which is Display P3's too. Measured 2 and 0.129.
+    [Test]
+    public void ALargeDeviceCmykImageDrawnToDisplayP3IsWithinTwoLevelsOfTheConverter()
+    {
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3);
+
+        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
+            management: management);
+
+        most.Should().BeLessThanOrEqualTo(2);
+        mean.Should().BeLessThanOrEqualTo(0.135);
+    }
+
+    // Adobe RGB's curve is a gamma of 2.2 with no straight foot, so its converter holds a colour
+    // outside it at nothing where sRGB's goes below, and the lattice follows that corner less
+    // closely. Measured 18 and 0.155.
+    [Test]
+    public void ALargeDeviceCmykImageDrawnToAdobeRgbIsWithinEighteenLevelsOfTheConverter()
+    {
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
+
+        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
+            management: management);
+
+        most.Should().BeLessThanOrEqualTo(18);
+        mean.Should().BeLessThanOrEqualTo(0.16);
+    }
+
+    // DeviceRGB with no profile behind it is sRGB, converted as an image in any other profile is. Measured 5 and 0.085.
+    [Test]
+    public void ALargeDeviceRgbImageDrawnToAdobeRgbIsWithinFiveLevelsOfTheConverter()
+    {
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
+
+        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceRGB"), PageColorProfile.Read(Profiles.SrgbMicro()), 512,
+            management: management);
+
+        most.Should().BeLessThanOrEqualTo(5);
+        mean.Should().BeLessThanOrEqualTo(0.09);
     }
 }

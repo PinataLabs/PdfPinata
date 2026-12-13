@@ -282,7 +282,7 @@ internal static partial class PageImages
                 if (lab != null)
                 {
                     var decode = lab.Decode(plan.Colours.Select(colour => JpxChannelReader.DepthOf(decoded, colour)).ToArray());
-                    plan = plan with { Space = new LabColorSpace(decode[2], decode[3], decode[4], decode[5]), Decode = decode };
+                    plan = plan with { Space = context.Color.FromSrgb(new LabColorSpace(decode[2], decode[3], decode[4], decode[5])), Decode = decode };
                 }
 
                 return true;
@@ -418,12 +418,12 @@ internal static partial class PageImages
                 switch (specification.EnumeratedColorSpace)
                 {
                     case EnumeratedSrgb when Fits(3):
-                        return RenderColor.Plain(3);
+                        return context.Color.Unmanaged(3);
                     case EnumeratedGray when Fits(1):
-                        return RenderColor.Plain(1);
+                        return context.Color.Unmanaged(1);
                     case EnumeratedSycc when Fits(3):
                         isSycc = true;
-                        return RenderColor.Plain(3);
+                        return context.Color.Unmanaged(3);
                     case EnumeratedCmyk when Fits(4):
                         return context.Color.DeviceCmyk;
                     case EnumeratedCielab when Fits(3):
