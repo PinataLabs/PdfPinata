@@ -353,22 +353,8 @@ internal static class DeviceBounds
     /// The rectangle a path is drawn inside, each point of it moved out by
     /// <paramref name="grow"/> in the path's own coordinates, which is what a pen adds.
     /// </summary>
-    internal static XRect? Of(PagePath path, XMatrix transform, double grow)
-    {
-        var points = path.Points;
-        if (points.IsEmpty)
-            return null;
-
-        double x0 = double.PositiveInfinity, y0 = double.PositiveInfinity;
-        double x1 = double.NegativeInfinity, y1 = double.NegativeInfinity;
-        foreach (var point in points)
-        {
-            x0 = Math.Min(x0, point.X);
-            y0 = Math.Min(y0, point.Y);
-            x1 = Math.Max(x1, point.X);
-            y1 = Math.Max(y1, point.Y);
-        }
-
-        return Of(x0 - grow, y0 - grow, x1 + grow, y1 + grow, transform);
-    }
+    internal static XRect? Of(PagePath path, XMatrix transform, double grow) =>
+        path.Extent is { } extent
+            ? Of(extent.Left - grow, extent.Top - grow, extent.Right + grow, extent.Bottom + grow, transform)
+            : null;
 }
