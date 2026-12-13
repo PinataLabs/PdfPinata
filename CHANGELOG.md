@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **A table cell merged right or down keeps its own right or bottom border when the cell at the far end sets none.** `MergedCellList.GetEffectiveBorders` took the far cell's border for the edge of the span and dropped the merged cell's own one when the far cell had none, so a span reaching the side or foot of the table was drawn with that edge open. The far cell's border still wins wherever it sets one, including one of no width or one made invisible. (#518)
+
 ### Signatures & Metadata
 
 #### Security
