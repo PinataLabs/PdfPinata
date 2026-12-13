@@ -116,19 +116,12 @@ public class XFontDescriptionTests
     }
 
     [Test]
-    public void TheStemWidthsAndTheWidthSummariesAreNeverFilledInAtAll()
+    public void TheStemWidthsAreNeverFilledIn()
     {
-        // Both stem widths and the two width summaries come out as zero: the horizontal stem and
-        // the widths are passed as literal zeroes when the metrics are built, and the OpenType
-        // descriptor this font's vertical stem is read from does not fill that in either. They
-        // are part of the public surface, so a caller can ask and will get nothing; pinned here
-        // so that reading real values into them shows up as a change rather than as a surprise.
         var metrics = new XFont(Family, EmSize).Metrics;
 
         metrics.StemV.Should().Be(0);
         metrics.StemH.Should().Be(0);
-        metrics.AverageWidth.Should().Be(0);
-        metrics.MaxWidth.Should().Be(0);
     }
 
     [Test]

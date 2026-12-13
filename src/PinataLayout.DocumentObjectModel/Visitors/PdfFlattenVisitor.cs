@@ -148,7 +148,7 @@ public class PdfFlattenVisitor : VisitorBase
 
     void Insert(string content)
     {
-      elements.InsertObject(position + inserted, new Text(content));
+      elements.InsertObject(position + inserted, new Text(content) { Tag = text.Tag });
       ++inserted;
     }
 

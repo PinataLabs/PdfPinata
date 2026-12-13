@@ -180,6 +180,33 @@ public class FontDescriptorMetricsTests
         descriptor.Elements.GetInteger("/Descent").Should().BeNegative();
     }
 
+    [Test]
+    [Arguments("Arial", "LiberationSans-Regular.ttf")]
+    [Arguments(PinnedFontResolver.CffFamilyName, "SourceCodePro-Regular.otf")]
+    public void TheWidthSummariesAreTheFacesOwnInDesignUnits(string family, string file)
+    {
+        var face = File.ReadAllBytes(PathHelper.GetInstance().GetAssetPath("Fonts", file));
+        var small = new XFont(family, 8).Metrics;
+        var large = new XFont(family, 40).Metrics;
+
+        small.AverageWidth.Should().Be(ReadShort(Table(face, "OS/2"), 2), "it is the face's xAvgCharWidth");
+        small.MaxWidth.Should().Be(ReadUShort(Table(face, "hhea"), 10), "it is the face's advanceWidthMax");
+        large.AverageWidth.Should().Be(small.AverageWidth);
+        large.MaxWidth.Should().Be(small.MaxWidth);
+    }
+
+    [Test]
+    public void AFaceWithNoAverageWidthOfItsOwnIsGivenTheMeanOfItsAdvances()
+    {
+        var face = (byte[])LiberationRegular.Value.Clone();
+        var (os2, _) = TableRecord(face, "OS/2");
+        face[os2 + 2] = 0;
+        face[os2 + 3] = 0;
+        PinnedFontResolver.Register("Average Width Probe", face);
+
+        new XFont("Average Width Probe", 12).Metrics.AverageWidth.Should().Be(MeanOfNonZeroAdvances(face));
+    }
+
     private static readonly Lazy<byte[]> LiberationRegular = new(() => File.ReadAllBytes(
         PathHelper.GetInstance().GetAssetPath("Fonts", "LiberationSans-Regular.ttf")));
 
@@ -217,6 +244,22 @@ public class FontDescriptorMetricsTests
     {
         var (offset, length) = TableRecord(font, tag);
         return font.AsSpan(offset, length).ToArray();
+    }
+
+    /// <summary>
+    /// OpenType's definition of xAvgCharWidth: every glyph with a non-zero advance, including those
+    /// past numberOfHMetrics, which take the last advance in the table.
+    /// </summary>
+    private static int MeanOfNonZeroAdvances(byte[] font)
+    {
+        var metrics = ReadUShort(Table(font, "hhea"), 34);
+        var glyphs = ReadUShort(Table(font, "maxp"), 4);
+        var hmtx = Table(font, "hmtx");
+        var advances = Enumerable.Range(0, glyphs)
+            .Select(glyph => ReadUShort(hmtx, Math.Min(glyph, metrics - 1) * 4))
+            .Where(advance => advance != 0)
+            .ToList();
+        return (int)Math.Round(advances.Average());
     }
 
     private static void PatchCmapToSymbol(byte[] font)
