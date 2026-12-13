@@ -122,17 +122,9 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         FillNumPagesInfo();
     }
 
-    private PagePosition CurrentPagePosition
-    {
-        get
-        {
-            if (isNewSection)
-                return PagePosition.First;
-            if (currentPage % 2 == 0)
-                return PagePosition.Even;
-            return PagePosition.Odd;
-        }
-    }
+    private PagePosition CurrentPagePosition => isNewSection ? PagePosition.First : PagePositionWithinSection(currentPage);
+
+    private static PagePosition PagePositionWithinSection(int page) => page % 2 == 0 ? PagePosition.Even : PagePosition.Odd;
 
     private void FormatHeadersFooters(HeaderFooterPosition hfp, int page, FieldInfos fieldInfos)
     {
@@ -583,13 +575,10 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private XUnit reservedForFootnotes;
 
-    // The area the next page will really give, header and footer included: a widow decided on
-    // more room than that pulls the previous page's only line over and starts the paragraph again,
-    // without end.
     Area IAreaProvider.ProbeNextArea()
     {
         var nextPage = currentPage + 1;
-        var position = new HeaderFooterPosition(sectionNumber, nextPage % 2 == 0 ? PagePosition.Even : PagePosition.Odd);
+        var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
         return ContentRectOf(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1));
     }
 
