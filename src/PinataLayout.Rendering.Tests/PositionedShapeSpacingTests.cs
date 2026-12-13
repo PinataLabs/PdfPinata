@@ -15,11 +15,6 @@ namespace PinataLayout.Rendering.Tests;
 ///   would be without it: the space between them still collapses to the larger of the first's
 ///   space after and the second's space before.
 /// </summary>
-/// <remarks>
-///   The formatter used to space the second paragraph from the shape rather than from the first,
-///   having already lowered the area by the first's space after before placing the shape, so the
-///   second's space before was added on top of it rather than merged into it (#522).
-/// </remarks>
 public class PositionedShapeSpacingTests
 {
     private const double SpaceAfterFirst = 30;
@@ -63,10 +58,6 @@ public class PositionedShapeSpacingTests
         with.Should().BeApproximately(without, 0.01, "a frame the text runs through takes no space in the flow");
     }
 
-    /// <summary>
-    ///   A frame the text wraps around above and below is in the flow: the second paragraph goes
-    ///   below it, spaced from it by its own space before, as it always was.
-    /// </summary>
     [Test]
     public void AFrameTheTextWrapsAroundStillPushesTheNextParagraphDown()
     {
@@ -95,10 +86,6 @@ public class PositionedShapeSpacingTests
         shape.WrapFormat.Style = WrapStyle.None;
     }
 
-    /// <summary>
-    ///   The baseline of the second of two paragraphs, with whatever <paramref name="between"/>
-    ///   adds placed between them.
-    /// </summary>
     private static double SecondBaseline(Action<Section> between)
     {
         var document = new Document();

@@ -142,9 +142,6 @@ internal class TopDownFormatter
             ? DistanceBefore(renderer.InitialLayoutInfo, state.PrevBottomMargin)
             : 0;
 
-        // An element outside the flow is formatted where the next one in it would start, but the
-        // flow does not move for it: the elements either side space against each other, as if it
-        // were not there.
         var inFlow = IsPlacedAfterPreviousElement(renderer.InitialLayoutInfo);
         if (inFlow)
             state.Area = state.Area.Lower(distanceBefore);
@@ -160,7 +157,8 @@ internal class TopDownFormatter
         // enough for what would otherwise be a fixed point.
         state.Area = state.Area.Shorten(ReserveFootnotes(docObj, state.Area));
 
-        renderer.Format(inFlow ? state.Area : state.Area.Lower(distanceBefore), state.PrevFormatInfo);
+        var elementArea = inFlow ? state.Area : state.Area.Lower(distanceBefore);
+        renderer.Format(elementArea, state.PrevFormatInfo);
         areaProvider.PositionHorizontally(renderer.RenderInfo.LayoutInfo);
         var pagebreakBefore = BreaksAreaBefore(state, renderer);
 
