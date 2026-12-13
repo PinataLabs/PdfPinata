@@ -1201,6 +1201,50 @@ smooth. **One case is left out of the comparison**: a tiling pattern whose cell 
 transparency, painted in a blend mode. Ghostscript lays such a pattern down as Normal, and this
 multiplies it, which is what 11.6.7 asks for.
 
+**Shape apart from opacity (#493).** In a knockout group an object erases what is under it where
+it has shape and is added at its opacity. Each case below was measured against Ghostscript
+10.08 before it was built, and each test also compares Ghostscript's drawing of a page that
+shows what the old behaviour drew, so the tolerance is known to tell the two apart.
+
+| test (`ShapeAndOpacityFidelityTests`) | mean channel difference | before | the wrong page |
+|---|---|---|---|
+| an image under a soft mask in a knockout group | 0.142 | 10.598 | 10.570 |
+| a group of such images in a knockout group | 0.198 | 10.503 | 11.698 |
+| a tiling pattern whose cell is partly transparent | 0.068 | 4.109 | 4.129 |
+| a group that is not isolated in a knockout group that is not isolated, in Normal and in Multiply | 0.866, 0.816 | 15.614, 7.151 | 15.917, 7.503 |
+| overlapping glyphs of one text object at an alpha, and in Multiply | 0.502, 0.700 | not measured | 1.565, 1.680 |
+| overlapping glyphs with `/TK false` | 0.346 | 0.346 | 1.718 |
+| glyphs filled and stroked at an alpha (`Tr 2`) | 1.011 | 2.944 | 2.944 |
+| two objects of a knockout group in different blend modes that share an edge | 0.462 | 0.462 | 28.444 |
+
+- **An image's soft mask is opacity and a pattern cell's alpha is opacity.** Both were taken for
+  shape, so a faint image let what was under it in the group show through. Ghostscript skips an
+  image whose mask is zero everywhere, which the standard does not, so the test images are not.
+- **Text knockout (`/TK`) is honoured.** Ghostscript strokes a whole string after filling it
+  where this strokes glyph by glyph, so the `Tr 2` page is set with its letters apart, and the
+  text rows are the closest the two come: the glyph edges are all the page has.
+- **`/AIS` is applied as ISO 32000-1 11.6.4.3 says, and cannot be judged against Ghostscript.**
+  Ghostscript 10.08 draws the same pixels for `/AIS true` and `/AIS false`, on a constant alpha
+  and on a soft mask, with anti-aliasing and without. A red square at `ca 0.5` with `/AIS true`
+  over green in a knockout group is half red and half green by the standard, and Ghostscript
+  draws half red over nothing. `SkiaPageDeviceTransparencyTests` checks the standard's
+  arithmetic by pixel.
+- **A group that is not isolated, in a knockout group that is not isolated either, blends with
+  what is under both.** It was composed isolated and reported.
+- **Two blend modes at one anti-aliased edge are left as they are.** The last row is unchanged
+  by this work and already inside the tolerance of the other knockout pages, with 0.0004 of its
+  pixels over 64. `page-rendering-interpreter.md`, "What was left out", says what exact edges
+  would take.
+
+**What it costs.** Measured on the fifty pages of the three transparency fidelity classes,
+rendered at 200 by 150 points from a Release build, the median of 40 renders in each of 7
+alternated runs against main. The 35 pages whose pixels did not change take 34.3 ms together
+against 34.7 ms, inside the spread of either (31.3 to 41.6 ms), and a page of opaque text takes
+33.4 ms against 33.6 ms. A page that now composes more takes longer for it: overlapping
+transparent text 1.09 ms against 0.44 ms, a group composed apart 2.0 ms against 0.88 ms, and a
+partly transparent pattern cell 1.15 ms against 0.68 ms. Text whose glyphs do not overlap, and
+`/TK false`, cost what they did.
+
 ## Concurrency
 
 **One render at a time per `PdfDocument`.** Lazy reading and the object model are not thread-safe,
@@ -1243,11 +1287,6 @@ stable package may not depend on a pre-release, so the work was built against th
 Items 10 to 17 were kept out of v1 as separate issues, each a large piece of work on its own. All
 have since been done, some of them in part. What is left is tracked by an issue each:
 
-- **Shape apart from opacity in a knockout group (#493).** Knockout groups are drawn (item 13).
-  An image's or a pattern cell's alpha is taken for shape, `/AIS` and `/TK` are not read, and a
-  group that is not isolated inside a knockout group that is not isolated either is composed
-  isolated and reported. `page-rendering-interpreter.md`, "What was left out" under
-  Transparency, has each.
 - **The blending colour space of a transparency group (#494).** Groups are composed in RGB, and
   one whose `/CS` is DeviceCMYK or DeviceGray is reported with the subject `/CS` (item 13).
 - **The rest of the CMYK JPEG (#495).** Its inks are drawn (item 14). What it leaves: a JPEG's

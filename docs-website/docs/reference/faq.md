@@ -176,8 +176,6 @@ as the file says:
 
 - JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a CIELab or
   vendor-specific colour box is not read.
-- Inside a knockout transparency group, an image or pattern is treated as a solid shape with
-  partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.
 - The output is always sRGB.
 - A CMYK JPEG's `/ColorTransform` is not applied.
