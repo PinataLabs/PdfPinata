@@ -180,7 +180,7 @@ PdfPinata ─────────────┬── PdfPinata.Skia       
 
 Seven test projects, and which one a new test belongs in is worth a moment. `PdfPinata.Test`
 is the broad one and the default; it runs the ImageSharp backend on PinataLabs.ImagePastel.
-`PdfPinata.ImageSharp4.Tests` exists because **one project resolves one ImageSharp version**: it
+`PdfPinata.ImageSharp4.Tests` exists because **the two backends cannot be referenced from one project**: both compile `src/ImageSharpBackend` into their own assembly, so `PdfPinata.Utils.ImageSharpFontResolver` and the other backend types are defined twice (CS0433 on first use), and the two pin different SixLabors.Fonts majors, 1.0.1 for the ImagePastel backend and 3.x for ImageSharp4. It
 holds no tests of its own beyond a few for 4.x alone, and compiles the backend's test files from
 `PdfPinata.Test` by link (with `IMAGESHARP4` defined), so both packages answer to one set. A test of
 the ImageSharp backend goes in `PdfPinata.Test` and, if it is not ImagePastel-specific, is added to that

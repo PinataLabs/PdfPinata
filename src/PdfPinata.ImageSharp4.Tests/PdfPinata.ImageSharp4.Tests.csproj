@@ -33,8 +33,10 @@
       project's Release build. Through a ProjectReference the compile assets flow and the check
       does not. docs/specs/sixlabors-licence-key.md says more.
 
-      Nothing here references PdfPinata.ImagePastel or ImageSharp 2.x: one project resolves one
-      SixLabors.ImageSharp version, which is why this project exists apart from PdfPinata.Test.
+      Nothing here references PdfPinata.ImagePastel: both backends compile src/ImageSharpBackend, so
+      their types in PdfPinata.Utils collide (CS0433) when one project references both, and the two
+      pin different SixLabors.Fonts majors (1.0.1 and 3.x). That is why this project exists apart
+      from PdfPinata.Test.
     -->
     <ProjectReference Include="..\PdfPinata.ImageSharp4\PdfPinata.ImageSharp4.csproj" />
     <!-- The shared tests compare the ImageSharp backend against Skia's. -->

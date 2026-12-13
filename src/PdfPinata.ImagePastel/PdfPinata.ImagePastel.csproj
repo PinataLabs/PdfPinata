@@ -10,7 +10,7 @@
     <DefineConstants>$(DefineConstants);IMAGEPASTEL</DefineConstants>
     <Description>PinataLabs.ImagePastel imaging and font backend for PdfPinata.
 
-Provides ImageSharpImageSource, ImageSharpFontResolver and ImageSharpGlyphOutlineProvider, built against PinataLabs.ImagePastel 3.x and SixLabors.Fonts 1.0.1. ImagePastel is Pinata Labs' fork of ImageSharp 2.1.x: the same public API in the same SixLabors.ImageSharp namespace, with the 2.1.x security advisories fixed. Both it and Fonts 1.0.1 are under the Apache-2.0 licence, so this package needs no Six Labors licence key.
+Provides ImageSharpImageSource, ImageSharpFontResolver and ImageSharpGlyphOutlineProvider, built against PinataLabs.ImagePastel 3.x and SixLabors.Fonts 1.0.1. ImagePastel is Pinata Labs' fork of ImageSharp 2.1.x: the same public API shape as ImageSharp 2.1.13, in the PinataLabs.ImagePastel namespace rather than SixLabors.ImageSharp, with the 2.1.x security advisories fixed. Both it and Fonts 1.0.1 are under the Apache-2.0 licence, so this package needs no Six Labors licence key.
 
 This is the backend to start with. It is fully managed, targets netstandard2.1 so that Unity can use it, and runs on Blazor WebAssembly. Pinata Labs maintains ImagePastel without Six Labors support. If you want the line Six Labors supports, use PdfPinata.ImageSharp4 instead. Both packages have the same backend types, so switching between them is a change to the project file and to the namespace of the pixel format.
 

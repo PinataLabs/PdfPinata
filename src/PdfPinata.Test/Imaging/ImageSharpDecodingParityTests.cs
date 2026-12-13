@@ -13,13 +13,8 @@ using SixLabors.ImageSharp.PixelFormats;
 #endif
 using TUnit.Core;
 #if IMAGESHARP4
-#if IMAGEPASTEL
-using PinataLabs.ImagePastel;
-using PinataLabs.ImagePastel.Formats;
-#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
-#endif
 #endif
 
 namespace PdfPinata.Test.Imaging;

@@ -15,7 +15,7 @@ first project from scratch, read [Installation](../installation.md) instead.
 
 | Old package | New package |
 | --- | --- |
-| `PdfSharpCore` | `PdfPinata`, plus a backend: `PdfPinata.Skia`, `PdfPinata.ImageSharp4` or `PdfPinata.ImageSharp` |
+| `PdfSharpCore` | `PdfPinata`, plus a backend: `PdfPinata.Skia`, `PdfPinata.ImageSharp4` or `PdfPinata.ImagePastel` |
 | `PdfSharpCore.Charting` | `PdfPinata.Charting` |
 | `MigraDocCore.DocumentObjectModel` | `PinataLayout.DocumentObjectModel` |
 | `MigraDocCore.Rendering` | `PinataLayout.Rendering` |
