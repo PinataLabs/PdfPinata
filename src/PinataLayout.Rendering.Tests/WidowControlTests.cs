@@ -140,12 +140,12 @@ public class WidowControlTests
     [Test]
     public void AHeadingIsNotLeftBehindByTheHeadingKeptWithItAndTheParagraph()
     {
-        // Two headings, six points and a line fill the page, and five lines do not fit on one.
-        var document = OneLineThenThree(pageHeight: 52);
+        const double spaceBefore = 6;
+        var document = OneLineThenThree(pageHeight: 4 * LineHeight + spaceBefore);
         PutHeadingBeforeTheLast(document);
         PutHeadingBeforeTheLast(document);
         var elements = document.LastSection.Elements;
-        ((Paragraph)elements[elements.Count - 2]).Format.SpaceBefore = Unit.FromPoint(6);
+        ((Paragraph)elements[elements.Count - 2]).Format.SpaceBefore = Unit.FromPoint(spaceBefore);
 
         LinesOnEachPageOf(document).Should().Equal([1, 3, 2],
             "the second heading stays under the first, and the paragraph splits under both");

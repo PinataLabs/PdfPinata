@@ -195,13 +195,9 @@ internal class TopDownFormatter
     }
 
     /// <summary>
-    /// Whether the element last placed on this area is kept with the one being formatted.
+    /// Whether the element last placed on this area is kept with the one being formatted, and so
+    /// would be left alone at the foot of the area if that one went over.
     /// </summary>
-    /// <remarks>
-    /// Widow control sends nothing over from under such an element, neither a paragraph nor an
-    /// element kept with one: the element above is already placed, and would be left alone at the
-    /// foot of the area.
-    /// </remarks>
     private static bool FollowsAnElementKeptWithIt(FormattingState state) =>
         state.RenderInfos.Count > 0 &&
         ((RenderInfo)state.RenderInfos[state.RenderInfos.Count - 1]).LayoutInfo.KeepWithNext;
@@ -550,7 +546,6 @@ internal class TopDownFormatter
         if (footnotes == null)
             return false;
 
-        // The paragraph is not placed where it is formatted here, so a bookmark in it is not there.
         var whole = Renderer.Create(gfx, documentRenderer, elements[idx],
             areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
         whole.Format(nextArea.Lower(roomAbove).Shorten(footnotes.Value), null);
