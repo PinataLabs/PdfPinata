@@ -418,10 +418,7 @@ internal static partial class PageImages
                 switch (name)
                 {
                     case "/DCTDecode" or "/DCT" when index == filters.Length - 1:
-                        // The device is handed the JPEG alone, so a /ColorTransform that overrides
-                        // the one the JPEG implies cannot reach it.
-                        if (parameters[index] is PdfDictionary dct && !PdfItemValues.IsNull(dct.Elements["/ColorTransform"]))
-                            Report(PageRenderProblem.UnsupportedFeature, what + "'s /ColorTransform is not applied. The JPEG is decoded as its own markers say.");
+                        ReportColorTransform(parameters[index], unfiltered, what);
                         codec = Codec.Jpeg;
                         return true;
 
@@ -1031,43 +1028,6 @@ internal static partial class PageImages
                 Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components has an Adobe marker and no /Decode that inverts it. The device undoes the inversion the marker stands for, and the file does not, so its inks are drawn the inverse of what the file says.");
             else if (!hasAdobeMarker && isInverted)
                 Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components has a /Decode that inverts it and no Adobe marker. The device answers the inks as they are stored, so they are drawn the inverse of what the file says.");
-        }
-
-        /// <summary>
-        /// Whether a JPEG has an Adobe <c>APP14</c> marker among those before its first scan, of
-        /// the full 12 bytes of data libjpeg-turbo needs to take it for one. Each marker is
-        /// stepped over by its length, so this reads a few bytes of each and no data.
-        /// </summary>
-        private static bool HasAdobeMarker(ReadOnlySpan<byte> jpeg)
-        {
-            if (jpeg.Length < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
-                return false;
-
-            var at = 2;
-            while (at + 4 <= jpeg.Length && jpeg[at] == 0xFF)
-            {
-                var marker = jpeg[at + 1];
-                if (marker == 0xFF)
-                {
-                    // A fill byte before the marker.
-                    at++;
-                    continue;
-                }
-
-                if (marker is 0xDA or 0xD9)
-                    return false;
-
-                var length = (jpeg[at + 2] << 8) | jpeg[at + 3];
-                if (length < 2)
-                    return false;
-
-                if (marker == 0xEE && length >= 14 && at + 9 <= jpeg.Length && jpeg.Slice(at + 4, 5).SequenceEqual("Adobe"u8))
-                    return true;
-
-                at += 2 + length;
-            }
-
-            return false;
         }
 
         private static bool IsDefault(double[] decode) => IsEach(decode, 0, 1);

@@ -180,7 +180,9 @@ as the file says:
   partial opacity, and `/AIS` and `/TK` are not read.
 - A transparency group is always blended in RGB, even where it asks for CMYK or gray.
 - The output is always sRGB.
-- A CMYK JPEG's `/ColorTransform` is not applied.
+- A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
+  Ghostscript, MuPDF and PDFium read it. A CMYK JPEG's samples are read to within one level, so a
+  colour key whose edge is a sample's own value can fall either side of it.
 
 Each of these is tracked as an issue on GitHub.
 

@@ -818,8 +818,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// <param name="codec">What <paramref name="data"/> is encoded as.</param>
     /// <param name="data">The encoded bytes.</param>
     /// <returns>
-    /// The samples, or null when they are not a JPEG of four components SkiaSharp can decode, or
-    /// the file leaves none of a JPEG's four table identifiers free for the copies to use.
+    /// The samples, or null when they are not a JPEG of four components SkiaSharp can decode.
     /// </returns>
     public override PageImageComponents DecodeComponents(PageImageCodec codec, ReadOnlyMemory<byte> data)
     {

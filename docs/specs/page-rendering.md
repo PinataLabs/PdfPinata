@@ -348,14 +348,43 @@ base class does, the image is drawn from `DecodeImage`'s RGB with the reports it
   flattened gives black the same way. In a YCCK file the three flattened components come out of
   the transform as 127 and not 128, which the device allows for. This is what #413 did for a file
   with no marker, made general, and `DecodeImage` for such a file is now made of the same samples.
+- **The zeros take an identifier no component left as it is uses (#495).** A decoder takes a
+  component's table as it stands when the component's first scan starts, so the zero table goes
+  in just before the first scan and every definition of the same identifier after it is made
+  zeros as well. Three components use three identifiers at most, so one of the four is always
+  left. Until #495 the copies took only an identifier the file neither used nor defined, so a file
+  whose four components each had a table of their own was not drawn with no marker, and was drawn
+  from its RGB with one.
 - **Each sample is read to within one level of 255**, because the product with 128 halves what it
   multiplies. Measured on a picture of noise in each of the three kinds of file: at most 1 from
-  libjpeg-turbo's own samples and 0.49 on average.
-- **`/ColorTransform` in `/DecodeParms` is still not applied, and still reported.** Ghostscript
-  10.08 was measured to ignore it for a JPEG of four components, with an Adobe marker or without.
+  libjpeg-turbo's own samples and 0.49 on average. It cannot be made exact through `SKCodec`
+  (#495). Two products of one sample, with 128 and with 127, do tell every sample apart, which
+  was checked for all 256. But only black can be had both ways: flattening the colours of a copy
+  whose Adobe marker is set to YCCK makes them 127, where black passes through the transform
+  untouched and stays 128 when flattened. The colours are multiplied by black alone, and to
+  multiply one by 127 it would have to be moved to black's place in the frame header, which
+  libjpeg-turbo refuses: `SKCodec.Create` answers null for a copy with cyan and black swapped
+  there.
+- **`/ColorTransform` in `/DecodeParms` is not applied, and is reported only where it says
+  otherwise than the JPEG's markers (#495).** ISO 32000-1 Table 13 has an Adobe marker decide over
+  it, and has it ignored for one component, so neither is reported now. Of three components with
+  no marker, a value other than what libjpeg-turbo infers is still reported. Of four with no
+  marker, the standard has a value of 1 take the samples out of YCCK, and that is the one case
+  where applying it would change a page. It is deliberately not applied: only pdf.js applies it.
+  Ghostscript 10.08's PDF interpreter reads the entry and never uses it, MuPDF only ever turns a
+  transform off, and PDFium passes it to libjpeg for three components alone; Ghostscript, PDFium
+  and MuPDF were each measured to draw such a page the same with the value 1, 0 and none, and
+  Ghostscript and PDFium to draw it differently once the file has a YCCK marker. Applying it
+  would make the page differ from every renderer this library is measured against and from
+  Chrome's. Acrobat could not be run.
 - **ImagePastel was looked at first** and could not do it. Its JPEG decoder decodes into pixel
   types alone and turns CMYK and YCCK to RGB itself, so a decoder given through
-  `PageRenderOptions`, as JPX has, would need a feature in ImagePastel.
+  `PageRenderOptions`, as JPX has, would need a feature in ImagePastel: a public decode that
+  answers the components after the transform out of YCbCr or YCCK and before any to RGB, with the
+  Adobe marker's transform. That would make the samples exact to its own decoder, but not
+  necessarily to libjpeg-turbo's or Ghostscript's: its inverse DCT is in floating point, and
+  ImageSharp's, which it comes from, differs from libjpeg's by up to 2 levels. That was not
+  measured for ImagePastel.
 
 What `CmykJpegFidelityTests` measured, at 72 DPI, a sample to a pixel, against Ghostscript with
 FOGRA39. The picture is the DeviceCMYK image's above, stored four ways: with an Adobe marker and
@@ -370,6 +399,8 @@ over the threshold in the right-hand column of numbers.
 | a colour key | 49.7 | 0.345 |
 | an ICCBased space of four components | 106.3 | 0.514 |
 | a DeviceN space of four colorants | 136.6, not drawn | 0.483 |
+| a table for each component, no marker and YCCK, default profile | 112.1 not drawn, 128.9 | 0.363, 0.309 |
+| no marker, `/ColorTransform 1`, default profile | 0.514 | 0.514 |
 | seven of the first eight with no colour management | 16.9 to 106.3 | 16.7 to 19.6 |
 
 The last row's three files whose `/Decode` the markers ask for are drawn from the device's RGB
@@ -451,11 +482,12 @@ on the thread that called it.
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
   them. A device that does not override `DecodeComponents` draws such a JPEG as it was, and in a
   managed space the render reports `UnsupportedFeature`.
-- **A CMYK JPEG that uses or defines all four quantisation table identifiers.** The copies the
-  Skia device decodes each need one the file leaves free. Such a file is drawn from its RGB where
-  it has an Adobe marker, and not drawn where it has none, as before.
 - **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
-  a sample's own value can fall either side of it.
+  a sample's own value can fall either side of it. `SKCodec` cannot be made to give the colours
+  exactly ("The inks of a CMYK JPEG" says why), and a decoder that could would need a feature in
+  ImagePastel.
+- **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
+  as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
 - **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
 - **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
@@ -1340,9 +1372,11 @@ have since been done, some of them in part. What is left is tracked by an issue 
   Transparency, has each.
 - **The blending colour space of a transparency group (#494).** Groups are composed in RGB, and
   one whose `/CS` is DeviceCMYK or DeviceGray is reported with the subject `/CS` (item 13).
-- **The rest of the CMYK JPEG (#495).** Its inks are drawn (item 14). What it leaves: a JPEG's
-  `/ColorTransform`, a file that uses all four quantisation table identifiers, and samples exact
-  to the level (item 14, "The inks of a CMYK JPEG" and "What was left out").
+- **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
+  quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
+  `SKCodec` cannot give, and `/ColorTransform 1` on a file of four components with no marker,
+  left unapplied as Ghostscript, MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG"
+  and "What was left out").
 - **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor

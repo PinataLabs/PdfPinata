@@ -592,22 +592,76 @@ public class ImageTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    // The device is handed the JPEG alone and decodes it as its markers say, so a /ColorTransform
+    // is reported where it says otherwise: a JPEG of three components the markers leave in YCbCr,
+    // and one of four with no Adobe marker, which a decoder reads as CMYK.
     [Test]
-    public void AJpegsColorTransformIsReportedBecauseTheDeviceIsHandedTheJpegAlone()
+    [Arguments(3, false, 0)]
+    [Arguments(4, false, 1)]
+    public void AJpegsColorTransformIsReportedWhereItIsNotWhatTheDeviceDoes(int components, bool adobeMarker, int transform)
     {
-        var device = new RecordingDevice { Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 1, 2, 3, 255 }) };
+        var result = DrawnJpegWithColorTransform(components, adobeMarker, transform);
 
-        var result = PageRendering.Render(Drawn.PageOf(DrawIm1, Resources([0xFF], (document, entries) =>
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Im1");
+    }
+
+    // ISO 32000-1 Table 13: an Adobe marker decides over /ColorTransform, which is ignored for one
+    // component and is otherwise 1 for three and 0 for four. Each of these is what the device does.
+    [Test]
+    [Arguments(3, true, 0)]
+    [Arguments(4, true, 0)]
+    [Arguments(4, true, 1)]
+    [Arguments(3, false, 1)]
+    [Arguments(4, false, 0)]
+    [Arguments(1, false, 1)]
+    public void AJpegsColorTransformIsNotReportedWhereItIsWhatTheDeviceDoes(int components, bool adobeMarker, int transform)
+    {
+        var result = DrawnJpegWithColorTransform(components, adobeMarker, transform);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // Components named R, G and B in ASCII are read as RGB with no transform where there is no
+    // JFIF marker, so for them it is a /ColorTransform of 1 that the device does not follow.
+    [Test]
+    public void AJpegWhoseComponentsAreNamedRgbHasAColorTransformOf1Reported()
+    {
+        DrawnJpegWithColorTransform(3, false, 1, "RGB"u8.ToArray()).Diagnostics
+            .Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Im1");
+        DrawnJpegWithColorTransform(3, false, 0, "RGB"u8.ToArray()).Diagnostics.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A JPEG drawn with a <c>/ColorTransform</c>, by a device that answers its RGB. The JPEG is the
+    /// markers up to its first scan and no data, which is all the core reads of it.
+    /// </summary>
+    private static PageRenderResult DrawnJpegWithColorTransform(int components, bool adobeMarker, int transform,
+        byte[] names = null)
+    {
+        byte[] app14 = adobeMarker ? [0xFF, 0xEE, 0x00, 0x0E, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, (byte)(components == 4 ? 2 : 1)] : [];
+        byte[] frame = [0xFF, 0xC0, 0x00, (byte)(8 + 3 * components), 8, 0, 1, 0, 1, (byte)components];
+        var jpeg = new System.Collections.Generic.List<byte> { 0xFF, 0xD8 };
+        jpeg.AddRange(app14);
+        jpeg.AddRange(frame);
+        for (var component = 0; component < components; component++)
+            jpeg.AddRange([names?[component] ?? (byte)(component + 1), 0x11, 0]);
+        jpeg.AddRange([0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+
+        var space = components switch { 1 => "/DeviceGray", 3 => "/DeviceRGB", _ => "/DeviceCMYK" };
+        var device = new RecordingDevice { Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 1, 2, 3, 255 }) };
+        var result = PageRendering.Render(Drawn.PageOf(DrawIm1, Resources(jpeg.ToArray(), (document, entries) =>
         {
-            Set(entries, ("/Width", 1), ("/Height", 1), ("/ColorSpace", "/DeviceRGB"), ("/BitsPerComponent", 8),
+            Set(entries, ("/Width", 1), ("/Height", 1), ("/ColorSpace", space), ("/BitsPerComponent", 8),
                 ("/Filter", "/DCTDecode"));
+            if (components == 4 && adobeMarker)
+                Set(entries, ("/Decode", new[] { 1, 0, 1, 0, 1, 0, 1, 0 }));
             var parameters = new PdfDictionary(document);
-            Set(parameters, ("/ColorTransform", 0));
+            Set(parameters, ("/ColorTransform", transform));
             entries.Elements["/DecodeParms"] = parameters;
         })), device);
 
-        device.Images.Single().Image.Data.ToArray().Should().Equal(1, 2, 3, 255);
-        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Im1");
+        device.Images.Should().ContainSingle();
+        return result;
     }
 
     // The device's convention: a JPEG of four components is answered with any Adobe inversion
