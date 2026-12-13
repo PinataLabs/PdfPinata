@@ -11,6 +11,13 @@
       layout of the data change, has no business in the build or in CI, and what it produces is
       checked in.
     -->
+    <!-- The writing half of the shared codec is compiled here and nowhere else. -->
+    <DefineConstants>$(DefineConstants);CID_MAP_GENERATOR</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The layout of the file, and the rule a Uni* CMap is written over, are the library's own. -->
+    <Compile Include="..\..\src\PdfPinata\Pdf.Rendering\CidMapCodec.cs" Link="CidMapCodec.cs" />
+  </ItemGroup>
 
 </Project>
