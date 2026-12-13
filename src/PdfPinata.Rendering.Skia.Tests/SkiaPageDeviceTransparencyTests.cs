@@ -519,22 +519,107 @@ public class SkiaPageDeviceTransparencyTests
         bitmap.GetPixel(100, 140).Should().Be(Drawn(page, at: (100, 140)).Pixel);
     }
 
+    // Green is 220 as gray, and red 130. An isolated group is composed in the space it names: in
+    // gray it is gray whatever is painted into it, and in CMYK it is composed as it was and the
+    // render says so. A group that is not isolated is composed in the space it is laid down
+    // into, whatever it names (ISO 32000-1 11.6.6).
     [Test]
-    [Arguments("/DeviceRGB", true)]
-    [Arguments("/DeviceCMYK", false)]
-    [Arguments("/DeviceGray", false)]
-    public void AGroupIsComposedInRgbAndReportedWhereItsBlendingSpaceIsAnother(string space, bool complete)
+    [Arguments("/I true /CS /DeviceRGB", "/GS1 gs ", 128, 128, 0, null)]
+    [Arguments("/I true /CS /DeviceGray", "/GS1 gs ", 238, 110, 110, null)]
+    [Arguments("/I true /CS /DeviceGray", "", 220, 220, 220, null)]
+    [Arguments("/I true /CS [/CalGray << /WhitePoint [0.9505 1 1.089] >>]", "", 220, 220, 220, null)]
+    [Arguments("/I true /CS /DeviceCMYK", "/GS1 gs ", 128, 128, 0, "UnsupportedFeature /CS")]
+    [Arguments("/CS /DeviceGray", "/GS1 gs ", 128, 128, 0, null)]
+    [Arguments("/CS /DeviceCMYK", "/GS1 gs ", 128, 128, 0, null)]
+    public void AnIsolatedGroupIsComposedInTheGrayItNamesAndReportedWhereItNamesCmyk(
+        string attributes, string laidDown, int red, int green, int blue, string reported)
     {
-        var (pixel, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
+        var (pixel, result) = Drawn(Page(Red + laidDown + "/Fm0 Do", (document, page) =>
         {
             State(document, page, "/GS1", ("/ca", "0.5"));
             HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
-                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency /CS " + space + " >>"), ("/Resources", "<< >>")));
+                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency " + attributes + " >>"), ("/Resources", "<< >>")));
         }));
 
-        ShouldBe(pixel, 128, 128, 0);
-        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should()
-            .Equal(complete ? [] : ["UnsupportedFeature /CS"]);
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal(reported == null ? [] : [reported]);
+    }
+
+    // What follows a gray group is in colour again, and so is what a group inside it that is
+    // not gray would have been: everything inside a gray group is gray.
+    [Test]
+    public void AGrayGroupEndsWhereItsFormDoes()
+    {
+        var page = Page(Red + "/Fm0 Do 0 1 0 rg 0 0 40 40 re f", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f /Half gs /Inner Do", ("/Group", "<< /S /Transparency /I true /CS /DeviceGray >>"),
+                ("/Resources", Resources(document, "<< /Half << /ca 0.5 >> >>", ("/Inner", Form(document,
+                    "0 0 1 rg 0 100 200 50 re f", ("/Group", "<< /S /Transparency /I true /CS /DeviceRGB >>"), ("/Resources", "<< >>"))))))));
+
+        ShouldBe(Drawn(page).Pixel, 220, 220, 220);
+        ShouldBe(Drawn(page, at: (20, 130)).Pixel, 0, 255, 0);
+        ShouldBe(Drawn(page, at: (100, 25)).Pixel, 163, 35, 35);
+    }
+
+    // The mask's group is composed in its own space: half of green's luminosity in RGB is 0.295.
+    [Test]
+    public void AGrayGroupIsLaidDownThroughAMaskThatIsNotGray()
+    {
+        var (pixel, result) = Drawn(Page("1 1 1 rg 0 0 200 150 re f /GS1 gs /Fm0 Do", (document, page) =>
+        {
+            var mask = Form(document, "0 0.5 0 rg 0 0 200 150 re f", ("/Group", "<< /S /Transparency /CS /DeviceRGB >>"), ("/Resources", "<< >>"));
+            State(document, page, "/GS1", ("/SMask", HandWritten.Object(document, ("/S", "/Luminosity"), ("/G", mask))));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 0 0 rg 0 0 200 150 re f", ("/Group", "<< /S /Transparency /I true /CS /DeviceGray >>"), ("/Resources", "<< >>")));
+        }));
+
+        ShouldBe(pixel, 180, 180, 180);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    private static PdfPage PageInAGroup(string group, string content, Action<PdfDocument, PdfPage> resources = null) =>
+        Page(content, (document, page) =>
+        {
+            page.Elements["/Group"] = new PdfLiteral("<< /S /Transparency " + group + " >>");
+            resources?.Invoke(document, page);
+        });
+
+    // A page's own group is composed in the space it names whether it says it is isolated or not.
+    [Test]
+    [Arguments("/CS /DeviceGray")]
+    [Arguments("/I true /CS /DeviceGray")]
+    public void APageIsComposedInTheGrayItsGroupNames(string group)
+    {
+        var page = PageInAGroup(group, Red + "/Half gs 0 1 0 rg 50 50 100 50 re f",
+            (document, page) => State(document, page, "/Half", ("/ca", "0.5")));
+
+        var (pixel, result) = Drawn(page);
+        ShouldBe(pixel, 175, 175, 175);
+        ShouldBe(Drawn(page, at: (10, 10)).Pixel, 130, 130, 130);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // A page that composes nothing is the same picture in any space, so a CMYK page group is
+    // reported from the first thing the page composes, once.
+    [Test]
+    [Arguments("0 1 0 rg 50 50 100 50 re f", 0, 255, 0, false)]
+    [Arguments("/Half gs 0 1 0 rg 50 50 100 50 re f 60 60 10 10 re f", 128, 128, 0, true)]
+    [Arguments("/Mul gs 0 1 0 rg 50 50 100 50 re f", 0, 0, 0, true)]
+    [Arguments("/Half gs /Fm0 Do", 128, 128, 0, true)]
+    public void APageWhoseGroupNamesCmykIsComposedInRgbAndReportedWhereItComposesAnything(
+        string content, int red, int green, int blue, bool reported)
+    {
+        var (pixel, result) = Drawn(PageInAGroup("/CS /DeviceCMYK", Red + content, (document, page) =>
+        {
+            State(document, page, "/Half", ("/ca", "0.5"));
+            State(document, page, "/Mul", ("/BM", "/Multiply"));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", "<< >>")));
+        }));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject + " x" + d.Occurrences).Should()
+            .Equal(reported ? ["UnsupportedFeature /CS x1"] : []);
     }
 
     [Test]

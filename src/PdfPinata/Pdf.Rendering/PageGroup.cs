@@ -122,6 +122,23 @@ public sealed class PageSoftMask
 }
 
 /// <summary>
+/// The colour space a transparency group's colours are blended in (ISO 32000-1 11.6.6, the
+/// <c>/CS</c> of a group).
+/// </summary>
+[Experimental("PPEXP001")]
+public enum PageBlendingSpace
+{
+    /// <summary>The space the group is laid down into, which for a page is the device's.</summary>
+    Inherited,
+
+    /// <summary>
+    /// Gray. Every colour painted into the group is turned to the gray of its luminance before it
+    /// is blended, so the group is gray whatever is painted into it.
+    /// </summary>
+    Gray
+}
+
+/// <summary>
 /// How a transparency group is laid onto what is under it, once everything in it is drawn.
 /// </summary>
 /// <remarks>
@@ -132,9 +149,10 @@ public sealed class PageSoftMask
 public sealed class PageGroup
 {
     internal PageGroup(PageBlendMode blendMode, double alpha, bool isIsolated, bool isKnockout, PageSoftMask softMask,
-        XRect? bounds, bool alphaIsShape = false)
+        XRect? bounds, bool alphaIsShape = false, PageBlendingSpace blendingSpace = PageBlendingSpace.Inherited)
     {
         AlphaIsShape = alphaIsShape;
+        BlendingSpace = blendingSpace;
         BlendMode = blendMode;
         Alpha = alpha;
         IsIsolated = isIsolated;
@@ -181,11 +199,31 @@ public sealed class PageGroup
     /// </summary>
     public bool AlphaIsShape { get; }
 
+    /// <summary>
+    /// The space the colours painted into the group are blended in. A device that does not
+    /// compose in it declines the group, in <see cref="PageDevice.TryBeginGroup"/> and in
+    /// <see cref="PageDevice.TryDrawGroup"/>, and is asked again for the same group in
+    /// <see cref="PageBlendingSpace.Inherited"/>, which the render reports.
+    /// </summary>
+    public PageBlendingSpace BlendingSpace { get; }
+
+    /// <summary>
+    /// Whether the group changes nothing but the space its content is blended in: it is not
+    /// isolated and is laid down whole, as Normal and unmasked, so its content drawn straight
+    /// in that space is the same picture.
+    /// </summary>
+    public bool IsOnlyItsBlendingSpace =>
+        BlendingSpace != PageBlendingSpace.Inherited && !IsIsolated && !IsKnockout && Alpha >= 1
+        && BlendMode == PageBlendMode.Normal && SoftMask == null;
+
     internal PageGroup With(bool isIsolated, bool isKnockout) =>
-        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds, AlphaIsShape);
+        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds, AlphaIsShape, BlendingSpace);
 
     internal PageGroup WithoutSoftMask() =>
-        new(BlendMode, Alpha, IsIsolated, IsKnockout, null, Bounds, AlphaIsShape);
+        new(BlendMode, Alpha, IsIsolated, IsKnockout, null, Bounds, AlphaIsShape, BlendingSpace);
+
+    internal PageGroup WithoutBlendingSpace() =>
+        new(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask, Bounds, AlphaIsShape);
 
     /// <summary>
     /// Begins the group on a device: as it is, or else without knockout, or else isolated and
@@ -199,6 +237,16 @@ public sealed class PageGroup
 
         if (IsKnockout && device.TryBeginGroup(With(IsIsolated, isKnockout: false)))
             return GroupLoss.Knockout;
+
+        if (BlendingSpace != PageBlendingSpace.Inherited)
+        {
+            // Drawn straight, what is left of a group that was only its space is its content.
+            if (IsOnlyItsBlendingSpace)
+                return GroupLoss.Everything;
+
+            var rest = WithoutBlendingSpace().BeginOn(device);
+            return rest == GroupLoss.Everything ? rest : rest | GroupLoss.Space;
+        }
 
         if (!IsIsolated && device.TryBeginGroup(With(isIsolated: true, isKnockout: false)))
             return IsKnockout ? GroupLoss.Knockout | GroupLoss.Backdrop : GroupLoss.Backdrop;
@@ -229,6 +277,10 @@ public sealed class PageGroup
         if (device.TryDrawGroup(this, content, transform))
             return GroupLoss.None;
 
+        if (BlendingSpace != PageBlendingSpace.Inherited && IsComposedFromItsContent
+            && device.TryDrawGroup(WithoutBlendingSpace(), content, transform))
+            return GroupLoss.Space;
+
         var lost = BeginOn(device);
         try
         {
@@ -249,7 +301,7 @@ public sealed class PageGroup
         XRect? bounds = null;
         if (Bounds is { } known)
             bounds = DeviceBounds.Of(known.X, known.Y, known.X + known.Width, known.Y + known.Height, transform);
-        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds, AlphaIsShape);
+        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds, AlphaIsShape, BlendingSpace);
     }
 }
 
@@ -266,7 +318,10 @@ internal enum GroupLoss
     Backdrop = 2,
 
     /// <summary>No group was begun.</summary>
-    Everything = 4
+    Everything = 4,
+
+    /// <summary>The group was begun in the space it is laid down into, and not in its own.</summary>
+    Space = 8
 }
 
 /// <summary>The rectangle of device space a rectangle of some other space lands in.</summary>

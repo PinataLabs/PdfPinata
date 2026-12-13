@@ -200,9 +200,11 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal void RunPage(PdfPage page, bool includeAnnotations)
     {
+        var pageGroup = false;
         try
         {
             BeginPage();
+            pageGroup = BeginPageGroup(page);
 
             if (_view is { BoxIsAssumed: true })
             {
@@ -247,6 +249,8 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
+            _states.PopTo(1);
+            EndPageGroup(pageGroup);
             _states.PopTo(0);
         }
     }
