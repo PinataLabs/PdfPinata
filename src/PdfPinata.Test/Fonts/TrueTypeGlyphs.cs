@@ -176,9 +176,8 @@ internal sealed class TrueTypeGlyphs
     }
 
     /// <summary>
-    ///   The glyph's advance width in thousandths of an em: the <c>hmtx</c> advance scaled from
-    ///   the font's own units, with whatever fraction that leaves. A glyph past the last long
-    ///   metric takes that last metric's advance, as the OpenType <c>hmtx</c> table says.
+    ///   A glyph past the last long metric takes that last metric's advance, as the OpenType
+    ///   <c>hmtx</c> table says.
     /// </summary>
     public double AdvanceInThousandths(int glyph)
     {

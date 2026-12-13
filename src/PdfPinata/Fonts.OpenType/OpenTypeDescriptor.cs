@@ -209,7 +209,7 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
         var bytes = new byte[256];
 
         var symbol = FontFace.cmap.symbol;
-        Widths = new int[256];
+        Widths = new double[256];
         for (var idx = 0; idx < 256; idx++)
         {
             bytes[idx] = (byte)idx;
@@ -234,7 +234,7 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
         }
     }
 
-    public int[] Widths;
+    public double[] Widths;
 
     /// <summary>
     /// Gets a value indicating whether this instance belongs to a bold font.
@@ -319,30 +319,24 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
     public bool HasGlyph(int codePoint) => CharCodeToGlyphIndex(codePoint) != 0;
 
     /// <summary>
-    /// Converts the width of a glyph identified by its index to PDF design units.
+    /// How many decimals of a thousandth of an em a width in a font dictionary is stated to: as
+    /// many as a <c>TJ</c> displacement, which moves the same pen in the same unit. A viewer
+    /// advances by the stated width and the text was measured by the exact one, so this is how
+    /// far apart the two may end: 0.0006 pt over a hundred glyphs at 12 pt, where whole
+    /// thousandths left about a point.
     /// </summary>
-    public int GlyphIndexToPdfWidth(int glyphIndex)
+    private const int PdfWidthDecimals = 3;
+
+    public double GlyphIndexToPdfWidth(int glyphIndex)
     {
         int numberOfHMetrics = FontFace.hhea.numberOfHMetrics;
-        int unitsPerEm = FontFace.head.unitsPerEm;
 
         // glyphIndex >= numberOfHMetrics means the font is monospaced and all glyphs have the same width
         if (glyphIndex >= numberOfHMetrics)
             glyphIndex = numberOfHMetrics - 1;
 
         int width = FontFace.hmtx.Metrics[glyphIndex].advanceWidth;
-
-        // Sometimes the unitsPerEm is 1000, sometimes a power of 2.
-        if (unitsPerEm == 1000)
-            return width;
-        return width * 1000 / unitsPerEm; // normalize
-    }
-
-    public int PdfWidthFromCharCode(char ch)
-    {
-        var idx = CharCodeToGlyphIndex(ch);
-        var width = GlyphIndexToPdfWidth(idx);
-        return width;
+        return Math.Round(width * 1000.0 / FontFace.head.unitsPerEm, PdfWidthDecimals);
     }
 
     /// <summary>

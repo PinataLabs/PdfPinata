@@ -18,12 +18,6 @@ namespace PdfPinata.Test.Fonts;
 ///   thousandths of an em, which left every glyph of a 2048-unit face up to a thousandth short
 ///   and a line of a hundred glyphs at 12 pt about a point short of where it was measured to end.
 /// </summary>
-/// <remarks>
-///   A width is written to three decimals of a thousandth of an em, the precision a <c>TJ</c>
-///   displacement is written to in the same unit. That holds a glyph within 0.0005 of its advance,
-///   and a hundred glyphs at 12 pt within 0.0006 pt, under the 0.001 pt <c>Tc</c> and <c>Tw</c>
-///   are written to. Two decimals would let the same line drift 0.006 pt.
-/// </remarks>
 public class WrittenGlyphWidthTests
 {
     private const string Line =
@@ -32,7 +26,6 @@ public class WrittenGlyphWidthTests
 
     private const double FontSize = 12;
 
-    /// <summary>How far a written width may be from the advance it stands for.</summary>
     private const double WidthPrecision = 0.0005;
 
     [Test]
@@ -91,8 +84,6 @@ public class WrittenGlyphWidthTests
             "an advance in thousandths of an em is already a whole number, and is written as one");
     }
 
-    // ── Arranging and reading ───────────────────────────────────────────────────────────────────
-
     private static PdfDocument Saved(string family, PdfFontEncoding encoding)
     {
         var document = new PdfDocument();
@@ -120,9 +111,6 @@ public class WrittenGlyphWidthTests
         return [..Enumerable.Range(0, shown.Length / 2).Select(at => (shown[at * 2] << 8) | shown[at * 2 + 1])];
     }
 
-    /// <summary>
-    ///   The width the font dictionary states for a character code, in thousandths of an em.
-    /// </summary>
     private static Func<int, double> WidthsOf(PdfDocument document, PdfFontEncoding encoding)
     {
         if (encoding == PdfFontEncoding.WinAnsi)
