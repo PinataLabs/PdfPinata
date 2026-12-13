@@ -41,7 +41,8 @@ public class WidowControlTests
     private static Document ThreeLines(double pageHeight, bool widowControl = true) =>
         Lines(3, pageHeight, widowControl);
 
-    private static Document Lines(int count, double pageHeight, bool widowControl = true, double spaceBefore = 0)
+    private static Document Lines(int count, double pageHeight, bool widowControl = true, double spaceBefore = 0,
+        bool footnote = false)
     {
         var document = new Document();
         document.Styles[StyleNames.Normal]!.Font.Size = 10;
@@ -59,9 +60,20 @@ public class WidowControlTests
             if (line > 1)
                 paragraph.AddLineBreak();
             paragraph.AddText($"Second {line}");
+            if (footnote && line == 1)
+                paragraph.AddFootnote("Note");
         }
 
         return document;
+    }
+
+    private static void PutHeadingBeforeTheLast(Document document)
+    {
+        var heading = new Paragraph();
+        heading.AddText("Heading");
+        heading.Format.KeepWithNext = true;
+        var elements = document.LastSection.Elements;
+        elements.InsertObject(elements.Count - 1, heading);
     }
 
     private static int[] LinesOnEachPageOf(Document document)
@@ -86,12 +98,29 @@ public class WidowControlTests
     public void AHeadingKeptWithTheParagraphGoesOverWithIt()
     {
         var document = OneLineThenThree(PageHolding(lines: 4));
-        var heading = new Paragraph();
-        heading.AddText("Heading");
-        heading.Format.KeepWithNext = true;
-        document.LastSection.Elements.InsertObject(1, heading);
+        PutHeadingBeforeTheLast(document);
 
         LinesOnEachPageOf(document).Should().Equal([1, 4]);
+    }
+
+    [Test]
+    public void AHeadingIsNotLeftBehindWhereThePageDoesNotHoldItAndTheParagraph()
+    {
+        var document = OneLineThenThree(PageHolding(lines: 3));
+        PutHeadingBeforeTheLast(document);
+
+        LinesOnEachPageOf(document).Should().Equal([1, 2, 2],
+            "the heading goes over for want of room, and one line of the paragraph stays under it");
+    }
+
+    [Test]
+    public void AHeadingStaysWhereTheNextPageDoesNotHoldItAndTheParagraph()
+    {
+        var document = ThreeLines(PageHolding(lines: 3));
+        PutFirstBefore(document).Format.Font.Size = 2;
+        PutHeadingBeforeTheLast(document);
+
+        LinesOnEachPageOf(document).Should().Equal([3, 2]);
     }
 
     [Test]
@@ -130,6 +159,18 @@ public class WidowControlTests
         PutFirstBefore(document).Format.Font.Size = 2;
 
         LinesOnEachPageOf(document).Should().Equal([2, 2]);
+    }
+
+    [Test]
+    [Arguments(58, new[] { 1, 6 })]
+    [Arguments(56, new[] { 3, 4 })]
+    public void AParagraphWithAFootnoteGoesOverWholeOnlyWhereTheNextPageHoldsTheNoteToo(
+        double pageHeight, int[] expected)
+    {
+        var document = Lines(3, pageHeight, footnote: true);
+        PutFirstBefore(document).Format.Font.Size = 2;
+
+        LinesOnEachPageOf(document).Should().Equal(expected);
     }
 
     [Test]
