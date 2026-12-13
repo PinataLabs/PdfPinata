@@ -105,10 +105,19 @@ public sealed class JpxDecoder : PageJpxDecoder
             switch (specification.Method)
             {
                 case Jpeg2000ColorMethod.Enumerated:
-                    specifications.Add(new PageJpxColorSpecification(specification.EnumeratedColorSpace, default, specification.Precedence));
+                    specifications.Add(new PageJpxColorSpecification(specification.EnumeratedColorSpace, default, specification.Precedence)
+                    {
+                        EnumeratedParameters = specification.Data
+                    });
                     break;
                 case Jpeg2000ColorMethod.RestrictedIcc or Jpeg2000ColorMethod.AnyIcc:
                     specifications.Add(new PageJpxColorSpecification(0, specification.Data, specification.Precedence));
+                    break;
+                case Jpeg2000ColorMethod.Vendor:
+                    specifications.Add(new PageJpxColorSpecification(0, default, specification.Precedence)
+                    {
+                        VendorColorSpace = specification.Data
+                    });
                     break;
             }
         }
@@ -133,7 +142,10 @@ public sealed class JpxDecoder : PageJpxDecoder
             OriginX = image.OriginX,
             OriginY = image.OriginY,
             ColorSpecifications = specifications,
-            Palette = palette == null ? null : new PageJpxPalette(palette.EntryCount, palette.BitDepths, palette.Entries),
+            Palette = palette == null ? null : new PageJpxPalette(palette.EntryCount, palette.BitDepths, palette.Entries)
+            {
+                IsSigned = palette.IsSigned
+            },
             ComponentMappings = mappings,
             ChannelDefinitions = definitions
         };

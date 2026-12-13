@@ -507,7 +507,40 @@ handed over as isolated whatever its `/I` says. The search errs towards finding 
 no resources of its own is taken to blend, and so is one whose forms run past 256. It does not
 look into Type 3 glyphs or pattern cells.
 
-**A device is asked three times at most.** For the group as it is; then, if that is a knockout
+**The space a group is composed in is `PageGroup.BlendingSpace`** (#494): `Inherited`, or `Gray`
+for an isolated group whose `/CS` names a space of one component, DeviceGray, CalGray or an
+ICCBased one. Only an isolated group is composed in a space of its own. A group that is not
+isolated is composed in the space it is laid down into whatever its `/CS` says (11.6.6), and
+Ghostscript draws the same pixels with and without it. A gray group that would otherwise be
+drawn straight is handed over as a group that is not isolated, whole, Normal and unmasked, for
+which `PageGroup.IsOnlyItsBlendingSpace` is true: a device needs no layer for it, only to turn
+the colours painted until `EndGroup` to gray. **A page's own `/Group` is read for its `/CS`**,
+which holds whether or not it says `/I` (11.6.6). A gray one is begun as such a group round the
+page's content and its annotations. A device that does not compose in a space declines the
+group, in `TryBeginGroup` and in `TryDrawGroup`, and is asked for the same group in `Inherited`,
+which is reported with the subject `/CS`. A group that was only its space is then drawn straight.
+
+**A space is told by its family, not by how many components it has.** Gray is DeviceGray,
+CalGray or an ICCBased space of one component, and RGB is DeviceRGB, CalRGB or an ICCBased space
+of three, which is the device's own. An Indexed space has one component and is no gray.
+
+**Any other space is not composed in.** An isolated group that names DeviceCMYK, an ICCBased
+space of four components, or a space no group may be composed in (Indexed, Separation, DeviceN,
+Lab), is composed in the space it is laid down into and reported with the subject `/CS` where it
+is composed at all. Drawn straight it is not reported. A page whose group names one is reported
+once, from the first thing the page composes: a paint at an alpha, in a blend mode or under a
+mask, or a group, the content of a pattern's cell and of a soft mask included, which the render
+notes on its `RenderContext` because each is drawn by an interpreter of its own. A page that
+composes nothing is the same picture in any space but for the gamut of its colours. "What was
+left out" has why.
+
+**A `/CS` that cannot be read is reported and named nothing.** A lazy reference can throw when
+it is read. A form's group is read before the form is drawn straight, and a page's group is read
+outside any operator, so neither may throw: the render reports `InvalidValue` with the subject
+`/CS` (or `/Group` for a page whose `/Group` itself cannot be read), and the form or the page is
+drawn as though it named no space, which is how both were drawn before the space was read.
+
+**A device is asked three times at most** for a group in no space of its own. For the group as it is; then, if that is a knockout
 group, for the same without knockout, reported as `UnsupportedFeature` with the subject `/K`; then
 for an isolated group, reported with the subject `/Group`. Where all three are declined the
 state is left as it was and the content is drawn piece by piece, each piece at the alpha, in the
@@ -534,6 +567,41 @@ device that begins no group at all has the form run again piece by piece.
 **An object of a knockout group is one paint call of its content, or one group it holds.**
 Inside a knockout group every form that is a group stays one, even laid down opaque as Normal,
 because drawn straight its pieces would each be an object and knock one another out.
+
+**Shape and opacity cross the seam as three flags, and show only in a knockout group** (#493).
+An object erases what a knockout group holds where it has shape, and by as much, and is then
+added at its opacity (11.3.3). For most objects the shape is whole wherever the object paints.
+
+- `PageImage.AlphaIsOpacity` is true for an image whose alpha came from a soft mask (`/SMask`,
+  or a JPX file's opacity channel under `/SMaskInData`). Such an image has shape over its whole
+  rectangle. A stencil's or a colour key's alpha is shape, and the flag is false.
+- `PagePicture.IsOpaque` is false for a picture that paints anything at an alpha, through a
+  mask, or from such an image. A device reads it of a tiling pattern's cell: the cell's shape
+  is where it paints, and its alpha is opacity (11.6.7).
+- `PageGroup.AlphaIsShape` is `/AIS true` (11.6.4.3). Inside a knockout group the interpreter
+  hands an object painted at an alpha or under a mask with `/AIS true` to the device as a group
+  of one object that carries the alpha, the mask and the flag, with the paint at alpha 1. A
+  form that is a group carries the flag on its own group. Under `/AIS true` an image's
+  `AlphaIsOpacity` is false as well. Outside a knockout group shape and opacity multiply into
+  one alpha, so nothing changes there and no group is made.
+
+**The glyphs of one text object knock one another out** (`/TK`, 11.7.4.2, true by default).
+From the first glyph shown in a blend mode, at an alpha or through a soft mask, the interpreter records the text
+object's glyphs with a `PictureRecorder` and tests each glyph's device bounds against the ones
+before it. At `ET`, or at the first operator that saves, restores or paints anything else, the
+picture is drawn. Where no two bounds overlapped it is replayed as it is, which is what the
+glyphs would have been. Otherwise it is offered to `TryDrawGroup` as a knockout group, isolated
+unless a glyph blends. A device that declines has the glyphs as they came and the render
+reports `UnsupportedFeature` with the subject `/TK`. Opaque Normal text, invisible text, Type 3
+glyphs and `/TK false` are never recorded. A glyph filled and stroked (`Tr 2`) is two objects,
+so its stroke replaces its fill under it. Recording begins at the first such glyph, so the
+glyphs the text object painted before it are already on the page and cannot be replaced: while
+text knocks out, the device bounds of each glyph painted outside a recording are kept as one
+rectangle, and a recorded glyph that may lie over it is reported as `UnsupportedFeature`, subject
+`/TK`. Recording every text object from `BT` would replace them, and was not done: it puts every
+glyph of every page through a picture to serve a text object that mixes opaque and translucent
+glyphs over one another, which is rare. A recording that overflows the picture, which the limit
+on glyphs below keeps from happening, is reported as `LimitReached`, subject `/TK`.
 
 **A group inside a recorded one is not recorded apart.** The recorder keeps it as a call that
 holds a picture of its own, which is how every picture keeps a group now, and `Replay` offers
@@ -603,12 +671,34 @@ object first erases what the group holds where the object has shape (`DstOut`, a
 is then added at its alpha (`Plus`), which leaves `(1 - shape) x before + shape x alpha x colour`
 with the coverage of an anti-aliased edge counted in the shape. An object at alpha 1 is drawn
 once. An object that is itself a group is replayed twice: opaque and unmasked into a `DstOut`
-layer for its shape, and as it is into a `Plus` layer at its alpha. Where the knockout group is
+layer for its shape, and as it is into a `Plus` layer at its alpha. In the shape pass an image
+whose alpha is opacity draws its rectangle, and a pattern whose cell is not opaque paints
+through a second shader, built from the cell replayed in a shape pass of its own. A group whose
+alpha is shape has its shape layer restored at that alpha and through its mask, so it erases
+only so much. Where the knockout group is
 not isolated, each object blends with what is under the group and not with the objects before
 it, so the content is first replayed to see which blend modes its objects are painted in, and
 then once for each mode on a layer of its own, where the objects of the other modes only erase.
 Each layer is laid over the copy in its mode. What one mode's layer keeps lies where no other's
 does, so the order of the layers does not show.
+
+**A group that is not isolated, as an object of a knockout group that is not isolated either,**
+blends with what is under the knockout group (11.4.6.2). The pass that surveys the blend modes
+also numbers the objects and notes which are such groups. In the mode layers such a group only
+erases. Afterwards each is composed apart: a layer begins as a copy of what is under the
+knockout group, the content is replayed with every other object skipped and the group drawn
+onto the copy, and a `DstIn` layer keeps the result where that one group has shape. That is two
+more replays of the knockout group's content for each such object.
+
+**A gray group is a colour filter on every paint.** While a group whose space is `Gray` is
+open, each fill, stroke, image and shader is painted through a filter that turns its colour to
+gray before it is blended, so the blend modes inside the group work on grays, as they do in a
+gray space. The gray is what Ghostscript makes of a colour painted into such a group, measured
+by pixel: the luminance of the linear sRGB colour under D50, 0.2225 of red, 0.7169 of green and
+0.0606 of blue, put back through the sRGB curve. Pure red is 130, green 220 and blue 70. The
+filter stays in force for everything inside, a group nested in the gray one included, and is
+taken off while a soft mask's own group is replayed. A group that is only its space begins no
+layer.
 
 **The clip is narrowed to whole pixels round the group's bounds, with a hard edge**, before any
 of those layers begins, and the `/BBox` clip is the first call of the picture. A layer restored
@@ -634,6 +724,9 @@ it, has none.
 | A group recorded to be composed from its content | 262,144 calls, those of the groups inside it counted | `LimitReached`, subject `/Group`: the form is run again and composed as it is drawn. A device that declines knockout then reports `/K` as well. |
 | Groups the Skia device composes from their content, one inside another | 2 | The group is declined, composed plainer and reported with the subject `/K` or `/Group`. An object of a knockout group that is itself a group is not counted, only a group begun inside one. |
 | Draws the Skia device makes inside groups composed from their content | 2^22 a render | As above, for every such group from there on. |
+| Groups that are not isolated, composed apart as objects of one knockout group that is not isolated | 8 | The ninth is composed on nothing, as if isolated, and reported with the subject `/Group`. |
+| Glyphs of one text object kept to knock one another out | 32,768 | `LimitReached`, subject `/TK`: the glyphs kept are drawn as a group, and the rest of the text object as they come. |
+| Glyph bounds of one text object compared | 1,024 | A text object of more glyphs is taken to overlap, and is drawn as a knockout group. |
 
 A device draws each group on a layer the size of the clip, or of the group's bounds, so the
 depth is what bounds the layers alive at once. A group composed from its content holds up to
@@ -643,33 +736,54 @@ bound.
 
 ### What was left out
 
-- **Shape apart from opacity.** A canvas has one alpha. In a knockout group the alpha of an
-  image, of a stencil and of a pattern's cell is taken for shape, so such an object erases only
-  as much as it is opaque, and a nested group's shape is where its content paints at all, drawn
-  opaque. `/AIS` and `/TK` are not read. None of it is reported.
+- **`/AIS` on a group composed apart.** A group that is not isolated, in a knockout group that
+  is not isolated either, has an alpha that is shape taken for opacity. Not reported.
+- **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first
+  translucent one in the same text object is drawn as it comes and is not replaced by a later
+  glyph over it. Reported, as above.
+- **Text knockout past what is kept, and for Type 3 glyphs.** A text object of more than 32,768
+  glyphs knocks out among the first 32,768 and is reported. A Type 3 glyph is a content stream
+  of its own objects and is drawn as it comes.
+- **`Tr 2` with `/TK false`.** The stroke of a glyph is composed over its fill, as it is for a
+  path. PDF 2.0 makes the two one object.
 - **The `/K` of a soft mask's own group.** A mask's `/G` is recorded as its content is drawn,
   so two objects of it that overlap are composed one over the other whatever its `/K` says.
   Ghostscript does the same. A knockout group drawn inside the mask's group knocks out.
 - **Two blend modes at one anti-aliased edge.** Where two objects of a knockout group that is
   not isolated are painted in different modes and share an edge, the pixels of that edge hold
-  some of each, composed one after the other. Not reported.
-- **A group that is not isolated as an object of a knockout group that is not isolated
-  either.** It is composed on nothing, as if isolated, and reported with the subject `/Group`.
-  Inside an isolated knockout group there is nothing under it to blend with, so that case is
-  exact. Ghostscript draws it differently from an isolated group there, by up to 40 levels in a
-  channel; ISO 32000-1 11.4.6.2 gives it the knockout group's initial backdrop, which is empty.
+  some of each, composed one after the other. Not reported, and declined (#493): a page of two
+  such objects is 0.462 from Ghostscript with 0.0004 of its pixels over 64, inside the tolerance
+  of every other knockout page, and exact edges would take a compositor that keeps coverage
+  apart from alpha for every pixel, which a canvas does not.
 - **An anti-aliased clip round a group composed from its content.** The group's own `/BBox`
   is inside the picture, but a clip path in force where the form is drawn, or the `/BBox` of a
   group nested in a recorded one, still mixes the layers with what was there along its edge. A
   group that is not isolated and is laid down in a blend mode shows a trace of that mode along
   such an edge. Not reported.
-- **The blending colour space.** `/CS` is not applied, and a page's own `/Group` is not read.
-  Everything is blended in RGB. A composed group whose `/CS` is not of three components is
-  reported as `UnsupportedFeature` with the subject `/CS`.
+- **A CMYK blending colour space (#494).** A group or a page that names a space of four
+  components is composed in RGB and reported. Composing in CMYK takes five channels, four inks
+  and an alpha, where a canvas layer has four. It could be done as two layers, one of cyan,
+  magenta and yellow and one of black, with every colour, image, shading and pattern handed over
+  in inks and not in the RGB it is turned to now, and the two put together through the CMYK
+  profile where the group ends. That is a second colour pipeline through the interpreter, the
+  seam and the device, and the conversion at the end is a lookup in four dimensions for every
+  pixel, which a canvas this device does not own cannot be read back for. What it would buy,
+  measured against Ghostscript 10.08 under colour management on pages half covered by
+  overlapping squares: inks at an alpha are 3.3 from Ghostscript's CMYK group where the same
+  page in an RGB group is 0.4, and RGB colours in blend modes are 14.0, most of which is
+  Ghostscript taking each colour into the gamut of the CMYK profile and back, which is not
+  blending. Without colour management an RGB colour taken to CMYK and back is itself.
+- **A group in a space of its own inside a gray group** is gray as well, and its colours are
+  turned to gray before they are blended, not after. It shows only where that group paints in a
+  blend mode.
+- **An ink in a gray group under colour management** is turned to the gray of the sRGB colour
+  it was converted to. Ghostscript takes it from CMYK to gray through the profile, which keeps
+  what sRGB clips. A page of pure inks multiplied measured 1.59 from Ghostscript, where one of
+  mixed inks is 0.32.
+- **A soft mask's group that names gray** takes its luminosity from the colours as they are.
 - **A fill and a stroke as one object.** `B` in a blend mode or at an alpha paints the fill and
   then the stroke, each on its own, as it always did. PDF 2.0 makes the two one object.
-- **`/AIS`, `/TK`, `/SMaskInData`**, and an annotation's `/BM`, `/CA` and `/ca`. An annotation's
-  `/CA` is reported, as it was.
+- **An annotation's `/BM`, `/CA` and `/ca`.** An annotation's `/CA` is reported, as it was.
 - **A shading pattern's `/ExtGState`**, which is still reported.
 - **A soft mask kept as pixels.** The Skia device draws the mask's picture again for each object
   painted under it. A paragraph under one mask draws it once a glyph, into a layer the size of
@@ -866,7 +980,8 @@ wrongly without saying so.
 **Transparency the device does not compose is reported and still drawn**, as `UnsupportedFeature`,
 so that `IsComplete` is false for a page a viewer would show differently. The subject is `/BM`
 for a blend mode drawn as Normal, `/SMask` for a mask not applied, `/K` for a knockout group
-composed without knockout, and `/Group` for a group composed as isolated or drawn piece by piece.
+composed without knockout, `/Group` for a group composed as isolated or drawn piece by piece,
+and `/TK` for a text object whose glyphs were not knocked out of one another.
 The Skia device composes both kinds, so it reports them only past the limits in
 [Transparency](#transparency).
 A group that is the same picture drawn straight is not reported, because a producer such as cairo

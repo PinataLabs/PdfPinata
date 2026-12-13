@@ -12,9 +12,11 @@ namespace PdfPinata.Rendering.Skia;
 /// file's markers say. The samples cannot be read back from that product, but a copy whose black
 /// samples are a constant, and another whose other three are, can: a quantisation table of zeros
 /// makes a component's samples 128 whatever they were, and the header is all that changes. The
-/// zero table goes in just before the first scan, under an identifier the file never defines,
-/// before that scan or between two later ones, because a decoder takes each table as it stands
-/// when a scan starts, and a table the file defined later than the copy's would overwrite it.
+/// zero table goes in just before the first scan, under an identifier none of the other
+/// components uses, and every definition of that identifier after it is made zeros too, because a
+/// decoder takes each table as it stands when a component's first scan starts. Three components
+/// use three identifiers at most, so one of a JPEG's four is always left, whatever the file
+/// defines.
 /// <para>
 /// What comes back is the samples as libjpeg-turbo hands them to Skia: after the transform out of
 /// YCCK where an Adobe marker says the file is in it, and with nothing inverted. Flattening the
@@ -52,24 +54,22 @@ internal static class FourComponentJpeg
     /// <param name="jpeg">A JPEG for which <see cref="Is"/> answered true.</param>
     /// <param name="first">The zero-based index of the first component to flatten, in the frame header's order.</param>
     /// <param name="count">How many components to flatten.</param>
-    /// <returns>The copy, or null when the file defines or uses all four table identifiers a JPEG may have.</returns>
+    /// <returns>The copy, or null when <paramref name="jpeg"/> is not a JPEG of four components.</returns>
     internal static byte[] WithComponentsFlattened(ReadOnlySpan<byte> jpeg, int first, int count)
     {
         if (!Read(jpeg, out var header))
             return null;
 
-        var free = -1;
-        for (var id = 0; id < 4; id++)
+        var kept = 0;
+        for (var component = 0; component < 4; component++)
         {
-            if ((header.Tables & (1 << id)) == 0)
-            {
-                free = id;
-                break;
-            }
+            if (component < first || component >= first + count)
+                kept |= 1 << (jpeg[header.Frame + 10 + 3 * component + 2] & 3);
         }
 
-        if (free < 0)
-            return null;
+        var zeros = 0;
+        while ((kept & (1 << zeros)) != 0)
+            zeros++;
 
         // The segment: marker, length of 67, the table's precision and identifier, 64 zero bytes.
         const int tableSegment = 69;
@@ -80,10 +80,12 @@ internal static class FourComponentJpeg
         copy[scan + 1] = 0xDB;
         copy[scan + 2] = 0;
         copy[scan + 3] = 67;
-        copy[scan + 4] = (byte)free;
+        copy[scan + 4] = (byte)zeros;
         jpeg[scan..].CopyTo(copy.AsSpan(scan + tableSegment));
         for (var component = first; component < first + count; component++)
-            copy[header.Frame + 10 + 3 * component + 2] = (byte)free;
+            copy[header.Frame + 10 + 3 * component + 2] = (byte)zeros;
+
+        ZeroTablesBetweenScans(copy.AsSpan(scan + tableSegment), zeros);
         return copy;
     }
 
@@ -94,9 +96,6 @@ internal static class FourComponentJpeg
 
         /// <summary>The offset of the first scan's marker.</summary>
         internal int Scan;
-
-        /// <summary>Which of the four quantisation table identifiers the components use or the file defines, as bits.</summary>
-        internal int Tables;
 
         internal bool HasAdobeMarker;
 
@@ -138,9 +137,6 @@ internal static class FourComponentJpeg
                 header.IsYcck = jpeg[at + 15] != 0;
             }
 
-            if (marker == 0xDB)
-                header.Tables |= TablesDefined(jpeg.Slice(at + 4, length - 2));
-
             var isFrame = marker is >= 0xC0 and <= 0xCF && marker is not (0xC4 or 0xC8 or 0xCC);
             if (isFrame && header.Frame < 0)
             {
@@ -148,26 +144,19 @@ internal static class FourComponentJpeg
                     return false;
 
                 header.Frame = at;
-                for (var component = 0; component < 4; component++)
-                    header.Tables |= 1 << (jpeg[at + 10 + 3 * component + 2] & 3);
             }
 
             at += 2 + length;
         }
 
-        if (header.Frame < 0 || header.Scan < header.Frame)
-            return false;
-
-        header.Tables |= TablesDefinedBetweenScans(jpeg[header.Scan..]);
-        return true;
+        return header.Frame >= 0 && header.Scan > header.Frame;
     }
 
-    // The identifiers of the tables defined from the first scan to the end of the image, as bits.
-    // Every segment is stepped over by its length, a scan's header included, and a scan's data by
-    // looking for the next marker: in it a zero or a restart marker follows every 0xFF.
-    private static int TablesDefinedBetweenScans(ReadOnlySpan<byte> scans)
+    // Makes zeros of every table of identifier `id` defined from the first scan to the end of the
+    // image. Every segment is stepped over by its length, a scan's header included, and a scan's
+    // data by looking for the next marker: in it a zero or a restart marker follows every 0xFF.
+    private static void ZeroTablesBetweenScans(Span<byte> scans, int id)
     {
-        var defined = 0;
         var at = 0;
         while (at + 4 <= scans.Length)
         {
@@ -190,24 +179,21 @@ internal static class FourComponentJpeg
                 break;
 
             if (marker == 0xDB)
-                defined |= TablesDefined(scans.Slice(at + 4, length - 2));
+                ZeroTables(scans.Slice(at + 4, length - 2), id);
 
             at += 2 + length;
         }
-
-        return defined;
     }
 
-    // The identifiers of the tables a definition's segment holds, as bits.
-    private static int TablesDefined(ReadOnlySpan<byte> tables)
+    // Makes zeros of the tables of identifier `id` among those a definition's segment holds.
+    private static void ZeroTables(Span<byte> tables, int id)
     {
-        var defined = 0;
         for (var table = 0; table < tables.Length;)
         {
-            defined |= 1 << (tables[table] & 3);
-            table += tables[table] >> 4 == 0 ? 65 : 129;
+            var size = tables[table] >> 4 == 0 ? 64 : 128;
+            if ((tables[table] & 3) == id)
+                tables.Slice(table + 1, Math.Min(size, tables.Length - table - 1)).Clear();
+            table += 1 + size;
         }
-
-        return defined;
     }
 }

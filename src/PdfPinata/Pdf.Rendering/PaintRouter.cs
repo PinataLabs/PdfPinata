@@ -26,6 +26,11 @@ namespace PdfPinata.Pdf.Rendering;
 /// group of its own, isolated and bounded by what the call draws, which the device lays down in
 /// that mode through that mask. A device that declines the group is handed the call alone.
 /// </para>
+/// <para>
+/// So is an alpha that is shape (<c>/AIS</c>), which a paint cannot say and a group can. It shows
+/// only in a knockout group, so only there is the call made inside a group, which then carries
+/// the alpha in the paint's place.
+/// </para>
 /// </remarks>
 internal sealed class PaintRouter
 {
@@ -55,6 +60,47 @@ internal sealed class PaintRouter
         set => Device.Hidden = value;
     }
 
+    /// <summary>
+    /// Whether what is painted is an object of a knockout group, or is inside one: where an
+    /// object's shape shows apart from its opacity.
+    /// </summary>
+    internal bool InKnockout { get; set; }
+
+    /// <summary>
+    /// What is told where each object painted lies, or null. The glyphs of a text object that
+    /// may knock one another out are followed through it.
+    /// </summary>
+    internal TextGroup Followed { get; set; }
+
+    /// <summary>
+    /// Whether the page names a blending colour space it is not composed in, which is reported
+    /// when the first thing on it is composed: painted at an alpha, in a blend mode or through a
+    /// mask, an image under a soft mask, or laid down as a group. A page that composes nothing is the same in any space.
+    /// It is the render's, so that what a pattern's cell or a soft mask composes is noted too,
+    /// though each is drawn by an interpreter and a router of its own.
+    /// </summary>
+    internal bool HasForeignSpace
+    {
+        get => _context.PageHasForeignSpace;
+        set => _context.PageHasForeignSpace = value;
+    }
+
+    internal void NoteComposed()
+    {
+        if (!HasForeignSpace)
+            return;
+
+        HasForeignSpace = false;
+        _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
+            "The page's blending colour space is not applied. What the page composes is blended in the device's colour space.");
+    }
+
+    private void Note(RenderPaint paint)
+    {
+        if (HasForeignSpace && (paint.Color.Alpha < 1 || IsComposed))
+            NoteComposed();
+    }
+
     internal void Clip(PagePath path, XMatrix transform, XFillMode fillMode) => Device.Clip(path, transform, fillMode);
 
     internal void Fill(PagePath path, XMatrix transform, XFillMode fillMode, RenderPaint paint)
@@ -62,7 +108,8 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
-        var grouped = BeginObject(path, transform, 0);
+        Note(paint);
+        var grouped = IsGrouped && BeginObject(DeviceBounds.Of(path, transform, 0), ref paint);
         if (paint.Shaded == null)
         {
             Device.Fill(path, transform, fillMode, paint.Color);
@@ -83,7 +130,8 @@ internal sealed class PaintRouter
         if (paint.IsNothing || Hidden)
             return;
 
-        var grouped = BeginObject(path, transform, FarthestReachOf(stroke));
+        Note(paint);
+        var grouped = IsGrouped && BeginObject(DeviceBounds.Of(path, transform, FarthestReachOf(stroke)), ref paint);
         if (paint.Shaded == null)
         {
             Device.Stroke(path, transform, stroke, paint.Color);
@@ -109,7 +157,15 @@ internal sealed class PaintRouter
         if (stencil && paint.IsNothing)
             return;
 
-        var grouped = IsComposed && BeginObject(DeviceBounds.Of(0, 0, image.Width, image.Height, transform));
+        if (HasForeignSpace && image.AlphaIsOpacity)
+            NoteComposed();
+
+        // An alpha that is shape takes the image's own with it (ISO 32000-1 11.6.4.3).
+        if (_states.Current.AlphaIsShape)
+            image = image.WithAlphaAsOpacity(false);
+
+        Note(paint);
+        var grouped = IsGrouped && BeginObject(DeviceBounds.Of(0, 0, image.Width, image.Height, transform), ref paint);
         if (!stencil)
         {
             Device.DrawImage(image, transform, new PagePaint(0, 0, 0, paint.Color.Alpha));
@@ -133,29 +189,50 @@ internal sealed class PaintRouter
     private bool IsComposed => _states.Current.BlendMode != PageBlendMode.Normal || _states.Current.SoftMask != null;
 
     /// <summary>
+    /// Whether an object may be painted in a group of its own, or is followed: whether where it
+    /// lies is worth working out. False for nearly everything painted.
+    /// </summary>
+    private bool IsGrouped => IsComposed || Followed != null || (InKnockout && _states.Current.AlphaIsShape);
+
+    /// <summary>
     /// How far from its path a pen can paint: a miter reaches its limit times half the width,
     /// and a square cap less than one and a half times it.
     /// </summary>
     private static double FarthestReachOf(PageStroke stroke) => stroke.Width / 2 * Math.Max(stroke.MiterLimit, 1.5);
 
-    private bool BeginObject(PagePath path, XMatrix transform, double grow) =>
-        IsComposed && BeginObject(DeviceBounds.Of(path, transform, grow));
-
     /// <summary>
     /// Begins the group one object is painted in, and answers whether there is one to end.
     /// </summary>
-    private bool BeginObject(XRect? bounds)
+    /// <param name="bounds">Where the object lies in device space, or null where that is not known.</param>
+    /// <param name="paint">
+    /// What the object is painted with. Where its alpha is shape, the group carries the alpha and
+    /// this is put to an alpha of 1.
+    /// </param>
+    private bool BeginObject(XRect? bounds, ref RenderPaint paint)
     {
+        Followed?.Add(bounds);
+
         var state = _states.Current;
+        var alpha = paint.Color.Alpha;
+        var shaped = InKnockout && state.AlphaIsShape && (alpha < 1 || state.SoftMask != null);
+        if (!IsComposed && !shaped)
+            return false;
+
         var mask = state.SoftMask;
         if (mask != null && !TrySpend(mask))
             mask = null;
 
-        if (state.BlendMode == PageBlendMode.Normal && mask == null)
+        shaped &= alpha < 1 || mask != null;
+        if (state.BlendMode == PageBlendMode.Normal && mask == null && !shaped)
             return false;
 
-        if (Device.TryBeginGroup(new PageGroup(state.BlendMode, 1, isIsolated: true, isKnockout: false, mask, bounds)))
+        if (Device.TryBeginGroup(new PageGroup(state.BlendMode, shaped ? alpha : 1, isIsolated: true, isKnockout: false, mask,
+                bounds, shaped)))
+        {
+            if (shaped)
+                paint = paint.WithAlpha(1);
             return true;
+        }
 
         if (state.BlendMode != PageBlendMode.Normal)
         {

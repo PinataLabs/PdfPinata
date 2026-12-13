@@ -12,8 +12,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 /// <remarks>
 /// A code is its bytes as one number, as <see cref="CodeSpace.Next"/> answers it, so two codes of
-/// different lengths and one value are one code here. <c>notdefrange</c> is not read: a code the
-/// CMap does not map is CID 0, which is what every such range names in practice.
+/// different lengths and one value are one code here. A code no <c>cidchar</c> or <c>cidrange</c>
+/// of the CMap or of those it uses maps is the CID a <c>notdefchar</c> or <c>notdefrange</c> names
+/// (ISO 32000-1 9.7.6.3), and CID 0 where none does. Adobe's CMaps name a space for the control
+/// codes this way: CID 231 in <c>90ms-RKSJ-H</c>, CID 1 in <c>UniJIS-UTF16-H</c>.
 /// </remarks>
 internal sealed class CidMap : IFontData
 {
@@ -27,12 +29,14 @@ internal sealed class CidMap : IFontData
 
     private CidRuns _characters;
     private CidRuns _ranges;
+    private CidRuns _notdefCharacters;
+    private CidRuns _notdefRanges;
     private CidMap _under;
     private CidRuns _underPredefined;
     private bool _underIdentity;
 
     /// <inheritdoc/>
-    public long HeldBytes => 64 + (_characters?.HeldBytes ?? 0) + (_ranges?.HeldBytes ?? 0) + (_under?.HeldBytes ?? 0);
+    public long HeldBytes => 64 + (_characters?.HeldBytes ?? 0) + (_ranges?.HeldBytes ?? 0) + (_notdefCharacters?.HeldBytes ?? 0) + (_notdefRanges?.HeldBytes ?? 0) + (_under?.HeldBytes ?? 0);
 
     /// <inheritdoc/>
     public long ReadBytes { get; private set; }
@@ -44,8 +48,8 @@ internal sealed class CidMap : IFontData
     internal static CidMap Read(PdfDictionary cmap) => Read(cmap, 0);
 
     /// <summary>
-    /// The CID a code maps to. Where nothing maps it, that is 0, the CID of the glyph for a code
-    /// that is not defined, or the code itself under a CMap that uses an Identity one.
+    /// The CID a code maps to. Where nothing maps it, that is the code itself under a CMap that
+    /// uses an Identity one, or else the CID a notdef entry names, or else 0.
     /// </summary>
     internal int CidOf(int code)
     {
@@ -60,6 +64,15 @@ internal sealed class CidMap : IFontData
                 return cid;
             if (map._underIdentity)
                 return code;
+        }
+
+        for (var map = this; map != null; map = map._under)
+        {
+            var cid = map._notdefCharacters?.CidOf((uint)code) ?? -1;
+            if (cid < 0)
+                cid = map._notdefRanges?.CidOf((uint)code) ?? -1;
+            if (cid >= 0)
+                return cid;
         }
 
         return 0;
@@ -79,9 +92,15 @@ internal sealed class CidMap : IFontData
         var text = PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length);
         var characters = new List<(uint, uint, int)>();
         var ranges = new List<(uint, uint, int)>();
-        var complete = ReadBlocks(text, "begincidchar", "endcidchar", 2, characters) & ReadBlocks(text, "begincidrange", "endcidrange", 3, ranges);
+        var notdefCharacters = new List<(uint, uint, int)>();
+        var notdefRanges = new List<(uint, uint, int)>();
+        var complete = ReadBlocks(text, "begincidchar", "endcidchar", 2, characters) & ReadBlocks(text, "begincidrange", "endcidrange", 3, ranges)
+                       & ReadBlocks(text, "beginnotdefchar", "endnotdefchar", 2, notdefCharacters)
+                       & ReadBlocks(text, "beginnotdefrange", "endnotdefrange", 3, notdefRanges);
         map._characters = CidRuns.Of(characters);
         map._ranges = CidRuns.Of(ranges);
+        map._notdefCharacters = CidRuns.Of(notdefCharacters);
+        map._notdefRanges = CidRuns.Of(notdefRanges, constant: true);
         if (truncated || !complete)
             map.Note = "The font's CMap is too large to read in full, and a code it was not read as far as is read as CID 0.";
 

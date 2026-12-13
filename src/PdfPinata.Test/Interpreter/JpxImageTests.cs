@@ -61,7 +61,7 @@ public class JpxImageTests
     [Test]
     public void AColrBoxNotDrawnIsReportedAndTheImageDrawnByItsComponents()
     {
-        var drawn = Draw(WithColour(Image(1, 1, Components(8, [10], [20], [30])), 14));
+        var drawn = Draw(WithColour(Image(1, 1, Components(8, [10], [20], [30])), 19));
 
         drawn.Problems.Should().Equal("UnsupportedFeature /Im1");
         drawn.Device.Images.Single().Image.Data.ToArray().Should().Equal(10, 20, 30, 255);
@@ -106,6 +106,53 @@ public class JpxImageTests
         image.Data.ToArray().Should().Equal(202, 48, 101, 255);
     }
 
+    [Test]
+    public void ACielabBoxWithNoParametersSpreadsTheSamplesAsT801Says()
+    {
+        // L* from 0 to 100, a* from -85.3 over 170 and b* from -75.3 over 200: 128 and 96 are 0.
+        var image = DrawnImage(WithColour(Image(2, 1, Components(8, [255, 0], [128, 128], [96, 96])), 14));
+
+        image.Data.ToArray().Should().Equal(255, 255, 255, 255, 0, 0, 0, 255);
+    }
+
+    [Test]
+    public void ACielabBoxsParametersSayWhatTheSamplesStandFor()
+    {
+        // L* over 255 from 0, a* and b* over 255 from -128: the samples are L* 50, a* 0 and b* 0, a
+        // mid grey, which the defaults would read as a* 0 and b* 25, a yellow.
+        var parameters = new byte[] { 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 128, 0, 0, 0, 255, 0, 0, 0, 128, 0, 0x44, 0x36, 0x35 };
+
+        var image = DrawnImage(WithLab(Image(1, 1, Components(8, [50], [128], [128])), parameters));
+
+        image.Data.ToArray().Should().Equal(119, 119, 119, 255);
+    }
+
+    [Test]
+    public void CielabParametersThatCannotBeReadAreReportedAndTheDefaultsDrawn()
+    {
+        var drawn = Draw(WithLab(Image(1, 1, Components(8, [255], [128], [96])), [1, 2, 3]));
+
+        drawn.Problems.Should().Equal("InvalidValue /Im1");
+        drawn.Device.Images.Single().Image.Data.ToArray().Should().Equal(255, 255, 255, 255);
+    }
+
+    [Test]
+    public void AVendorColrBoxIsReportedAndTheNextOneTried()
+    {
+        var drawn = Draw(new PageJpxImage(1, 1, Components(8, [10], [20], [30]))
+        {
+            ColorSpecifications =
+            [
+                new PageJpxColorSpecification(0, default, 1) { VendorColorSpace = Enumerable.Range(1, 20).Select(b => (byte)b).ToArray() },
+                new PageJpxColorSpecification(17, default, 0)
+            ]
+        });
+
+        drawn.Problems.Should().Equal("UnsupportedFeature /Im1");
+        drawn.Result.Diagnostics[0].Message.Should().Contain("vendor colour space, 01020304-0506-0708-090a-0b0c0d0e0f10,");
+        drawn.Device.Images.Single().Image.Data.ToArray().Should().Equal(10, 10, 10, 255);
+    }
+
     // ----- Palettes -----------------------------------------------------------------------------
 
     [Test]
@@ -115,6 +162,19 @@ public class JpxImageTests
         {
             ColorSpecifications = [new PageJpxColorSpecification(16, default, 0)]
         }));
+
+        image.Data.ToArray().Should().Equal(255, 0, 0, 255, 0, 0, 255, 255);
+    }
+
+    [Test]
+    public void ASignedPaletteColumnIsMovedUpToStartAtZero()
+    {
+        var image = DrawnImage(new PageJpxImage(2, 1, Components(8, [1, 0]))
+        {
+            ColorSpecifications = [new PageJpxColorSpecification(16, default, 0)],
+            Palette = new PageJpxPalette(2, [8, 8, 8], new[] { -128, -128, 127, 127, -128, -128 }) { IsSigned = [true, true, true] },
+            ComponentMappings = [new(0, 0), new(0, 1), new(0, 2)]
+        });
 
         image.Data.ToArray().Should().Equal(255, 0, 0, 255, 0, 0, 255, 255);
     }
@@ -293,6 +353,15 @@ public class JpxImageTests
         var image = DrawnImage(Image(2, 1, Components(8, [10, 200])), ("/ColorSpace", "/DeviceGray"), ("/Mask", new[] { 0, 50 }));
 
         image.Data.ToArray().Should().Equal(10, 10, 10, 0, 200, 200, 200, 255);
+    }
+
+    [Test]
+    public void AColourKeyIsComparedWithTheSamplesAtTheirOwnDepth()
+    {
+        // 100 of 12 bits is in the key; scaled to 16 bits it would be 1600, and out of it.
+        var image = DrawnImage(Image(2, 1, Components(12, [100, 300])), ("/ColorSpace", "/DeviceGray"), ("/Mask", new[] { 0, 200 }));
+
+        image.Data.ToArray().Where((_, index) => index % 4 == 3).Should().Equal(0, 255);
     }
 
     // ----- ICC profiles -------------------------------------------------------------------------
@@ -591,6 +660,7 @@ public class JpxImageTests
         new Action(() => _ = new PageJpxComponent(1, 1, 1, 1, 17, false, samples)).Should().Throw<ArgumentOutOfRangeException>();
         new Action(() => _ = new PageJpxComponent(1, 2, 1, 1, 8, false, samples)).Should().Throw<ArgumentException>();
         new Action(() => _ = new PageJpxPalette(1, [8, 8], new int[1])).Should().Throw<ArgumentException>();
+        new Action(() => _ = new PageJpxPalette(1, [8, 8], new int[2]) { IsSigned = [true] }).Should().Throw<ArgumentException>();
     }
 
     // ----- Helpers ------------------------------------------------------------------------------
@@ -607,6 +677,12 @@ public class JpxImageTests
 
     private static PageJpxImage WithColour(PageJpxImage image, uint enumerated) =>
         new(image.Width, image.Height, image.Components) { ColorSpecifications = [new PageJpxColorSpecification(enumerated, default, 0)] };
+
+    private static PageJpxImage WithLab(PageJpxImage image, byte[] parameters) =>
+        new(image.Width, image.Height, image.Components)
+        {
+            ColorSpecifications = [new PageJpxColorSpecification(14, default, 0) { EnumeratedParameters = parameters }]
+        };
 
     private static PageJpxImage WithProfile(PageJpxImage image, byte[] profile) =>
         new(image.Width, image.Height, image.Components) { ColorSpecifications = [new PageJpxColorSpecification(0, profile, 0)] };

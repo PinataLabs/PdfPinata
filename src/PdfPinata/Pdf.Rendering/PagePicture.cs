@@ -25,8 +25,10 @@ public sealed class PagePicture
 
         long work = calls.Length;
         var depth = 0;
+        var opaque = true;
         foreach (var call in calls)
         {
+            opaque &= IsPaintedOpaque(call);
             if (call.Kind != PictureCallKind.Group)
                 continue;
 
@@ -41,7 +43,24 @@ public sealed class PagePicture
 
         Work = work;
         Depth = depth;
+        IsOpaque = opaque;
     }
+
+    private static bool IsPaintedOpaque(PictureCall call) => call.Kind switch
+    {
+        <= PictureCallKind.Clip => true,
+        PictureCallKind.Group => call.Group.Alpha >= 1 && call.Group.SoftMask == null && call.Content.IsOpaque,
+        _ => call.Paint.Alpha >= 1 && call.Image is not { AlphaIsOpacity: true }
+             && call.Shader is not PageTiling { Cell.IsOpaque: false }
+    };
+
+    /// <summary>
+    /// Whether the picture is as opaque as it can be wherever it paints: nothing in it is painted
+    /// at an alpha below 1, through a soft mask or from an image whose alpha is opacity. The alpha
+    /// of such a picture is its shape (ISO 32000-1 11.3.3). Where this is false the two differ,
+    /// which shows only where the picture is drawn as part of a knockout group.
+    /// </summary>
+    public bool IsOpaque { get; }
 
     /// <summary>
     /// How many groups a replay has open on the device at once at most: those of the picture, one

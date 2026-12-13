@@ -174,15 +174,16 @@ internal static partial class PageImages
             }
             else if (codec == Codec.Jpeg)
             {
-                // Through a profile a JPEG of one or of three components is converted as any other
-                // image's samples are. Of four, where its RGB is exact or the device did not answer
-                // the samples as they are stored, it has made RGB of the inks already, and that is
-                // drawn as it is with no colour management.
-                var isConverted = space.DrawnIn is ManagedColorSpace && space.ComponentCount is 1 or 3;
-                if (space.DrawnIn is ManagedColorSpace && !isConverted)
+                // In a space the device does not decode, a JPEG of one or of three components is
+                // coloured as any other image's samples are. Of four through a profile, where the
+                // device did not answer the samples as they are stored, it has made RGB of the inks
+                // already, and that is drawn as it is with no colour management.
+                var isOfInksThroughAProfile = space.ComponentCount == 4
+                                              && space.DrawnIn is ManagedColorSpace or SrgbChainColorSpace;
+                if (isOfInksThroughAProfile)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
 
-                rgba = isConverted || space.DrawnIn is TintTransformColorSpace or LabColorSpace or CalibratedColorSpace
+                rgba = !space.DrawnIn.IsColourOfItsDecodedJpeg && !isOfInksThroughAProfile
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }
@@ -418,10 +419,7 @@ internal static partial class PageImages
                 switch (name)
                 {
                     case "/DCTDecode" or "/DCT" when index == filters.Length - 1:
-                        // The device is handed the JPEG alone, so a /ColorTransform that overrides
-                        // the one the JPEG implies cannot reach it.
-                        if (parameters[index] is PdfDictionary dct && !PdfItemValues.IsNull(dct.Elements["/ColorTransform"]))
-                            Report(PageRenderProblem.UnsupportedFeature, what + "'s /ColorTransform is not applied. The JPEG is decoded as its own markers say.");
+                        ReportColorTransform(parameters[index], unfiltered, what);
                         codec = Codec.Jpeg;
                         return true;
 
@@ -1033,43 +1031,6 @@ internal static partial class PageImages
                 Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components has a /Decode that inverts it and no Adobe marker. The device answers the inks as they are stored, so they are drawn the inverse of what the file says.");
         }
 
-        /// <summary>
-        /// Whether a JPEG has an Adobe <c>APP14</c> marker among those before its first scan, of
-        /// the full 12 bytes of data libjpeg-turbo needs to take it for one. Each marker is
-        /// stepped over by its length, so this reads a few bytes of each and no data.
-        /// </summary>
-        private static bool HasAdobeMarker(ReadOnlySpan<byte> jpeg)
-        {
-            if (jpeg.Length < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
-                return false;
-
-            var at = 2;
-            while (at + 4 <= jpeg.Length && jpeg[at] == 0xFF)
-            {
-                var marker = jpeg[at + 1];
-                if (marker == 0xFF)
-                {
-                    // A fill byte before the marker.
-                    at++;
-                    continue;
-                }
-
-                if (marker is 0xDA or 0xD9)
-                    return false;
-
-                var length = (jpeg[at + 2] << 8) | jpeg[at + 3];
-                if (length < 2)
-                    return false;
-
-                if (marker == 0xEE && length >= 14 && at + 9 <= jpeg.Length && jpeg.Slice(at + 4, 5).SequenceEqual("Adobe"u8))
-                    return true;
-
-                at += 2 + length;
-            }
-
-            return false;
-        }
-
         private static bool IsDefault(double[] decode) => IsEach(decode, 0, 1);
 
         private static bool IsInverted(double[] decode) => IsEach(decode, 1, 0);
@@ -1104,7 +1065,9 @@ internal static partial class PageImages
         /// counts: beyond either, the mask is made the size of the image and the loss of its detail
         /// is reported as <see cref="PageRenderProblem.LimitReached"/>.
         /// </remarks>
-        private PageImage Masked(PdfDictionary image, byte[] rgba, int width, int height, RenderColorSpace space)
+        /// <param name="hasOpacity">Whether the samples already hold an alpha that is the image's own opacity.</param>
+        private PageImage Masked(PdfDictionary image, byte[] rgba, int width, int height, RenderColorSpace space,
+            bool hasOpacity = false)
         {
             var softMask = PdfReference.Dereference(image.Elements["/SMask"]) as PdfDictionary;
             int maskWidth = 0, maskHeight = 0;
@@ -1124,11 +1087,11 @@ internal static partial class PageImages
             }
             else
             {
-                return PageImage.FromRgba32(width, height, rgba);
+                return PageImage.FromRgba32(width, height, rgba).WithAlphaAsOpacity(hasOpacity);
             }
 
             if (alpha == null)
-                return PageImage.FromRgba32(width, height, rgba);
+                return PageImage.FromRgba32(width, height, rgba).WithAlphaAsOpacity(hasOpacity);
 
             var drawnWidth = Math.Max(width, maskWidth);
             var drawnHeight = Math.Max(height, maskHeight);
@@ -1146,7 +1109,8 @@ internal static partial class PageImages
             MultiplyAlpha(rgba, Resample(alpha, maskWidth, maskHeight, drawnWidth, drawnHeight, 1));
             if (softMask != null && ReadMatte(softMask, space) is { } matte)
                 Unmatte(rgba, matte);
-            return PageImage.FromRgba32(drawnWidth, drawnHeight, rgba);
+            // A soft mask is opacity and a stencil is shape (ISO 32000-1 11.6.4.3).
+            return PageImage.FromRgba32(drawnWidth, drawnHeight, rgba).WithAlphaAsOpacity(softMask != null);
         }
 
         /// <summary>

@@ -201,6 +201,8 @@ internal sealed class RecordingDevice : PageDevice
             "stroke" => $"stroke {DevicePath} {Colour}",
             "group" or "whole" => Kind + " " + Group.BlendMode + (Group.Alpha < 1 ? " a" + Number(Group.Alpha) : "")
                        + (Group.IsIsolated ? " isolated" : "") + (Group.IsKnockout ? " knockout" : "")
+                       + (Group.AlphaIsShape ? " shape" : "")
+                       + (Group.BlendingSpace == PageBlendingSpace.Gray ? " gray" : "")
                        + (Group.SoftMask == null ? "" : " under " + Group.SoftMask.Kind),
             _ => Kind
         };

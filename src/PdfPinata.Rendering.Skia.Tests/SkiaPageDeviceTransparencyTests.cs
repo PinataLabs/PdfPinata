@@ -350,6 +350,156 @@ public class SkiaPageDeviceTransparencyTests
         result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal("UnsupportedFeature /Group");
     }
 
+    private const string IsolatedKnockout = "<< /S /Transparency /I true /K true >>";
+    private const string Green = "0 1 0 rg 0 0 200 150 re f ";
+
+    private static PdfDictionary Resources(PdfDocument document, string states, params (string Key, object Value)[] xObjects) =>
+        HandWritten.Object(document, ("/ExtGState", states), ("/XObject", HandWritten.Object(document, xObjects)));
+
+    // An image of two samples by two, all blue, under a soft mask that is half everywhere.
+    private static PdfDictionary HalfBlueImage(PdfDocument document)
+    {
+        var mask = HandWritten.Stream(document, "\u0080\u0080\u0080\u0080",
+            ("/Type", "/XObject"), ("/Subtype", "/Image"), ("/Width", "2"), ("/Height", "2"),
+            ("/ColorSpace", "/DeviceGray"), ("/BitsPerComponent", "8"));
+        return HandWritten.Stream(document, string.Concat(Enumerable.Repeat("\u0000\u0000\u00FF", 4)),
+            ("/Type", "/XObject"), ("/Subtype", "/Image"), ("/Width", "2"), ("/Height", "2"),
+            ("/ColorSpace", "/DeviceRGB"), ("/BitsPerComponent", "8"), ("/SMask", mask));
+    }
+
+    private static (SKColor Pixel, PageRenderResult Result) KnockingOut(string content,
+        Func<PdfDocument, PdfDictionary> resources) =>
+        Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                Green + content, ("/Group", IsolatedKnockout), ("/Resources", resources(document))))));
+
+    // #493. Blue at half replaces the green under it in a knockout group. Where the half is how
+    // opaque the blue is, the green is gone and the red page shows through. Where it is the
+    // blue's shape (/AIS), half of the green is left, as if the blue were painted over it.
+    // Ghostscript 10 reads /AIS and draws the first of these either way, so this is by pixel.
+    [Test]
+    [Arguments("false", 128, 0, 128)]
+    [Arguments("true", 0, 128, 128)]
+    public void AnAlphaThatIsShapeReplacesOnlyThatMuchInAKnockoutGroup(string alphaIsShape, int red, int green, int blue)
+    {
+        var (pixel, result) = KnockingOut("/Half gs 0 0 1 rg 50 50 100 50 re f",
+            document => Resources(document, "<< /Half << /ca 0.5 /AIS " + alphaIsShape + " >> >>"));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Test]
+    [Arguments("false", 128, 0, 128)]
+    [Arguments("true", 0, 128, 128)]
+    public void ASoftMaskThatIsShapeReplacesOnlyThatMuchInAKnockoutGroup(string alphaIsShape, int red, int green, int blue)
+    {
+        var (pixel, result) = KnockingOut("/Masked gs 0 0 1 rg 50 50 100 50 re f", document =>
+        {
+            var mask = HandWritten.Object(document, ("/S", "/Luminosity"),
+                ("/G", Form(document, "0.5 g 0 0 200 150 re f", ("/Group", "<< /S /Transparency /CS /DeviceGray >>"), ("/Resources", "<< >>"))));
+            return HandWritten.Object(document, ("/ExtGState", HandWritten.Object(document,
+                ("/Masked", HandWritten.Object(document, ("/AIS", alphaIsShape), ("/SMask", mask))))));
+        });
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // The image's own soft mask is its opacity, so it replaces the green under its whole
+    // rectangle, and is its shape where the alpha is shape.
+    [Test]
+    [Arguments("false", 127, 0, 128)]
+    [Arguments("true", 0, 127, 128)]
+    public void AnImagesSoftMaskIsItsOpacityUnlessAlphaIsShape(string alphaIsShape, int red, int green, int blue)
+    {
+        var (pixel, result) = KnockingOut("/State gs q 100 0 0 50 50 50 cm /Im0 Do Q",
+            document => Resources(document, "<< /State << /AIS " + alphaIsShape + " >> >>", ("/Im0", HalfBlueImage(document))));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // The same for a group laid down at half, and for an object at half inside a group that is
+    // itself the object of the knockout group, whose shape is then half there.
+    [Test]
+    [Arguments("/Half gs /Inner Do", "false", 128, 0, 128)]
+    [Arguments("/Half gs /Inner Do", "true", 0, 128, 128)]
+    [Arguments("/Outer Do", "false", 128, 0, 128)]
+    [Arguments("/Outer Do", "true", 0, 128, 128)]
+    public void AGroupWhoseAlphaIsShapeReplacesOnlyThatMuchInAKnockoutGroup(string content, string alphaIsShape, int red, int green, int blue)
+    {
+        var states = "<< /Half << /ca 0.5 /AIS " + alphaIsShape + " >> >>";
+        var (pixel, result) = KnockingOut(content, document => Resources(document, states,
+            ("/Inner", Form(document, "0 0 1 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", "<< >>"))),
+            ("/Outer", Form(document, "/Half gs 0 0 1 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency /I true >>"),
+                ("/Resources", "<< /ExtGState " + states + " >>")))));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // Outside a knockout group an alpha that is shape is drawn as any alpha is.
+    [Test]
+    public void AnAlphaThatIsShapeIsDrawnAsOpacityOutsideAKnockoutGroup()
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Half gs 0 0 1 rg 50 50 100 50 re f",
+            (document, page) => State(document, page, "/Half", ("/ca", "0.5"), ("/AIS", "true"))));
+
+        ShouldBe(pixel, 128, 0, 128);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // #493. A pattern's cell painted at half replaces the green wherever it paints, and the
+    // image under a soft mask does so in a group that is the object of the knockout group.
+    [Test]
+    public void APatternCellAtAnAlphaReplacesWhatIsUnderItInAKnockoutGroup()
+    {
+        var (pixel, result) = KnockingOut("/Pattern cs /T0 scn 50 50 100 50 re f", document =>
+            HandWritten.Object(document, ("/Pattern", HandWritten.Object(document, ("/T0", HandWritten.Stream(document,
+                "/Half gs 0 0 1 rg 0 0 40 40 re f",
+                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 40 40]"),
+                ("/XStep", "40"), ("/YStep", "40"), ("/Resources", "<< /ExtGState << /Half << /ca 0.5 >> >> >>")))))));
+
+        ShouldBe(pixel, 128, 0, 128);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // #493. The inner group multiplies with the red under the knockout group and not with the
+    // green the knockout group painted first, which it replaces: orange on red is a darker red.
+    // Composed on nothing, as it was, the orange would be laid down as it is.
+    [Test]
+    public void AGroupThatIsNotIsolatedInAKnockoutGroupThatIsNotIsolatedBlendsWithWhatIsUnderBoth()
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                Green + "/Inner Do", ("/Group", Knockout),
+                ("/Resources", Resources(document, "<< >>", ("/Inner", Form(document,
+                    "/Mul gs 0.8 0.5 0.2 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", HalfAndMultiply)))))))));
+
+        ShouldBe(pixel, 204, 0, 0);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // A knockout group composes eight such objects apart. The ninth is composed on nothing,
+    // where Multiply leaves its own colour, and the render says a group was not drawn as asked.
+    [Test]
+    [Arguments(8, 204, 0, 0, false)]
+    [Arguments(9, 204, 128, 51, true)]
+    public void AKnockoutGroupComposesSoManyOfItsGroupsApartAndTheRenderSaysSoPastThat(
+        int groups, int red, int green, int blue, bool reported)
+    {
+        var (pixel, result) = Drawn(Page(Red + "/Fm0 Do", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                Green + string.Concat(Enumerable.Repeat("/Inner Do ", groups)), ("/Group", Knockout),
+                ("/Resources", Resources(document, "<< >>", ("/Inner", Form(document,
+                    "/Mul gs 0.8 0.5 0.2 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", HalfAndMultiply)))))))));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should()
+            .Equal(reported ? ["UnsupportedFeature /Group"] : []);
+    }
+
     [Test]
     public void APictureComposesAKnockoutGroupAsABitmapDoes()
     {
@@ -369,22 +519,107 @@ public class SkiaPageDeviceTransparencyTests
         bitmap.GetPixel(100, 140).Should().Be(Drawn(page, at: (100, 140)).Pixel);
     }
 
+    // Green is 220 as gray, and red 130. An isolated group is composed in the space it names: in
+    // gray it is gray whatever is painted into it, and in CMYK it is composed as it was and the
+    // render says so. A group that is not isolated is composed in the space it is laid down
+    // into, whatever it names (ISO 32000-1 11.6.6).
     [Test]
-    [Arguments("/DeviceRGB", true)]
-    [Arguments("/DeviceCMYK", false)]
-    [Arguments("/DeviceGray", false)]
-    public void AGroupIsComposedInRgbAndReportedWhereItsBlendingSpaceIsAnother(string space, bool complete)
+    [Arguments("/I true /CS /DeviceRGB", "/GS1 gs ", 128, 128, 0, null)]
+    [Arguments("/I true /CS /DeviceGray", "/GS1 gs ", 238, 110, 110, null)]
+    [Arguments("/I true /CS /DeviceGray", "", 220, 220, 220, null)]
+    [Arguments("/I true /CS [/CalGray << /WhitePoint [0.9505 1 1.089] >>]", "", 220, 220, 220, null)]
+    [Arguments("/I true /CS /DeviceCMYK", "/GS1 gs ", 128, 128, 0, "UnsupportedFeature /CS")]
+    [Arguments("/CS /DeviceGray", "/GS1 gs ", 128, 128, 0, null)]
+    [Arguments("/CS /DeviceCMYK", "/GS1 gs ", 128, 128, 0, null)]
+    public void AnIsolatedGroupIsComposedInTheGrayItNamesAndReportedWhereItNamesCmyk(
+        string attributes, string laidDown, int red, int green, int blue, string reported)
     {
-        var (pixel, result) = Drawn(Page(Red + "/GS1 gs /Fm0 Do", (document, page) =>
+        var (pixel, result) = Drawn(Page(Red + laidDown + "/Fm0 Do", (document, page) =>
         {
             State(document, page, "/GS1", ("/ca", "0.5"));
             HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
-                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency /CS " + space + " >>"), ("/Resources", "<< >>")));
+                "0 1 0 rg 50 50 100 50 re f", ("/Group", "<< /S /Transparency " + attributes + " >>"), ("/Resources", "<< >>")));
         }));
 
-        ShouldBe(pixel, 128, 128, 0);
-        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should()
-            .Equal(complete ? [] : ["UnsupportedFeature /CS"]);
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject).Should().Equal(reported == null ? [] : [reported]);
+    }
+
+    // What follows a gray group is in colour again, and so is what a group inside it that is
+    // not gray would have been: everything inside a gray group is gray.
+    [Test]
+    public void AGrayGroupEndsWhereItsFormDoes()
+    {
+        var page = Page(Red + "/Fm0 Do 0 1 0 rg 0 0 40 40 re f", (document, page) =>
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f /Half gs /Inner Do", ("/Group", "<< /S /Transparency /I true /CS /DeviceGray >>"),
+                ("/Resources", Resources(document, "<< /Half << /ca 0.5 >> >>", ("/Inner", Form(document,
+                    "0 0 1 rg 0 100 200 50 re f", ("/Group", "<< /S /Transparency /I true /CS /DeviceRGB >>"), ("/Resources", "<< >>"))))))));
+
+        ShouldBe(Drawn(page).Pixel, 220, 220, 220);
+        ShouldBe(Drawn(page, at: (20, 130)).Pixel, 0, 255, 0);
+        ShouldBe(Drawn(page, at: (100, 25)).Pixel, 163, 35, 35);
+    }
+
+    // The mask's group is composed in its own space: half of green's luminosity in RGB is 0.295.
+    [Test]
+    public void AGrayGroupIsLaidDownThroughAMaskThatIsNotGray()
+    {
+        var (pixel, result) = Drawn(Page("1 1 1 rg 0 0 200 150 re f /GS1 gs /Fm0 Do", (document, page) =>
+        {
+            var mask = Form(document, "0 0.5 0 rg 0 0 200 150 re f", ("/Group", "<< /S /Transparency /CS /DeviceRGB >>"), ("/Resources", "<< >>"));
+            State(document, page, "/GS1", ("/SMask", HandWritten.Object(document, ("/S", "/Luminosity"), ("/G", mask))));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 0 0 rg 0 0 200 150 re f", ("/Group", "<< /S /Transparency /I true /CS /DeviceGray >>"), ("/Resources", "<< >>")));
+        }));
+
+        ShouldBe(pixel, 180, 180, 180);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    private static PdfPage PageInAGroup(string group, string content, Action<PdfDocument, PdfPage> resources = null) =>
+        Page(content, (document, page) =>
+        {
+            page.Elements["/Group"] = new PdfLiteral("<< /S /Transparency " + group + " >>");
+            resources?.Invoke(document, page);
+        });
+
+    // A page's own group is composed in the space it names whether it says it is isolated or not.
+    [Test]
+    [Arguments("/CS /DeviceGray")]
+    [Arguments("/I true /CS /DeviceGray")]
+    public void APageIsComposedInTheGrayItsGroupNames(string group)
+    {
+        var page = PageInAGroup(group, Red + "/Half gs 0 1 0 rg 50 50 100 50 re f",
+            (document, page) => State(document, page, "/Half", ("/ca", "0.5")));
+
+        var (pixel, result) = Drawn(page);
+        ShouldBe(pixel, 175, 175, 175);
+        ShouldBe(Drawn(page, at: (10, 10)).Pixel, 130, 130, 130);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    // A page that composes nothing is the same picture in any space, so a CMYK page group is
+    // reported from the first thing the page composes, once.
+    [Test]
+    [Arguments("0 1 0 rg 50 50 100 50 re f", 0, 255, 0, false)]
+    [Arguments("/Half gs 0 1 0 rg 50 50 100 50 re f 60 60 10 10 re f", 128, 128, 0, true)]
+    [Arguments("/Mul gs 0 1 0 rg 50 50 100 50 re f", 0, 0, 0, true)]
+    [Arguments("/Half gs /Fm0 Do", 128, 128, 0, true)]
+    public void APageWhoseGroupNamesCmykIsComposedInRgbAndReportedWhereItComposesAnything(
+        string content, int red, int green, int blue, bool reported)
+    {
+        var (pixel, result) = Drawn(PageInAGroup("/CS /DeviceCMYK", Red + content, (document, page) =>
+        {
+            State(document, page, "/Half", ("/ca", "0.5"));
+            State(document, page, "/Mul", ("/BM", "/Multiply"));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", Form(document,
+                "0 1 0 rg 50 50 100 50 re f", ("/Group", Group), ("/Resources", "<< >>")));
+        }));
+
+        ShouldBe(pixel, red, green, blue);
+        result.Diagnostics.Select(d => d.Problem + " " + d.Subject + " x" + d.Occurrences).Should()
+            .Equal(reported ? ["UnsupportedFeature /CS x1"] : []);
     }
 
     [Test]

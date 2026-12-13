@@ -47,6 +47,11 @@ namespace PdfPinata.Rendering.Skia;
 /// that is laid down.
 /// </para>
 /// <para>
+/// A group whose <see cref="PageGroup.BlendingSpace"/> is gray is drawn through a colour filter
+/// that turns every colour painted into it to the gray of its luminance before it is blended,
+/// and so is everything inside it. A group that is only its space begins no layer.
+/// </para>
+/// <para>
 /// Two kinds of group are composed from their content drawn more than once, which
 /// <see cref="TryDrawGroup"/> is handed: a knockout group, and a group that is not isolated and
 /// is laid down in a blend mode or through a soft mask. See <see cref="TryDrawGroup"/> for how,
@@ -68,7 +73,11 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private readonly Dictionary<PagePath, SKPath> _repeatedPaths;
     private readonly Dictionary<PageShader, SKShader> _sharedShaders = [];
 
-    private readonly Stack<(int SaveCount, PageSoftMask Mask, SKRect? Bounds, bool Passed)> _groups = new();
+    // The shaders that paint where a tiling pattern's cell has shape, for the cells whose alpha
+    // is not that.
+    private readonly Dictionary<PageShader, SKShader> _sharedShapes = [];
+
+    private readonly Stack<(int SaveCount, PageSoftMask Mask, SKRect? Bounds, bool Passed, SKColorFilter Outer)> _groups = new();
 
     // How the calls of the content being replayed are drawn, innermost last. Empty while the
     // content is drawn as it comes.
@@ -77,6 +86,18 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     // The blend modes the objects of a knockout group are painted in, one bit each, while a
     // Survey pass reads them.
     private uint _surveyed;
+
+    // Which object of the content the pass in force is at, counted from 0, where the pass tells
+    // one object from another. An index is how one pass names an object to another, as a Survey
+    // names a group to compose apart and a pass with an Only names it again, so every pass over
+    // the same content has to count the same calls in the same order. A call that returns
+    // before StepsFor or TryDrawGroup counts it has to return in every pass alike, as TryPaint
+    // does for a shader it cannot build in any.
+    private int _object;
+
+    // The objects of the knockout group being composed over what is under it that are groups
+    // with that to blend with, each composed apart. Null where there are none.
+    private List<(int Index, PageGroup Group)> _apart;
 
     // How many groups are being composed from their content, one inside another, and how many
     // more draws the device makes while it composes any.
@@ -94,6 +115,14 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// such a group is declined, and page rendering composes it plainer and says so.
     /// </summary>
     internal const long MaximumReplayDraws = 1L << 22;
+
+    /// <summary>
+    /// How many objects of one knockout group that is not isolated are composed over what is
+    /// under it apart from the rest, being groups that are not isolated either. Each has the
+    /// knockout group's content replayed twice more. Past it such an object is composed on
+    /// nothing, which is counted in <see cref="PageDevice.IncompleteReplays"/>.
+    /// </summary>
+    internal const int MaximumGroupsApart = 8;
 
     // The most samples one image may have, as the core limits one, so that a JPEG whose header
     // claims a vast size is refused before its pixels are allocated.
@@ -175,72 +204,79 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         // Skia paints an alpha-only image in the paint's colour, which is what a stencil mask is,
         // and multiplies any other image by the paint's alpha alone.
         var stencil = image.Format == PageImageFormat.Alpha8;
-        foreach (var step in StepsFor(paint.Alpha))
+        foreach (var step in StepsFor(paint.Alpha, image.AlphaIsOpacity))
         {
             SetMatrix(transform);
             ResetPaint(SKPaintStyle.Fill, (stencil ? paint : new PagePaint(1, 1, 1)).WithAlpha(step.Alpha), step.Blend);
-            DrawSamples(image);
+
+            // An image whose alpha is opacity has the shape of its whole rectangle.
+            if (step.IsShape && image.AlphaIsOpacity)
+                _canvas.DrawRect(0, 0, image.Width, image.Height, _paint);
+            else
+                DrawSamples(image);
         }
     }
 
     /// <inheritdoc />
-    public override bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint)
-    {
-        using var shader = ShaderOf(paint, transform, out var known);
-        if (shader == null)
-            return known;
-
-        foreach (var step in StepsFor(paint.Alpha))
-        {
-            SetMatrix(transform);
-            ResetPaint(SKPaintStyle.Fill, shader, step.Alpha, step.Blend);
-            var skPath = PathOf(path, fillMode, out var owned);
-            using (owned)
-                _canvas.DrawPath(skPath, _paint);
-        }
-
-        _paint.Shader = null;
-        return true;
-    }
+    public override bool TryFill(PagePath path, XMatrix transform, XFillMode fillMode, PageShaderPaint paint) =>
+        TryPaint(paint, transform, SKPaintStyle.Fill, path, fillMode, null, null);
 
     /// <inheritdoc />
-    public override bool TryStroke(PagePath path, XMatrix transform, PageStroke stroke, PageShaderPaint paint)
-    {
-        using var shader = ShaderOf(paint, transform, out var known);
-        if (shader == null)
-            return known;
-
-        foreach (var step in StepsFor(paint.Alpha))
-        {
-            SetMatrix(transform);
-            ResetPaint(SKPaintStyle.Stroke, shader, step.Alpha, step.Blend);
-            DrawStroke(path, stroke);
-        }
-
-        _paint.Shader = null;
-        return true;
-    }
+    public override bool TryStroke(PagePath path, XMatrix transform, PageStroke stroke, PageShaderPaint paint) =>
+        TryPaint(paint, transform, SKPaintStyle.Stroke, path, default, stroke, null);
 
     /// <inheritdoc />
     public override bool TryDrawStencil(PageImage mask, XMatrix transform, PageShaderPaint paint)
     {
         ArgumentNullException.ThrowIfNull(mask);
-        if (mask.Format != PageImageFormat.Alpha8)
-            return false;
+        return mask.Format == PageImageFormat.Alpha8 && TryPaint(paint, transform, SKPaintStyle.Fill, null, default, null, mask);
+    }
 
-        using var shader = ShaderOf(paint, transform, out var known);
+    // A path filled or stroked, or a stencil, which Skia paints with the paint's shader as it
+    // does with its colour, painted with a shader.
+    private bool TryPaint(PageShaderPaint paint, XMatrix transform, SKPaintStyle style, PagePath path, XFillMode fillMode,
+        PageStroke stroke, PageImage stencil)
+    {
+        using var shader = ShaderOf(paint, transform, shape: false, out var known);
         if (shader == null)
             return known;
 
-        // Skia paints an alpha-only image with the paint's shader, as it does with its colour.
-        foreach (var step in StepsFor(paint.Alpha))
+        // A pattern's cell painted at an alpha has the shape of what it paints, drawn opaque.
+        var translucent = paint.Shader is PageTiling { Cell.IsOpaque: false };
+        SKShader shape = null;
+        try
         {
-            SetMatrix(transform);
-            ResetPaint(SKPaintStyle.Fill, shader, step.Alpha, step.Blend);
-            DrawSamples(mask);
+            foreach (var step in StepsFor(paint.Alpha, translucent))
+            {
+                var with = shader;
+                if (step.IsShape && translucent)
+                    with = shape ??= ShaderOf(paint, transform, shape: true, out _) ?? shader;
+
+                SetMatrix(transform);
+                ResetPaint(style, with, step.Alpha, step.Blend);
+                if (stencil != null)
+                {
+                    DrawSamples(stencil);
+                }
+                else if (style == SKPaintStyle.Stroke)
+                {
+                    DrawStroke(path, stroke);
+                }
+                else
+                {
+                    var skPath = PathOf(path, fillMode, out var owned);
+                    using (owned)
+                        _canvas.DrawPath(skPath, _paint);
+                }
+            }
+        }
+        finally
+        {
+            _paint.Shader = null;
+            if (!ReferenceEquals(shape, shader))
+                shape?.Dispose();
         }
 
-        _paint.Shader = null;
         return true;
     }
 
@@ -254,13 +290,18 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     public override bool TryBeginGroup(PageGroup group)
     {
         ArgumentNullException.ThrowIfNull(group);
-        if (group.IsKnockout || (!group.IsIsolated && group.BlendMode != PageBlendMode.Normal))
+        if (group.IsKnockout || (!group.IsIsolated && group.BlendMode != PageBlendMode.Normal) || !ComposesIn(group.BlendingSpace))
             return false;
 
         SKRect? bounds = group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
         var saved = _canvas.SaveCount;
         _canvas.SetMatrix(_base);
-        if (group.IsIsolated)
+        if (group.IsOnlyItsBlendingSpace)
+        {
+            // Its content drawn straight in its space is the group.
+            bounds = null;
+        }
+        else if (group.IsIsolated)
         {
             using var paint = LaidDown(group.BlendMode, group.Alpha);
             SaveLayer(bounds, paint);
@@ -279,16 +320,52 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var passed = _passes.Count > 0;
         if (passed)
             _passes.Push(default);
-        _groups.Push((saved, group.SoftMask, bounds, passed));
+        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group.BlendingSpace)));
         return true;
     }
+
+    private static bool ComposesIn(PageBlendingSpace space) => space is PageBlendingSpace.Inherited or PageBlendingSpace.Gray;
+
+    // Turns every colour painted from here on to the gray of its luminance, for a group that is
+    // composed in gray, and answers what was in force for Leave. A group that inherits its
+    // space leaves the filter as it is, so a group inside a gray one is gray.
+    private SKColorFilter Enter(PageBlendingSpace space)
+    {
+        var outer = _paint.ColorFilter;
+        if (space == PageBlendingSpace.Gray)
+            _paint.ColorFilter = Gray.Value;
+        return outer;
+    }
+
+    private void Leave(SKColorFilter outer) => _paint.ColorFilter = outer;
+
+    // The gray of a colour as an ICC conversion of sRGB to a gray of the same tone curve gives
+    // it, which is how Ghostscript turns a colour painted into a gray group: the luminance of
+    // the linear colour under D50, 0.2225 of red, 0.7169 of green and 0.0606 of blue, put back
+    // through the curve.
+    private static readonly Lazy<SKColorFilter> Gray = new(() =>
+    {
+        const float Red = 0.2225f, Green = 0.7169f, Blue = 0.0606f;
+        using var linear = SKColorFilter.CreateSrgbToLinearGamma();
+        using var luminance = SKColorFilter.CreateColorMatrix(
+        [
+            Red, Green, Blue, 0, 0,
+            Red, Green, Blue, 0, 0,
+            Red, Green, Blue, 0, 0,
+            0, 0, 0, 1, 0
+        ]);
+        using var curved = SKColorFilter.CreateLinearToSrgbGamma();
+        using var inner = SKColorFilter.CreateCompose(luminance, linear);
+        return SKColorFilter.CreateCompose(curved, inner);
+    });
 
     /// <inheritdoc />
     public override void EndGroup()
     {
-        var (saved, mask, bounds, passed) = _groups.Pop();
+        var (saved, mask, bounds, passed, outer) = _groups.Pop();
         if (passed)
             _passes.Pop();
+        Leave(outer);
 
         try
         {
@@ -312,19 +389,28 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// </para>
     /// <para>
     /// <b>In a knockout group</b> each object first erases what the group holds where the object
-    /// has shape, and is then added to it. An object that is itself a group is drawn twice for
-    /// that: once opaque, for its shape, and once as it is. Where the group is not isolated, its
-    /// objects are sorted by the blend mode each is painted in, and the objects of one mode are
-    /// laid over the copy of what is under the group together, the others only erasing.
+    /// has shape, and is then added to it. An object's shape is where it paints: an image under
+    /// a soft mask has its whole rectangle, a pattern's cell what the cell paints, and a group
+    /// what its content does, all at full strength however faint the paint. Only an alpha that
+    /// is shape (<see cref="PageGroup.AlphaIsShape"/>, <see cref="PageImage.AlphaIsOpacity"/>
+    /// false) erases in part. Where the group is not isolated, its objects are sorted by the
+    /// blend mode each is painted in, and the objects of one mode are laid over the copy of what
+    /// is under the group together, the others only erasing.
     /// </para>
     /// <para>
-    /// What stays approximate, none of it reported: the alpha of an image and of a pattern's
-    /// cell is taken for shape, as is the alpha a nested group's own content is drawn at; where
-    /// two objects of a knockout group in different blend modes share an anti-aliased edge, the
-    /// second blends with the first there; and an anti-aliased clip in force round a group that
-    /// is not isolated and is laid down in a blend mode leaves that mode's mark along its edge.
-    /// A group that is not isolated, as an object of a knockout group that is not isolated
-    /// either, is composed isolated, which is counted in <see cref="PageDevice.IncompleteReplays"/>.
+    /// <b>A group that is not isolated, in a knockout group that is not isolated either,</b>
+    /// blends with what is under the knockout group and with nothing the knockout group has
+    /// painted. It is composed apart over a copy of that backdrop and kept where it has shape.
+    /// A knockout group composes <see cref="MaximumGroupsApart"/> of its objects that way. One
+    /// past that is composed isolated, which is counted in <see cref="PageDevice.IncompleteReplays"/>,
+    /// as is one in a knockout group nested deeper than <see cref="MaximumComposingDepth"/>.
+    /// </para>
+    /// <para>
+    /// What stays approximate, none of it reported: where two objects of a knockout group in
+    /// different blend modes share an anti-aliased edge, the second blends with the first there;
+    /// an anti-aliased clip in force round a group that is not isolated and is laid down in a
+    /// blend mode leaves that mode's mark along its edge; and an alpha that is shape on a group
+    /// composed apart is taken for opacity.
     /// </para>
     /// <para>
     /// False for a group <see cref="TryBeginGroup"/> composes, for one nested in more than
@@ -337,19 +423,39 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(content);
 
+        if (!ComposesIn(group.BlendingSpace))
+            return false;
+
+        var outer = Enter(group.BlendingSpace);
+        try
+        {
+            return TryDrawGroupInItsSpace(group, content, transform);
+        }
+        finally
+        {
+            Leave(outer);
+        }
+    }
+
+    private bool TryDrawGroupInItsSpace(PageGroup group, PagePicture content, XMatrix transform)
+    {
         var pass = _passes.Count > 0 ? _passes.Peek() : default;
+        var index = pass.CountsObjects ? _object++ : 0;
         switch (pass.Kind)
         {
             case PassKind.Survey:
                 _surveyed |= 1u << (int)group.BlendMode;
+                if (!group.IsIsolated && _apart is { Count: < MaximumGroupsApart })
+                    _apart.Add((index, group));
                 return true;
 
             case PassKind.Shape:
-                content.Replay(this, transform);
+                if (pass.Only < 0 || pass.Only == index)
+                    DrawShape(group, content, transform);
                 return true;
 
             case PassKind.Knockout:
-                DrawKnockoutObject(group, content, transform, pass);
+                DrawKnockoutObject(group, content, transform, pass, index);
                 return true;
 
             default:
@@ -383,20 +489,9 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
             }
             else
             {
-                var (takeAlpha, remove) = BackdropBlenders.Value.Value;
                 using var paint = LaidDown(group.BlendMode, group.Alpha);
-                using var own = new SKPaint { Blender = remove };
-                using var alpha = new SKPaint { Blender = takeAlpha };
                 SaveLayerOverBackdrop(paint);
-                SaveLayerOverBackdrop(own);
-                DrawOverBackdrop(group, content, transform);
-
-                var mixed = _canvas.SaveCount;
-                _canvas.SetMatrix(_base);
-                _canvas.SaveLayer(alpha);
-                DrawOnNothing(group, content, transform);
-                _canvas.RestoreToCount(mixed);
-                _canvas.Restore();
+                DrawOwnColor(group, content, transform);
             }
 
             if (group.SoftMask != null)
@@ -416,6 +511,26 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private static bool NeedsOwnColor(PageGroup group) =>
         !group.IsIsolated && (group.BlendMode != PageBlendMode.Normal || group.SoftMask != null);
 
+    // Turns the layer just begun, which is a copy of what is under a group that is not isolated,
+    // into the group's own colour and alpha, within the clip in force: the group drawn over a
+    // second copy, with the alpha of the group drawn on nothing, less what of the copy shows
+    // through that alpha.
+    private void DrawOwnColor(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        var (takeAlpha, remove) = BackdropBlenders.Value.Value;
+        using var own = new SKPaint { Blender = remove };
+        using var alpha = new SKPaint { Blender = takeAlpha };
+        var copy = _canvas.SaveCount;
+        _canvas.SetMatrix(_base);
+        SaveLayerOverBackdrop(own);
+        DrawOverBackdrop(group, content, transform);
+
+        _canvas.SetMatrix(_base);
+        _canvas.SaveLayer(alpha);
+        DrawOnNothing(group, content, transform);
+        _canvas.RestoreToCount(copy);
+    }
+
     // What a group draws, on the layer just begun, which is empty.
     private void DrawOnNothing(PageGroup group, PagePicture content, XMatrix transform) =>
         Replay(content, transform, group.IsKnockout ? new Pass(PassKind.Knockout, null, false) : default);
@@ -433,51 +548,118 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         // it. The objects of one blend mode knock one another out on a layer of their own, which
         // the objects of the other modes only erase, and the layer is laid over the copy in that
         // mode. What each mode's layer keeps lies where no other's does.
-        _surveyed = 0;
-        Replay(content, transform, new Pass(PassKind.Survey, null, false));
-        var modes = _surveyed;
-        for (var mode = PageBlendMode.Normal; mode <= PageBlendMode.Luminosity; mode++)
+        var outer = _apart;
+        _apart = _composing < MaximumComposingDepth && BackdropBlenders.Value != null ? [] : null;
+        try
         {
-            if ((modes & 1u << (int)mode) == 0)
-                continue;
+            _surveyed = 0;
+            Replay(content, transform, new Pass(PassKind.Survey, null, true));
+            var modes = _surveyed;
+            if (_apart is { Count: 0 })
+                _apart = null;
 
-            var saved = _canvas.SaveCount;
-            _canvas.SetMatrix(_base);
-            using (var paint = LaidDown(mode, 1))
-                _canvas.SaveLayer(paint);
-            try
+            for (var mode = PageBlendMode.Normal; mode <= PageBlendMode.Luminosity; mode++)
             {
-                Replay(content, transform, new Pass(PassKind.Knockout, mode, true));
+                if ((modes & 1u << (int)mode) == 0)
+                    continue;
+
+                var saved = _canvas.SaveCount;
+                _canvas.SetMatrix(_base);
+                using (var paint = LaidDown(mode, 1))
+                    _canvas.SaveLayer(paint);
+                try
+                {
+                    Replay(content, transform, new Pass(PassKind.Knockout, mode, true));
+                }
+                finally
+                {
+                    _canvas.RestoreToCount(saved);
+                }
             }
-            finally
+
+            if (_apart != null)
             {
-                _canvas.RestoreToCount(saved);
+                foreach (var (index, inner) in _apart)
+                    DrawApart(content, transform, index, inner);
             }
+        }
+        finally
+        {
+            _apart = outer;
         }
     }
 
-    // One object of a knockout group that is itself a group: what the knockout group holds is
-    // erased where the object has shape, and the object is added where it was.
-    private void DrawKnockoutObject(PageGroup group, PagePicture content, XMatrix transform, Pass pass)
+    // One object of a knockout group that is not isolated, itself a group that is not isolated:
+    // it blends with what is under the knockout group (ISO 32000-1 11.4.6.2), so it is composed
+    // over a copy of that, on a layer of its own that the objects after it erase.
+    private void DrawApart(PagePicture content, XMatrix transform, int index, PageGroup inner)
     {
-        SKRect? bounds = group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
         var saved = _canvas.SaveCount;
         try
         {
             _canvas.SetMatrix(_base);
-            using (var erase = new SKPaint { BlendMode = SKBlendMode.DstOut })
-                SaveLayer(bounds, erase);
-            Replay(content, transform, new Pass(PassKind.Shape, null, false));
-            _canvas.RestoreToCount(saved);
+            using (var paint = LaidDown(inner.BlendMode, inner.Alpha))
+                SaveLayerOverBackdrop(paint);
+            Replay(content, transform, new Pass(PassKind.Knockout, null, true, index));
 
-            if (pass.Mode is { } only && only != group.BlendMode)
+            // The layer is still the copy wherever the clips the object is drawn under kept it
+            // from being drawn, so only what lies in its shape is kept.
+            _canvas.SetMatrix(_base);
+            using (var keep = new SKPaint { BlendMode = SKBlendMode.DstIn })
+                _canvas.SaveLayer(keep);
+            Replay(content, transform, new Pass(PassKind.Shape, null, false, index));
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+        }
+    }
+
+    private bool IsApart(int index)
+    {
+        if (_apart != null)
+        {
+            foreach (var (apart, _) in _apart)
+            {
+                if (apart == index)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    // One object of a knockout group that is itself a group: what the knockout group holds is
+    // erased where the object has shape, and the object is added where it was.
+    private void DrawKnockoutObject(PageGroup group, PagePicture content, XMatrix transform, Pass pass, int index)
+    {
+        if (pass.Only >= 0)
+        {
+            if (index == pass.Only)
+                ComposeApart(group, content, transform);
+            else if (index > pass.Only)
+                Erase(group, content, transform);
+            return;
+        }
+
+        Erase(group, content, transform);
+        if (pass.Mode is { } only && only != group.BlendMode)
+            return;
+
+        if (pass.OverBackdrop && !group.IsIsolated)
+        {
+            if (IsApart(index))
                 return;
 
             // Composed with what is under the knockout group, a group that is not isolated has
             // that to blend with, and here it is drawn on nothing.
-            if (pass.OverBackdrop && !group.IsIsolated)
-                NoteIncompleteReplay();
+            NoteIncompleteReplay();
+        }
 
+        var bounds = BoundsOf(group);
+        var saved = _canvas.SaveCount;
+        try
+        {
             _canvas.SetMatrix(_base);
             using (var add = new SKPaint { Color = SKColors.White.WithAlpha(Byte(group.Alpha)), BlendMode = SKBlendMode.Plus })
                 SaveLayer(bounds, add);
@@ -491,8 +673,79 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
     }
 
+    // The layer in force is a copy of what is under the knockout group, and becomes the object's
+    // own colour where the clip lets it be drawn.
+    private void ComposeApart(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        var saved = _canvas.SaveCount;
+        _composing++;
+        try
+        {
+            _canvas.Save();
+            ClipToPixels(group.Bounds);
+            DrawOwnColor(group, content, transform);
+            if (group.SoftMask != null)
+                MultiplyBy(group.SoftMask, null);
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+            _composing--;
+        }
+    }
+
+    // Takes out of the layer in force as much as an object that is a group has shape.
+    private void Erase(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        var saved = _canvas.SaveCount;
+        try
+        {
+            _canvas.SetMatrix(_base);
+            using (var erase = new SKPaint { BlendMode = SKBlendMode.DstOut })
+                SaveLayer(BoundsOf(group), erase);
+            DrawShape(group, content, transform);
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+        }
+    }
+
+    // Where a group has shape, drawn opaque onto the layer in force: where anything in it is
+    // painted at all, and only as much as its alpha and its mask where those are its shape.
+    private void DrawShape(PageGroup group, PagePicture content, XMatrix transform)
+    {
+        var shape = new Pass(PassKind.Shape, null, false);
+        if (!group.AlphaIsShape)
+        {
+            Replay(content, transform, shape);
+            return;
+        }
+
+        var bounds = BoundsOf(group);
+        var saved = _canvas.SaveCount;
+        try
+        {
+            _canvas.SetMatrix(_base);
+            using (var paint = LaidDown(PageBlendMode.Normal, group.Alpha))
+                SaveLayer(bounds, paint);
+            Replay(content, transform, shape);
+            if (group.SoftMask != null)
+                MultiplyBy(group.SoftMask, bounds);
+        }
+        finally
+        {
+            _canvas.RestoreToCount(saved);
+        }
+    }
+
+    private static SKRect? BoundsOf(PageGroup group) =>
+        group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
+
     private void Replay(PagePicture content, XMatrix transform, Pass pass)
     {
+        var outer = _object;
+        _object = 0;
         _passes.Push(pass);
         try
         {
@@ -501,6 +754,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         finally
         {
             _passes.Pop();
+            _object = outer;
         }
     }
 
@@ -526,11 +780,22 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// others only erasing, or null where every object is.
     /// </param>
     /// <param name="OverBackdrop">Whether the objects are composed with what is under the knockout group.</param>
-    private readonly record struct Pass(PassKind Kind, PageBlendMode? Mode, bool OverBackdrop);
+    /// <param name="Only">
+    /// The one object the pass is for, counted from 0, or -1 where it is for all of them. A
+    /// <see cref="PassKind.Knockout"/> pass then composes that object over the layer in force,
+    /// passes over those before it and has those after it only erase, and a
+    /// <see cref="PassKind.Shape"/> pass draws the shape of that object alone.
+    /// </param>
+    private readonly record struct Pass(PassKind Kind, PageBlendMode? Mode, bool OverBackdrop, int Only = -1)
+    {
+        /// <summary>Whether the pass tells the objects of the content it replays from one another.</summary>
+        public bool CountsObjects => Kind is PassKind.Knockout or PassKind.Survey || Only >= 0;
+    }
 
     /// <param name="Blend">How the draw is laid onto the canvas.</param>
     /// <param name="Alpha">The alpha it is drawn at.</param>
-    private readonly record struct Step(SKBlendMode Blend, double Alpha);
+    /// <param name="IsShape">Whether the draw is of where the object is, whatever it is painted with.</param>
+    private readonly record struct Step(SKBlendMode Blend, double Alpha, bool IsShape = false);
 
     /// <summary>The draws one paint call makes, of which there are none, one or two.</summary>
     private readonly struct Steps(int count, Step first, Step second)
@@ -547,6 +812,8 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
     }
 
+    private static readonly Step Erasing = new(SKBlendMode.DstOut, 1, IsShape: true);
+
     /// <summary>
     /// How a paint call at an alpha is drawn in the pass in force: once as it is; opaque for its
     /// shape; or, as an object of a knockout group, erasing what is under it and then added.
@@ -555,19 +822,24 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// An object that replaces what is under it at an alpha leaves <c>(1 − shape) × under +
     /// shape × alpha × colour</c>, which erasing by the shape and adding at the alpha gives, the
     /// coverage of an anti-aliased edge counted in the shape. At an alpha of 1 that is what
-    /// drawing it once gives.
+    /// drawing it once gives, unless what it is painted with has an alpha of its own that is
+    /// opacity: an image under a soft mask, or a pattern whose cell is partly transparent. The
+    /// shape of those is drawn apart.
     /// </remarks>
-    private Steps StepsFor(double alpha)
+    /// <param name="alpha">The alpha the call paints at.</param>
+    /// <param name="hasOpacity">Whether what it paints with has an alpha of its own that is not its shape.</param>
+    private Steps StepsFor(double alpha, bool hasOpacity = false)
     {
         var pass = _passes.Count > 0 ? _passes.Peek() : default;
+        var index = pass.CountsObjects ? _object++ : 0;
         var steps = pass.Kind switch
         {
             PassKind.Survey => Surveyed(),
-            PassKind.Shape => new Steps(1, new Step(SKBlendMode.SrcOver, 1), default),
-            PassKind.Knockout when pass.Mode is { } only && only != PageBlendMode.Normal =>
-                new Steps(1, new Step(SKBlendMode.DstOut, 1), default),
-            PassKind.Knockout when Byte(alpha) < 255 =>
-                new Steps(2, new Step(SKBlendMode.DstOut, 1), new Step(SKBlendMode.Plus, alpha)),
+            PassKind.Shape when pass.Only >= 0 => default,
+            PassKind.Shape => new Steps(1, new Step(SKBlendMode.SrcOver, 1, IsShape: true), default),
+            PassKind.Knockout when pass.Only >= 0 => index > pass.Only ? new Steps(1, Erasing, default) : default,
+            PassKind.Knockout when pass.Mode is { } only && only != PageBlendMode.Normal => new Steps(1, Erasing, default),
+            PassKind.Knockout when Byte(alpha) < 255 || hasOpacity => new Steps(2, Erasing, new Step(SKBlendMode.Plus, alpha)),
             _ => new Steps(1, new Step(SKBlendMode.SrcOver, alpha), default)
         };
 
@@ -649,6 +921,10 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         using var filter = MaskFilterOf(mask);
         using var paint = new SKPaint { BlendMode = SKBlendMode.DstIn, ColorFilter = filter };
         SaveLayer(bounds, paint);
+
+        // A mask's group is composed in its own space, whatever the group it masks is.
+        var space = _paint.ColorFilter;
+        _paint.ColorFilter = null;
         try
         {
             if (mask.Kind == PageSoftMaskKind.Luminosity)
@@ -657,6 +933,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
         finally
         {
+            _paint.ColorFilter = space;
             _canvas.RestoreToCount(saved);
         }
     }
@@ -915,6 +1192,9 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         foreach (var shader in _sharedShaders.Values)
             shader.Dispose();
         _sharedShaders.Clear();
+        foreach (var shader in _sharedShapes.Values)
+            shader.Dispose();
+        _sharedShapes.Clear();
         _paint.Dispose();
     }
 
@@ -937,21 +1217,24 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     // is the geometry's, so the shader's own space is taken through to the geometry's.
     // Null is nothing to draw with: either there is nothing to draw, or, where known is false,
     // the shader is of a kind this device does not draw.
-    private SKShader ShaderOf(PageShaderPaint paint, XMatrix geometry, out bool known)
+    // With shape, it is the shader that paints opaque wherever a tiling pattern's cell paints
+    // at all.
+    private SKShader ShaderOf(PageShaderPaint paint, XMatrix geometry, bool shape, out bool known)
     {
         known = true;
         if (!geometry.HasInverse)
             return null;
 
+        var kept = shape ? _sharedShapes : _sharedShaders;
         SKShader owned = null;
-        if (!_sharedShaders.TryGetValue(paint.Shader, out var shader))
+        if (!kept.TryGetValue(paint.Shader, out var shader))
         {
-            shader = Build(paint.Shader, out known);
+            shader = Build(paint.Shader, shape, out known);
             if (shader == null)
                 return null;
 
             if (paint.Shader.IsShared)
-                _sharedShaders.Add(paint.Shader, shader);
+                kept.Add(paint.Shader, shader);
             else
                 owned = shader;
         }
@@ -963,7 +1246,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
     }
 
-    private SKShader Build(PageShader shader, out bool known)
+    private SKShader Build(PageShader shader, bool shape, out bool known)
     {
         known = true;
         switch (shader)
@@ -982,7 +1265,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
                 return Mesh(mesh);
 
             case PageTiling tiling:
-                return Tiling(tiling);
+                return Tiling(tiling, shape);
 
             default:
                 known = false;
@@ -1077,13 +1360,15 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     }
 
     // The cell is drawn once, into a picture, by a device like this one, and Skia repeats it.
-    private SKShader Tiling(PageTiling tiling)
+    private SKShader Tiling(PageTiling tiling, bool shape)
     {
         var tile = Rect(tiling.Tile);
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(tile);
         using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true))
         {
+            if (shape)
+                cell._passes.Push(new Pass(PassKind.Shape, null, false));
             tiling.Cell.Replay(cell, XMatrix.Identity);
             if (cell.IncompleteReplays > 0)
                 NoteIncompleteReplay();

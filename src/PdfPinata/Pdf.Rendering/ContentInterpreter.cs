@@ -200,9 +200,11 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal void RunPage(PdfPage page, bool includeAnnotations)
     {
+        var pageGroup = false;
         try
         {
             BeginPage();
+            pageGroup = BeginPageGroup(page);
 
             if (_view is { BoxIsAssumed: true })
             {
@@ -247,6 +249,8 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
+            _states.PopTo(1);
+            EndPageGroup(pageGroup);
             _states.PopTo(0);
         }
     }
@@ -371,6 +375,10 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
+            // Left open only by something thrown past the stream, which draws no more.
+            if (_text?.Group != null)
+                LeaveTextGroup(_text);
+
             while (_marked.Count > 0)
                 EndMarkedContent(report: false);
             _marked = outerMarked;
@@ -458,6 +466,9 @@ internal sealed partial class ContentInterpreter
     /// <summary>The one place an operator is told from another.</summary>
     private void Execute(COperator op)
     {
+        if (_text?.Group != null && EndsTextGroup(op.OpCode.OpCodeName))
+            EndTextGroup(_text);
+
         switch (op.OpCode.OpCodeName)
         {
             // The graphics state.

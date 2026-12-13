@@ -517,6 +517,10 @@ internal sealed partial class ContentInterpreter
         if (_observer != null)
             return;
 
+        if (PdfItemValues.TryGetBoolean(elements["/AIS"], out var alphaIsShape))
+            State.AlphaIsShape = alphaIsShape;
+        if (PdfItemValues.TryGetBoolean(elements["/TK"], out var textKnockout))
+            State.TextKnockout = textKnockout;
         if (!PdfItemValues.IsNull(elements["/BM"]))
             SetBlendMode(elements["/BM"]);
         if (!PdfItemValues.IsNull(elements["/SMask"]))
