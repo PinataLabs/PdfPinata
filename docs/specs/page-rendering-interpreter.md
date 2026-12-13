@@ -507,7 +507,27 @@ handed over as isolated whatever its `/I` says. The search errs towards finding 
 no resources of its own is taken to blend, and so is one whose forms run past 256. It does not
 look into Type 3 glyphs or pattern cells.
 
-**A device is asked three times at most.** For the group as it is; then, if that is a knockout
+**The space a group is composed in is `PageGroup.BlendingSpace`** (#494): `Inherited`, or `Gray`
+for an isolated group whose `/CS` names a space of one component, DeviceGray, CalGray or an
+ICCBased one. Only an isolated group is composed in a space of its own. A group that is not
+isolated is composed in the space it is laid down into whatever its `/CS` says (11.6.6), and
+Ghostscript draws the same pixels with and without it. A gray group that would otherwise be
+drawn straight is handed over as a group that is not isolated, whole, Normal and unmasked, for
+which `PageGroup.IsOnlyItsBlendingSpace` is true: a device needs no layer for it, only to turn
+the colours painted until `EndGroup` to gray. **A page's own `/Group` is read for its `/CS`**,
+which holds whether or not it says `/I` (11.6.6). A gray one is begun as such a group round the
+page's content and its annotations. A device that does not compose in a space declines the
+group, in `TryBeginGroup` and in `TryDrawGroup`, and is asked for the same group in `Inherited`,
+which is reported with the subject `/CS`. A group that was only its space is then drawn straight.
+
+**A space of four components is not composed in.** An isolated group that names DeviceCMYK, or
+an ICCBased space of four components, is composed in the space it is laid down into and
+reported with the subject `/CS` where it is composed at all. Drawn straight it is not reported.
+A page whose group names one is reported once, from the first thing the page composes: a paint
+at an alpha, in a blend mode or under a mask, or a group. A page that composes nothing is the
+same picture in any space but for the gamut of its colours. "What was left out" has why.
+
+**A device is asked three times at most** for a group in no space of its own. For the group as it is; then, if that is a knockout
 group, for the same without knockout, reported as `UnsupportedFeature` with the subject `/K`; then
 for an isolated group, reported with the subject `/Group`. Where all three are declined the
 state is left as it was and the content is drawn piece by piece, each piece at the alpha, in the
@@ -650,6 +670,16 @@ knockout group, the content is replayed with every other object skipped and the 
 onto the copy, and a `DstIn` layer keeps the result where that one group has shape. That is two
 more replays of the knockout group's content for each such object.
 
+**A gray group is a colour filter on every paint.** While a group whose space is `Gray` is
+open, each fill, stroke, image and shader is painted through a filter that turns its colour to
+gray before it is blended, so the blend modes inside the group work on grays, as they do in a
+gray space. The gray is what Ghostscript makes of a colour painted into such a group, measured
+by pixel: the luminance of the linear sRGB colour under D50, 0.2225 of red, 0.7169 of green and
+0.0606 of blue, put back through the sRGB curve. Pure red is 130, green 220 and blue 70. The
+filter stays in force for everything inside, a group nested in the gray one included, and is
+taken off while a soft mask's own group is replayed. A group that is only its space begins no
+layer.
+
 **The clip is narrowed to whole pixels round the group's bounds, with a hard edge**, before any
 of those layers begins, and the `/BBox` clip is the first call of the picture. A layer restored
 under an anti-aliased clip is mixed with what was there along the clip's edge, and that mixture
@@ -707,9 +737,27 @@ bound.
   group nested in a recorded one, still mixes the layers with what was there along its edge. A
   group that is not isolated and is laid down in a blend mode shows a trace of that mode along
   such an edge. Not reported.
-- **The blending colour space.** `/CS` is not applied, and a page's own `/Group` is not read.
-  Everything is blended in RGB. A composed group whose `/CS` is not of three components is
-  reported as `UnsupportedFeature` with the subject `/CS`.
+- **A CMYK blending colour space (#494).** A group or a page that names a space of four
+  components is composed in RGB and reported. Composing in CMYK takes five channels, four inks
+  and an alpha, where a canvas layer has four. It could be done as two layers, one of cyan,
+  magenta and yellow and one of black, with every colour, image, shading and pattern handed over
+  in inks and not in the RGB it is turned to now, and the two put together through the CMYK
+  profile where the group ends. That is a second colour pipeline through the interpreter, the
+  seam and the device, and the conversion at the end is a lookup in four dimensions for every
+  pixel, which a canvas this device does not own cannot be read back for. What it would buy,
+  measured against Ghostscript 10.08 under colour management on pages half covered by
+  overlapping squares: inks at an alpha are 3.3 from Ghostscript's CMYK group where the same
+  page in an RGB group is 0.4, and RGB colours in blend modes are 14.0, most of which is
+  Ghostscript taking each colour into the gamut of the CMYK profile and back, which is not
+  blending. Without colour management an RGB colour taken to CMYK and back is itself.
+- **A group in a space of its own inside a gray group** is gray as well, and its colours are
+  turned to gray before they are blended, not after. It shows only where that group paints in a
+  blend mode.
+- **An ink in a gray group under colour management** is turned to the gray of the sRGB colour
+  it was converted to. Ghostscript takes it from CMYK to gray through the profile, which keeps
+  what sRGB clips. A page of pure inks multiplied measured 1.59 from Ghostscript, where one of
+  mixed inks is 0.32.
+- **A soft mask's group that names gray** takes its luminosity from the colours as they are.
 - **A fill and a stroke as one object.** `B` in a blend mode or at an alpha paints the fill and
   then the stroke, each on its own, as it always did. PDF 2.0 makes the two one object.
 - **An annotation's `/BM`, `/CA` and `/ca`.** An annotation's `/CA` is reported, as it was.

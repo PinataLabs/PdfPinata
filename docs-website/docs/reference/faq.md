@@ -176,7 +176,7 @@ as the file says:
 
 - JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a CIELab or
   vendor-specific colour box is not read.
-- A transparency group is always blended in RGB, even where it asks for CMYK or gray.
+- A transparency group or a page that asks to be blended in CMYK is blended in RGB.
 - The output is always sRGB.
 - A CMYK JPEG's `/ColorTransform` is not applied.
 - In a Chinese, Japanese or Korean font the file does not embed, glyphs are drawn at the
