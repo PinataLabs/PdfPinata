@@ -130,6 +130,18 @@ public class XmpMetadataTests
     }
 
     [Test]
+    public void ATitleOfNothingXmlCanWriteIsNoTitle()
+    {
+        var saving = () => Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA2B)(document);
+            document.Info.Title = "\u0000\uFFFE";
+        });
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*has to have a title*");
+    }
+
+    [Test]
     public void AnRgbDocumentThatNamesNoProfileIsGivenTheOneThatDescribesIt()
     {
         // Colours written as RGB by a library nobody told otherwise are sRGB, so supplying it is a
@@ -692,6 +704,92 @@ public class XmpMetadataTests
         var text = Latin1(bytes);
         text.Should().Contain("Bolts &amp; Nuts &lt;Ltd&gt;");
         text.Should().NotContain("Bolts & Nuts <Ltd>", "unescaped markup would make the packet unparseable");
+    }
+
+    [Test]
+    public void ACharacterXmlForbidsIsLeftOutRatherThanWritten()
+    {
+        var bytes = Save(document =>
+        {
+            document.Options.WriteXmpMetadata = true;
+            document.Info.Title = "Quarterly\u0000 report\u000B\u001F\uFFFE\uFFFF";
+            document.Info.Author = "Tab\there";
+        });
+
+        var packet = ParsePacket(bytes);
+        XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        packet.Descendants(dc + "title").Descendants(rdf + "li").Single().Value
+            .Should().Be("Quarterly report");
+        packet.Descendants(dc + "creator").Descendants(rdf + "li").Single().Value
+            .Should().Be("Tab\there", "a tab is one of the three control characters XML allows");
+    }
+
+    [Test]
+    public void AnInfoEntryCarriesExactlyTheTextItsPacketCarries()
+    {
+        var bytes = Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA1B)(document);
+            document.Info.Title = "A\u0000B\u000BC\uFFFE\uFFFFD";
+            document.Info.Author = "Lone\uD800 high, lone\uDC00 low";
+            document.Info.Subject = "Kept \U0001F600 pair";
+        });
+
+        var info = Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info;
+        var packet = ParsePacket(bytes);
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        string Packet(XName name) => packet.Descendants(name).Descendants().Last().Value;
+
+        info.Title.Should().Be("ABCD");
+        Packet(dc + "title").Should().Be(info.Title);
+        info.Author.Should().Be("Lone high, lone low", "a surrogate with no partner is not a character at all");
+        Packet(dc + "creator").Should().Be(info.Author);
+        info.Subject.Should().Be("Kept \U0001F600 pair");
+        Packet(dc + "description").Should().Be(info.Subject);
+    }
+
+    [Test]
+    public void AnInfoEntryLeftWithNothingIsLeftOutAsItsPropertyIs()
+    {
+        var bytes = Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA1B)(document);
+            document.Info.Author = "\u0000￿";
+            document.Info.Subject = "";
+        });
+
+        var info = Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info;
+        var packet = ParsePacket(bytes);
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+
+        info.Elements.ContainsKey("/Author").Should().BeFalse();
+        packet.Descendants(dc + "creator").Should().BeEmpty();
+        info.Elements.ContainsKey("/Subject").Should().BeFalse();
+        packet.Descendants(dc + "description").Should().BeEmpty();
+    }
+
+    [Test]
+    public void ADocumentWritingNoPacketKeepsItsInfoAsItWas()
+    {
+        var bytes = Save(document => document.Info.Title = "A\u0000B");
+
+        Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info.Title
+            .Should().Be("A\u0000B", "only a packet has to agree with /Info, and this document writes none");
+    }
+
+    [Test]
+    public void AnExtensionSchemaValueLosesTheSameCharacters()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "Example schema", "http://example.invalid/example/1.0/", "ex",
+            [new XmpSchemaProperty("Note", "A note\u0001", XmpPropertyCategory.External, "one\u0002two")]));
+
+        var packet = ParsePacket(metadata.Build());
+
+        XNamespace ex = "http://example.invalid/example/1.0/";
+        packet.Descendants(ex + "Note").Single().Value.Should().Be("onetwo");
     }
 
     [Test]

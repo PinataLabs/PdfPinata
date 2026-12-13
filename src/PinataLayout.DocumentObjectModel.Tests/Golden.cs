@@ -160,6 +160,7 @@ internal static class Golden
         "    Underline = Dash",
         "    Strikethrough = Single",
         "    Superscript = true",
+        "    Subscript = false",
         "    Color = Firebrick",
         "    ]{text}",
         "  }",

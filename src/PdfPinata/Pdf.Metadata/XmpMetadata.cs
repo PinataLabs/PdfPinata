@@ -411,10 +411,44 @@ public sealed class XmpMetadata
     private static string Iso8601(DateTime? value) =>
         value is { } date ? PdfDateFormat.Xmp(date) : null;
 
-    private static string Escape(string value) => value
+    private static string Escape(string value) => WithoutWhatXmlCannotWrite(value)
         .Replace("&", "&amp;")
         .Replace("<", "&lt;")
         .Replace(">", "&gt;");
+
+    /// <summary>
+    /// The value with every character XML 1.0 has no way to write left out: the controls other than
+    /// tab, line feed and carriage return, U+FFFE and U+FFFF, and a surrogate with no partner. Not
+    /// even a character reference can carry one, and a PDF string may hold any of them.
+    /// </summary>
+    internal static string WithoutWhatXmlCannotWrite(string value)
+    {
+        StringBuilder kept = null;
+        for (var idx = 0; idx < value.Length; idx++)
+        {
+            var ch = value[idx];
+            if (char.IsHighSurrogate(ch) && idx + 1 < value.Length && char.IsLowSurrogate(value[idx + 1]))
+            {
+                kept?.Append(ch).Append(value[idx + 1]);
+                idx++;
+                continue;
+            }
+
+            var writable = ch switch
+            {
+                < ' ' => ch is '\t' or '\n' or '\r',
+                '\uFFFE' or '\uFFFF' => false,
+                _ => !char.IsSurrogate(ch)
+            };
+
+            if (!writable)
+                kept ??= new StringBuilder(value, 0, idx, value.Length);
+            else
+                kept?.Append(ch);
+        }
+
+        return kept?.ToString() ?? value;
+    }
 
     /// <summary>
     /// The same three characters <see cref="Escape"/> handles, and the quotation mark besides. An
