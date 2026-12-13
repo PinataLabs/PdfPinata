@@ -1268,6 +1268,23 @@ at an alpha is 3.324 from Ghostscript's CMYK group, and one of RGB colours in bl
 `AnIsolatedGroupThatNamesCmykIsComposedInRgbAndReported` holds both numbers, and
 `page-rendering-interpreter.md`, "What was left out", says what composing in CMYK would take.
 
+**A gray page greys opaque colour too, and PDFium does not.** ISO 32000-1 11.6.6 makes the
+page group's space the one everything on the page is composed in, so a page whose group names
+DeviceGray is gray even where nothing on it is transparent. That was checked against two more
+renderers on the page `APageWhoseGroupNamesGrayIsGray` draws, with a group that names DeviceGray,
+with `/I true` as well, and with none, and on the same page painted with an alpha in place of the
+blend modes and painted wholly opaque. The share of pixels in colour, rendered at 72 dpi:
+
+| content | group | PDFium 159.0.8149 (pypdfium2 5.15.2) | MuPDF 1.28.6 (PyMuPDF) | Ghostscript 10.08 |
+|---|---|---|---|---|
+| blend modes | gray, and gray with `/I` | 0.960 | 0.000 | 0.000 |
+| an alpha | gray, and gray with `/I` | 1.000 | 0.000 | 0.000 |
+| opaque | gray, and gray with `/I` | 1.000 | 0.000 | 0.000 |
+| blend modes, an alpha, opaque | none | 0.960, 1.000, 1.000 | 0.960, 1.000, 1.000 | 0.960, 1.000, 1.000 |
+
+MuPDF and Ghostscript grey the page whatever is on it, transparency or none, and PDFium ignores
+the page group's space altogether. This follows the two that agree with the standard.
+
 It costs nothing where no group is gray: the fifty transparency pages take 54.2 ms against
 54.1 ms (7 alternated runs of 40 renders, spread 50.7 to 59.2 ms), and a page of opaque text
 31.0 ms against 31.5 ms. A gray group costs what the same group cost in RGB, except an image

@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Rendering;
 using TUnit.Core;
 
@@ -200,5 +205,147 @@ public class GroupBlendingSpaceTests
 
         device.Groups.Should().BeEmpty();
         result.Diagnostics.Should().BeEmpty();
+    }
+
+    // A group may be composed only in a gray, an RGB or a CMYK space (ISO 32000-1 11.6.6). One
+    // that names any other is told by its family, not by how many components it has, and is
+    // composed in no space of its own and reported.
+    [Test]
+    [Arguments("/I true /CS [/Indexed /DeviceGray 1 <00FF>]")]
+    [Arguments("/I true /CS [/Separation /Spot /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>]")]
+    [Arguments("/I true /CS [/Separation /Spot]")]
+    [Arguments("/I true /CS [/DeviceN [/A /B] /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>]")]
+    [Arguments("/I true /CS [/Lab << /WhitePoint [0.9505 1 1.089] >>]")]
+    public void AnIsolatedGroupThatNamesNoBlendingSpaceIsComposedInNoneOfItsOwnAndReported(string attributes)
+    {
+        var drawn = Page("/Half gs /Fm1 Do", attributes, new RecordingDevice { Composes = Everything });
+
+        drawn.Device.Groups.Single().BlendingSpace.Should().Be(PageBlendingSpace.Inherited);
+        drawn.Problems.Should().Contain("UnsupportedFeature /CS");
+    }
+
+    // What a pattern's cell composes is composed on the page, which is drawn in a space the page
+    // does not name, as much as what the page composes itself.
+    [Test]
+    public void APageWhoseGroupNamesCmykIsReportedWhereAPatternsCellComposes()
+    {
+        var page = Drawn.PageOf("/Pattern cs /P0 scn 0 0 50 50 re f", (document, resources) =>
+            Drawn.Add(document, resources, "/Pattern", "/P0", Drawn.Stream(document, "/Half gs 0 0 5 5 re f",
+                ("/PatternType", "1"), ("/PaintType", "1"), ("/TilingType", "1"), ("/BBox", "[0 0 10 10]"),
+                ("/XStep", "10"), ("/YStep", "10"), ("/Resources", "<< /ExtGState << /Half << /ca 0.5 >> >> >>"))));
+        page.Elements["/Group"] = new PdfLiteral("<< /S /Transparency /CS /DeviceCMYK >>");
+
+        var result = PageRendering.Render(Helpers.Saved.Reopened(page.Owner).Pages[0], new RecordingDevice { Composes = Everything });
+
+        result.Diagnostics.Select(diagnostic => diagnostic.Problem + " " + diagnostic.Subject).Should().Equal("UnsupportedFeature /CS");
+    }
+
+    // A /CS that cannot be read is reported, and what names it is drawn as though it named no
+    // space: a page as it was before its group was read, and a form as it was before its group's
+    // space was read before it was drawn straight.
+    [Test]
+    [Arguments("page", Fill, "fill")]
+    [Arguments("form", "/Fm1 Do", "fill")]
+    [Arguments("form", "/Half gs /Fm1 Do", "group")]
+    public void AGroupWhoseSpaceCannotBeReadIsReportedAndDrawnAsThoughItNamedNone(string owner, string content, string first)
+    {
+        var drawn = WithUnreadableSpace(content, owner == "page");
+
+        Kinds(drawn.Device).First().Should().Be(first);
+        drawn.Device.Groups.Should().OnlyContain(group => group.BlendingSpace == PageBlendingSpace.Inherited);
+        drawn.Device.Fills.Should().ContainSingle();
+        drawn.Problems.Should().Equal("InvalidValue /CS");
+    }
+
+    // The document is read lazily, every object the render reads but the space is read first, and
+    // then every read that reaches the space's bytes fails, as a file that does not hold the object
+    // where it says does.
+    private static Drawn WithUnreadableSpace(string content, bool onPage)
+    {
+        PdfDictionary form = null;
+        var page = Drawn.PageOf(content, (document, resources) =>
+        {
+            Drawn.Add(document, resources, "/ExtGState", "/Half", Drawn.Object(document, ("/ca", "0.5")));
+            form = Drawn.Form(document, Fill);
+            form.Elements["/Resources"] = new PdfDictionary(document);
+            Drawn.Add(document, resources, "/XObject", "/Fm1", form);
+        });
+        var written = page.Owner;
+        var space = new PdfArray(written, new PdfName("/CalGray"), new PdfLiteral("<< /WhitePoint [0.9505 1 1.089] /Unreadable true >>"));
+        written.Internals.AddObject(space);
+        var group = new PdfDictionary(written);
+        group.Elements.SetName("/S", "/Transparency");
+        group.Elements.SetBoolean("/I", true);
+        group.Elements["/CS"] = space.Reference;
+        (onPage ? page.Elements : form.Elements)["/Group"] = group;
+
+        var bytes = Helpers.Saved.Bytes(written);
+        var text = Encoding.Latin1.GetString(bytes);
+        var at = text.IndexOf("/Unreadable", StringComparison.Ordinal);
+        var header = text.LastIndexOf(" 0 obj", at, StringComparison.Ordinal);
+        var number = int.Parse(text[(text.LastIndexOf('\n', header) + 1)..header]);
+
+        var stream = new FailingStream(bytes, at);
+        var read = PdfPinata.Pdf.IO.PdfReader.Open(stream, PdfDocumentOpenMode.Lazy);
+        var readPage = read.Pages[0];
+        ReadAllBut(readPage, number, []);
+        ReadAllBut(read.Internals.Catalog, number, []);
+        stream.Armed = true;
+
+        var device = new RecordingDevice { Composes = Everything };
+        return new Drawn(PageRendering.Render(readPage, device), device);
+    }
+
+    private static void ReadAllBut(PdfItem item, int unread, HashSet<PdfObject> seen)
+    {
+        if (item is PdfReference reference)
+        {
+            if (reference.ObjectNumber == unread)
+                return;
+            item = reference.Value;
+        }
+
+        switch (item)
+        {
+            case PdfDictionary dictionary when seen.Add(dictionary):
+                _ = dictionary.Stream?.Value;
+                foreach (var key in dictionary.Elements.Keys.ToArray())
+                    ReadAllBut(dictionary.Elements[key], unread, seen);
+                break;
+            case PdfArray array when seen.Add(array):
+                foreach (var element in array.Elements)
+                    ReadAllBut(element, unread, seen);
+                break;
+        }
+    }
+
+    /// <summary>Once armed, fails every read that reaches <paramref name="at" />.</summary>
+    private sealed class FailingStream(byte[] bytes, long at) : MemoryStream(bytes, writable: false)
+    {
+        internal bool Armed { get; set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            FailIfReaching(count);
+            return base.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            FailIfReaching(buffer.Length);
+            return base.Read(buffer);
+        }
+
+        private void FailIfReaching(int count)
+        {
+            if (Armed && Position <= at && at < Position + count)
+                throw new IOException("The source could not be read.");
+        }
+
+        public override int ReadByte()
+        {
+            Span<byte> one = stackalloc byte[1];
+            return Read(one) == 1 ? one[0] : -1;
+        }
     }
 }

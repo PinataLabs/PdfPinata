@@ -76,8 +76,14 @@ internal sealed class PaintRouter
     /// Whether the page names a blending colour space it is not composed in, which is reported
     /// when the first thing on it is composed: painted at an alpha, in a blend mode or through a
     /// mask, an image under a soft mask, or laid down as a group. A page that composes nothing is the same in any space.
+    /// It is the render's, so that what a pattern's cell or a soft mask composes is noted too,
+    /// though each is drawn by an interpreter and a router of its own.
     /// </summary>
-    internal bool HasForeignSpace { get; set; }
+    internal bool HasForeignSpace
+    {
+        get => _context.PageHasForeignSpace;
+        set => _context.PageHasForeignSpace = value;
+    }
 
     internal void NoteComposed()
     {

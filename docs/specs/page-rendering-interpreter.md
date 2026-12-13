@@ -520,12 +520,25 @@ page's content and its annotations. A device that does not compose in a space de
 group, in `TryBeginGroup` and in `TryDrawGroup`, and is asked for the same group in `Inherited`,
 which is reported with the subject `/CS`. A group that was only its space is then drawn straight.
 
-**A space of four components is not composed in.** An isolated group that names DeviceCMYK, or
-an ICCBased space of four components, is composed in the space it is laid down into and
-reported with the subject `/CS` where it is composed at all. Drawn straight it is not reported.
-A page whose group names one is reported once, from the first thing the page composes: a paint
-at an alpha, in a blend mode or under a mask, or a group. A page that composes nothing is the
-same picture in any space but for the gamut of its colours. "What was left out" has why.
+**A space is told by its family, not by how many components it has.** Gray is DeviceGray,
+CalGray or an ICCBased space of one component, and RGB is DeviceRGB, CalRGB or an ICCBased space
+of three, which is the device's own. An Indexed space has one component and is no gray.
+
+**Any other space is not composed in.** An isolated group that names DeviceCMYK, an ICCBased
+space of four components, or a space no group may be composed in (Indexed, Separation, DeviceN,
+Lab), is composed in the space it is laid down into and reported with the subject `/CS` where it
+is composed at all. Drawn straight it is not reported. A page whose group names one is reported
+once, from the first thing the page composes: a paint at an alpha, in a blend mode or under a
+mask, or a group, the content of a pattern's cell and of a soft mask included, which the render
+notes on its `RenderContext` because each is drawn by an interpreter of its own. A page that
+composes nothing is the same picture in any space but for the gamut of its colours. "What was
+left out" has why.
+
+**A `/CS` that cannot be read is reported and named nothing.** A lazy reference can throw when
+it is read. A form's group is read before the form is drawn straight, and a page's group is read
+outside any operator, so neither may throw: the render reports `InvalidValue` with the subject
+`/CS` (or `/Group` for a page whose `/Group` itself cannot be read), and the form or the page is
+drawn as though it named no space, which is how both were drawn before the space was read.
 
 **A device is asked three times at most** for a group in no space of its own. For the group as it is; then, if that is a knockout
 group, for the same without knockout, reported as `UnsupportedFeature` with the subject `/K`; then
