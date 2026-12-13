@@ -79,7 +79,8 @@ internal static class PdfConformanceWriter
 
     /// <summary>
     /// PDF/A-1 holds every entry to the property it is written as, so a title the packet cannot
-    /// carry whole would otherwise trade an unparseable packet for a mismatch.
+    /// carry whole would otherwise trade an unparseable packet for a mismatch. An entry left empty
+    /// is removed, because the packet leaves an empty value out rather than writing it.
     /// </summary>
     private static void KeepInfoToWhatXmlCanWrite(PdfDocumentInformation info)
     {
@@ -94,7 +95,9 @@ internal static class PdfConformanceWriter
         {
             var value = info.Elements.GetString(key);
             var writable = XmpMetadata.WithoutWhatXmlCannotWrite(value);
-            if (!ReferenceEquals(writable, value))
+            if (writable.Length == 0)
+                info.Elements.Remove(key);
+            else if (!ReferenceEquals(writable, value))
                 info.Elements.SetString(key, writable, PdfStringEncoding.Unicode);
         }
     }
