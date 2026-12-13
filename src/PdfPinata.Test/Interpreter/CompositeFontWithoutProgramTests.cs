@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
@@ -241,6 +242,35 @@ public class CompositeFontWithoutProgramTests
         stroke.Stroke.Width.Should().Be(XBoldSimulation.Default.StrokeWidth);
         stroke.Paint.Should().Be(new PagePaint(1, 0, 0));
         regular.Strokes.Should().BeEmpty();
+    }
+
+    [Test]
+    [Arguments("9FE096BE92A9", "Yu Mincho")]
+    [Arguments("83658358836796BE92A9", "\u30C6\u30B9\u30C8\u660E\u671D")]
+    public void AFamilyNamedInShiftJisIsAskedOfTheResolverDecodedAndByItsEnglishNameWhereItHasOne(string shiftJis, string family)
+    {
+        // The test resolver serves every family it does not know in Liberation Sans, and the one
+        // registered here in Liberation Sans Bold: 游明朝 is Yu Mincho, and テスト明朝 has no English name.
+        PinnedFontResolver.Register(family, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "LiberationSans-Bold.ttf")));
+        var name = "/" + string.Concat(Convert.FromHexString(shiftJis).Select(b => (char)b));
+
+        var drawn = Shown(At + "<0022> Tj ET", Font(name, "/Identity-H", "Japan1", w: [34, 34, 722]));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(drawn).Should().Equal(Drawing(helveticaBold));
+    }
+
+    [Test]
+    public void ANameThatIsNotWholeInTheOrderingsCodePageIsAskedForAsItIsWritten()
+    {
+        // 80 is no byte of Shift-JIS, though 8365 after it would be テ.
+        const string written = "\u0080\u0083e";
+        PinnedFontResolver.Register(written, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "LiberationSans-Bold.ttf")));
+
+        var drawn = Shown(At + "<0022> Tj ET", Font("/" + written, "/Identity-H", "Japan1", w: [34, 34, 722]));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(drawn).Should().Equal(Drawing(helveticaBold));
     }
 
     [Test]

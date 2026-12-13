@@ -44,6 +44,9 @@ internal sealed class CompositeEncoding
         Note = note;
     }
 
+    /// <summary>The ordering the font's CIDs are of, as <c>/CIDSystemInfo</c> writes it, or null.</summary>
+    internal string Ordering => _ordering;
+
     /// <summary>Whether a code is its CID.</summary>
     internal bool IsIdentity => _stream == null && _predefined == null;
 

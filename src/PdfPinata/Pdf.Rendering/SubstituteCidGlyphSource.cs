@@ -19,6 +19,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>Which face.</b> The resolver is asked for the family <c>/BaseFont</c> names, less a subset
 /// tag and a style after a comma, in the bold and italic <see cref="FaceRequest.StyleOf"/> reads.
+/// A name in the legacy code page of the font's ordering is decoded first (<see cref="LegacyFontNames"/>).
 /// A resolver that answers every family, as <c>FontResolverBase</c> does unless told to answer
 /// null, serves a face with no glyph for the text of a font it does not have. So each character
 /// the face lacks is asked of the font fallback, as text that is drawn is, and the first family it
@@ -67,7 +68,7 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 
         var (isBold, isItalic) = FaceRequest.StyleOf(baseFont, descriptor);
         var comma = baseFont.IndexOf(',');
-        var family = comma >= 0 ? baseFont.Substring(0, comma) : baseFont;
+        var family = LegacyFontNames.FamilyOf(comma >= 0 ? baseFont.Substring(0, comma) : baseFont, encoding.Ordering);
         return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), cache);
     }
 
