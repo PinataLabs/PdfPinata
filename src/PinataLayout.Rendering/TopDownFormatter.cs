@@ -218,7 +218,7 @@ internal class TopDownFormatter
     /// Whether an element is placed in the flow after the one before it, rather than positioned
     /// on the page independently of it.
     /// </summary>
-    private static bool IsPlacedAfterPreviousElement(LayoutInfo layoutInfo) =>
+    internal static bool IsPlacedAfterPreviousElement(LayoutInfo layoutInfo) =>
         layoutInfo.VerticalReference == VerticalReference.PreviousElement &&
         layoutInfo.Floating != Floating.None; //Added KlPo 12.07.07
 

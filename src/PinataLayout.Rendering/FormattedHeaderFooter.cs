@@ -30,6 +30,7 @@
 
 #endregion
 
+using System;
 using System.Collections;
 using PinataLayout.DocumentObjectModel;
 using PdfPinata.Drawing;
@@ -89,6 +90,36 @@ internal class FormattedHeaderFooter : IAreaProvider
     }
 
     internal Rectangle ContentRect { get; set; }
+
+    internal (XUnit Top, XUnit Bottom)? FormattedFlowExtent()
+    {
+        (XUnit Top, XUnit Bottom)? extent = null;
+        foreach (var renderInfo in GetRenderInfos())
+        {
+            var layoutInfo = renderInfo.LayoutInfo;
+            if (!TopDownFormatter.IsPlacedAfterPreviousElement(layoutInfo))
+                continue;
+
+            XUnit top = layoutInfo.ContentArea.Y;
+            XUnit bottom = top + layoutInfo.ContentArea.Height;
+            extent = extent is { } sofar
+                ? (Math.Min(sofar.Top, top), Math.Max(sofar.Bottom, bottom))
+                : (top, bottom);
+        }
+
+        return extent;
+    }
+
+    // One distance for the whole footer: moving each element to the bottom instead stacks them
+    // all in the same place.
+    internal XUnit OffsetToBottomOf(Rectangle footerArea)
+    {
+        var renderInfos = GetRenderInfos();
+        var firstLayoutInfo = renderInfos[0].LayoutInfo;
+        XUnit formattedTop = firstLayoutInfo.ContentArea.Y - firstLayoutInfo.MarginTop;
+        XUnit renderedTop = footerArea.Y + footerArea.Height - RenderInfo.GetTotalHeight(renderInfos);
+        return renderedTop - formattedTop;
+    }
 
     bool IAreaProvider.PositionVertically(LayoutInfo layoutInfo)
     {
