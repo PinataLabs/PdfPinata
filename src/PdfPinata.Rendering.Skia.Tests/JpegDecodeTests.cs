@@ -275,13 +275,15 @@ public class JpegDecodeTests
         ShouldBeNear(Decode(withSpare), 0, 0, 0);
     }
 
+    // The copies' zeros go under an identifier the colours do not use, which may be one the file
+    // defines: the zeros are defined after it, just before the first scan.
     [Test]
-    public void AFileThatDefinesEveryTableIdentifierIsDeclined()
+    public void AFileThatDefinesEveryTableIdentifierIsStillDecoded()
     {
         var red = Asset("cmyk-red-nomarker.jpg");
         var all = DefineTableAfterFrame(DefineTableAfterFrame(red, 2), 3);
 
-        Decode(all).Should().BeNull();
+        ShouldBeNear(Decode(all), 0, 0, 0);
     }
 
     // Each file's samples as Ghostscript's /DCTDecode filter puts them out are beside it. The device
@@ -292,6 +294,8 @@ public class JpegDecodeTests
     [Arguments("cmyk-inks-ycck")]
     [Arguments("cmyk-inks-nomarker")]
     [Arguments("cmyk-inverted-ycck")]
+    [Arguments("cmyk-fourtables-nomarker")]
+    [Arguments("cmyk-fourtables-ycck")]
     public void AJpegOfFourComponentsIsAnsweredAsItsSamplesAreStored(string name)
     {
         var stored = Components(Asset(name + ".jpg"));
@@ -335,41 +339,43 @@ public class JpegDecodeTests
         device.DecodeComponents((PageImageCodec)99, Asset("cmyk-inks-adobe.jpg")).Should().BeNull();
     }
 
-    // The copies the samples are read from each need a table identifier the file leaves free.
+    // Its RGB is made of the same samples, as complement and multiply, because a file with no
+    // marker stores its inks as they are and SkiaSharp would read them inverted.
     [Test]
-    public void AJpegOfFourComponentsThatDefinesEveryTableIdentifierHasItsSamplesDeclined()
+    public void AJpegOfFourComponentsWithNoMarkerAndATableForEachIsDecodedFromItsInks()
+    {
+        var inks = Asset("cmyk-fourtables-nomarker.cmyk");
+        var decoded = Decode(Asset("cmyk-fourtables-nomarker.jpg")).Data.Span;
+
+        decoded.Length.Should().Be(inks.Length);
+        for (var at = 0; at < inks.Length; at += 4)
+        {
+            for (var channel = 0; channel < 3; channel++)
+            {
+                var expected = (255 - inks[at + channel]) * (255 - inks[at + 3]) / 255.0;
+                if (Math.Abs(decoded[at + channel] - expected) > 2)
+                    throw new InvalidOperationException($"Channel {channel} of sample {at / 4} is {decoded[at + channel]}, and its inks make {expected:0.0}.");
+            }
+        }
+    }
+
+    [Test]
+    public void AJpegOfFourComponentsThatDefinesEveryTableIdentifierIsAnsweredAsItsSamplesAreStored()
     {
         var all = DefineTableAfterFrame(DefineTableAfterFrame(DefineTableAfterFrame(Asset("cmyk-inks-adobe.jpg"), 1), 2), 3);
 
-        Components(all).Should().BeNull();
+        ShouldBeWithinALevel(Components(all).Data.Span, Asset("cmyk-inks-adobe.cmyk"));
     }
 
-    // The copies would take table 1 for their zeros, but the file defines 1 before its last scan,
-    // which is black's, and a decoder takes a table as it stands when a scan starts. So the copies
-    // must take another.
+
+    // The copies take table 1 for their zeros, and the file defines 1 before its last scan, which
+    // is black's. A decoder takes a table as it stands when a component's first scan starts, so
+    // the copy that flattens black makes that definition zeros too.
     [Test]
     public void ATableDefinedBetweenScansDoesNotDefeatTheFlattening()
     {
         ShouldBeWithinALevel(Components(FourScans(beforeTheLast: file => WriteTableOfOnes(file, 1))).Data.Span[..4],
             [136, 138, 140, 143]);
-    }
-
-    // Bytes that look like a table's definition and are not one: in a comment between two scans,
-    // and after the end of the image. Between them they name every identifier, and none is taken.
-    [Test]
-    public void BytesThatOnlyLookLikeATablesDefinitionLeaveItsIdentifierFree()
-    {
-        var jpeg = FourScans(beforeTheLast: file =>
-        {
-            file.Write([0xFF, 0xFE, 0x00, 0x8C]);
-            WriteTableOfOnes(file, 1);
-            WriteTableOfOnes(file, 2);
-        });
-        var trailing = new System.IO.MemoryStream();
-        trailing.Write(jpeg);
-        WriteTableOfOnes(trailing, 3);
-
-        ShouldBeWithinALevel(Components(trailing.ToArray()).Data.Span[..4], [136, 138, 140, 143]);
     }
 
     // One block of 8 by 8 in four scans, a component each, with one table, 0. A DC coefficient is

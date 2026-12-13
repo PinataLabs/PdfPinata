@@ -40,9 +40,9 @@ public class CmykJpegFidelityTests
     private static readonly PageRenderOptions WithNoDefaultCmyk = new() { ColorManagement = new IccColorManagement(null) };
 
     private static PdfDocument Page(string jpeg, string decode = null, Func<PdfDocument, PdfItem> space = null,
-        string colourKey = null) =>
+        string colourKey = null, string decodeParms = null, Func<byte[], byte[]> edit = null) =>
         HandWritten.Page("q 16 0 0 16 0 0 cm /Im1 Do Q", 16, 16, (document, page) =>
-            HandWritten.Image(document, page, "/Im1", Asset(jpeg + ".jpg"), image =>
+            HandWritten.Image(document, page, "/Im1", (edit ?? (bytes => bytes))(Asset(jpeg + ".jpg")), image =>
             {
                 image.Elements.SetInteger("/Width", 16);
                 image.Elements.SetInteger("/Height", 16);
@@ -53,17 +53,24 @@ public class CmykJpegFidelityTests
                     image.Elements["/Decode"] = new PdfLiteral(decode);
                 if (colourKey != null)
                     image.Elements["/Mask"] = new PdfLiteral(colourKey);
+                if (decodeParms != null)
+                    image.Elements["/DecodeParms"] = new PdfLiteral(decodeParms);
             }));
 
     // Each file with the /Decode its inks ask for. Measured 0.514, 0.480, 0.514 and 0.490, and
     // nothing over the threshold. Drawn from the device's RGB, the two with an Adobe marker and
     // no /Decode measured 106.3 and 106.2 with every pixel over it, because a codec inverts them,
-    // and the other two 19.6, the formula in place of the profile.
+    // and the other two 19.6, the formula in place of the profile. The two files whose four
+    // components each have a quantisation table of their own measured 0.363 and 0.309. When the
+    // copies the samples are read from needed an identifier the file left free, the one with no
+    // marker was not drawn, 112.1, and the YCCK one was drawn from its RGB in inverse inks, 128.9.
     [Test]
     [Arguments("cmyk-inks-adobe", null)]
     [Arguments("cmyk-inks-ycck", null)]
     [Arguments("cmyk-inks-nomarker", null)]
     [Arguments("cmyk-inverted-ycck", Inverting)]
+    [Arguments("cmyk-fourtables-nomarker", null)]
+    [Arguments("cmyk-fourtables-ycck", null)]
     public void TheInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
     {
         Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)
@@ -146,6 +153,31 @@ public class CmykJpegFidelityTests
             .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
     }
 
+    // ISO 32000-1 says a /ColorTransform of 1 takes a JPEG of four components with no Adobe marker
+    // out of YCCK. Ghostscript, MuPDF and PDFium all read it as CMYK, as libjpeg does with no
+    // marker, and so does this, so the page is Ghostscript's. Measured 0.514, the file's own.
+    [Test]
+    public void AColorTransformOf1OnAJpegOfFourComponentsWithNoMarkerIsNotApplied()
+    {
+        Fidelity.Of(Page("cmyk-inks-nomarker", decodeParms: "<< /ColorTransform 1 >>"),
+                nameof(AColorTransformOf1OnAJpegOfFourComponentsWithNoMarkerIsNotApplied), Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // The control: the same samples taken out of YCCK, which is what applying it would draw, are
+    // a different page, so the test above tells the two apart. Measured 73.1, with 89% of the
+    // pixels over the threshold.
+    [Test]
+    public void AppliedTheColorTransformWouldDrawADifferentPage()
+    {
+        var fidelity = Fidelity.Of(Page("cmyk-inks-nomarker", decodeParms: "<< /ColorTransform 1 >>"),
+            nameof(AppliedTheColorTransformWouldDrawADifferentPage), Managed,
+            ghostscriptDraws: Page("cmyk-inks-nomarker", edit: WithYcckMarker));
+
+        fidelity.MeanChannelDifference.Should().BeGreaterThan(20);
+        fidelity.ShareOverThreshold.Should().BeGreaterThan(0.5);
+    }
+
     // A device that answers RGB alone has each of these reported: a profile not gone through, a
     // /Decode and a colour key not applied, and an Adobe marker with no /Decode to invert it.
     [Test]
@@ -159,6 +191,10 @@ public class CmykJpegFidelityTests
 
         result.Diagnostics.Should().BeEmpty();
     }
+
+    // The file with an Adobe marker saying its samples are in YCCK, put straight after its start.
+    private static byte[] WithYcckMarker(byte[] jpeg) =>
+        [.. jpeg.AsSpan(0, 2), 0xFF, 0xEE, 0x00, 0x0E, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, 2, .. jpeg.AsSpan(2)];
 
     private static byte[] Asset(string name)
     {
