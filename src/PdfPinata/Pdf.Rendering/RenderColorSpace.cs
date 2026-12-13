@@ -44,7 +44,7 @@ internal abstract class RenderColorSpace
     /// Whether the RGB a device decodes a JPEG in this space to is its colour. Where it is not,
     /// that RGB is the JPEG's components, each to be taken through the space.
     /// </summary>
-    internal virtual bool DeviceDecodesIt => true;
+    internal virtual bool IsColourOfItsDecodedJpeg => true;
 
     /// <summary>
     /// Whether the rendering intent changes what <see cref="ToRgb"/> answers: true of a space

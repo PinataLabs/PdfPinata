@@ -64,7 +64,7 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
 
     internal override int ComponentCount { get; }
 
-    internal override bool DeviceDecodesIt => false;
+    internal override bool IsColourOfItsDecodedJpeg => false;
 
     /// <summary>
     /// Whether a white point can be adapted to D50: the Bradford response of each of its cones is

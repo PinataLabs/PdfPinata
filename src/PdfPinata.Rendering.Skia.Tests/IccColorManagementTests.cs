@@ -328,8 +328,6 @@ public class IccColorManagementTests
         mean.Should().BeLessThanOrEqualTo(0.08);
     }
 
-    // ----- An output that is not sRGB ------------------------------------------------------------
-
     [Test]
     public void AnOutputProfileThatIsNotRgbIsRefused()
     {

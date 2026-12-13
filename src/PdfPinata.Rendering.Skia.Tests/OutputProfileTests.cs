@@ -65,8 +65,6 @@ public class OutputProfileTests
         public override PageColorConverter CreateConverter(PageColorProfile source, PageRenderingIntent intent) => null;
     }
 
-    // ----- What the bitmap and the image say they are -------------------------------------------
-
     [Test]
     public void ABitmapRenderedToDisplayP3IsTaggedWithItAndHoldsItsNumbers()
     {
@@ -110,8 +108,6 @@ public class OutputProfileTests
         Held(bitmap).Should().Be((255, 0, 0));
     }
 
-    // ----- An output a page cannot be rendered to -----------------------------------------------
-
     [Test]
     public void AnOutputProfileThatIsCmykIsRefused()
     {
@@ -147,8 +143,6 @@ public class OutputProfileTests
         var toCanvas = () => page.Render(canvas, new PageRenderOptions { ColorManagement = management });
         toCanvas.Should().NotThrow();
     }
-
-    // ----- What the pixels hold -----------------------------------------------------------------
 
     [Test]
     public void TheBackgroundIsAnSrgbColourTakenToTheOutput()

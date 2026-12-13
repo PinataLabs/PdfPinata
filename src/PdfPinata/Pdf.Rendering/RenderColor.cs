@@ -24,10 +24,6 @@ namespace PdfPinata.Pdf.Rendering;
 /// is the page's own where it names one (ISO 32000-2 14.11.5), and the document's otherwise.
 /// </para>
 /// <para>
-/// Plainly is as sRGB. Where the colour management names an output profile that is not sRGB,
-/// colour drawn plainly is converted from sRGB to it, as <see cref="Unmanaged"/> answers.
-/// </para>
-/// <para>
 /// These are the device spaces themselves. Where the resources name a <c>/DefaultGray</c>,
 /// <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>, colour in a device space is drawn in that instead,
 /// and <see cref="ColorSpaces.Device"/> is what answers it.
@@ -95,10 +91,6 @@ internal sealed class RenderColor
         _ => PlainCmyk
     };
 
-    /// <summary>
-    /// What colour of so many components is drawn in where no profile says what it is: the plain
-    /// device space where the output is sRGB, and otherwise that space's sRGB taken to the output.
-    /// </summary>
     internal RenderColorSpace Unmanaged(int componentCount)
     {
         if (!ConvertsSrgb)
@@ -112,14 +104,9 @@ internal sealed class RenderColor
         };
     }
 
-    /// <summary>
-    /// A space whose colours page rendering works out in sRGB, as it is drawn: itself where the
-    /// output is sRGB, and otherwise with its sRGB taken to the output.
-    /// </summary>
     internal RenderColorSpace FromSrgb(RenderColorSpace computed) =>
         ConvertsSrgb ? new SrgbChainColorSpace(computed, _cache.Srgb, this) : computed;
 
-    // An output profile that is sRGB itself is found by measuring it, as any profile is.
     private bool ConvertsSrgb => _cache?.Srgb is { } srgb && !srgb.IsOutputSpace(_cache);
 
     /// <summary>
@@ -227,7 +214,6 @@ internal sealed class RenderColor
         if (profile == null)
             return Unmanaged(componentCount);
 
-        // A profile that converts to itself has the output's numbers already, whatever the output is.
         return profile.IsOutputSpace(_cache)
             ? Plain(componentCount)
             : new ManagedColorSpace(profile, Unmanaged(componentCount), this);

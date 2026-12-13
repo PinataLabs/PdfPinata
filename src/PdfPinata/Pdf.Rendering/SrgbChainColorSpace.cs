@@ -30,7 +30,7 @@ internal sealed class SrgbChainColorSpace(RenderColorSpace inner, ProfileConvers
 
     internal override bool PaintsNothing => inner.PaintsNothing;
 
-    internal override bool DeviceDecodesIt => false;
+    internal override bool IsColourOfItsDecodedJpeg => false;
 
     internal override (double Low, double High) RangeOf(int component) => inner.RangeOf(component);
 

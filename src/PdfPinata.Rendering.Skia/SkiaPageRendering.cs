@@ -271,7 +271,7 @@ public static class SkiaPageRendering
                 // The page's colours are the output's numbers already. Drawn onto the tagged
                 // bitmap, Skia would take them for sRGB and convert them a second time.
                 using var surface = SKSurface.Create(info.WithColorSpace(null), bitmap.GetPixels(), bitmap.RowBytes);
-                result = Render(page, surface.Canvas, view, options, In(output, options.Background), recording: false);
+                result = Render(page, surface.Canvas, view, options, SrgbColourIn(output, options.Background), recording: false);
             }
 
             return bitmap;
@@ -283,10 +283,6 @@ public static class SkiaPageRendering
         }
     }
 
-    /// <summary>
-    /// The colour space of the colour management's output profile, or null where it names none.
-    /// A profile that is not RGB answers null too, and the render is what refuses it.
-    /// </summary>
     private static SKColorSpace OutputSpaceOf(PageRenderOptions options)
     {
         if (options.ColorManagement?.OutputProfile is not { ComponentCount: 3 } profile)
@@ -300,8 +296,7 @@ public static class SkiaPageRendering
                    nameof(options));
     }
 
-    /// <summary>An sRGB colour as the numbers of another colour space.</summary>
-    private static SKColor In(SKColorSpace space, SKColor srgb)
+    private static SKColor SrgbColourIn(SKColorSpace space, SKColor srgb)
     {
         using var pixel = new SKBitmap(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Unpremul, space));
         pixel.Erase(srgb);

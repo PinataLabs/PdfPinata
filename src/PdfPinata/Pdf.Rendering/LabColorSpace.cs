@@ -18,7 +18,7 @@ internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, doub
 {
     internal override int ComponentCount => 3;
 
-    internal override bool DeviceDecodesIt => false;
+    internal override bool IsColourOfItsDecodedJpeg => false;
 
     internal override (double Low, double High) RangeOf(int component) => component switch
     {

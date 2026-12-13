@@ -90,9 +90,7 @@ internal static class Ghostscript
     }
 
     /// <summary>
-    /// The first page of a PDF, rasterized at <paramref name="dpi"/> onto white, as RGB bytes: sRGB,
-    /// or the RGB of <paramref name="outputProfile"/>, which Ghostscript is handed as
-    /// <c>-sOutputICCProfile</c> for this rasterization alone.
+    /// The first page of a PDF, rasterized at <paramref name="dpi"/> onto white, as RGB bytes.
     /// </summary>
     /// <remarks>
     /// The colour space is asked for. Left to itself, ImageMagick rasterizes a page that paints in

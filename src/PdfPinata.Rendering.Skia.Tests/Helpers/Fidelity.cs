@@ -70,8 +70,6 @@ internal sealed class Fidelity
     /// rendered by <see cref="WithFontResolver"/>, at the scale <paramref name="options"/> gives.
     /// With <paramref name="ghostscriptDraws"/>, Ghostscript rasterizes that document and not the
     /// one rendered, which is how a test shows that a tolerance tells a wrong page from a right one.
-    /// Ghostscript draws into the output profile of the colour management in
-    /// <paramref name="options"/>, or into <paramref name="ghostscriptOutput"/> where that is given.
     /// </summary>
     public static Fidelity Of(PdfDocument document, string name, PageRenderOptions options = null, bool withFontResolver = false,
         PdfDocument ghostscriptDraws = null, PageColorProfile ghostscriptOutput = null)

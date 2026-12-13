@@ -183,7 +183,7 @@ internal static partial class PageImages
                 if (isOfInksThroughAProfile)
                     Report(PageRenderProblem.UnsupportedFeature, "The JPEG of four components is not drawn through its colour profile, because the device answers its RGB.");
 
-                rgba = !space.DrawnIn.DeviceDecodesIt && !isOfInksThroughAProfile
+                rgba = !space.DrawnIn.IsColourOfItsDecodedJpeg && !isOfInksThroughAProfile
                     ? ReadJpegComponents(image, data, space, ref width, ref height)
                     : ReadJpeg(image, data, space.ComponentCount, ref width, ref height);
             }

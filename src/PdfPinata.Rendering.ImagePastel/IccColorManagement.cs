@@ -73,7 +73,7 @@ public sealed class IccColorManagement : PageColorManagement
     {
     }
 
-    /// <summary>Colour management that answers in an RGB space other than sRGB.</summary>
+    /// <summary>Colour management that answers in the RGB of an output profile.</summary>
     /// <param name="defaultCmykProfile">
     /// What DeviceCMYK means in a document whose output intent does not say, or null for no profile.
     /// </param>
