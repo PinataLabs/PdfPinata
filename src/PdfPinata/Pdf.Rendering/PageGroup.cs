@@ -132,8 +132,9 @@ public sealed class PageSoftMask
 public sealed class PageGroup
 {
     internal PageGroup(PageBlendMode blendMode, double alpha, bool isIsolated, bool isKnockout, PageSoftMask softMask,
-        XRect? bounds)
+        XRect? bounds, bool alphaIsShape = false)
     {
+        AlphaIsShape = alphaIsShape;
         BlendMode = blendMode;
         Alpha = alpha;
         IsIsolated = isIsolated;
@@ -169,8 +170,22 @@ public sealed class PageGroup
     /// </summary>
     public XRect? Bounds { get; }
 
+    /// <summary>
+    /// Whether <see cref="Alpha"/> and <see cref="SoftMask"/> say where the group is and not how
+    /// opaque it is: the <c>/AIS</c> of the graphics state (ISO 32000-1 11.6.4.3). It shows only
+    /// where the group is an object of a knockout group. There, a group whose alpha is opacity
+    /// replaces what is under it wherever it paints and lets what is under the knockout group
+    /// show through it, and one whose alpha is shape replaces only so much of what is under it,
+    /// as if it were painted over that. A device that takes it for false draws every other group
+    /// as it should.
+    /// </summary>
+    public bool AlphaIsShape { get; }
+
     internal PageGroup With(bool isIsolated, bool isKnockout) =>
-        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds);
+        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds, AlphaIsShape);
+
+    internal PageGroup WithoutSoftMask() =>
+        new(BlendMode, Alpha, IsIsolated, IsKnockout, null, Bounds, AlphaIsShape);
 
     /// <summary>
     /// Begins the group on a device: as it is, or else without knockout, or else isolated and
@@ -234,7 +249,7 @@ public sealed class PageGroup
         XRect? bounds = null;
         if (Bounds is { } known)
             bounds = DeviceBounds.Of(known.X, known.Y, known.X + known.Width, known.Y + known.Height, transform);
-        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds);
+        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds, AlphaIsShape);
     }
 }
 

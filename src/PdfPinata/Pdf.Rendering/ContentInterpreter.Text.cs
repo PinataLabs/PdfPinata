@@ -25,11 +25,104 @@ internal sealed class TextObject
     internal long ClipPoints;
 
     /// <summary>
+    /// The glyphs shown since one was painted at an alpha or in a blend mode, kept to be drawn
+    /// as one knockout group, or null while none is kept.
+    /// </summary>
+    internal TextGroup Group;
+
+    /// <summary>Whether the text object has shown more glyphs than are kept, and keeps no more.</summary>
+    internal bool GroupIsFull;
+
+    /// <summary>
     /// The most points of glyph outline one text object clips to, about 64 MB. Each glyph shown
     /// in a clip mode is copied into the clip, so a few bytes of text showing one glyph of 65,536
     /// points tens of thousands of times would otherwise be billions of points.
     /// </summary>
     internal const long MaximumClipPoints = 1 << 22;
+}
+
+/// <summary>
+/// The glyphs of a text object that knock one another out (<c>/TK</c>, ISO 32000-1 11.7.4.2):
+/// what they draw, kept as a picture, and where each of them lies.
+/// </summary>
+/// <remarks>
+/// Glyphs replace one another only where they overlap, so a text object none of whose glyphs
+/// can share a pixel with another is drawn as it comes, which is most of them.
+/// </remarks>
+internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool wasInKnockout)
+{
+    /// <summary>
+    /// How many objects are compared with one another to see whether any two overlap. Past it
+    /// they are taken to.
+    /// </summary>
+    internal const int MaximumCompared = 1024;
+
+    /// <summary>
+    /// How many objects one text object keeps: each is a paint call, at most five calls of the
+    /// picture, which keeps <see cref="PictureRecorder.MaximumGroupCalls"/>.
+    /// </summary>
+    internal const int MaximumObjects = PictureRecorder.MaximumGroupCalls / 8;
+
+    private readonly List<XRect> _drawn = [];
+    private double _left = double.PositiveInfinity, _top = double.PositiveInfinity;
+    private double _right = double.NegativeInfinity, _bottom = double.NegativeInfinity;
+    private bool _isUnbounded;
+
+    internal PictureRecorder Recorder { get; } = recorder;
+
+    /// <summary>The device the calls went to before they were kept.</summary>
+    internal PageDevice Live { get; } = live;
+
+    /// <summary>What <see cref="PaintRouter.InKnockout"/> was before the glyphs were kept.</summary>
+    internal bool WasInKnockout { get; } = wasInKnockout;
+
+    /// <summary>How many objects were painted.</summary>
+    internal int Count { get; private set; }
+
+    /// <summary>Whether two of the objects painted may share a pixel.</summary>
+    internal bool Overlaps { get; private set; }
+
+    /// <summary>Whether any object was painted in a blend mode, which blends with what is under the text.</summary>
+    internal bool Blends { get; set; }
+
+    /// <summary>A rectangle of device space every object lies in, or null where one of them has none.</summary>
+    internal XRect? Bounds =>
+        _isUnbounded || Count == 0 ? null : new XRect(_left, _top, _right - _left, _bottom - _top);
+
+    /// <summary>Notes one more object, by the rectangle of device space it lies in.</summary>
+    internal void Add(XRect? drawn)
+    {
+        Count++;
+        if (drawn is not { } bounds)
+        {
+            _isUnbounded = Overlaps = true;
+            return;
+        }
+
+        _left = Math.Min(_left, bounds.Left);
+        _top = Math.Min(_top, bounds.Top);
+        _right = Math.Max(_right, bounds.Right);
+        _bottom = Math.Max(_bottom, bounds.Bottom);
+        if (Overlaps)
+            return;
+
+        if (_drawn.Count >= MaximumCompared)
+        {
+            Overlaps = true;
+            return;
+        }
+
+        foreach (var other in _drawn)
+        {
+            if (bounds.Left < other.Right && other.Left < bounds.Right && bounds.Top < other.Bottom && other.Top < bounds.Bottom)
+            {
+                Overlaps = true;
+                return;
+            }
+        }
+
+        _drawn.Add(bounds);
+    }
 }
 
 // Text state, text positioning and text showing.
@@ -84,6 +177,7 @@ internal sealed partial class ContentInterpreter
     /// </remarks>
     private void EndText()
     {
+        EndTextGroup(_text);
         var clip = _text.Clip?.ToPath();
         _text = null;
         if (clip is { IsEmpty: false })
@@ -237,6 +331,7 @@ internal sealed partial class ContentInterpreter
         var start = text.TextMatrix;
         _shownAdvance = 0;
         _shownCodes?.Clear();
+        KeepTextGroup(text, font);
         ShowStrings(text, font, shown);
 
         if (_observer != null)
@@ -244,6 +339,118 @@ internal sealed partial class ContentInterpreter
             var state = State;
             _observer.ShowText(new ShownText(font, state.FontName, state.FontSize, state.Rise, state.RenderMode,
                 XMatrix.Multiply(start, state.Ctm), _shownAdvance, _shownCodes));
+        }
+    }
+
+    /// <summary>
+    /// The operators that end what a text object keeps to knock out: those that save or restore
+    /// the device, or draw something that is no glyph of it. A text object's own end does too.
+    /// </summary>
+    private static bool EndsTextGroup(OpCodeName name) => name is OpCodeName.q or OpCodeName.Q
+        or OpCodeName.f or OpCodeName.F or OpCodeName.fx or OpCodeName.B or OpCodeName.Bx or OpCodeName.b or OpCodeName.bx
+        or OpCodeName.S or OpCodeName.s or OpCodeName.n or OpCodeName.Do or OpCodeName.BI or OpCodeName.sh;
+
+    /// <summary>
+    /// Begins keeping the glyphs a text object shows, from the first that is painted at an alpha
+    /// or in a blend mode while text knocks out, so that they can be drawn as one knockout group
+    /// when the text object ends.
+    /// </summary>
+    /// <remarks>
+    /// The glyphs of a Type 3 font are content streams of their own, each painting what it
+    /// likes, and are drawn as they come.
+    /// </remarks>
+    private void KeepTextGroup(TextObject text, RenderFont font)
+    {
+        var state = State;
+        if (text.Group != null)
+        {
+            if (font.Type3 != null)
+                EndTextGroup(text);
+            else
+                text.Group.Blends |= state.BlendMode != PageBlendMode.Normal;
+            return;
+        }
+
+        var mode = state.RenderMode;
+        var fills = mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip or TextRenderMode.FillStrokeClip;
+        var strokes = mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip or TextRenderMode.FillStrokeClip;
+        var composed = state.BlendMode != PageBlendMode.Normal || (fills && state.FillAlpha < 1) || (strokes && state.StrokeAlpha < 1);
+        if (!composed || !state.TextKnockout || text.GroupIsFull || _observer != null || font.Type3 != null || !font.HasGlyphs
+            || _device.Hidden)
+            return;
+
+        if (_context.GroupDepth >= RenderContext.MaximumGroupDepth)
+        {
+            _sink.Report(PageRenderProblem.LimitReached, "/TK",
+                "Transparency groups are nested deeper than are composed. The glyphs of this text object are laid one over another.");
+            return;
+        }
+
+        // The recorder decodes through what the guard sends its calls to now, as a group's does.
+        var guard = _device.Device;
+        var recorder = new PictureRecorder(guard.Target, PictureRecorder.MaximumGroupCalls);
+        text.Group = new TextGroup(recorder, guard.Redirect(recorder), _device.InKnockout)
+        {
+            Blends = state.BlendMode != PageBlendMode.Normal
+        };
+        _device.Followed = text.Group;
+        _device.InKnockout = true;
+    }
+
+    /// <summary>Sends the device's calls where they went before a text object's glyphs were kept.</summary>
+    private TextGroup LeaveTextGroup(TextObject text)
+    {
+        var group = text.Group;
+        text.Group = null;
+        _device.Device.Redirect(group.Live);
+        _device.Followed = null;
+        _device.InKnockout = group.WasInKnockout;
+        return group;
+    }
+
+    /// <summary>
+    /// Draws the glyphs a text object kept: as they came where no two of them can overlap, and
+    /// otherwise as one knockout group, each glyph replacing those before it (ISO 32000-1
+    /// 11.7.4.2). The group is not isolated where a glyph blends, which it does with what is
+    /// under the text.
+    /// </summary>
+    private void EndTextGroup(TextObject text)
+    {
+        if (text.Group == null)
+            return;
+
+        var group = LeaveTextGroup(text);
+        var content = group.Recorder.ToPicture();
+        if (content.IsEmpty)
+            return;
+
+        // What was kept was painted while it was visible, whatever is hidden where it ends.
+        var device = _device.Device;
+        var hidden = device.Hidden;
+        device.Hidden = false;
+        _context.GroupDepth++;
+        try
+        {
+            var asked = new PageGroup(PageBlendMode.Normal, 1, isIsolated: !group.Blends, isKnockout: true, null, group.Bounds);
+            if (group.Overlaps && device.TryDrawGroup(asked, content, XMatrix.Identity))
+                return;
+
+            if (group.Overlaps)
+            {
+                _sink.Report(PageRenderProblem.UnsupportedFeature, "/TK",
+                    "The device does not compose a text object whose glyphs knock one another out. They are laid one over another.");
+            }
+
+            if (!content.Replay(device, XMatrix.Identity))
+            {
+                _sink.Report(PageRenderProblem.UnsupportedFeature, "/Group",
+                    "A text object holds a group the device composed plainer than it asks, or a shader it drew in one colour.");
+            }
+        }
+        finally
+        {
+            _context.GroupDepth--;
+            device.Hidden = hidden;
         }
     }
 
@@ -397,6 +604,14 @@ internal sealed partial class ContentInterpreter
         var glyphToDevice = XMatrix.Multiply(glyphToUser, state.Ctm);
         if (outline.IsEmpty || !IsFinite(glyphToDevice))
             return;
+
+        if (text.Group is { Count: >= TextGroup.MaximumObjects })
+        {
+            EndTextGroup(text);
+            text.GroupIsFull = true;
+            _sink.Report(PageRenderProblem.LimitReached, "/TK",
+                "The text object shows more glyphs than are kept to knock one another out. Those after the limit are laid one over another.");
+        }
 
         var mode = state.RenderMode;
         if (mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip
