@@ -750,6 +750,26 @@ public class XmpMetadataTests
     }
 
     [Test]
+    public void AnInfoEntryLeftWithNothingIsLeftOutAsItsPropertyIs()
+    {
+        var bytes = Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA1B)(document);
+            document.Info.Author = "\u0000￿";
+            document.Info.Subject = "";
+        });
+
+        var info = Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info;
+        var packet = ParsePacket(bytes);
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+
+        info.Elements.ContainsKey("/Author").Should().BeFalse();
+        packet.Descendants(dc + "creator").Should().BeEmpty();
+        info.Elements.ContainsKey("/Subject").Should().BeFalse();
+        packet.Descendants(dc + "description").Should().BeEmpty();
+    }
+
+    [Test]
     public void ADocumentWritingNoPacketKeepsItsInfoAsItWas()
     {
         var bytes = Save(document => document.Info.Title = "A\u0000B");
