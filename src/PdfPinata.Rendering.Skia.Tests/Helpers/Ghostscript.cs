@@ -45,9 +45,11 @@ internal static class Ghostscript
         }
     }
 
+    private static string _fogra39;
+
     /// <summary>
-    /// Hands Ghostscript <c>-sDefaultCMYKProfile</c> through <c>GS_OPTIONS</c>, which it reads when
-    /// it starts: Magick.NET has no way to pass it an argument.
+    /// Hands Ghostscript <c>-sDefaultCMYKProfile</c> through <c>GS_OPTIONS</c>, which it reads each
+    /// time it starts: Magick.NET has no way to pass it an argument.
     /// </summary>
     /// <remarks>
     /// The variable is set through the C runtime. Ghostscript reads it with <c>getenv</c>, in
@@ -58,18 +60,24 @@ internal static class Ghostscript
     /// </remarks>
     private static void DrawDeviceCmykThroughFogra39()
     {
-        var profile = Path.Combine(AppContext.BaseDirectory, "FOGRA39L_coated.icc");
-        File.WriteAllBytes(profile, IccColorManagement.Fogra39Coated.Data.ToArray());
+        _fogra39 = Path.Combine(AppContext.BaseDirectory, "FOGRA39L_coated.icc");
+        File.WriteAllBytes(_fogra39, IccColorManagement.Fogra39Coated.Data.ToArray());
+        SetOptions(Option("-sDefaultCMYKProfile=", _fogra39));
+    }
 
-        var option = "-sDefaultCMYKProfile=" + profile;
-        if (option.Contains(' '))
-            option = '"' + option + '"';
+    private static string Option(string name, string path)
+    {
+        var option = name + path;
+        return option.Contains(' ') ? '"' + option + '"' : option;
+    }
 
+    private static void SetOptions(string options)
+    {
         var failed = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? CRuntime._putenv_s("GS_OPTIONS", option)
-            : CRuntime.setenv("GS_OPTIONS", option, 1);
+            ? CRuntime._putenv_s("GS_OPTIONS", options)
+            : CRuntime.setenv("GS_OPTIONS", options, 1);
         if (failed != 0)
-            throw new InvalidOperationException("GS_OPTIONS could not be set, so Ghostscript would draw DeviceCMYK through its own profile.");
+            throw new InvalidOperationException("GS_OPTIONS could not be set, so Ghostscript would draw through profiles of its own.");
     }
 
     private static class CRuntime
@@ -82,14 +90,35 @@ internal static class Ghostscript
     }
 
     /// <summary>
-    /// The first page of a PDF, rasterized at <paramref name="dpi"/> onto white, as RGB bytes.
+    /// The first page of a PDF, rasterized at <paramref name="dpi"/> onto white, as RGB bytes: sRGB,
+    /// or the RGB of <paramref name="outputProfile"/>, which Ghostscript is handed as
+    /// <c>-sOutputICCProfile</c> for this rasterization alone.
     /// </summary>
     /// <remarks>
     /// The colour space is asked for. Left to itself, ImageMagick rasterizes a page that paints in
     /// CMYK with Ghostscript's CMYK device, and its inks would then be read here as red, green and
-    /// blue.
+    /// blue. A test that names an output profile changes what every rasterization running beside
+    /// it draws, which <see cref="RasterizingAttribute"/> rules out.
     /// </remarks>
-    public static Raster Rasterize(byte[] pdf, double dpi)
+    public static Raster Rasterize(byte[] pdf, double dpi, byte[] outputProfile = null)
+    {
+        if (outputProfile == null)
+            return Rasterize(pdf, dpi);
+
+        var path = Path.Combine(AppContext.BaseDirectory, "output-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(outputProfile))[..16] + ".icc");
+        File.WriteAllBytes(path, outputProfile);
+        SetOptions(Option("-sDefaultCMYKProfile=", _fogra39) + " " + Option("-sOutputICCProfile=", path));
+        try
+        {
+            return Rasterize(pdf, dpi);
+        }
+        finally
+        {
+            SetOptions(Option("-sDefaultCMYKProfile=", _fogra39));
+        }
+    }
+
+    private static Raster Rasterize(byte[] pdf, double dpi)
     {
         var settings = new MagickReadSettings
         {
