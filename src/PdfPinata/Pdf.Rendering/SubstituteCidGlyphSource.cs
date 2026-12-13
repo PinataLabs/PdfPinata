@@ -1,5 +1,6 @@
 using System;
 using PdfPinata.Fonts;
+using PdfPinata.Internal;
 using TypographyFontProgram = PinataLabs.Typography.FontProgram;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -23,8 +24,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// A resolver that answers every family, as <c>FontResolverBase</c> does unless told to answer
 /// null, serves a face with no glyph for the text of a font it does not have. So each character
 /// the face lacks is asked of the font fallback, as text that is drawn is, and the first family it
-/// names whose face has the glyph draws it. With no fallback set, or none that has it, the
-/// character is not drawn and is reported.
+/// names whose face has the glyph draws it. With no fallback set, the families
+/// <see cref="DefaultCjkFamilies"/> lists for the font's ordering are asked instead. Where none
+/// has it, the character is not drawn and is reported.
 /// </para>
 /// <para>
 /// <b>The widths are the font's.</b> The text is placed by <c>/W</c> and <c>/DW</c>, where its
@@ -42,16 +44,20 @@ namespace PdfPinata.Pdf.Rendering;
 /// </remarks>
 internal sealed class SubstituteCidGlyphSource : PageGlyphSource
 {
+    private const int Serif = 1 << 1;
+
     private static readonly object NothingToDraw = new();
 
     private readonly RenderFontCache _cache;
     private readonly CompositeEncoding _encoding;
     private readonly FaceRequest _request;
+    private readonly bool _isSerif;
 
-    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, RenderFontCache cache)
+    private SubstituteCidGlyphSource(CompositeEncoding encoding, FaceRequest request, bool isSerif, RenderFontCache cache)
     {
         _encoding = encoding;
         _request = request;
+        _isSerif = isSerif;
         _cache = cache;
     }
 
@@ -69,7 +75,8 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
         var (isBold, isItalic) = FaceRequest.StyleOf(baseFont, descriptor);
         var comma = baseFont.IndexOf(',');
         var family = LegacyFontNames.FamilyOf(comma >= 0 ? baseFont.Substring(0, comma) : baseFont, encoding.Ordering);
-        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), cache);
+        var isSerif = descriptor != null && PdfItemValues.TryGetInteger(descriptor.Elements["/Flags"], out var flags) && (flags & Serif) != 0;
+        return new SubstituteCidGlyphSource(encoding, cache.RequestFor(family.Length > 0 ? family : "a font with no name", isBold, isItalic), isSerif, cache);
     }
 
     public override PagePath GetOutline(int code)
@@ -91,7 +98,11 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
         if (character <= char.MaxValue && char.IsWhiteSpace((char)character))
             return new ChosenGlyph(NothingToDraw, 0);
 
-        var families = GlobalFontSettings.FontFallback?.FamiliesFor(character, _request.IsBold, _request.IsItalic);
+        var families = GlobalFontSettings.FontFallback is { } fallback
+            ? fallback.FamiliesFor(character, _request.IsBold, _request.IsItalic)
+            : DefaultCjkFamilies.For(_encoding.Ordering, _isSerif) is { } defaults
+                ? _cache.Data(FontDataKind.DistinctFaces, defaults, DistinctFaces.Of).Families
+                : null;
         if (families != null)
         {
             foreach (var family in families)

@@ -69,7 +69,13 @@ internal enum FontDataKind
     SubstituteFace,
 
     /// <summary>The CIDs a composite font's embedded <c>/Encoding</c> CMap maps codes to.</summary>
-    CidMap
+    CidMap,
+
+    /// <summary>
+    /// Of a list of <see cref="DefaultCjkFamilies"/>, those the font resolver serves a face of
+    /// their own for. Kept under the list, which is no object of the file either.
+    /// </summary>
+    DistinctFaces
 }
 
 /// <summary>

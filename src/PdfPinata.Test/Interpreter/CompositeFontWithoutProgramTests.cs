@@ -290,7 +290,9 @@ public class CompositeFontWithoutProgramTests
     [Test]
     public void AFamilyTheResolverDoesNotServeIsReportedWithItsNameAndNotItsSubsetTag()
     {
-        var drawn = Shown(At + "<0022> Tj ET", Font("/ABCDEF+" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Japan1"));
+        // An ordering of no language, or the families installed for it would draw the A.
+        var drawn = Shown(At + "<0022> Tj ET", Font("/ABCDEF+" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Identity",
+            "1 beginbfchar <0022> <0041> endbfchar"));
 
         drawn.Device.Fills.Should().BeEmpty();
         drawn.Problems.Should().Equal("MissingGlyph /F1");
@@ -326,6 +328,35 @@ public class CompositeFontWithoutProgramTests
             var drawn = Shown(At + "<0005> Tj ET", font);
             drawn.Problems.Should().BeEmpty();
             drawn.Device.Fills.Should().ContainSingle();
+        }
+    }
+
+    [Test]
+    public void WithNoFontFallbackACharacterTheFaceLacksIsAskedOfTheFamiliesInstalledForTheOrderingsLanguage()
+    {
+        // IPAexGothic is on the list for Adobe-Japan1. The test resolver serves it here in a
+        // Devanagari face, so that it has a character Liberation Sans, which every other family
+        // on the list is served in, does not. U+0917 is one no other test asks a fallback for.
+        PinnedFontResolver.Register("IPAexGothic", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
+        var toUnicode = "1 beginbfchar <0005> <0917> endbfchar";
+
+        var japanese = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Japan1", toUnicode));
+        var identity = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Identity", toUnicode));
+
+        japanese.Problems.Should().BeEmpty();
+        japanese.Device.Fills.Should().ContainSingle();
+        identity.Problems.Should().Equal(["MissingGlyph /F1"], "an ordering that says no language has no families");
+    }
+
+    [Test]
+    public void AFontFallbackThatIsSetIsAskedInsteadOfTheFamiliesInstalledForTheOrderingsLanguage()
+    {
+        PinnedFontResolver.Register("IPAexGothic", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
+
+        using (SeamScope.FontFallback(new OnlyFor(0x0917, PinnedFontResolver.UnservedFamilyName)))
+        {
+            var drawn = Shown(At + "<0005> Tj ET", Font("/HeiseiKakuGo-W5", "/Identity-H", "Japan1", "1 beginbfchar <0005> <0917> endbfchar"));
+            drawn.Problems.Should().Equal("MissingGlyph /F1");
         }
     }
 
