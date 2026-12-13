@@ -271,6 +271,34 @@ public class TextTests
     }
 
     [Test]
+    public void ACodeNothingMapsIsTheCidANotdefEntryNamesWhereThereIsOne()
+    {
+        var glyphs = new SquareGlyphs();
+        Drawn.Page("BT /F1 10 Tf <0001004100420043> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                "begincmap 1 begincidchar <0042> 9 endcidchar 1 beginnotdefrange <0000> <001f> 231 endnotdefrange "
+                + "1 beginnotdefchar <0043> 7 endnotdefchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(231, 0, 9, 7);
+    }
+
+    [Test]
+    public void APredefinedCMapMapsAControlCodeToTheSpaceItsNotdefRangeNames()
+    {
+        var glyphs = new SquareGlyphs();
+        Drawn.Page("BT /F1 10 Tf <0141> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/90ms-RKSJ-H", 1000)),
+            _ => glyphs);
+
+        // Adobe's 90ms-RKSJ-H names CID 231, a half-width space, for 00 to 1F.
+        glyphs.Asked.Should().Equal(231, 264);
+    }
+
+    [Test]
     public void ACodeAnEmbeddedCMapOverIdentityDoesNotMapIsItsOwnCid()
     {
         var glyphs = new SquareGlyphs();

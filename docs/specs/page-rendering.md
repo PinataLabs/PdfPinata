@@ -20,7 +20,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
 | 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | done (#372) |
 | 4 | Embedded TrueType font programs | done |
-| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491) |
+| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491), fitted to its widths, in its vertical forms and with a default CJK fallback (#498); Adobe-KR left out |
 | 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | done (#375) |
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | done (#376) |
 | 8 | Diagnostics instead of exceptions | done |
@@ -348,14 +348,43 @@ base class does, the image is drawn from `DecodeImage`'s RGB with the reports it
   flattened gives black the same way. In a YCCK file the three flattened components come out of
   the transform as 127 and not 128, which the device allows for. This is what #413 did for a file
   with no marker, made general, and `DecodeImage` for such a file is now made of the same samples.
+- **The zeros take an identifier no component left as it is uses (#495).** A decoder takes a
+  component's table as it stands when the component's first scan starts, so the zero table goes
+  in just before the first scan and every definition of the same identifier after it is made
+  zeros as well. Three components use three identifiers at most, so one of the four is always
+  left. Until #495 the copies took only an identifier the file neither used nor defined, so a file
+  whose four components each had a table of their own was not drawn with no marker, and was drawn
+  from its RGB with one.
 - **Each sample is read to within one level of 255**, because the product with 128 halves what it
   multiplies. Measured on a picture of noise in each of the three kinds of file: at most 1 from
-  libjpeg-turbo's own samples and 0.49 on average.
-- **`/ColorTransform` in `/DecodeParms` is still not applied, and still reported.** Ghostscript
-  10.08 was measured to ignore it for a JPEG of four components, with an Adobe marker or without.
+  libjpeg-turbo's own samples and 0.49 on average. It cannot be made exact through `SKCodec`
+  (#495). Two products of one sample, with 128 and with 127, do tell every sample apart, which
+  was checked for all 256. But only black can be had both ways: flattening the colours of a copy
+  whose Adobe marker is set to YCCK makes them 127, where black passes through the transform
+  untouched and stays 128 when flattened. The colours are multiplied by black alone, and to
+  multiply one by 127 it would have to be moved to black's place in the frame header, which
+  libjpeg-turbo refuses: `SKCodec.Create` answers null for a copy with cyan and black swapped
+  there.
+- **`/ColorTransform` in `/DecodeParms` is not applied, and is reported only where it says
+  otherwise than the JPEG's markers (#495).** ISO 32000-1 Table 13 has an Adobe marker decide over
+  it, and has it ignored for one component, so neither is reported now. Of three components with
+  no marker, a value other than what libjpeg-turbo infers is still reported. Of four with no
+  marker, the standard has a value of 1 take the samples out of YCCK, and that is the one case
+  where applying it would change a page. It is deliberately not applied: only pdf.js applies it.
+  Ghostscript 10.08's PDF interpreter reads the entry and never uses it, MuPDF only ever turns a
+  transform off, and PDFium passes it to libjpeg for three components alone; Ghostscript, PDFium
+  and MuPDF were each measured to draw such a page the same with the value 1, 0 and none, and
+  Ghostscript and PDFium to draw it differently once the file has a YCCK marker. Applying it
+  would make the page differ from every renderer this library is measured against and from
+  Chrome's. Acrobat could not be run.
 - **ImagePastel was looked at first** and could not do it. Its JPEG decoder decodes into pixel
   types alone and turns CMYK and YCCK to RGB itself, so a decoder given through
-  `PageRenderOptions`, as JPX has, would need a feature in ImagePastel.
+  `PageRenderOptions`, as JPX has, would need a feature in ImagePastel: a public decode that
+  answers the components after the transform out of YCbCr or YCCK and before any to RGB, with the
+  Adobe marker's transform. That would make the samples exact to its own decoder, but not
+  necessarily to libjpeg-turbo's or Ghostscript's: its inverse DCT is in floating point, and
+  ImageSharp's, which it comes from, differs from libjpeg's by up to 2 levels. That was not
+  measured for ImagePastel.
 
 What `CmykJpegFidelityTests` measured, at 72 DPI, a sample to a pixel, against Ghostscript with
 FOGRA39. The picture is the DeviceCMYK image's above, stored four ways: with an Adobe marker and
@@ -370,6 +399,8 @@ over the threshold in the right-hand column of numbers.
 | a colour key | 49.7 | 0.345 |
 | an ICCBased space of four components | 106.3 | 0.514 |
 | a DeviceN space of four colorants | 136.6, not drawn | 0.483 |
+| a table for each component, no marker and YCCK, default profile | 112.1 not drawn, 128.9 | 0.363, 0.309 |
+| no marker, `/ColorTransform 1`, default profile | 0.514 | 0.514 |
 | seven of the first eight with no colour management | 16.9 to 106.3 | 16.7 to 19.6 |
 
 The last row's three files whose `/Decode` the markers ask for are drawn from the device's RGB
@@ -538,11 +569,12 @@ goes through a lattice either way. The fills measured no difference.
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
   them. A device that does not override `DecodeComponents` draws such a JPEG as it was, and in a
   managed space the render reports `UnsupportedFeature`.
-- **A CMYK JPEG that uses or defines all four quantisation table identifiers.** The copies the
-  Skia device decodes each need one the file leaves free. Such a file is drawn from its RGB where
-  it has an Adobe marker, and not drawn where it has none, as before.
 - **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
-  a sample's own value can fall either side of it.
+  a sample's own value can fall either side of it. `SKCodec` cannot be made to give the colours
+  exactly ("The inks of a CMYK JPEG" says why), and a decoder that could would need a feature in
+  ImagePastel.
+- **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
+  as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
 - **A CalGray, CalRGB or Lab colour outside sRGB, drawn into a wider output.** The core works these
   out in sRGB and holds each channel to it before converting into the output, so the output's
   wider gamut does not keep them. Working them out in XYZ and converting that would (#505).
@@ -680,17 +712,20 @@ What was built is `StandardFontGlyphSource`, the last branch of `BuiltInGlyphSou
   `post` table or CFF charset, or else the name's character through the face's Unicode `cmap`.
   For Symbol and ZapfDingbats a symbol `cmap` is also tried by the code, from U+F000 as Windows'
   Symbol maps it.
-- **Nothing but outlines is read from the face.** Widths are `/Widths`, or Adobe's, so text is
-  placed as its producer laid it out whichever face draws it.
+- **Widths are the font's.** Widths are `/Widths`, or Adobe's, so text is placed as its producer
+  laid it out whichever face draws it. A font that is not one of the 14 by name has each glyph
+  fitted to its width (#498), as described under "A glyph fitted to its width" below.
+- **A bold or italic the resolver says to simulate** is drawn by stroking the glyph in its fill
+  colour at the resolver's `XBoldSimulation.StrokeWidth`, or slanting it by sin 20°, as this
+  library writes a simulated style (#498).
 - **A simple font with no program that is not one of the 14** is drawn in the nearest of
   Helvetica, Times and Courier, chosen by its descriptor's flags as pdf.js and MuPDF choose one: Courier where its descriptor says
   fixed pitch, Times where it says serif, Helvetica otherwise; bold for force bold, a
   `/FontWeight` of 600 or more, or "bold" in its name; italic for the italic flag or "italic" or
   "oblique" in its name. Its widths are its own `/Widths`. A symbolic font is substituted the
   same way, and a glyph the face lacks is a `MissingGlyph`.
-- **Left out:** a bold or italic the resolver says to simulate is drawn unsimulated; and the face
-  is kept by request, not by resolver, so a resolver replaced between renders of one document is
-  not asked again.
+- **Left out:** the face is kept by request, not by resolver, so a resolver replaced between
+  renders of one document is not asked again.
 
 The tests reach the resolver two ways. `PdfPinata.Test` draws through
 `PinnedFontResolver`, which serves Liberation Sans for Arial, Source Code Pro (CFF) for Times New
@@ -717,7 +752,8 @@ face can be asked for a glyph: a code is not a CID, and a CID is not a character
 say the code is the CID. A CMap stream is read for its `cidchar` and `cidrange` entries, over
 those of the CMap it names by `usecmap` or `/UseCMap` (`CidMap`). Where that is an Identity CMap,
 or one there is no data for, which is reported, a code the stream does not map is its own CID. A predefined CMap of ISO 32000-1
-Table 118 is known by name (`PredefinedCidMaps`). **This applies to every composite font, with a
+Table 118 is known by name (`PredefinedCidMaps`). A code nothing else maps is the CID a
+`notdefchar` or `notdefrange` names, and CID 0 where none does. **This applies to every composite font, with a
 font program or without**: before it, any CMap but the two Identity ones was reported and its
 codes read as CIDs, so an embedded font written with `90ms-RKSJ-H` drew the wrong glyphs at the
 wrong widths. A name outside Table 118 is still read that way and reported.
@@ -766,17 +802,58 @@ from.
 **Widths** are `/W` and `/DW` by CID, and in vertical writing `/W2` and `/DW2`, so the text is
 placed as its producer laid it out.
 
+**What #498 added.**
+
+- **A glyph fitted to its width.** A glyph of the face that is wider than the width the font
+  gives its code is squeezed across to it, and a narrower one is centred in it, never stretched.
+  That is what pdf.js (`canvas.js`, `showText`, "remeasure") and PDFium (`charposlist.cpp`) do,
+  and it applies to a simple font with no program as well, except one of the 14 by name, whose
+  installed faces have its widths, as both viewers assume. MuPDF stretches both ways and never
+  fits a CJK substitute; Ghostscript shrinks a whole simple font by one factor taken from its
+  lowercase widths, and fits nothing of a CID font. Vertical writing is not fitted, as PDFium
+  does not fit it. The fit is a matrix on the glyph (`GlyphFit`), so the outline a device
+  caches is still the face's.
+- **Simulated bold and italic**, from the `FontResolverInfo` the face was served with, for both
+  kinds of font: see item 5's simple fonts.
+- **Vertical forms.** In vertical writing a character is drawn in the glyph the face's `vert`
+  or `vrt2` substitutes, as PDFium draws it (`cpdf_cidfont.cpp`, `GetVerticalGlyph`). pdf.js and
+  MuPDF keep tables of presentation forms instead. `PinataLabs.Typography` runs the face's `GSUB`:
+  `VerticalForms` shapes the character alone with the two features on and with them as the
+  script plans, and takes the first where the two differ. The face comes from the resolver, so
+  Typography#209 is no way in for a file.
+- **A `/BaseFont` in a legacy code page** is decoded by the predefined CMap of the ordering's
+  code page and the ordering's characters (`LegacyFontNames`): `90ms-RKSJ-H`, `GBK-EUC-H`,
+  `ETenms-B5-H` and `KSCms-UHC-H`. The localized names of the families Windows installs for the
+  four languages are asked for by their English names, which is how `FontResolverBase` knows
+  them; PDFium and pdf.js match the Japanese and Chinese ones by their bytes. No viewer decodes
+  the name in general.
+- **A default family list per ordering** (`DefaultCjkFamilies`), asked for a character the face
+  lacks where `GlobalFontSettings.FontFallback` is null: the families Windows, macOS and Linux
+  distributions install for the language, serif ones first for a font whose flags say serif.
+  pdf.js and PDFium keep lists like it. Only page rendering reads it, so a null fallback still
+  means nothing about coverage is looked at when text is written or measured. Of the list, only
+  the families the resolver serves a face of their own for are read (`DistinctFaces`), so
+  `FontResolverBase`, which answers every family it lacks with one face, reads that face once.
+- **A code `/ToUnicode` gives several characters** is drawn as the one character they compose to
+  by normalization form C, as a kana and a separate voiced sound mark do. Otherwise the ordering
+  is asked, and where it gives nothing the first character is drawn, as pdf.js and PDFium draw a
+  ligature that no font program has.
+- **`notdefchar` and `notdefrange`** are read (ISO 32000-1 9.7.6.3): a code no `cidchar` or
+  `cidrange` maps is the CID they name, every code of a range to the one CID. Adobe's CMaps name a
+  space for the control codes 00 to 1F, CID 231 in `90ms-RKSJ-H`, so such a code advances by a
+  space's width and not by CID 0's. The generator writes those codes into `cid-maps.bin` as
+  mappings under every other, which grew it by 203 bytes. pdf.js, PDFium and MuPDF ignore the
+  entries; Ghostscript, whose CMaps are PostScript, does not.
+
 **Left out.**
 
-- A glyph is drawn at the face's own width. Where the font gives a CID half an em and the face's
-  glyph is wider, the glyphs overlap. No viewer squeezes them.
-- In vertical writing a glyph is the one the face has for the character. The face's `vert`
-  substitutions are not read, so a comma or a long vowel mark stands as it does across.
-- Adobe-KR, the 2018 ordering, has no data. Its fonts are embedded in practice.
-- A code `/ToUnicode` gives several characters is drawn by its ordering, or not at all.
-- A `/BaseFont` written in a legacy code page, as some Japanese producers write `ＭＳ 明朝`, is
-  asked of the resolver as its bytes and finds no family, so the fallback draws it.
-- `notdefrange` is not read. A code a CMap does not map is CID 0.
+- Adobe-KR, the 2018 ordering, has no data. Its characters would cost 8.5 KB deflated (22,897
+  CIDs, against 12.4 KB for Adobe-Korea1). ISO 32000-1 Table 118 has no CMap for it, so a font of
+  it would be written with `Identity-H`, and pdf.js, PDFium, MuPDF and Ghostscript carry no data
+  for it either. No file that uses it unembedded is known.
+- An ordering that names no language, such as Adobe-Identity, has no default families.
+- Vertical forms and the default families are not compared with Ghostscript, which draws such a
+  font in a face of its own build's choosing; `PdfPinata.Test` checks both by the outline drawn.
 
 **Tests.** `PdfPinata.Test/Interpreter/CompositeFontWithoutProgramTests` draws through
 `PinnedFontResolver`, whose Liberation Sans has Latin, Greek and Cyrillic and no kanji, so it
@@ -788,11 +865,12 @@ Fallback, Ubuntu's draws something else (the first version of this test measured
 one and 9.60 against the other), and with `-sCIDFSubstFont` Ghostscript 10.08 stops reading the
 font as a CID font and sets the string's bytes in Helvetica. So Ghostscript is not asked to draw
 the font. It draws a page of the same characters in the same places from Liberation Sans embedded
-whole, which is the face the test's resolver serves. That holds the rendering to the right
-characters, in the resolver's face, at the font's `/W`: 1.04 mean and 0.0058 over the threshold,
-against 1.5 and 0.009 allowed. Two tests show the tolerance tells a wrong page from a right one.
-The same text with every glyph an em apart measures 6.95, and one line of two in the wrong
-letters 5.43.
+whole, which is the face the test's resolver serves, each glyph placed by a matrix of its own
+where the font's width and the fit put it. That holds the rendering to the right characters, in
+the resolver's face, at the font's `/W`: 1.16 mean and 0.0068 over the threshold, against 1.5 and
+0.009 allowed. Three tests show the tolerance tells a wrong page from a right one. The same text
+with every glyph an em apart measures 8.57, one line of two in the wrong letters 5.69, and the
+glyphs drawn at the face's own widths and not fitted 10.22.
 
 ## Item 6 — images
 
@@ -900,7 +978,7 @@ in `PageImages.Jpx.cs`. Two designs were drawn up and compared:
 
 The first won because the core then holds no second parser of untrusted box structure, and the
 whole policy is unit-tested against a decoder that answers whatever a test says
-(`PdfPinata.Test/Interpreter/JpxImageTests.cs`, 46 tests), with no codec in the test.
+(`PdfPinata.Test/Interpreter/JpxImageTests.cs`, 52 tests), with no codec in the test.
 
 **It is a seam of its own and not a member of `PageColorManagement`.** The two are separate costs a
 caller chooses separately: colour management slows every CMYK and ICC colour of a page, and a JPX
@@ -918,7 +996,9 @@ Without it, the image is drawn by its number of components.
 - **With no `/ColorSpace`**, the file's palette and component mapping are applied, and the colour
   boxes are tried in descending precedence, the first of equal ones first: an ICC profile through
   colour management, then the enumerated sRGB (16), greyscale (17), sYCC (18, turned to RGB by
-  BT.601) and CMYK (12). A box of another kind is passed over and reported. Where a `cdef` box
+  BT.601), CMYK (12) and CIELab (14). A box of another kind, a vendor's included, is passed over and
+  reported, a vendor's by its UUID. Only its vendor defines a vendor's colour space, so no
+  reading of one is tried, and the boxes' precedence is what lets a reader fall back to the next. Where a `cdef` box
   says which channels are colours, a box must name that many; where none does, a box may name
   fewer, and the channels past them are not drawn, so grey with an unmarked opacity is grey. With
   no box that can be used, one component is grey, three are RGB and four are CMYK, through the
@@ -929,11 +1009,23 @@ Without it, the image is drawn by its number of components.
   says, and having both is reported. With no `/SMaskInData` the opacity channel is not applied, as
   the standard says and Ghostscript does.
 - **An `/SMask` or `/Mask` applies as to any image**, and an `/SMask` that is itself JPX is decoded
-  for its first component, losing as many levels as the image it masks. A colour-key `/Mask` is compared with the decoded samples.
+  for its first component, losing as many levels as the image it masks. A colour-key `/Mask` is
+  compared with each colour at its own depth, before it is scaled: a key of 0 to 1000 on 12-bit
+  grey covers the samples up to 1000 of 4095, as Ghostscript keys them.
 - **`/Decode` is ignored**, as 8.9.5.2 says, and so is `/BitsPerComponent`. Each component is
   scaled from its own depth; a component of more than eight bits is kept at 16.
-- **Signed components are offset** to be unsigned, and **sub-sampled components** are read at the
-  image's full size by the reference-grid arithmetic of ITU-T T.800 B.2.
+- **Signed components and signed palette columns are offset** to be unsigned, by 2^(depth-1), and
+  **sub-sampled components** are read at the image's full size by the reference-grid arithmetic of
+  ITU-T T.800 B.2. The decoder answers a signed column's entries as signed, which the seam's
+  `PageJpxPalette.IsSigned` says.
+- **CIELab (14) is drawn as a PDF Lab space.** The box's parameters (T.801 M.11.7.4, passed through
+  as `PageJpxColorSpecification.EnumeratedParameters`) give a range and an offset for each of L*,
+  a* and b*, and a sample s of n bits stands for (s - offset) x range / (2^n - 1). With none, T.801's
+  defaults apply: L* over 100 from 0, a* over 170 offset by 2^(n-1), and b* over 200 offset by
+  2^(n-2) + 2^(n-3), which at 8 bits is L* 0 to 100, a* -85.3 to 84.7 and b* -75.3 to 124.7. The
+  illuminant is not read: `LabColorSpace` draws the white a Lab space names as white whatever its
+  `/WhitePoint`, as Ghostscript does, and a JPX file's Lab is drawn the same way. Parameters that
+  are not seven numbers of four bytes are reported and the defaults drawn.
 
 ### Bounds
 
@@ -952,7 +1044,12 @@ Without it, the image is drawn by its number of components.
   recording does not know, so an image in one is decoded at full size.
 - **The decoder clamps the reduction** to the fewest levels any component's coding style in the
   main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A
-  tile-part header may give fewer still; then the decode is tried once more at full size.
+  tile-part header may give fewer still; ImagePastel then throws `InvalidImageContentException`
+  ("Cannot discard 2 resolution levels. A tile-component has 1 decomposition levels."), and the
+  decode is tried once more at full size. `fewer-levels-in-tile.j2k` is such a file, and
+  `JpxFidelityTests.ATilePartOfFewerLevelsThanTheMainHeaderIsDecodedAgainAtFullSize` draws it at
+  a quarter of its size, which asks for two levels and is answered at full size, and at half,
+  which asks for the one it has.
 - **Hostile data is reported and never ends the render.** What the decoder throws, a null answer
   and an answer that breaks the seam's own rules are each reported as `UnsupportedImage`, and the
   rest of the page is drawn. `JpxFidelityTests.ADamagedImageIsReportedAndTheRestOfThePageDrawn`
@@ -961,7 +1058,8 @@ Without it, the image is drawn by its number of components.
 
 ### Comparing with Ghostscript
 
-Ghostscript 10.08 differs from 8.9.5 in three ways the tests go around rather than copy:
+Ghostscript 10.08 differs from 8.9.5, and from ITU-T T.800 and T.801, in six ways the tests go
+around rather than copy:
 
 - It reads a JPX image that has a `/ColorSpace` but no `/BitsPerComponent` as one bit a sample. The
   test files say `/BitsPerComponent 8`, which 8.9.5 says to ignore.
@@ -969,6 +1067,17 @@ Ghostscript 10.08 differs from 8.9.5 in three ways the tests go around rather th
   file whose box says sRGB under `/DeviceCMYK`, and compares its pixels with the same inks drawn
   from a raw codestream, which Ghostscript does draw right.
 - It does not draw a raw codestream with no `/ColorSpace`, which the standard allows.
+- It spreads a Lab image's a* and b* from -128 to 127 whatever its `/Range` says, a PDF Lab image
+  and a CIELab JPX image alike, so it ignores T.801's default offsets. Drawn so, a CIELab file with
+  no parameters differs from page rendering by a mean of 26.650, where a file whose parameters
+  say -128 to 127 differs by 0.007. The test of the defaults compares with OpenJPEG's own reading
+  of the file instead, turned to sRGB by LittleCMS, which `generate.py` writes as a PNG: the
+  largest channel difference is 1, where the samples drawn as RGB differ by up to 255.
+- It draws nothing of a JPX file whose colour box of the highest precedence is a vendor's, though
+  the next says sRGB. The test has it draw the same file under `/DeviceRGB` instead.
+- It draws enumerated greyscale (17) through a tone curve, so grey 17 of 255 is drawn 21 and 136
+  is 154, where T.800 says greyscale is coded with sRGB's own curve, which page rendering draws as
+  it is. No test draws such a file against Ghostscript.
 
 What the comparison measured, at 72 DPI, each 16 by 16 image drawn a sample to a pixel, so that
 nothing is resampled (`JpxFidelityTests`). No pixel was over the threshold in any of them.
@@ -981,6 +1090,15 @@ nothing is resampled (`JpxFidelityTests`). No pixel was over the threshold in an
 | a JP2 file whose box says CMYK, with colour management | 0.115 |
 | `/DeviceCMYK` over a box that says sRGB, against the same inks raw | 0.115 |
 | `/SMaskInData 1` | 0.000 |
+| a CIELab file whose parameters put a* and b* from -128 to 127 | 0.007 |
+| a vendor colour box before one of sRGB, against the file under `/DeviceRGB` | 0.000 |
+| a palette of signed columns | 0.000 |
+| a colour key on 12-bit grey, with `/BitsPerComponent 16` for Ghostscript | 0.000 |
+
+Each of the last four fails without the change it tests: the CIELab file is drawn as RGB, 96.251
+from Ghostscript; the signed palette reads every entry below 0 as 0, 62.500; `JpxDecoder` dropped
+the vendor's box without a report; and the colour key compared at 16 bits covers the first column
+alone.
 
 The CMYK rows are what `ColorManagedFidelityTests` measures for an ICCBased CMYK image of the same
 inks: two FOGRA39 transforms, ImagePastel's and Ghostscript's, rounding differently.
@@ -990,17 +1108,21 @@ which bundles OpenJPEG, and `numpy`. Each is lossless, so a decoder answers exac
 script wrote, and the script checks that by decoding each file it writes. Running it again writes
 the same bytes. ImageMagick was tried first and cannot write a four-component JP2 file. OpenJPEG
 gives a 16 by 16 image one decomposition level whatever it is asked, which is why the test of the
-reduction has a 32 by 32 image of its own, with two.
+reduction has a 32 by 32 image of its own, with two. OpenJPEG writes no CIELab or vendor colour
+box and no palette, so the script puts those files' boxes together itself around a codestream
+OpenJPEG wrote. OpenJPEG turns CIELab to RGB as it decodes it, so the two CIELab files are checked
+by their codestream alone. Nor does it write a tile-part header of its own coding style: the script takes the
+main header of a codestream of two levels and the tile-part of one of one level, with that one's
+COD and QCD moved into the tile-part header, and OpenJPEG decodes the result to the same samples.
 
 ### What was left out
 
-- A colour box with a vendor method, or an enumerated space other than the five above, such as
-  CIELab (14), is reported, and the next box or the fallback by component count is used.
-- A palette column that is signed is read as unsigned.
-- A colour-key `/Mask` is compared with the samples after they are scaled to eight bits or sixteen,
-  not at the component's own depth.
-- The retry at full size covers a tile-part header that gives fewer levels than the main header; it
-  is not tested, for want of a file that does so.
+- A colour box with a vendor method, or an enumerated space other than the five above, is reported,
+  and the next box or the fallback by component count is used.
+- A CIELab file's illuminant is not applied, as a PDF Lab space's `/WhitePoint` is not.
+- A tile-part header with fewer levels than the main header costs a decode at full size, where one
+  at its own fewest levels would do: `CodestreamLevels` reads the main header alone. Reading every
+  tile-part header would find the true fewest, and would leave the retry with no file to test it.
 
 ## Item 7 — the Skia surface
 
@@ -1343,19 +1465,17 @@ have since been done, some of them in part. What is left is tracked by an issue 
   Transparency, has each.
 - **The blending colour space of a transparency group (#494).** Groups are composed in RGB, and
   one whose `/CS` is DeviceCMYK or DeviceGray is reported with the subject `/CS` (item 13).
-- **The rest of the CMYK JPEG (#495).** Its inks are drawn (item 14). What it leaves: a JPEG's
-  `/ColorTransform`, a file that uses all four quantisation table identifiers, and samples exact
-  to the level (item 14, "The inks of a CMYK JPEG" and "What was left out").
+- **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
+  quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
+  `SKCodec` cannot give, and `/ColorTransform 1` on a file of four components with no marker,
+  left unapplied as Ghostscript, MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG"
+  and "What was left out").
 - **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
-- **The rest of a composite font with no font program (#498).** It is drawn in the face the font
-  resolver serves (item 5). What it leaves: a glyph is not fitted to the width the font gives it,
-  vertical forms are not chosen, Adobe-KR has no data, a `/BaseFont` in a legacy code page finds
-  no family, `notdefrange` is not read, and there is no default CJK fallback.
-- **One CID map codec (#499).** `tools/CidMapGenerator` and `PredefinedCidMaps` each carry the
-  layout of `cid-maps.bin`. Housekeeping, with no change in behaviour.
+- **Adobe-KR (#498).** A composite font with no font program whose ordering is Adobe-KR, the
+  2018 one, has no characters to draw by (item 5, "Left out").
 
 The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 

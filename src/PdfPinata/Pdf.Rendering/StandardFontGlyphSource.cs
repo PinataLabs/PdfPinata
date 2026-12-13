@@ -39,9 +39,11 @@ namespace PdfPinata.Pdf.Rendering;
 /// symbol <c>cmap</c> by the code itself.
 /// </para>
 /// <para>
-/// <b>Nothing is read from the face but outlines.</b> Widths are the font's <c>/Widths</c> or
-/// Adobe's, from <see cref="Core14Metrics"/>, so the text is placed where its producer laid it out
-/// whichever face draws it. A bold or italic the resolver says to simulate is not simulated.
+/// <b>The widths are the font's.</b> Widths are the font's <c>/Widths</c> or Adobe's, from
+/// <see cref="Core14Metrics"/>, so the text is placed where its producer laid it out whichever
+/// face draws it. A font that is not one of the 14 by name has each glyph fitted to its width, as
+/// pdf.js and PDFium fit one: squeezed across where the face's glyph is wider, centred where it is
+/// narrower. A bold or italic the resolver says to simulate is drawn by stroking or slanting the glyph.
 /// </para>
 /// <para>
 /// The resolver is read when the first glyph is drawn and not before, so a page that shows such a
@@ -59,17 +61,23 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
     private readonly RenderFontCache _cache;
     private readonly PdfDictionary _font;
     private readonly Core14Font _face;
+    private readonly bool _isNamed;
 
-    private StandardFontGlyphSource(PdfDictionary font, Core14Font face, RenderFontCache cache)
+    private StandardFontGlyphSource(PdfDictionary font, Core14Font face, bool isNamed, RenderFontCache cache)
     {
         _font = font;
         _face = face;
+        _isNamed = isNamed;
         _cache = cache;
     }
 
     /// <summary>Reads the font dictionary and its descriptor, and nothing else: no seam, and no face.</summary>
-    internal static StandardFontGlyphSource For(PdfDictionary font, PdfDictionary descriptor, RenderFontCache cache) =>
-        new(font, FaceOf(font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/'), descriptor), cache);
+    internal static StandardFontGlyphSource For(PdfDictionary font, PdfDictionary descriptor, RenderFontCache cache)
+    {
+        var baseFont = font.Elements.GetNameOrEmpty("/BaseFont").TrimStart('/');
+        var isNamed = Core14Metrics.TryResolve(baseFont, out _);
+        return new(font, FaceOf(baseFont, descriptor), isNamed, cache);
+    }
 
     public override PagePath GetOutline(int code)
     {
@@ -94,6 +102,19 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
         if ((uint)glyph > ushort.MaxValue || !program.TryWriteOutline((ushort)glyph, ref sink))
             throw new InvalidOperationException($"The font resolver's face for {Core14Metrics.NameOf(_face)} has no outline for a glyph.");
         return sink.ToPath();
+    }
+
+    /// <summary>
+    /// The face's own advance for a glyph, except for a font that is one of the 14 by name: the
+    /// faces a platform installs for those have their widths, as pdf.js and PDFium assume.
+    /// </summary>
+    internal override SubstituteGlyph? SubstituteOf(ChosenGlyph chosen)
+    {
+        var face = _cache.Data(FontDataKind.SubstituteFace, FaceRequest.Of(_face), SubstituteFace.Read);
+        if (face.Program == null)
+            return null;
+        var glyph = face.Of(chosen.Glyph);
+        return _isNamed ? glyph with { Advance = double.NaN } : glyph;
     }
 
     /// <summary>The request the face is kept under: one for each of the 14, shared by every document.</summary>

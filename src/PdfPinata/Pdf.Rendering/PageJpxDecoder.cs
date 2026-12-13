@@ -203,8 +203,22 @@ public sealed class PageJpxColorSpecification
         Precedence = precedence;
     }
 
-    /// <summary>The enumerated colour space: 16 sRGB, 17 greyscale, 18 sYCC, 12 CMYK and so on, or 0.</summary>
+    /// <summary>The enumerated colour space: 16 sRGB, 17 greyscale, 18 sYCC, 12 CMYK, 14 CIELab and so on, or 0.</summary>
     public uint EnumeratedColorSpace { get; }
+
+    /// <summary>
+    /// The bytes that follow the enumerated colour space in the box, as they are: for CIELab (14),
+    /// the range and offset of L*, a* and b* and the illuminant (ITU-T T.801 M.11.7.4). Empty where
+    /// there are none, and then CIELab's are the defaults T.801 gives.
+    /// </summary>
+    public ReadOnlyMemory<byte> EnumeratedParameters { get; init; }
+
+    /// <summary>
+    /// A vendor colour method's bytes (method 4, JPX only), as they are: a UUID of 16 bytes, then
+    /// what that vendor defines. Empty for every other method. Page rendering reads none, reports
+    /// the box and passes it over.
+    /// </summary>
+    public ReadOnlyMemory<byte> VendorColorSpace { get; init; }
 
     /// <summary>The ICC profile the box holds, or empty.</summary>
     public ReadOnlyMemory<byte> IccProfile { get; }
@@ -237,8 +251,21 @@ public sealed class PageJpxPalette
     /// <summary>Each column's bit depth.</summary>
     public IReadOnlyList<int> BitDepths { get; }
 
-    /// <summary>The entries, <see cref="BitDepths"/>'s count of values to each, entry 0 first.</summary>
+    /// <summary>
+    /// The entries, <see cref="BitDepths"/>'s count of values to each, entry 0 first. A signed
+    /// column's values are as signed, from -2^(depth-1) to 2^(depth-1)-1.
+    /// </summary>
     public ReadOnlyMemory<int> Entries { get; }
+
+    /// <summary>Whether each column is signed. Empty, the default, where none is.</summary>
+    /// <exception cref="ArgumentException">The list is neither empty nor one for each column.</exception>
+    public IReadOnlyList<bool> IsSigned
+    {
+        get;
+        init => field = value == null || value.Count == 0 || value.Count == BitDepths.Count
+            ? value ?? []
+            : throw new ArgumentException($"A palette of {BitDepths.Count} columns says whether each is signed, and {value.Count} were given.", nameof(value));
+    } = [];
 }
 
 /// <summary>One entry of the component mapping (<c>cmap</c>) box: where one channel's values come from.</summary>
