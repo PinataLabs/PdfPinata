@@ -1,4 +1,5 @@
 using System;
+using PdfPinata.Drawing;
 using PdfPinata.Fonts;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
@@ -323,8 +324,15 @@ internal sealed class RenderFont
     /// What the glyph is read from is not kept, and the page has read all the font data it may. That
     /// is true of the page and not of the glyph, so it is not kept as the glyph's answer.
     /// </exception>
-    internal PagePath OutlineOf(int code, out string why)
+    internal PagePath OutlineOf(int code, out string why) => OutlineOf(code, out why, out _);
+
+    /// <inheritdoc cref="OutlineOf(int, out string)"/>
+    /// <param name="code">The character code of a simple font, or the CID of a composite one.</param>
+    /// <param name="why">Why there is no glyph, where there is none.</param>
+    /// <param name="fit">How the glyph of a face that stands in for the font is fitted to it, where it is.</param>
+    internal PagePath OutlineOf(int code, out string why, out GlyphFit fit)
     {
+        fit = GlyphFit.None;
         if (Source == null)
         {
             why = UnsupportedReason;
@@ -336,6 +344,8 @@ internal sealed class RenderFont
         {
             var cid = CidOf(code);
             chosen = cid >= 0 ? Source.Choose(cid, IsComposite ? code : null) : default;
+            if (chosen.Owner != null && Source.SubstituteOf(chosen) is { } substitute)
+                fit = FitOf(code, substitute);
         }
         catch (Exception ex) when (IsAboutTheFont(ex))
         {
@@ -366,6 +376,26 @@ internal sealed class RenderFont
         }
 
         return _cache.KeepOutline(owner, glyph, outline, why);
+    }
+
+    /// <summary>
+    /// A stand-in glyph fitted to the width the font gives its code, as pdf.js and PDFium fit one:
+    /// squeezed across where the face's glyph is wider, and centred in the width where it is
+    /// narrower, never stretched. Not in vertical writing, which PDFium does not fit either.
+    /// </summary>
+    /// <exception cref="FontDataNotReadException">The widths are not kept, and the page has read all the font data it may.</exception>
+    private GlyphFit FitOf(int code, SubstituteGlyph substitute)
+    {
+        double scale = 1, shift = 0;
+        if (!IsVertical && substitute.Advance > 0 && TryGetWidth(code, out var width) && width > 0)
+        {
+            if (substitute.Advance > width + GlyphFit.Tolerance)
+                scale = width / substitute.Advance;
+            else if (substitute.Advance < width - GlyphFit.Tolerance)
+                shift = (width - substitute.Advance) / 2;
+        }
+
+        return new GlyphFit(new XMatrix(scale, 0, substitute.IsSlanted ? Const.ItalicSkewAngleSinus : 0, 1, shift, 0), substitute.BoldStroke);
     }
 
     /// <summary>
@@ -404,4 +434,19 @@ internal sealed class RenderFont
     /// </summary>
     private static bool IsAboutTheFont(Exception ex) =>
         !Unrecoverable.Is(ex) && ex is not UnsetSeamException and not FontDataNotReadException;
+}
+
+/// <summary>
+/// How a glyph of a face that stands in for a font is drawn: placed by a matrix in text space
+/// before the type size, which squeezes, centres or slants it, and stroked on top of its fill
+/// where bold is simulated.
+/// </summary>
+/// <param name="Placement">Applied to the outline before the text state is.</param>
+/// <param name="BoldStroke">How wide a pen strokes a filled glyph in its fill colour, in ems, or 0.</param>
+internal readonly record struct GlyphFit(XMatrix Placement, double BoldStroke)
+{
+    /// <summary>How far a face's advance may be from the font's width, in ems, and the glyph still be drawn as it is: PDFium's one thousandth.</summary>
+    internal const double Tolerance = 0.001;
+
+    internal static GlyphFit None => new(XMatrix.Identity, 0);
 }

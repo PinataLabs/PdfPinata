@@ -106,6 +106,12 @@ public abstract class PageGlyphSource
     internal virtual PagePath OutlineOf(ChosenGlyph chosen) => OutlineOfGlyph(chosen.Glyph);
 
     /// <summary>
+    /// What the face a glyph was chosen from says about it, where that face stands in for a font
+    /// the PDF does not embed, or null where the glyph is the font's own. This base answers null.
+    /// </summary>
+    internal virtual SubstituteGlyph? SubstituteOf(ChosenGlyph chosen) => null;
+
+    /// <summary>
     /// Whether the font's outlines are lines to stroke rather than shapes to fill, and how wide a
     /// pen strokes them, in the units of <see cref="GetOutline"/>. This base answers false: every
     /// glyph is filled.
@@ -116,6 +122,16 @@ public abstract class PageGlyphSource
         return false;
     }
 }
+
+/// <summary>
+/// A glyph of a face that stands in for a font the PDF does not embed: how far the face advances
+/// it, in ems or NaN where the face does not say, and the bold and italic the font resolver says
+/// to simulate because the face has no such style of its own.
+/// </summary>
+/// <param name="Advance">The face's own advance, in ems.</param>
+/// <param name="BoldStroke">How wide a pen strokes the glyph on top of its fill, in ems, or 0 for no bold to simulate.</param>
+/// <param name="IsSlanted">Whether the glyph is slanted to simulate italic.</param>
+internal readonly record struct SubstituteGlyph(double Advance, double BoldStroke, bool IsSlanted);
 
 /// <summary>
 /// A glyph a source chose for a code: its number, and what that is a number in. The default is no

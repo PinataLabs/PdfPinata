@@ -26,10 +26,12 @@ namespace PdfPinata.Pdf.Rendering;
 /// character is not drawn and is reported.
 /// </para>
 /// <para>
-/// <b>Nothing is read from a face but outlines.</b> The widths are the font's <c>/W</c> and
-/// <c>/DW</c>, so the text is placed where its producer laid it out. A glyph is drawn at its own
-/// width, which for a face of another design is not always the width the font gives it. In
-/// vertical writing a glyph is the one the face has for the character, and not its vertical form.
+/// <b>The widths are the font's.</b> The text is placed by <c>/W</c> and <c>/DW</c>, where its
+/// producer laid it out, and each glyph is fitted to its width as pdf.js and PDFium fit one: a
+/// glyph of the face wider than the width is squeezed across to it, and a narrower one is centred
+/// in it (<see cref="RenderFont"/>). A bold or italic the resolver says to simulate is drawn by
+/// stroking or slanting the glyph. In vertical writing a glyph is the one the face has for the
+/// character, and not its vertical form.
 /// </para>
 /// <para>
 /// Nothing is kept here. A face is kept by the document's <see cref="RenderFontCache"/> under
@@ -120,6 +122,9 @@ internal sealed class SubstituteCidGlyphSource : PageGlyphSource
             throw new InvalidOperationException($"The font resolver's face for {request.Name} has no outline for a glyph.");
         return sink.ToPath();
     }
+
+    internal override SubstituteGlyph? SubstituteOf(ChosenGlyph chosen) =>
+        chosen.Owner is FaceRequest request && FaceOf(request).Program != null ? FaceOf(request).Of(chosen.Glyph) : null;
 
     /// <exception cref="UnsetSeamException">No resolver is set.</exception>
     private SubstituteFace FaceOf(FaceRequest request) => _cache.Data(FontDataKind.SubstituteFace, request, SubstituteFace.Read);

@@ -102,6 +102,15 @@ internal sealed class SubstituteFace : IFontData
     /// <summary>Why there is no program, where there is none.</summary>
     public string Unserved { get; private init; }
 
+    /// <summary>
+    /// How wide a pen strokes each glyph on top of its fill, in ems, where the resolver says the
+    /// face has no bold of its own and bold is to be simulated; otherwise 0.
+    /// </summary>
+    public double BoldStroke { get; private init; }
+
+    /// <summary>Whether the resolver says the face has no italic of its own and italic is to be simulated.</summary>
+    public bool IsSlanted { get; private init; }
+
     public long HeldBytes => Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unserved.Length;
 
     public long ReadBytes { get; private init; }
@@ -117,9 +126,10 @@ internal sealed class SubstituteFace : IFontData
         try
         {
             byte[] bytes = null;
+            FontResolverInfo info = null;
             foreach (var family in request.Families)
             {
-                var info = resolver.ResolveTypeface(family, request.IsBold, request.IsItalic);
+                info = resolver.ResolveTypeface(family, request.IsBold, request.IsItalic);
                 if (info != null)
                 {
                     bytes = resolver.GetFont(info.FaceName);
@@ -141,12 +151,27 @@ internal sealed class SubstituteFace : IFontData
             }
 
             var program = TypographyFontProgram.Load(bytes, new TypographyFontProgramOptions { MaxRetainedBytes = limit });
-            return new SubstituteFace { ReadBytes = bytes.Length, Program = program };
+            return new SubstituteFace
+            {
+                ReadBytes = bytes.Length,
+                Program = program,
+                BoldStroke = request.IsBold && info.MustSimulateBold ? info.BoldSimulation.StrokeWidth : 0,
+                IsSlanted = request.IsItalic && info.MustSimulateItalic
+            };
         }
         catch (Exception ex) when (!Unrecoverable.Is(ex))
         {
             return new SubstituteFace { ReadBytes = 64, Unserved = $"The font resolver's face for {name} cannot be read: {ex.Message}" };
         }
+    }
+
+    /// <summary>What the face says of one of its glyphs, as a font the PDF does not embed is drawn in it.</summary>
+    public SubstituteGlyph Of(int glyph)
+    {
+        var advance = (uint)glyph <= ushort.MaxValue && Program.TryGetAdvanceWidth((ushort)glyph, out var width)
+            ? width * Program.FontMatrix.M11
+            : double.NaN;
+        return new SubstituteGlyph(advance, BoldStroke, IsSlanted);
     }
 
     /// <summary>The glyph a face has for a character, through its Unicode <c>cmap</c>: false where it has none.</summary>
