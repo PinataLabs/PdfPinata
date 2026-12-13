@@ -1,6 +1,7 @@
 using System;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
+using PinataLayout.DocumentObjectModel.Visitors;
 using TUnit.Core;
 
 namespace PdfPinata.Test.Dom;
@@ -11,9 +12,10 @@ namespace PdfPinata.Test.Dom;
 ///   leaves the rest of the target alone. It is how <c>ParagraphElements.AddFormattedText</c>
 ///   builds a run's font from the one it is given.
 ///   <para>
-///   The property to watch is the pair: subscript and superscript are mutually exclusive, so the
-///   second is applied only when the first was not stated. A font stating both is a font that
-///   cannot be honoured, and what happens then is worth pinning rather than assuming.
+///   The property to watch is the pair: subscript and superscript are mutually exclusive, so
+///   turning one on turns the other off, while turning one off leaves the other as it was. Each is
+///   copied when the given font states it, and a font holding both on cannot be honoured, so
+///   what happens then is worth pinning rather than assuming.
 ///   </para>
 /// </summary>
 public class FontApplyFontTests
@@ -114,10 +116,10 @@ public class FontApplyFontTests
     }
 
     /// <summary>
-    ///   The two cannot both be stated, so the <c>else</c> in the merge never has to choose
-    ///   between them: each setter unstates the other, and a font carries whichever was written
-    ///   last. Worth pinning because the merge reads the fields rather than the properties, so it
-    ///   would be perfectly capable of applying both if a font could hold both.
+    ///   The two cannot both be on, so the merge never has to choose between them: turning one on
+    ///   turns the other off, and a font carries whichever was turned on last. Worth pinning
+    ///   because the merge reads the fields rather than the properties, so it would be perfectly
+    ///   capable of applying both if a font could hold both.
     /// </summary>
     [Test]
     public void AFontStatesOneOfSubscriptAndSuperscriptRatherThanBoth()
@@ -128,7 +130,7 @@ public class FontApplyFontTests
         target.ApplyFont(source);
 
         target.Superscript.Should().BeTrue("it was written last");
-        target.Subscript.Should().BeFalse("writing superscript unstated it");
+        target.Subscript.Should().BeFalse("turning superscript on turned it off");
     }
 
     [Test]
@@ -140,6 +142,78 @@ public class FontApplyFontTests
 
         target.Subscript.Should().BeTrue();
         target.Superscript.Should().BeFalse("the target cannot be both either");
+    }
+
+    [Test]
+    public void TurningSubscriptOffLeavesSuperscriptOn()
+    {
+        var font = new Font { Superscript = true };
+
+        font.Subscript = false;
+
+        font.Superscript.Should().BeTrue();
+    }
+
+    [Test]
+    public void TurningSuperscriptOffLeavesSubscriptOn()
+    {
+        var font = new Font { Subscript = true };
+
+        font.Superscript = false;
+
+        font.Subscript.Should().BeTrue();
+    }
+
+    [Test]
+    public void TurningSubscriptOnTurnsSuperscriptOff()
+    {
+        var font = new Font { Superscript = true };
+
+        font.Subscript = true;
+
+        font.Subscript.Should().BeTrue();
+        font.Superscript.Should().BeFalse();
+    }
+
+    [Test]
+    public void ApplyingAFontWithSubscriptOffLeavesTheTargetsSuperscriptOn()
+    {
+        var target = new Font { Superscript = true };
+
+        target.ApplyFont(new Font { Subscript = false });
+
+        target.Superscript.Should().BeTrue();
+        target.Subscript.Should().BeFalse();
+    }
+
+    [Test]
+    public void ApplyingAFontWithSuperscriptOffLeavesTheTargetsSubscriptOn()
+    {
+        var target = new Font { Subscript = true };
+
+        target.ApplyFont(new Font { Superscript = false });
+
+        target.Subscript.Should().BeTrue();
+        target.Superscript.Should().BeFalse();
+    }
+
+    /// <summary>
+    ///   A run inherits whatever its own font leaves unset from its style, so turning superscript
+    ///   on has to say "not subscript" as well, or a run in a subscript style is both and is drawn
+    ///   as a subscript.
+    /// </summary>
+    [Test]
+    public void ASuperscriptRunInASubscriptStyleIsSuperscriptOnceFlattened()
+    {
+        var document = new Document();
+        document.Styles.AddStyle("Lowered", Style.DefaultParagraphFontName).Font.Subscript = true;
+        var run = document.AddSection().AddParagraph().AddFormattedText("2", "Lowered");
+        run.Superscript = true;
+
+        new PdfFlattenVisitor().Visit(document);
+
+        run.Font.Superscript.Should().BeTrue();
+        run.Font.Subscript.Should().BeFalse("the run turned superscript on, which turns subscript off");
     }
 
     // ----- refusals -----------------------------------------------------------------------------

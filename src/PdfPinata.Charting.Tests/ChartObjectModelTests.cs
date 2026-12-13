@@ -91,6 +91,19 @@ public class ChartObjectModelTests
     }
 
     [Test]
+    public void TurningSubscriptOffLeavesSuperscriptOnAndTheOtherWayRound()
+    {
+        var superscript = new Font { Superscript = true };
+        superscript.Subscript = false;
+
+        var subscript = new Font { Subscript = true };
+        subscript.Superscript = false;
+
+        superscript.Superscript.Should().BeTrue();
+        subscript.Subscript.Should().BeTrue();
+    }
+
+    [Test]
     public void ADataLabelReadsBackItsPositionAndItsType()
     {
         var label = new DataLabel

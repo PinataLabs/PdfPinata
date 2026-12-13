@@ -74,6 +74,24 @@ public class DdlSerializationTests
     }
 
     [Test]
+    public void ASuperscriptFontWritesSuperscriptAlone()
+    {
+        // Turning superscript on turns subscript off, and reading it back does the same, so the
+        // off is not written: an older reader taking "Subscript = false" after "Superscript = true"
+        // would turn superscript off again.
+        var document = DocumentWithAParagraph(out var paragraph);
+        paragraph.Format.Font.Superscript = true;
+
+        var ddl = DdlWriter.WriteToString(paragraph);
+        var again = RoundTrip(document).LastSection.Elements[0] as Paragraph;
+
+        ddl.Should().Contain("Superscript = true").And.NotContain("Subscript");
+        // ReSharper disable once PossibleNullReferenceException
+        again.Format.Font.Superscript.Should().BeTrue();
+        again.Format.Font.Subscript.Should().BeFalse();
+    }
+
+    [Test]
     public void AFontThatSaysNothingWritesNothing()
     {
         // The paragraph on its own rather than the whole document: a document carries the built-in
