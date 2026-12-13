@@ -66,6 +66,22 @@ internal class FieldInfos
         internal double top;
     }
 
+    /// <summary>
+    /// The same infos over a copy of the bookmarks, for formatting an element somewhere it is not
+    /// placed: what is formatted with them reads every bookmark and records none.
+    /// </summary>
+    internal FieldInfos WithBookmarksOfItsOwn() =>
+        new(new Dictionary<string, BookmarkInfo>(bookmarks))
+        {
+            displayPageNr = displayPageNr,
+            pyhsicalPageNr = pyhsicalPageNr,
+            pageHeight = pageHeight,
+            section = section,
+            sectionPages = sectionPages,
+            numPages = numPages,
+            date = date
+        };
+
     internal void AddBookmark(string name, XUnit verticalPosition)
     {
         if (pyhsicalPageNr <= 0)

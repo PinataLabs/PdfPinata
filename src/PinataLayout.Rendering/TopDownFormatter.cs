@@ -186,15 +186,22 @@ internal class TopDownFormatter
         var breakRequested = areaProvider.IsAreaBreakBefore(renderer.RenderInfo.LayoutInfo);
         if (state.IsFirstOnPage)
             return false;
-        if (breakRequested || IsForcedAreaBreak(state.Index, renderer, state.Area))
+        var startsItsChain = !FollowsAnElementKeptWithIt(state);
+        if (breakRequested || IsForcedAreaBreak(state.Index, renderer, state.Area, startsItsChain))
             return true;
 
-        // A paragraph does not go over without the element kept with it: that element is already
-        // placed here, and would be left alone at the foot of the area.
-        return !FollowsAnElementKeptWithIt(state) &&
+        return startsItsChain &&
                SplitsAParagraphTooShortToSplit(state.Index, renderer, DistanceBefore(renderer.InitialLayoutInfo, 0));
     }
 
+    /// <summary>
+    /// Whether the element last placed on this area is kept with the one being formatted.
+    /// </summary>
+    /// <remarks>
+    /// Widow control sends nothing over from under such an element, neither a paragraph nor an
+    /// element kept with one: the element above is already placed, and would be left alone at the
+    /// foot of the area.
+    /// </remarks>
     private static bool FollowsAnElementKeptWithIt(FormattingState state) =>
         state.RenderInfos.Count > 0 &&
         ((RenderInfo)state.RenderInfos[state.RenderInfos.Count - 1]).LayoutInfo.KeepWithNext;
@@ -251,7 +258,7 @@ internal class TopDownFormatter
             renderer.MaxElementHeight = state.MaxHeight;
             renderer.Format(state.Area, state.PrevRenderInfo.FormatInfo);
         }
-        else if (NeedsEndingOnNextArea(state.Index, renderer, state.Area, state.IsFirstOnPage))
+        else if (NeedsEndingOnNextArea(state, renderer))
         {
             renderer.RenderInfo.RemoveEnding();
             // No break was forced before this element, or it would not have been placed at all.
@@ -489,7 +496,8 @@ internal class TopDownFormatter
     /// <param name="idx">Index of the document element.</param>
     /// <param name="renderer">A formatted renderer for the document element.</param>
     /// <param name="remainingArea">The remaining area.</param>
-    private bool IsForcedAreaBreak(int idx, Renderer renderer, Area remainingArea)
+    /// <param name="startsItsChain">Whether no element kept with this one is placed above it.</param>
+    private bool IsForcedAreaBreak(int idx, Renderer renderer, Area remainingArea, bool startsItsChain)
     {
         var formatInfo = renderer.RenderInfo.FormatInfo;
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
@@ -504,7 +512,7 @@ internal class TopDownFormatter
             return false;
 
         var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return NextElementsDontFit(idx, area, layoutInfo);
+        return NextElementsDontFit(idx, area, layoutInfo, startsItsChain);
     }
 
     /// <summary>
@@ -542,7 +550,9 @@ internal class TopDownFormatter
         if (footnotes == null)
             return false;
 
-        var whole = Renderer.Create(gfx, documentRenderer, elements[idx], areaProvider.AreaFieldInfos);
+        // The paragraph is not placed where it is formatted here, so a bookmark in it is not there.
+        var whole = Renderer.Create(gfx, documentRenderer, elements[idx],
+            areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
         whole.Format(nextArea.Lower(roomAbove).Shorten(footnotes.Value), null);
         return whole.RenderInfo.FormatInfo.IsComplete && whole.RenderInfo.LayoutInfo.KeepTogether;
     }
@@ -602,7 +612,7 @@ internal class TopDownFormatter
     /// </summary>
     private static readonly int MaxCombineElements = 10;
 
-    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo)
+    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
     {
         var elementDistance = layoutInfo.MarginBottom;
         var area = remainingArea;
@@ -622,7 +632,7 @@ internal class TopDownFormatter
 
             currRenderer.Format(area, null);
             var roomAbove = DistanceBefore(layoutInfo, 0) + layoutInfo.ContentArea.Height + (area.Y - remainingArea.Y);
-            if (SplitsAParagraphTooShortToSplit(index, currRenderer, roomAbove))
+            if (startsItsChain && SplitsAParagraphTooShortToSplit(index, currRenderer, roomAbove))
                 return true;
 
             var verdict = KeptElementVerdict(currRenderer);
@@ -665,10 +675,10 @@ internal class TopDownFormatter
         return null;
     }
 
-    private bool NeedsEndingOnNextArea(int idx, Renderer renderer, Area remainingArea, bool isFirstOnPage)
+    private bool NeedsEndingOnNextArea(FormattingState state, Renderer renderer)
     {
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
-        if (isFirstOnPage && layoutInfo.KeepTogether)
+        if (state.IsFirstOnPage && layoutInfo.KeepTogether)
             return false;
         var formatInfo = renderer.RenderInfo.FormatInfo;
 
@@ -678,8 +688,8 @@ internal class TopDownFormatter
         if (!layoutInfo.KeepWithNext)
             return false;
 
-        remainingArea = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return NextElementsDontFit(idx, remainingArea, layoutInfo);
+        var remainingArea = state.Area.Lower(layoutInfo.ContentArea.Height);
+        return NextElementsDontFit(state.Index, remainingArea, layoutInfo, !FollowsAnElementKeptWithIt(state));
     }
 
     private readonly DocumentRenderer documentRenderer;
