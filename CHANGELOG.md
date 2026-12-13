@@ -98,6 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A viewer draws a line of text to the end it was measured to.** The glyph widths a font dictionary states, `/W` for an Identity-H font and `/Widths` for a WinAnsi one, were cut down to whole thousandths of an em, while layout measured with the exact advances. A viewer moves the pen by the stated width after each glyph, so every glyph of a face that is not 1000 units to the em, which is every 2048-unit TrueType face, was drawn up to a thousandth of an em short: a line of 115 glyphs of Liberation Sans at 12 pt ended 0.52 pt before its measured end, right-aligned and justified lines stopped short of their edge, and text selection drifted from the glyphs. Widths are now written to three decimals, the precision of a `TJ` displacement, which holds a hundred glyphs at 12 pt within 0.0006 pt. A width that is a whole number is written without a fraction, so a face of 1000 units to the em is written as it was. The bytes of every other document with an embedded font change (#525).
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **A shape outside the flow no longer moves the paragraphs around it.** A text frame or image positioned on the page or margin, or one the text runs through (`WrapStyle.None` or `Through`), takes no space, but the paragraph after it was spaced from it rather than from the paragraph before. The space between the two paragraphs was the first's space after plus the second's space before, where without the shape it is the larger of the two. They are now spaced against each other as if the shape were not there, and the shape stays where it was drawn. A shape the text wraps around is in the flow and is unchanged. (#522)
+
 ### Signatures & Metadata
 
 #### Security
