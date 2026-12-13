@@ -115,12 +115,6 @@ public class FontApplyFontTests
         target.Superscript.Should().BeTrue();
     }
 
-    /// <summary>
-    ///   The two cannot both be on, so the merge never has to choose between them: turning one on
-    ///   turns the other off, and a font carries whichever was turned on last. Worth pinning
-    ///   because the merge reads the fields rather than the properties, so it would be perfectly
-    ///   capable of applying both if a font could hold both.
-    /// </summary>
     [Test]
     public void AFontStatesOneOfSubscriptAndSuperscriptRatherThanBoth()
     {

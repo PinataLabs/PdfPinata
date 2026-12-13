@@ -149,7 +149,8 @@ public sealed class Font : DocumentObject
     set 
     {
       superscript = value;
-      subscript = false;
+      if (value)
+        subscript = false;
     }    
   }
   internal bool superscript;
@@ -163,7 +164,8 @@ public sealed class Font : DocumentObject
     set 
     {
       subscript = value;
-      superscript = false;
+      if (value)
+        superscript = false;
     }
   }
   internal bool subscript;

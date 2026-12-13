@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **Turning subscript off no longer turns superscript off, and the other way round.** Each setter cleared the other flag whatever it was given, so `Subscript = false` on a superscript font made it plain. `Font.ApplyFont` copied subscript, or superscript only when subscript was unset, so applying a font that turned subscript off did the same to the target. Turning one on still turns the other off, and now states it off, so a superscript run in a subscript style is drawn raised rather than lowered. `ApplyFont` copies each flag the given font states. MDDDL writes that off as well, as `Subscript = false` after `Superscript = true`, so a document read back from it keeps it. The chart `Font` had the same setters and is fixed too. (#519)
+
 ### Signatures & Metadata
 
 #### Security
