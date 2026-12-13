@@ -142,6 +142,31 @@ public class JpxFidelityTests
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
     }
 
+    // Rendered into Display P3, a CIELab image goes through the output profile as every other Lab
+    // colour does, and Ghostscript draws the same page into the same profile. Only the five by four samples
+    // inside sRGB are drawn, as in OutputSpaceFidelityTests.LabFills: the others are clipped to sRGB on
+    // the way here and not by Ghostscript, and differ by up to 117 levels. Measured 0.000 and 0;
+    // against Ghostscript's drawing into sRGB, which is what an image left out of the profile would
+    // be, 4.050.
+    [Test]
+    public void ACielabImageIsConvertedIntoTheOutputProfile()
+    {
+        var displayP3 = new PageRenderOptions
+        {
+            JpxDecoder = JpxDecoder.Default,
+            ColorManagement = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3)
+        };
+        var document = HandWritten.Page("q 16 0 0 16 -6 -5 cm /Im1 Do Q", 5, 4,
+            (document, page) => HandWritten.Image(document, page, "/Im1", Asset("cielab-ranges.jpx"), Entries()));
+
+        Fidelity.Of(document, nameof(ACielabImageIsConvertedIntoTheOutputProfile), displayP3)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+
+        var control = Fidelity.Of(document, nameof(ACielabImageIsConvertedIntoTheOutputProfile) + "Control", displayP3,
+            ghostscriptOutput: PageColorProfile.Read(Profiles.Srgb));
+        control.MeanChannelDifference.Should().BeGreaterThan(2);
+    }
+
     // Ghostscript draws nothing of this file with no /ColorSpace, so it draws it under /DeviceRGB,
     // which is what the sRGB of the box after the vendor's is. Measured 0.000 and 0.
     [Test]
