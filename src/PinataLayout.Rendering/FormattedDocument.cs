@@ -134,50 +134,40 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         }
     }
 
-    private void FormatHeadersFooters()
+    private void FormatHeadersFooters(HeaderFooterPosition hfp, int page, FieldInfos fieldInfos)
     {
         var headers = (HeadersFooters)currentSection.GetValue(nameof(currentSection.Headers), GV.ReadOnly);
-        if (headers != null)
-        {
-            var pagePos = CurrentPagePosition;
-            var hfp = new HeaderFooterPosition(sectionNumber, pagePos);
-            if (!formattedHeaders.ContainsKey(hfp))
-                FormatHeader(hfp, ChooseHeaderFooter(headers, pagePos));
-        }
+        if (headers != null && !formattedHeaders.ContainsKey(hfp))
+            FormatHeader(hfp, ChooseHeaderFooter(headers, hfp.pagePosition), page, fieldInfos);
 
         var footers = (HeadersFooters)currentSection.GetValue(nameof(currentSection.Footers), GV.ReadOnly);
-        if (footers == null)
-            return;
-
-        var footerPos = CurrentPagePosition;
-        var footerHfp = new HeaderFooterPosition(sectionNumber, footerPos);
-        if (!formattedFooters.ContainsKey(footerHfp))
-            FormatFooter(footerHfp, ChooseHeaderFooter(footers, footerPos));
+        if (footers != null && !formattedFooters.ContainsKey(hfp))
+            FormatFooter(hfp, ChooseHeaderFooter(footers, hfp.pagePosition), page, fieldInfos);
     }
 
 
-    private void FormatHeader(HeaderFooterPosition hfp, HeaderFooter header)
+    private void FormatHeader(HeaderFooterPosition hfp, HeaderFooter header, int page, FieldInfos fieldInfos)
     {
-        if (header == null || formattedHeaders.ContainsKey(hfp))
+        if (header == null)
             return;
 
-        var formattedHeaderFooter = new FormattedHeaderFooter(header, documentRenderer, currentFieldInfos)
+        var formattedHeaderFooter = new FormattedHeaderFooter(header, documentRenderer, fieldInfos)
             {
-                ContentRect = GetHeaderArea(currentSection, currentPage)
+                ContentRect = GetHeaderArea(currentSection, page)
             };
         formattedHeaderFooter.Format(gfx);
         formattedHeaders.Add(hfp, formattedHeaderFooter);
     }
 
 
-    private void FormatFooter(HeaderFooterPosition hfp, HeaderFooter footer)
+    private void FormatFooter(HeaderFooterPosition hfp, HeaderFooter footer, int page, FieldInfos fieldInfos)
     {
-        if (footer == null || formattedFooters.ContainsKey(hfp))
+        if (footer == null)
             return;
 
-        var formattedHeaderFooter = new FormattedHeaderFooter(footer, documentRenderer, currentFieldInfos)
+        var formattedHeaderFooter = new FormattedHeaderFooter(footer, documentRenderer, fieldInfos)
             {
-                ContentRect = GetFooterArea(currentSection, currentPage)
+                ContentRect = GetFooterArea(currentSection, page)
             };
         formattedHeaderFooter.Format(gfx);
         formattedFooters.Add(hfp, formattedHeaderFooter);
@@ -427,20 +417,28 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         // revisited, so this is the whole of the bookkeeping the reservation needs.
         reservedForFootnotes = 0;
 
-        InitFieldInfos();
-        FormatHeadersFooters();
+        if (isNewSection && !currentSection.PageSetup.IsNull(nameof(currentSection.PageSetup.StartingNumber)))
+            shownPageNumber = currentSection.PageSetup.StartingNumber;
+
+        currentFieldInfos = FieldInfosOf(currentPage, shownPageNumber);
         var headerFooterPosition = new HeaderFooterPosition(sectionNumber, CurrentPagePosition);
         isNewSection = false;
 
         // Kept, because the render pass needs it and cannot work it out: CalcContentRect reads
         // currentSection, which means something only while the document is being formatted.
-        var contentRect = ClearOfHeaderAndFooter(CalcContentRect(currentPage), headerFooterPosition);
+        var contentRect = ContentRectOf(currentPage, headerFooterPosition, currentFieldInfos);
         pageContentRects[currentPage] = contentRect;
         return contentRect;
     }
     private int currentPage;
 
-    private Rectangle ClearOfHeaderAndFooter(Rectangle margins, HeaderFooterPosition position)
+    private Rectangle ContentRectOf(int page, HeaderFooterPosition position, FieldInfos fieldInfos)
+    {
+        FormatHeadersFooters(position, page, fieldInfos);
+        return ClearOfHeaderAndFooter(CalcContentRect(page), position, page);
+    }
+
+    private Rectangle ClearOfHeaderAndFooter(Rectangle margins, HeaderFooterPosition position, int page)
     {
         XUnit top = margins.Y;
         XUnit bottom = margins.Y + margins.Height;
@@ -455,7 +453,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
         if (formattedFooters.TryGetValue(position, out var footer) && footer.FormattedFlowExtent() is { } footerExtent)
         {
-            XUnit footerTop = footerExtent.Top + footer.OffsetToBottomOf(GetFooterArea(currentSection, currentPage));
+            XUnit footerTop = footerExtent.Top + footer.OffsetToBottomOf(GetFooterArea(currentSection, page));
             if (footerTop < bottom)
             {
                 bottom = footerTop;
@@ -585,29 +583,30 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private XUnit reservedForFootnotes;
 
+    // The area the next page will really give, header and footer included: a widow decided on
+    // more room than that pulls the previous page's only line over and starts the paragraph again,
+    // without end.
     Area IAreaProvider.ProbeNextArea()
     {
-        return CalcContentRect(currentPage + 1);
+        var nextPage = currentPage + 1;
+        var position = new HeaderFooterPosition(sectionNumber, nextPage % 2 == 0 ? PagePosition.Even : PagePosition.Odd);
+        return ContentRectOf(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1));
     }
 
-    private void InitFieldInfos()
+    private FieldInfos FieldInfosOf(int page, int shownNumber)
     {
-        currentFieldInfos = new FieldInfos(bookmarks)
-        {
-            pyhsicalPageNr = currentPage,
-            section = sectionNumber
-        };
         // A landscape page is the page setup turned on its side, the same way CalcContentRect
         // reads it. This is what lets a bookmark record where up the page it sits.
         var pageSetup = currentSection.PageSetup;
-        currentFieldInfos.pageHeight = pageSetup.Orientation == Orientation.Portrait
-            ? pageSetup.PageHeight.Point
-            : pageSetup.PageWidth.Point;
-
-        if (isNewSection && !currentSection.PageSetup.IsNull(nameof(currentSection.PageSetup.StartingNumber)))
-            shownPageNumber = currentSection.PageSetup.StartingNumber;
-
-        currentFieldInfos.displayPageNr = shownPageNumber;
+        return new FieldInfos(bookmarks)
+        {
+            pyhsicalPageNr = page,
+            section = sectionNumber,
+            pageHeight = pageSetup.Orientation == Orientation.Portrait
+                ? pageSetup.PageHeight.Point
+                : pageSetup.PageWidth.Point,
+            displayPageNr = shownNumber
+        };
     }
 
     void IAreaProvider.StoreRenderInfos(ArrayList renderInfos)

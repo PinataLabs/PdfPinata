@@ -110,6 +110,8 @@ internal class FormattedHeaderFooter : IAreaProvider
         return extent;
     }
 
+    // One distance for the whole footer: moving each element to the bottom instead stacks them
+    // all in the same place.
     internal XUnit OffsetToBottomOf(Rectangle footerArea)
     {
         var renderInfos = GetRenderInfos();

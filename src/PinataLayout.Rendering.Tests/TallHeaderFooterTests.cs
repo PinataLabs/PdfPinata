@@ -128,32 +128,75 @@ public class TallHeaderFooterTests
             "an odd page's footer fits in the margin, so its body runs on down to the margin");
     }
 
+    [Test]
+    public void ALandscapeBodyEndsAboveAFooterTallerThanTheBottomMargin()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document);
+        section.PageSetup.Orientation = Orientation.Landscape;
+        Fill(section.Footers.Primary, TallLines);
+
+        TheBodyEndsAboveTheFooter(Rendered.FirstPageOf(document));
+    }
+
+    [Test]
+    public void OnlyTheSectionWithATallFooterIsShortened()
+    {
+        var document = new Document();
+        Fill(ASectionOfBody(document).Footers.Primary, TallLines);
+        var plain = document.AddSection();
+        plain.PageSetup.BottomMargin = "1.5cm";
+        Fill(plain.Footers.Primary, 1);
+        for (var index = 0; index < 100; index++)
+            plain.AddParagraph("Yank");
+
+        var pages = Rendered.Of(document);
+        var tall = Enumerable.Range(0, pages.PageCount).Where(index => BaselinesOfTheWord(pages.Pages[index], "Body").Count > 0).ToList();
+        var untouched = Enumerable.Range(0, pages.PageCount).First(index => BaselinesOfTheWord(pages.Pages[index], "Yank").Count > 0);
+
+        tall.Should().NotBeEmpty();
+        tall.Should().AllSatisfy(index => TheBodyEndsAboveTheFooter(pages.Pages[index]));
+        BaselinesOfTheWord(pages.Pages[untouched], "Yank").Min().Should().BeLessThan(BaselinesOfTheWord(pages.Pages[tall[0]], "Body").Min(),
+            "the second section's footer fits in its margin, so its body runs on down to the margin");
+    }
+
     private const int Words = 300;
 
-    private static int WordsDrawnWith(int lines, bool inTheFooter)
+    public enum Crowded { Footer, Header, EvenPageFooter, FirstPageHeader }
+
+    private static HeaderFooter TheOneCrowding(Section section, Crowded crowded)
+    {
+        section.PageSetup.OddAndEvenPagesHeaderFooter = crowded == Crowded.EvenPageFooter;
+        section.PageSetup.DifferentFirstPageHeaderFooter = crowded == Crowded.FirstPageHeader;
+        return crowded switch
+        {
+            Crowded.Footer => section.Footers.Primary,
+            Crowded.Header => section.Headers.Primary,
+            Crowded.EvenPageFooter => section.Footers.EvenPage,
+            _ => section.Headers.FirstPage
+        };
+    }
+
+    private static int WordsDrawnWith(int lines, Crowded crowded)
     {
         var document = new Document();
         var section = ASectionOfBody(document, 0);
         section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
-        Fill(inTheFooter ? section.Footers.Primary : section.Headers.Primary, lines);
+        Fill(TheOneCrowding(section, crowded), lines);
 
         var pages = Rendered.Of(document);
         return Enumerable.Range(0, pages.PageCount).Sum(index => BaselinesOfTheWord(pages.Pages[index], "Body").Count);
     }
 
     [Test, Timeout(60_000)]
-    public async Task AFooterLeavingTheBodyLessThanALineStillDrawsEveryWord()
+    [Arguments(Crowded.Footer)]
+    [Arguments(Crowded.Header)]
+    [Arguments(Crowded.EvenPageFooter)]
+    [Arguments(Crowded.FirstPageHeader)]
+    public async Task AHeaderOrFooterLeavingTheBodyRoomForALineOrLessStillDrawsEveryWord(Crowded crowded)
     {
         foreach (var lines in Enumerable.Range(55, 16))
-            (await Interruptibly.Run(() => WordsDrawnWith(lines, inTheFooter: true)))
-                .Should().Be(Words, $"a footer of {lines} lines may crowd the body, but not lose it or never finish");
-    }
-
-    [Test, Timeout(60_000)]
-    public async Task AHeaderLeavingTheBodyLessThanALineStillDrawsEveryWord()
-    {
-        foreach (var lines in Enumerable.Range(55, 16))
-            (await Interruptibly.Run(() => WordsDrawnWith(lines, inTheFooter: false)))
-                .Should().Be(Words, $"a header of {lines} lines may crowd the body, but not lose it or never finish");
+            (await Interruptibly.Run(() => WordsDrawnWith(lines, crowded)))
+                .Should().Be(Words, $"{lines} lines may crowd the body, but not lose it or never finish");
     }
 }
