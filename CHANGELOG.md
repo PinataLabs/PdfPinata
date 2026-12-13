@@ -110,6 +110,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Signatures & Metadata
 
+#### Fixed
+
+- **An XMP packet stays well-formed, and agrees with `/Info`, when a value holds a character XML cannot write.** A title, author, subject, keywords, creator, producer or extension-schema value carrying a control character other than tab, line feed or carriage return, U+FFFE, U+FFFF or a surrogate with no partner was written into the packet as it stood, or for a lone surrogate as U+FFFD. XML 1.0 has no way to write any of those, not even as a character reference, so the packet could not be parsed, and a PDF/A or PDF/UA claim resting on it failed validation. A PDF string may hold any of them, so a document read from a file could carry one in its `/Info` without the caller setting it. Those characters are now left out of the packet, and, whenever a save writes a packet, out of the six `/Info` entries it is built from, because PDF/A-1 requires each entry to match its XMP property. An entry that is empty, or that holds nothing but such characters, is removed from `/Info`, as the packet leaves its property out; an empty author, subject, keywords, creator or producer used to stay in `/Info` and fail PDF/A-1 for the mismatch. A document that writes no packet keeps its `/Info` unchanged, and a document claiming PDF/A whose title is made of nothing else is refused for having none.
+
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
