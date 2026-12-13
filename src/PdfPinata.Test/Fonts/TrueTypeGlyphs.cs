@@ -176,17 +176,16 @@ internal sealed class TrueTypeGlyphs
     }
 
     /// <summary>
-    ///   The glyph's advance width in thousandths of an em, as <c>/W</c> states it: the
-    ///   <c>hmtx</c> advance scaled from the font's own units and truncated. A glyph past the last
-    ///   long metric takes that last metric's advance, as the OpenType <c>hmtx</c> table says.
+    ///   A glyph past the last long metric takes that last metric's advance, as the OpenType
+    ///   <c>hmtx</c> table says.
     /// </summary>
-    public int AdvanceInThousandths(int glyph)
+    public double AdvanceInThousandths(int glyph)
     {
         var unitsPerEm = U16(_tables["head"] + 18);
         var numberOfHMetrics = U16(_tables["hhea"] + 34);
         var metric = Math.Min(glyph, numberOfHMetrics - 1);
         var advance = U16(_tables["hmtx"] + metric * 4);
-        return unitsPerEm == 1000 ? advance : advance * 1000 / unitsPerEm;
+        return advance * 1000.0 / unitsPerEm;
     }
 
     /// <summary>

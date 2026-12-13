@@ -118,8 +118,8 @@ internal class PdfTrueTypeFont : PdfFont
         FirstChar = 0;
         LastChar = 255;
         var width = Widths;
-        for (var idx = 0; idx < 256; idx++)
-            width.Elements.Add(new PdfInteger(FontDescriptor.Descriptor.Widths[idx]));
+        foreach (var stated in FontDescriptor.Descriptor.Widths)
+            width.Elements.Add(new PdfReal(stated));
     }
 
     /// <summary>
