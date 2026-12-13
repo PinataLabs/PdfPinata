@@ -4,7 +4,6 @@ using PdfPinata.Fonts.OpenType;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
 using TypographyFontProgram = PinataLabs.Typography.FontProgram;
-using TypographyFontProgramOptions = PinataLabs.Typography.FontProgramOptions;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -55,7 +54,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// </remarks>
 internal sealed class StandardFontGlyphSource : PageGlyphSource
 {
-    private const int FixedPitch = 1, Serif = 1 << 1, Italic = 1 << 6, ForceBold = 1 << 18;
+    private const int FixedPitch = 1, Serif = 1 << 1;
 
     private readonly RenderFontCache _cache;
     private readonly PdfDictionary _font;
@@ -122,8 +121,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
             return glyph;
 
         var character = TrueTypeGlyphs.CharacterOf(name);
-        if (character > 0 && (FromCmap(program, 3, 10, character, out glyph) || FromCmap(program, 3, 1, character, out glyph)
-                              || FromCmap(program, 0, 4, character, out glyph) || FromCmap(program, 0, 3, character, out glyph)))
+        if (character > 0 && SubstituteFace.TryGetGlyph(program, character, out glyph))
             return glyph;
 
         // A symbol font for Windows maps the codes of its own encoding from U+F000. That is the code
@@ -138,7 +136,7 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
     }
 
     private static bool FromCmap(TypographyFontProgram program, ushort platform, ushort encoding, int character, out ushort glyph) =>
-        program.TryGetGlyphIdFromCmap(platform, encoding, character, out glyph) && glyph != 0;
+        SubstituteFace.FromCmap(program, platform, encoding, character, out glyph);
 
     /// <summary>Which of the 14 a font is drawn as: the one its name says, or the nearest by its descriptor.</summary>
     private static Core14Font FaceOf(string baseFont, PdfDictionary descriptor)
@@ -147,108 +145,10 @@ internal sealed class StandardFontGlyphSource : PageGlyphSource
             return face;
 
         var flags = descriptor != null && PdfItemValues.TryGetInteger(descriptor.Elements["/Flags"], out var stated) ? stated : 0;
-        var weight = descriptor != null && PdfItemValues.TryGetNumber(descriptor.Elements["/FontWeight"], out var w) ? w : 0;
-        var bold = (flags & ForceBold) != 0 || weight >= 600 || baseFont.Contains("bold", StringComparison.OrdinalIgnoreCase);
-        var italic = (flags & Italic) != 0 || baseFont.Contains("italic", StringComparison.OrdinalIgnoreCase)
-                     || baseFont.Contains("oblique", StringComparison.OrdinalIgnoreCase);
+        var (bold, italic) = FaceRequest.StyleOf(baseFont, descriptor);
         var family = (flags & FixedPitch) != 0 ? "Courier" : (flags & Serif) != 0 ? "Times" : "Helvetica";
         Core14Metrics.TryPick(family, bold, italic, out face);
         return face;
-    }
-
-    /// <summary>What the resolver is asked for to draw one of the 14: the families in order, and the style.</summary>
-    private sealed class FaceRequest
-    {
-        private static readonly FaceRequest[] Requests = Build();
-
-        private FaceRequest(Core14Font face)
-        {
-            Face = face;
-            var name = Core14Metrics.NameOf(face);
-            IsBold = name.Contains("Bold");
-            IsItalic = name.Contains("Italic") || name.Contains("Oblique");
-            Families = name.StartsWith("Helvetica", StringComparison.Ordinal) ? ["Arial", "Helvetica"]
-                : name.StartsWith("Times", StringComparison.Ordinal) ? ["Times New Roman", "Times"]
-                : name.StartsWith("Courier", StringComparison.Ordinal) ? ["Courier New", "Courier"]
-                : [name];
-        }
-
-        public Core14Font Face { get; }
-
-        public string[] Families { get; }
-
-        public bool IsBold { get; }
-
-        public bool IsItalic { get; }
-
-        public static FaceRequest Of(Core14Font face) => Requests[(int)face];
-
-        private static FaceRequest[] Build()
-        {
-            var requests = new FaceRequest[(int)Core14Font.ZapfDingbats + 1];
-            for (var i = 0; i < requests.Length; i++)
-                requests[i] = new FaceRequest((Core14Font)i);
-            return requests;
-        }
-    }
-
-    /// <summary>The face the resolver serves for a request, or why there is none.</summary>
-    private sealed class SubstituteFace : IFontData
-    {
-        private const int ProgramObjectBytes = 1024;
-
-        /// <summary>The face's font program, or null where the resolver serves none that can be read.</summary>
-        public TypographyFontProgram Program { get; private init; }
-
-        /// <summary>Why there is no program, where there is none.</summary>
-        public string Unserved { get; private init; }
-
-        public long HeldBytes => Program != null ? ProgramObjectBytes + Program.RetainedByteCount : 64 + 2L * Unserved.Length;
-
-        public long ReadBytes { get; private init; }
-
-        /// <summary>
-        /// Asks the resolver for each family in turn and reads the first face it serves. What the
-        /// resolver throws is kept as the reason, except that it is unset, which ends the render.
-        /// </summary>
-        public static SubstituteFace Read(FaceRequest request)
-        {
-            var resolver = RequiredSeams.FontResolver;
-            var name = Core14Metrics.NameOf(request.Face);
-            try
-            {
-                byte[] bytes = null;
-                foreach (var family in request.Families)
-                {
-                    var info = resolver.ResolveTypeface(family, request.IsBold, request.IsItalic);
-                    if (info != null)
-                    {
-                        bytes = resolver.GetFont(info.FaceName);
-                        break;
-                    }
-                }
-
-                if (bytes == null)
-                    return new SubstituteFace { ReadBytes = 64, Unserved = $"The font resolver serves no face for {name}, so its glyphs are not drawn." };
-
-                var limit = RenderFontCache.ProgramByteLimit;
-                if (bytes.Length > limit)
-                {
-                    return new SubstituteFace
-                    {
-                        ReadBytes = bytes.Length,
-                        Unserved = $"The font resolver's face for {name} is larger than {limit >> 20} MiB, and is not read."
-                    };
-                }
-
-                var program = TypographyFontProgram.Load(bytes, new TypographyFontProgramOptions { MaxRetainedBytes = limit });
-                return new SubstituteFace { ReadBytes = bytes.Length, Program = program };
-            }
-            catch (Exception ex) when (!Unrecoverable.Is(ex))
-            {
-                return new SubstituteFace { ReadBytes = 64, Unserved = $"The font resolver's face for {name} cannot be read: {ex.Message}" };
-            }
-        }
     }
 
     /// <summary>The glyph chosen for each code of one font dictionary so far. Of a fixed size.</summary>

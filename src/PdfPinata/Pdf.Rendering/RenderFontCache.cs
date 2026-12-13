@@ -63,10 +63,13 @@ internal enum FontDataKind
     CodeSpace,
 
     /// <summary>
-    /// The face the font resolver serves for one of the standard 14 fonts, which a font with no font
-    /// program is drawn in. It is read from no object of the file, so it is kept under the request.
+    /// The face the font resolver serves for a request, which a font with no font program is drawn
+    /// in. It is read from no object of the file, so it is kept under the request.
     /// </summary>
-    SubstituteFace
+    SubstituteFace,
+
+    /// <summary>The CIDs a composite font's embedded <c>/Encoding</c> CMap maps codes to.</summary>
+    CidMap
 }
 
 /// <summary>
@@ -174,6 +177,7 @@ internal sealed class RenderFontCache
     private readonly LinkedList<FontDataEntry> _recent = new();
 
     private readonly Dictionary<object, OutlineSet> _outlines = new(ReferenceIdentity.Instance);
+    private readonly Dictionary<(string Family, bool IsBold, bool IsItalic), FaceRequest> _requests = new();
     private long _dataBytes;
     private long _outlineBytes;
     private long _bytesRead;
@@ -217,6 +221,18 @@ internal sealed class RenderFontCache
             _outlines.Remove(owner);
             _outlineBytes -= set.Bytes;
         }
+    }
+
+    /// <summary>
+    /// The one request this document makes for a family and style, which is the key its face and
+    /// that face's outlines are kept under.
+    /// </summary>
+    internal FaceRequest RequestFor(string family, bool isBold, bool isItalic)
+    {
+        var key = (family, isBold, isItalic);
+        if (!_requests.TryGetValue(key, out var request))
+            _requests[key] = request = FaceRequest.Of(family, isBold, isItalic);
+        return request;
     }
 
     /// <summary>
@@ -280,6 +296,7 @@ internal sealed class RenderFontCache
         FontDataKind.ToUnicode => "/ToUnicode",
         FontDataKind.CodeSpace => "codespace",
         FontDataKind.SubstituteFace => "substitute face",
+        FontDataKind.CidMap => "CMap",
         _ => kind.ToString()
     };
 

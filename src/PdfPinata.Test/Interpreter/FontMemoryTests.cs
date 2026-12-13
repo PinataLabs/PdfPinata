@@ -48,14 +48,16 @@ public class FontMemoryTests
             rendering.GetType("PdfPinata.Pdf.Rendering.RenderFontCache", true),
             rendering.GetType("PdfPinata.Pdf.Rendering.FontWidths", true),
             rendering.GetType("PdfPinata.Pdf.Rendering.VerticalMetrics", true),
-            rendering.GetType("PdfPinata.Pdf.Rendering.Type3Glyphs", true), typeof(XMatrix)
+            rendering.GetType("PdfPinata.Pdf.Rendering.Type3Glyphs", true), typeof(XMatrix),
+            rendering.GetType("PdfPinata.Pdf.Rendering.CompositeEncoding", true),
+            rendering.GetType("PdfPinata.Pdf.Rendering.FaceRequest", true)
         ];
 
         // Every glyph source the library has is found rather than named, so that one added later,
         // for CFF or Type 1, is held to the rule without anyone remembering to list it here.
         var glyphSources = rendering.GetTypes().Where(type => type.IsSubclassOf(typeof(PageGlyphSource))).ToArray();
         glyphSources.Select(type => type.Name).Should().Contain("EmbeddedTrueTypeGlyphSource");
-        var named = new[] { "RenderFont", "FontWidths", "VerticalMetrics", "Type3Glyphs" }
+        var named = new[] { "RenderFont", "FontWidths", "VerticalMetrics", "Type3Glyphs", "CompositeEncoding" }
             .Select(name => rendering.GetType("PdfPinata.Pdf.Rendering." + name, true));
 
         foreach (var type in named.Concat(glyphSources))

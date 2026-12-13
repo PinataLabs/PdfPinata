@@ -69,6 +69,13 @@
     <None Update="Assets\**\*.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!--
+      A checksum of each predefined CMap and each ordering as Adobe's files state it, written by
+      tools/CidMapGenerator beside the data the library reads them from.
+    -->
+    <None Update="Assets\CidMaps\checksums.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="Assets\frog-and-toad.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

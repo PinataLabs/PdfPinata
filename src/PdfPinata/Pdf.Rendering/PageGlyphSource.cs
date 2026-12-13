@@ -89,6 +89,23 @@ public abstract class PageGlyphSource
     internal virtual object OutlineOwner => this;
 
     /// <summary>
+    /// The glyph a shown code draws and what it is a glyph of, which together are what its outline
+    /// is kept under. This base answers <see cref="GlyphOf"/> of <see cref="OutlineOwner"/>, which
+    /// is right for a source whose glyphs all come from one place. A source that draws from more
+    /// than one face answers the face with each glyph.
+    /// </summary>
+    /// <param name="code">As for <see cref="GetOutline"/>: a simple font's code, or a composite font's CID.</param>
+    /// <param name="shown">The code a composite font's string showed, which its <c>/ToUnicode</c> is keyed by, or null.</param>
+    internal virtual ChosenGlyph Choose(int code, int? shown)
+    {
+        var glyph = GlyphOf(code);
+        return glyph < 0 ? default : new ChosenGlyph(OutlineOwner, glyph);
+    }
+
+    /// <summary>The outline of a glyph that <see cref="Choose"/> answered.</summary>
+    internal virtual PagePath OutlineOf(ChosenGlyph chosen) => OutlineOfGlyph(chosen.Glyph);
+
+    /// <summary>
     /// Whether the font's outlines are lines to stroke rather than shapes to fill, and how wide a
     /// pen strokes them, in the units of <see cref="GetOutline"/>. This base answers false: every
     /// glyph is filled.
@@ -98,4 +115,29 @@ public abstract class PageGlyphSource
         width = 0;
         return false;
     }
+}
+
+/// <summary>
+/// A glyph a source chose for a code: its number, and what that is a number in. The default is no
+/// glyph, and <see cref="Why"/> may then say why there is none.
+/// </summary>
+internal readonly struct ChosenGlyph
+{
+    internal ChosenGlyph(object owner, int glyph)
+    {
+        Owner = owner;
+        Glyph = glyph;
+    }
+
+    private ChosenGlyph(string why) => Why = why;
+
+    /// <summary>What <see cref="Glyph"/> is a glyph of, or null where there is no glyph.</summary>
+    internal object Owner { get; }
+
+    internal int Glyph { get; }
+
+    /// <summary>Why there is no glyph, or null where the source does not say.</summary>
+    internal string Why { get; }
+
+    internal static ChosenGlyph None(string why) => new(why);
 }

@@ -172,7 +172,6 @@ SkiaSharp canvas, picture or bitmap, or encodes it as PNG or JPEG: `page.ToSKBit
 `page.ToImage(stream, SKEncodedImageFormat.Png)`. It is published as a pre-release first, and its
 API is marked experimental (`PPEXP001`) and will change. It does not draw everything yet. Not drawn:
 
-- Composite (Type 0) fonts when the file does not embed them.
 - JPEG 2000 (JPX) images, unless a JPX decoder is given. See below.
 
 ICC colour management is opt-in. By default an ICCBased colour is drawn in its alternate space and
@@ -194,6 +193,15 @@ it: Arial for Helvetica, Times New Roman for Times, Courier New for Courier, and
 ZapfDingbats by name. Its widths come from the file or from Adobe's metrics, so the text stays where
 it was laid out. A page that draws such a font with no resolver set throws the resolver's own
 `InvalidOperationException`; a page whose fonts are all embedded needs none.
+
+A composite (Type 0) font the file does not embed, as Chinese, Japanese and Korean text is often
+written, is drawn in the face the resolver serves for its name: MS Mincho for `MS-Mincho`. The
+resolver of a backend answers a family it does not have with some other face, which has no glyph
+for such text. Set `GlobalFontSettings.FontFallback` to name the families to try for a character
+the face lacks, for example `new FontFallbackList("MS Gothic", "Noto Sans CJK JP")`. A character
+that no face has is skipped and listed. The predefined CMaps of ISO 32000-1 and the characters of
+Adobe-Japan1, Adobe-GB1, Adobe-CNS1 and Adobe-Korea1 are in the core package, so such a file needs
+neither a CMap nor a `/ToUnicode` map of its own.
 
 What it cannot draw is skipped and listed in the `PageRenderResult`. If you need a complete
 rasterization today, use a rasterizer such as Ghostscript or PDFium.

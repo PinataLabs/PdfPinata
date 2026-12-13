@@ -17,7 +17,7 @@ separate issues, and each has one place here to plug into. The last section name
 | 8 | Indexed and ICCBased colour (#372), CalGray and CalRGB as the device spaces (#372), computed since #482 | done |
 | 9 | Glyph outlines from an embedded TrueType font program (#373); standard 14 fonts (#374) | done |
 | 10 | Images (#375), CCITTFax and JBIG2 (#385), JPX (#469) | done; JPX is opt-in, through a `PageJpxDecoder` |
-| 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; deliberately not done |
+| 11 | `Identity-V` and vertical writing (#373); CMaps other than `Identity-H` and `Identity-V` | done; done (#491), for an embedded CMap and the predefined CMaps of ISO 32000-1 Table 118 |
 | 12 | A limit on the operators of one page | deliberately not done |
 | 13 | Type 3 fonts (#381): each glyph's `/CharProcs` stream run under `/FontMatrix`, `d0` and `d1` | done; `page-rendering.md` item 11 |
 | 14 | Transparency groups, blend modes and soft masks (#383), knockout groups included | done |
@@ -1052,21 +1052,25 @@ None of these edits `ContentInterpreter`.
 | #373 TrueType | `EmbeddedTrueTypeGlyphSource`, for `/FontFile2`. Built: see the next section | The first branch of `BuiltInGlyphSources.Select` |
 | #379 CFF, #380 Type 1 | `EmbeddedFontProgramGlyphSource`, for `/FontFile3` and `/FontFile`, over `PinataLabs.Typography`'s `FontProgram`. Built: `typography-font-programs.md` has the mapping rules | The second branch of `BuiltInGlyphSources.Select` |
 | #374 standard 14 | `StandardFontGlyphSource`, which reads `RequiredSeams.FontResolver` only when a glyph is drawn, never for invisible text or extraction. AFM widths are `RenderFont`'s, from `Core14Metrics`, and not the source's. The resolver's face is read by `PinataLabs.Typography`'s `FontProgram`, and a code's glyph is found by name, then by the name's character through the face's `cmap`. Built: `page-rendering.md` item 5 | The last branch of `BuiltInGlyphSources.Select` |
+| #491 composite, no program | `SubstituteCidGlyphSource`, which asks the resolver for the family `/BaseFont` names and `FontFallback` for a character that face lacks, and reads both only when a glyph is drawn. The character of a CID is `CompositeEncoding`'s: `/ToUnicode`, or Adobe's table for the ordering. A glyph is a number in the face it came from, so the source answers the face with it (`PageGlyphSource.Choose`). Built: `page-rendering.md` item 5 | The last branch of `BuiltInGlyphSources.Select`, where the font has a descendant |
 | #375 images | The bodies of `PageImages.ReadXObject` and `ReadInline`, which answer a `PageImage` or report and answer null. Done: see Images | `PageImages.cs` |
 | #376 Skia | `SkiaPageDevice`, derived from `PageDevice`; done | Its own package: `PageView.Of`, then `PageRendering.Render` |
 | #383 groups | Done: a form drawn between `TryBeginGroup` and `EndGroup`, or recorded and handed to `TryDrawGroup` where it knocks out or has to be told apart from its backdrop, and a soft mask recorded apart. See Transparency | `ContentInterpreter.Transparency.cs`, `PaintRouter`, and three `virtual` members |
 
 **The font rows hold for a font whose glyphs are outlines, set along x in codes of a fixed
-length**: TrueType, CFF, Type 1 and the standard 14. Three kinds of font are not that, and each
-edits the interpreter as well as adding a source:
+length**: TrueType, CFF, Type 1, the standard 14 and a composite font with no font program. Three
+kinds of font were not that when this was written, and each edited the interpreter as well as
+adding a source:
 
 - **Type 3.** A glyph is a content stream of `/CharProcs` with its own resources, drawn under
   `/FontMatrix`, that sets its own colour (`d0`) or takes the text's (`d1`). It is not an outline,
   so `DrawGlyph` runs it as it runs a form, under the same nesting limit (#381). `RenderFont`
   reads the font into `Type3Glyphs`, and `BuiltInGlyphSources.Select` never sees it.
 - **A CMap other than `Identity-H`.** Its codespace ranges give codes of one to four bytes in one
-  string. `ShowString` splits a string by `RenderFont.Codes` since #388, and still has to map
-  each code to a CID. The word-spacing rule goes with it: `Tw` is added after a
+  string. `ShowString` splits a string by `RenderFont.Codes` since #388, and since #491
+  `RenderFont` maps each code to its CID through `CompositeEncoding` before it reads a width, a
+  vertical metric or a glyph, so a source is asked for CIDs whatever the CMap. The word-spacing
+  rule goes with it: `Tw` is added after a
   code that is the single byte 32 and after no longer code, which becomes a question about each
   code and not about the font.
 - **Vertical writing.** A glyph advances down the page by `/W2` and `/DW2` and is placed by a
@@ -1301,7 +1305,8 @@ a few hundred bytes of font, would otherwise be gigabytes of outline.
 outline is asked for, so a font used only for invisible text costs nothing, and one that cannot be
 read is reported as `MissingGlyph` against each glyph shown in it, with the reason.
 
-- **Composite fonts.** The code is the CID, by `Identity-H` or `Identity-V`. `/CIDToGIDMap` is
+- **Composite fonts.** The source is asked for the CID, which `RenderFont` has mapped the code to
+  by the font's CMap. `/CIDToGIDMap` is
   `/Identity`, which is also what no entry means, or a stream of two bytes for each CID. A CID past
   the end of the stream, or mapped to a glyph number the font has not, has no glyph.
 - **Simple fonts.** A font with an `/Encoding` that is not symbolic is tried by name first, and a
@@ -1497,11 +1502,13 @@ limit a glyph is left out of the clip, and `LimitReached` is reported once for t
 
 ## What was deliberately left out
 
-**CMaps.** A composite font's codes are read as the CID, which is what `Identity-H` and
-`Identity-V` say and what this library writes. Any other CMap, named or embedded, is read the same
-way and reported. Since #388 its codes are split by its codespace ranges, an embedded CMap's or
-else the `/ToUnicode` map's, and a CMap named `…-V` or of `/WMode 1` is set vertically; the CIDs
-it maps codes to are still not read.
+**CMaps outside ISO 32000-1 Table 118.** A composite font's codes are mapped to CIDs by its CMap
+since #491: an embedded stream's `cidchar` and `cidrange`, or a predefined CMap's data
+(`page-rendering.md`, item 5). A CMap named in `/Encoding` that is not in Table 118, such as
+`UniJIS-UTF8-H`, has no data: its codes are read as CIDs, as `Identity-H` says, and that is
+reported. Its codes are still split by the `/ToUnicode` map's codespace ranges, and a name ending
+in `-V` is still set vertically. `notdefrange` is not read either: a code a CMap does not map is
+CID 0.
 
 **Hinting, and a glyph source for TrueType collections.** A PDF may not embed a collection, and
 `TrueTypeGlyphs.Read` refuses one.

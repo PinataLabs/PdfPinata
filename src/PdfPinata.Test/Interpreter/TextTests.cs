@@ -205,48 +205,192 @@ public class TextTests
     }
 
     [Test]
-    public void ACMapThatIsNotReadYetIsReportedAndTheTextIsStillSet()
+    public void ACMapThisVersionHasNoDataForIsReportedAndEachCodeIsReadAsTheCid()
     {
+        var glyphs = new SquareGlyphs();
         var drawn = Drawn.Page("BT /F1 10 Tf <0001> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UCS2-H", 1000)),
-            _ => new SquareGlyphs());
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UTF8-H", 1000)),
+            _ => glyphs);
 
-        drawn.Device.Fills.Should().ContainSingle();
+        glyphs.Asked.Should().Equal(1);
         drawn.Problems.Should().Equal("UnsupportedFeature /F1");
     }
 
     [Test]
-    public void AnEmbeddedCMapSplitsAStringByItsCodespaceRanges()
+    public void AnEmbeddedCMapSplitsAStringByItsCodespaceRangesAndMapsEachCodeToItsCid()
     {
         var glyphs = new SquareGlyphs();
 
         // One byte up to 80 and two from 8140, so 41, 8140, 42; and the 20 after them is a space,
-        // one byte, which takes the word spacing.
+        // one byte, which takes the word spacing. The single bytes are their own CIDs, 8140 is
+        // CID 1000 by the range and 8141 would be 1001, and 41 is CID 7 by the cidchar over them.
         var drawn = Drawn.Page("BT /F1 10 Tf 5 Tw 20 50 Td <418140422041> Tj ET", (document, resources) =>
         {
-            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            var font = TestFonts.Composite(document, "/Identity-H", 1000, 7, new[] { 500.0 });
             font.Elements["/Encoding"] = Drawn.Stream(document,
-                "begincmap 2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange endcmap").Reference;
+                "begincmap 2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange "
+                + "2 begincidrange <00> <40> 0 <42> <80> 66 <8140> <9FFC> 1000 endcidrange 1 begincidchar <41> 7 endcidchar endcmap").Reference;
             Drawn.Add(document, resources, "/Font", "/F1", font);
         }, _ => glyphs);
 
-        glyphs.Asked.Should().Equal(0x41, 0x8140, 0x42, 0x20);
-        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(30, 50), new XPoint(40, 50), new XPoint(65, 50));
-        drawn.Problems.Should().Equal("UnsupportedFeature /F1");
+        glyphs.Asked.Should().Equal(7, 1000, 0x42, 0x20);
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(25, 50), new XPoint(35, 50), new XPoint(60, 50));
+        drawn.Problems.Should().BeEmpty();
     }
 
     [Test]
-    public void APredefinedCMapSplitsAStringByItsOwnCodespaceRanges()
+    public void AnEmbeddedCMapTakesTheCodesItDoesNotMapFromThePredefinedCMapItUses()
+    {
+        var glyphs = new SquareGlyphs();
+        Drawn.Page("BT /F1 10 Tf <82A08140> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                "/90ms-RKSJ-H usecmap begincmap 1 begincodespacerange <8140> <9FFC> endcodespacerange "
+                + "1 begincidchar <8140> 5 endcidchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        // 82A0 is CID 843 in 90ms-RKSJ-H, and 8140 is 633 there and 5 here.
+        glyphs.Asked.Should().Equal(843, 5);
+    }
+
+    [Test]
+    public void ACodeAnEmbeddedCMapDoesNotMapIsCidZero()
+    {
+        var glyphs = new SquareGlyphs();
+        var drawn = Drawn.Page("BT /F1 10 Tf <00410042> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document, "begincmap 1 begincidchar <0042> 9 endcidchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0, 9);
+        drawn.Problems.Should().Equal("MissingGlyph /F1");
+    }
+
+    [Test]
+    public void ACodeAnEmbeddedCMapOverIdentityDoesNotMapIsItsOwnCid()
+    {
+        var glyphs = new SquareGlyphs();
+        var drawn = Drawn.Page("BT /F1 10 Tf <00410042> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document, "/Identity-H usecmap begincmap 1 begincidchar <0042> 9 endcidchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 9);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void ACMapAnEmbeddedCMapUsesThatThisVersionHasNoDataForIsReportedAndItsCodesAreReadAsCids()
+    {
+        var glyphs = new SquareGlyphs();
+        var drawn = Drawn.Page("BT /F1 10 Tf <00410042> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document, "/UniJIS2004-UTF16-H usecmap begincmap 1 begincidchar <0042> 9 endcidchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41, 9);
+        drawn.Problems.Should().Equal("LimitReached /F1");
+    }
+
+    [Test]
+    public void AnOrderingThatIsNoStringDoesNotKeepTheFontFromBeingDrawn()
+    {
+        var glyphs = new SquareGlyphs();
+        var drawn = Drawn.Page("BT /F1 10 Tf <0041> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            var descendant = font.Elements.GetArray("/DescendantFonts").Elements.GetDictionary(0);
+            var info = new PdfDictionary(document);
+            info.Elements["/Ordering"] = new PdfArray(document);
+            descendant.Elements["/CIDSystemInfo"] = info;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(0x41);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void APredefinedCMapSplitsAStringByItsOwnCodespaceRangesAndMapsEachCodeToItsCid()
     {
         var glyphs = new SquareGlyphs();
 
         // 90ms-RKSJ-H is one byte up to 80 and from A0 to DF, two from 8140 to 9FFC and from E040
-        // to FCFC: so 41, 82A0, B1, E040, 42.
-        Drawn.Page("BT /F1 10 Tf <4182A0B1E04042> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/90ms-RKSJ-H", 1000)),
+        // to FCFC: so 41, 82A0, B1, E040, 42. Adobe's CMap gives those the CIDs of a half-width A,
+        // hiragana a, half-width katakana a, a kanji and a half-width B. /W says 264 is half an em.
+        var drawn = Drawn.Page("BT /F1 10 Tf 20 50 Td <4182A0B1E04042> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/90ms-RKSJ-H", 1000, 231, 632, 500)),
             _ => glyphs);
 
-        glyphs.Asked.Should().Equal(0x41, 0x82A0, 0xB1, 0xE040, 0x42);
+        glyphs.Asked.Should().Equal(264, 843, 343, 5500, 265);
+        Origins(drawn).Should().Equal(new XPoint(20, 50), new XPoint(25, 50), new XPoint(35, 50), new XPoint(40, 50), new XPoint(50, 50));
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AUnicodeCMapMapsACharacterToItsCidAndASurrogatePairToOne()
+    {
+        var glyphs = new SquareGlyphs();
+
+        // UniJIS-UTF16-H reads a surrogate pair as one code of four bytes, D840DC0B, which is
+        // negative in 32 bits and is still U+2000B, CID 13839.
+        var drawn = Drawn.Page("BT /F1 10 Tf <0041D840DC0B30420042> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UTF16-H", 1000)),
+            _ => glyphs);
+
+        glyphs.Asked.Should().Equal(34, 13839, 843, 35);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AVerticalCMapMapsACharacterToTheCidOfItsVerticalForm()
+    {
+        var glyphs = new SquareGlyphs();
+        Drawn.Page("BT /F1 10 Tf <30013042> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UCS2-V", 1000)),
+            _ => glyphs);
+
+        // The ideographic comma is CID 634 across and 7887 down. Hiragana a is one glyph both ways.
+        glyphs.Asked.Should().Equal(7887, 843);
+    }
+
+    [Test]
+    public void EveryPredefinedCMapWhoseCodespaceIsKnownHasItsCids()
+    {
+        string[] names =
+        [
+            "GB-EUC-H", "GB-EUC-V", "GBpc-EUC-H", "GBpc-EUC-V", "GBK-EUC-H", "GBK-EUC-V", "GBKp-EUC-H", "GBKp-EUC-V",
+            "GBK2K-H", "GBK2K-V", "UniGB-UCS2-H", "UniGB-UCS2-V", "UniGB-UTF16-H", "UniGB-UTF16-V", "B5pc-H", "B5pc-V",
+            "HKscs-B5-H", "HKscs-B5-V", "ETen-B5-H", "ETen-B5-V", "ETenms-B5-H", "ETenms-B5-V", "CNS-EUC-H", "CNS-EUC-V",
+            "UniCNS-UCS2-H", "UniCNS-UCS2-V", "UniCNS-UTF16-H", "UniCNS-UTF16-V", "83pv-RKSJ-H", "90ms-RKSJ-H", "90ms-RKSJ-V",
+            "90msp-RKSJ-H", "90msp-RKSJ-V", "90pv-RKSJ-H", "Add-RKSJ-H", "Add-RKSJ-V", "EUC-H", "EUC-V", "Ext-RKSJ-H",
+            "Ext-RKSJ-V", "H", "V", "UniJIS-UCS2-H", "UniJIS-UCS2-V", "UniJIS-UCS2-HW-H", "UniJIS-UCS2-HW-V", "UniJIS-UTF16-H",
+            "UniJIS-UTF16-V", "KSC-EUC-H", "KSC-EUC-V", "KSCms-UHC-H", "KSCms-UHC-V", "KSCms-UHC-HW-H", "KSCms-UHC-HW-V",
+            "KSCpc-EUC-H", "UniKS-UCS2-H", "UniKS-UCS2-V", "UniKS-UTF16-H", "UniKS-UTF16-V"
+        ];
+
+        foreach (var name in names)
+        {
+            // Every one of them maps the code of an ideographic space or a space to a CID that is
+            // not the code and not 0, so a CMap read as Identity, or not at all, would show here.
+            var glyphs = new SquareGlyphs();
+            var code = name.StartsWith("Uni", StringComparison.Ordinal) ? 0x3000 : name is "H" or "V" ? 0x2121 : 0x20;
+            var shown = code > 0xFF ? $"<{code:X4}>" : $"<{code:X2}>";
+            var drawn = Drawn.Page($"BT /F1 10 Tf {shown} Tj ET", (document, resources) =>
+                Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/" + name, 1000)),
+                _ => glyphs);
+
+            drawn.Problems.Should().BeEmpty(name);
+            glyphs.Asked.Should().ContainSingle(name).Which.Should().NotBe(code, name);
+        }
     }
 
     [Test]
@@ -254,11 +398,16 @@ public class TextTests
     {
         var glyphs = new SquareGlyphs();
 
-        // UniJIS-UTF16-H reads a surrogate pair as one code of four bytes, D840DC0B, which is
-        // negative in 32 bits. It is not asked of the glyph source, which takes CIDs.
+        // A CMap this version has no data for, whose codes split as its /ToUnicode says: a
+        // surrogate pair is one code of four bytes, D840DC0B, which is negative in 32 bits. It is
+        // read as the CID, no CID is negative, and it is not asked of the glyph source.
         var drawn = Drawn.Page("BT /F1 10 Tf <0041D840DC0B0042> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/UniJIS-UTF16-H", 1000)),
-            _ => glyphs);
+        {
+            var font = TestFonts.Composite(document, "/UniJIS-UTF32-H", 1000);
+            font.Elements["/ToUnicode"] = Drawn.Stream(document,
+                "begincmap 2 begincodespacerange <0000> <D7FF> <D800DC00> <DBFFDFFF> endcodespacerange endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
 
         glyphs.Asked.Should().Equal(0x41, 0x42);
         drawn.Problems.Should().Equal("UnsupportedFeature /F1", "MissingGlyph /F1");
@@ -274,12 +423,30 @@ public class TextTests
         {
             var font = TestFonts.Composite(document, "/Identity-H", 1000);
             font.Elements["/Encoding"] = Drawn.Stream(document,
-                $"begincmap 257 begincodespacerange {ranges}endcodespacerange endcmap").Reference;
+                $"begincmap 257 begincodespacerange {ranges}endcodespacerange 1 begincidrange <00> <FF> 0 endcidrange endcmap").Reference;
             Drawn.Add(document, resources, "/Font", "/F1", font);
         }, _ => glyphs);
 
         glyphs.Asked.Should().Equal(0x41, 0x42);
-        drawn.Problems.Should().Equal("UnsupportedFeature /F1", "LimitReached /F1");
+        drawn.Problems.Should().Equal("LimitReached /F1");
+    }
+
+    [Test]
+    public void ACMapOfMoreEntriesThanAreReadIsReportedAndTheTextIsStillSet()
+    {
+        var glyphs = new SquareGlyphs();
+        // One entry more than the 65,536 that are read, and the last is the only one that maps 42.
+        var entries = string.Concat(Enumerable.Range(0, 65536).Select(_ => "<41> 7 "));
+        var drawn = Drawn.Page("BT /F1 10 Tf <4142> Tj ET", (document, resources) =>
+        {
+            var font = TestFonts.Composite(document, "/Identity-H", 1000);
+            font.Elements["/Encoding"] = Drawn.Stream(document,
+                $"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 100 begincidchar {entries}<42> 8 endcidchar endcmap").Reference;
+            Drawn.Add(document, resources, "/Font", "/F1", font);
+        }, _ => glyphs);
+
+        glyphs.Asked.Should().Equal(7, 0);
+        drawn.Problems.Should().Equal("LimitReached /F1", "MissingGlyph /F1");
     }
 
     [Test]
@@ -562,21 +729,21 @@ public class TextTests
         Text("BT /F1 10 Tf 3 Tr (AB) Tj ET", glyphs).Result.IsComplete.Should().BeTrue();
         glyphs.Asked.Should().BeEmpty();
 
-        var undrawable = Drawn.Page("BT /F1 10 Tf 3 Tr <0041> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
+        var undrawable = Drawn.Page("BT /F1 10 Tf 3 Tr (A) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Undrawable(document)));
         undrawable.Result.IsComplete.Should().BeTrue();
     }
 
     [Test]
     public void AFontWithNoGlyphSourceIsReportedOnceAndItsTextIsNotDrawn()
     {
-        var drawn = Drawn.Page("BT /F1 10 Tf <00410042> Tj <0041> Tj 7 Tr <0041> Tj ET 0 0 5 5 re f", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
+        var drawn = Drawn.Page("BT /F1 10 Tf (AB) Tj (A) Tj 7 Tr (A) Tj ET 0 0 5 5 re f", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Undrawable(document)));
 
         drawn.Device.Body.Should().Equal("fill nonzero M0,100 L5,100 L5,95 L0,95 Z rgb(0,0,0)");
         drawn.Problems.Should().Equal("UnsupportedFont /F1");
         drawn.Result.Diagnostics.Single().Occurrences.Should().Be(3);
-        drawn.Result.Diagnostics.Single().Message.Should().Contain("no embedded font program");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("no /CharProcs");
     }
 
     [Test]
@@ -644,8 +811,8 @@ public class TextTests
     [Test]
     public void FontsReadWithTheCallersSourcesAreNotKeptForALaterRenderOfTheDocument()
     {
-        var page = Drawn.PageOf("BT /F1 10 Tf <0041> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
+        var page = Drawn.PageOf("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Undrawable(document)));
 
         var withSquares = new RecordingDevice();
         PageRendering.Render(page, withSquares, glyphSources: _ => new SquareGlyphs());
@@ -660,8 +827,8 @@ public class TextTests
     [Test]
     public void AFontThatCannotBeDrawnIsReportedByEveryRenderThatShowsIt()
     {
-        var page = Drawn.PageOf("BT /F1 10 Tf <0041> Tj ET", (document, resources) =>
-            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Composite(document, "/Identity-H", 600)));
+        var page = Drawn.PageOf("BT /F1 10 Tf (A) Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", TestFonts.Undrawable(document)));
 
         var first = PageRendering.Render(page, new RecordingDevice());
         var second = PageRendering.Render(page, new RecordingDevice());

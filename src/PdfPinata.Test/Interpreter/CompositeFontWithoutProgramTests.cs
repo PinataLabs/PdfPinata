@@ -1,0 +1,264 @@
+using System;
+using System.Linq;
+using AwesomeAssertions;
+using PdfPinata.Drawing;
+using PdfPinata.Fonts;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Extraction;
+using PdfPinata.Pdf.Rendering;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+
+namespace PdfPinata.Test.Interpreter;
+
+/// <summary>
+/// Composite fonts with no font program, drawn in the face the font resolver serves for their
+/// <c>/BaseFont</c>: here <see cref="PinnedFontResolver"/>, which serves Liberation Sans for every
+/// family it does not know. Liberation Sans has Latin, Greek and Cyrillic and no kanji, so the
+/// CIDs these tests show are the ones Adobe's orderings give those letters.
+/// </summary>
+/// <remarks>
+/// The tests that set <c>GlobalFontSettings.FontFallback</c> name a family for one character no
+/// other test draws, so they share the key the other tests of that seam run under.
+/// </remarks>
+[TextShaperSensitive]
+public class CompositeFontWithoutProgramTests
+{
+    private const string At = "BT /F1 10 Tf 20 50 Td ";
+
+    private static Func<PdfDocument, PdfDictionary> Font(string baseFont, string encoding, string ordering,
+        string toUnicode = null, string cmap = null, params object[] w) => document =>
+    {
+        var font = TestFonts.Composite(document, encoding, 1000, w);
+        var descendant = (PdfDictionary)((PdfReference)font.Elements.GetArray("/DescendantFonts").Elements[0]).Value;
+        descendant.Elements.SetName("/BaseFont", baseFont);
+        var system = new PdfDictionary(document);
+        system.Elements.SetString("/Registry", "Adobe");
+        system.Elements.SetString("/Ordering", ordering);
+        system.Elements.SetInteger("/Supplement", 0);
+        descendant.Elements["/CIDSystemInfo"] = system;
+        if (toUnicode != null)
+            font.Elements["/ToUnicode"] = Drawn.Stream(document, toUnicode).Reference;
+        if (cmap != null)
+            font.Elements["/Encoding"] = Drawn.Stream(document, cmap).Reference;
+        return font;
+    };
+
+    private static Func<PdfDocument, PdfDictionary> Standard(string baseFont) => document =>
+    {
+        var font = new PdfDictionary(document);
+        font.Elements.SetName("/Type", "/Font");
+        font.Elements.SetName("/Subtype", "/Type1");
+        font.Elements.SetName("/BaseFont", baseFont);
+        return font;
+    };
+
+    private static Drawn Shown(string content, Func<PdfDocument, PdfDictionary> font) =>
+        Drawn.Page(content, (document, resources) => Drawn.Add(document, resources, "/Font", "/F1", font(document)));
+
+    /// <summary>What the device was handed for the page: each fill, with its outline and where it is.</summary>
+    private static string[] Drawing(Drawn drawn) => drawn.Device.Body.ToArray();
+
+    [Test]
+    public void ACidOfAnAdobeOrderingIsDrawnAsTheCharacterAdobeGivesIt()
+    {
+        // CIDs 34 and 35 of Adobe-Japan1 are A and B. The face is the one Arial is, so they are
+        // the outlines Helvetica's A and B are drawn with.
+        var composite = Shown(At + "<00220023> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", w: [34, 35, 667]));
+        var helvetica = Shown(At + "(AB) Tj ET", Standard("/Helvetica"));
+
+        composite.Problems.Should().BeEmpty();
+        Drawing(composite).Should().HaveCount(2).And.Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    [Arguments("GB1", "<00220023>")]
+    [Arguments("CNS1", "<00220023>")]
+    [Arguments("Korea1", "<00220023>")]
+    public void EachOfAdobesOrderingsHasItsCharacters(string ordering, string shown)
+    {
+        var composite = Shown(At + shown + " Tj ET", Font("/SimSun", "/Identity-H", ordering, w: [34, 35, 667]));
+        var helvetica = Shown(At + "(AB) Tj ET", Standard("/Helvetica"));
+
+        Drawing(composite).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACodeOfAPredefinedCMapIsDrawnAsItsCharacterAndPlacedByTheWidthOfItsCid()
+    {
+        // Shift-JIS 41 is a half-width A, CID 264, which /W makes half an em; 839F is a Greek
+        // capital alpha, CID 1011, an em wide by /DW.
+        var drawn = Shown(At + "<41839F42> Tj ET", Font("/MS-Mincho", "/90ms-RKSJ-H", "Japan1", w: [231, 632, 500]));
+        var helvetica = Shown(At + "(A) Tj ET", Standard("/Helvetica"));
+
+        drawn.Problems.Should().BeEmpty();
+        drawn.Device.Fills.Select(fill => fill.Origin).Should().Equal(new XPoint(20, 50), new XPoint(25, 50), new XPoint(35, 50));
+        Drawing(drawn)[0].Should().Be(Drawing(helvetica).Single());
+    }
+
+    [Test]
+    public void ACharacterOfAUnicodeCMapIsDrawnWhateverTheFontSaysItsOrderingIs()
+    {
+        // The CIDs of UniGB-UCS2-H are Adobe-GB1's, and the font's own /CIDSystemInfo is not asked.
+        var drawn = Shown(At + "<00410042> Tj ET", Font("/STSong-Light", "/UniGB-UCS2-H", "Identity", w: [34, 35, 667]));
+        var helvetica = Shown(At + "(AB) Tj ET", Standard("/Helvetica"));
+
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ToUnicodeSaysWhatACidIsWhereItsOrderingIsNotOneOfAdobes()
+    {
+        var drawn = Shown(At + "<00050006> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfrange <0005> <0006> <0041> endbfrange", w: [5, 6, 667]));
+        var helvetica = Shown(At + "(AB) Tj ET", Standard("/Helvetica"));
+
+        drawn.Problems.Should().BeEmpty();
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ToUnicodeIsReadByTheCodeShownAndTheWidthByItsCid()
+    {
+        // The CMap makes the code 41 CID 7, which /W gives 667. /ToUnicode says the code 41 is a
+        // B, and says nothing of 7.
+        var drawn = Shown(At + "<4141> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <41> <0042> endbfchar",
+            "begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 begincidchar <41> 7 endcidchar endcmap", 7, new[] { 667.0 }));
+        var helvetica = Shown(At + "(BB) Tj ET", Standard("/Helvetica"));
+
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ToUnicodeIsReadBeforeTheOrdering()
+    {
+        // CID 34 of Adobe-Japan1 is A, and this file says its code is a B.
+        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <0042> endbfchar"));
+        var helvetica = Shown(At + "(B) Tj ET", Standard("/Helvetica"));
+
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACodeToUnicodeGivesSeveralCharactersIsDrawnByItsOrdering()
+    {
+        // One glyph cannot be two characters, so the ordering is asked, and it says A.
+        var drawn = Shown(At + "<0022> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1", "1 beginbfchar <0022> <00660069> endbfchar"));
+        var helvetica = Shown(At + "(A) Tj ET", Standard("/Helvetica"));
+
+        Drawing(drawn).Should().Equal(Drawing(helvetica));
+    }
+
+    [Test]
+    public void ACidNothingGivesACharacterIsReportedAndTheTextGoesOnPastIt()
+    {
+        var drawn = Shown(At + "<00050022> Tj ET", Font("/SomeFace", "/Identity-H", "Identity",
+            "1 beginbfchar <0022> <0041> endbfchar", w: [5, 5, 300]));
+
+        drawn.Problems.Should().Equal("MissingGlyph /F1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("what character");
+        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(23, 50));
+    }
+
+    [Test]
+    public void ABlankTheFaceHasNoGlyphForIsDrawnAsNothingAndIsNoProblem()
+    {
+        // CID 633 of Adobe-Japan1 is the ideographic space, which Liberation Sans does not have.
+        var drawn = Shown(At + "<027900220279> Tj ET", Font("/MS-Mincho", "/Identity-H", "Japan1"));
+
+        drawn.Problems.Should().BeEmpty();
+        drawn.Device.Fills.Single().Origin.Should().Be(new XPoint(30, 50));
+    }
+
+    [Test]
+    public void BoldIsReadFromTheNameAndAskedOfTheResolverWithoutTheStyle()
+    {
+        var bold = Shown(At + "<0022> Tj ET", Font("/MS-Gothic,Bold", "/Identity-H", "Japan1"));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(bold).Should().Equal(Drawing(helveticaBold));
+    }
+
+    [Test]
+    public void TwoFontsOfOneFamilyShareTheFaceAndItsOutlines()
+    {
+        var drawn = Drawn.Page("BT /F1 10 Tf <0022> Tj /F2 10 Tf <0041> Tj ET", (document, resources) =>
+        {
+            Drawn.Add(document, resources, "/Font", "/F1", Font("/SharedFace-Test", "/Identity-H", "Japan1")(document));
+            Drawn.Add(document, resources, "/Font", "/F2", Font("/SharedFace-Test", "/UniJIS-UCS2-H", "Japan1")(document));
+        });
+
+        var fills = drawn.Device.Fills.ToArray();
+        fills.Should().HaveCount(2);
+        fills[0].Path.Should().BeSameAs(fills[1].Path);
+    }
+
+    [Test]
+    public void AFamilyTheResolverDoesNotServeIsReportedWithItsNameAndNotItsSubsetTag()
+    {
+        var drawn = Shown(At + "<0022> Tj ET", Font("/ABCDEF+" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Japan1"));
+
+        drawn.Device.Fills.Should().BeEmpty();
+        drawn.Problems.Should().Equal("MissingGlyph /F1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("serves no face for " + PinnedFontResolver.UnservedFamilyName);
+    }
+
+    [Test]
+    public void ACharacterTheFaceLacksIsDrawnInAFamilyTheFontFallbackNames()
+    {
+        // U+0915, a Devanagari letter no other test asks a fallback for. Liberation Sans lacks it.
+        var font = Font("/MS-Mincho", "/Identity-H", "Identity", "1 beginbfchar <0005> <0915> endbfchar");
+
+        var without = Shown(At + "<0005> Tj ET", font);
+        without.Device.Fills.Should().BeEmpty();
+        without.Problems.Should().Equal("MissingGlyph /F1");
+        without.Result.Diagnostics.Single().Message.Should().Contain("no font fallback");
+
+        using (SeamScope.FontFallback(new OnlyFor(0x0915, PinnedFontResolver.DevanagariFamilyName)))
+        {
+            var with = Shown(At + "<0005> Tj ET", font);
+            with.Problems.Should().BeEmpty();
+            with.Device.Fills.Should().ContainSingle();
+        }
+    }
+
+    [Test]
+    public void AFontWhoseFamilyIsNotServedIsStillDrawnThroughTheFontFallback()
+    {
+        var font = Font("/" + PinnedFontResolver.UnservedFamilyName, "/Identity-H", "Identity", "1 beginbfchar <0005> <0916> endbfchar");
+
+        using (SeamScope.FontFallback(new OnlyFor(0x0916, PinnedFontResolver.DevanagariFamilyName)))
+        {
+            var drawn = Shown(At + "<0005> Tj ET", font);
+            drawn.Problems.Should().BeEmpty();
+            drawn.Device.Fills.Should().ContainSingle();
+        }
+    }
+
+    [Test]
+    public void VerticalWritingPlacesEachGlyphByItsPositionVectorAndMovesDown()
+    {
+        var drawn = Shown("BT /F1 10 Tf 50 50 Td <00410042> Tj ET", Font("/MS-Mincho", "/UniJIS-UCS2-V", "Japan1"));
+
+        drawn.Problems.Should().BeEmpty();
+        drawn.Device.Fills.Select(fill => fill.Origin).Should().Equal(new XPoint(45, 58.8), new XPoint(45, 68.8));
+    }
+
+    [Test]
+    public void TextExtractionReadsACodeWithNoToUnicodeAsTheCharacterOfItsCid()
+    {
+        var page = Drawn.SavedPageOf(At + "<41839F42> Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", Font("/MS-Mincho", "/90ms-RKSJ-H", "Japan1", w: [231, 632, 500])(document)));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("A\u0391B");
+    }
+
+    /// <summary>A fallback that names one family for one character, and nothing for any other.</summary>
+    private sealed class OnlyFor(int character, string family) : IFontFallback
+    {
+        public System.Collections.Generic.IEnumerable<string> FamiliesFor(int codePoint, bool isBold, bool isItalic) =>
+            codePoint == character ? [family] : [];
+    }
+}
