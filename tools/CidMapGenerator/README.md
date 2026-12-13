@@ -57,8 +57,8 @@ others.
 - 0: over nothing.
 - 1 or 2: over the inverse of the ordering, in UCS-2 or in UTF-16. That is each character's code
   mapped to the lowest CID that stands for the character. It is why a `Uni*` CMap of 35 KB is
-  written in 1 KB. `Inverse` here and in `PredefinedCidMaps` are the same rule and must change
-  together.
+  written in 1 KB. `CidMapCodec.AddInverse` is that rule, for the generator and the library
+  both.
 - 3 and up: over the entry of that index less 3. A `-V` CMap is written over its `-H` twin, and
   `GBKp-EUC-H` over `GBK-EUC-H`.
 
@@ -74,5 +74,8 @@ deflate the same numbers into other bytes, which changes the file and not what i
 `checksums.txt` is computed from what was parsed, and does not move unless Adobe's mappings or the
 list of CMaps did.
 
-If the layout changes, `PredefinedCidMaps` is the only reader, and `PredefinedCidMapsTests` reads
-every entry back against its checksum.
+The layout is `src/PdfPinata/Pdf.Rendering/CidMapCodec.cs`, which this project compiles by link.
+The library compiles its reading half; the writing half is behind `CID_MAP_GENERATOR`, which only
+this project defines. So a change to the layout, or to the inverse a `Uni*` CMap is written over,
+is made once and reaches both. `PredefinedCidMapsTests` reads every entry back against its
+checksum, which the generator computes from what it parsed and not through the codec.

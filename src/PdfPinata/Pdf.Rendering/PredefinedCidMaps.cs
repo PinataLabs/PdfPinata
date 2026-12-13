@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Threading;
 
 namespace PdfPinata.Pdf.Rendering;
@@ -29,13 +28,11 @@ namespace PdfPinata.Pdf.Rendering;
 /// <b>A <c>Uni*</c> CMap is written as what it adds to the inverse of its ordering's characters</b>,
 /// each character's code to the lowest CID that stands for it. So it maps every code Adobe's CMap
 /// maps, to the same CID, and also maps a character Adobe's CMap leaves out where the ordering has
-/// a CID for it. <see cref="Inverse"/> is that rule, and the generator applies the same one.
+/// a CID for it. <see cref="CidMapCodec.AddInverse"/> is that rule, and the generator compiles the same file.
 /// </para>
 /// </remarks>
 internal static class PredefinedCidMaps
 {
-    private const int OverInverseOfBmp = 1, OverInverseOfUtf16 = 2, FirstMapBase = 3;
-
     private static readonly Lazy<Dictionary<string, Entry>> Entries = new(ReadDirectory, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>The CIDs of a predefined CMap, by its name with the slash, or null for one this version has no data for.</summary>
@@ -62,144 +59,56 @@ internal static class PredefinedCidMaps
             file = copy.ToArray();
         }
 
-        var at = 5;
-        var entries = new Entry[ReadVarint(file, ref at)];
-        var lengths = new int[entries.Length];
-        for (var index = 0; index < entries.Length; index++)
-        {
-            var name = System.Text.Encoding.ASCII.GetString(file, at + 1, file[at]);
-            at += 1 + file[at];
-            var isMap = file[at++] == 1;
-            var ordering = entries[ReadVarint(file, ref at)];
-            var under = (int)ReadVarint(file, ref at);
-            lengths[index] = (int)ReadVarint(file, ref at);
-            entries[index] = new Entry(name, isMap, isMap ? ordering : null);
-            entries[index].Under = under >= FirstMapBase ? entries[under - FirstMapBase] : null;
-            entries[index].UnderInverse = under is OverInverseOfBmp or OverInverseOfUtf16 ? under : 0;
-        }
-
+        var directory = CidMapCodec.ReadDirectory(file);
+        var entries = new Entry[directory.Length];
         var byName = new Dictionary<string, Entry>(StringComparer.Ordinal);
-        for (var index = 0; index < entries.Length; index++)
+        for (var index = 0; index < directory.Length; index++)
         {
-            entries[index].Payload = new ArraySegment<byte>(file, at, lengths[index]);
-            at += lengths[index];
-            byName.Add(entries[index].IsMap ? "/" + entries[index].Name : entries[index].Name, entries[index]);
+            var read = directory[index];
+            entries[index] = new Entry(file, read, read.IsMap ? entries[read.Ordering] : null,
+                read.Base >= CidMapCodec.FirstMapBase ? entries[read.Base - CidMapCodec.FirstMapBase] : null);
+            byName.Add(read.IsMap ? "/" + read.Name : read.Name, entries[index]);
         }
 
         return byName;
-    }
-
-    private static CidCharacters ReadCharacters(Entry entry)
-    {
-        var raw = Inflate(entry.Payload);
-        var at = 0;
-        var characters = new int[ReadVarint(raw, ref at)];
-        long expected = 0;
-        for (var cid = 0; cid < characters.Length; cid++)
-        {
-            characters[cid] = (int)(expected + UnZigZag(ReadVarint(raw, ref at)));
-            expected = characters[cid] + 1;
-        }
-
-        return new CidCharacters(characters);
     }
 
     /// <summary>A map's own runs laid over the map it is written over, as one sorted list of runs.</summary>
     private static CidRuns ReadMap(Entry entry)
     {
         var cids = new SortedDictionary<uint, int>();
-        if (entry.UnderInverse != 0)
-            Inverse(entry.Ordering.Characters.Value, entry.UnderInverse == OverInverseOfUtf16, cids);
-        else if (entry.Under != null)
-            entry.Under.Map.Value.CopyTo(cids);
+        if (entry.Read.Base is CidMapCodec.OverInverseOfBmp or CidMapCodec.OverInverseOfUtf16)
+            CidMapCodec.AddInverse(entry.Ordering.Characters.Value.AsSpan(), entry.Read.Base == CidMapCodec.OverInverseOfUtf16, cids);
+        else
+            entry.Under?.Map.Value.CopyTo(cids);
 
-        var raw = Inflate(entry.Payload);
-        var at = 0;
-        var runs = ReadVarint(raw, ref at);
-        long nextCode = 0, nextCid = 0;
-        for (var run = 0UL; run < runs; run++)
-        {
-            var code = nextCode + UnZigZag(ReadVarint(raw, ref at));
-            var length = (long)ReadVarint(raw, ref at) + 1;
-            var cid = nextCid + UnZigZag(ReadVarint(raw, ref at));
-            for (var index = 0L; index < length; index++)
-                cids[(uint)(code + index)] = (int)(cid + index);
-            nextCode = code + length;
-            nextCid = cid + length;
-        }
-
+        CidMapCodec.ReadMap(entry.File, entry.Read, cids);
         return CidRuns.Of(cids);
     }
 
-    /// <summary>
-    /// The CMap an ordering's characters imply: each character's code, in UCS-2 or UTF-16, to the
-    /// lowest CID that stands for it.
-    /// </summary>
-    private static void Inverse(CidCharacters characters, bool utf16, SortedDictionary<uint, int> cids)
-    {
-        for (var cid = 1; cid < characters.Count; cid++)
-        {
-            var character = characters.Of(cid);
-            if (character == 0 || (character > 0xFFFF && !utf16))
-                continue;
-
-            var code = (uint)character;
-            if (character > 0xFFFF)
-            {
-                var pair = char.ConvertFromUtf32(character);
-                code = (uint)pair[0] << 16 | pair[1];
-            }
-
-            if (!cids.ContainsKey(code))
-                cids.Add(code, cid);
-        }
-    }
-
-    private static byte[] Inflate(ArraySegment<byte> deflated)
-    {
-        using var source = new MemoryStream(deflated.Array, deflated.Offset, deflated.Count);
-        using var inflate = new DeflateStream(source, CompressionMode.Decompress);
-        using var raw = new MemoryStream();
-        inflate.CopyTo(raw);
-        return raw.ToArray();
-    }
-
-    private static ulong ReadVarint(byte[] bytes, ref int at)
-    {
-        var value = 0UL;
-        for (var shift = 0; ; shift += 7)
-        {
-            var b = bytes[at++];
-            value |= (ulong)(b & 0x7F) << shift;
-            if (b < 0x80)
-                return value;
-        }
-    }
-
-    private static long UnZigZag(ulong value) => (long)(value >> 1) ^ -(long)(value & 1);
-
     private sealed class Entry
     {
-        public Entry(string name, bool isMap, Entry ordering)
+        public Entry(byte[] file, CidMapCodec.DirectoryEntry read, Entry ordering, Entry under)
         {
-            Name = name;
-            IsMap = isMap;
+            File = file;
+            Read = read;
             Ordering = ordering;
+            Under = under;
             Map = new Lazy<CidRuns>(() => ReadMap(this), LazyThreadSafetyMode.ExecutionAndPublication);
-            Characters = new Lazy<CidCharacters>(() => ReadCharacters(this), LazyThreadSafetyMode.ExecutionAndPublication);
+            Characters = new Lazy<CidCharacters>(() => new CidCharacters(CidMapCodec.ReadOrdering(File, Read)), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
-        public string Name { get; }
+        public byte[] File { get; }
 
-        public bool IsMap { get; }
+        public CidMapCodec.DirectoryEntry Read { get; }
+
+        public string Name => Read.Name;
+
+        public bool IsMap => Read.IsMap;
 
         public Entry Ordering { get; }
 
-        public Entry Under { get; set; }
-
-        public int UnderInverse { get; set; }
-
-        public ArraySegment<byte> Payload { get; set; }
+        public Entry Under { get; }
 
         public Lazy<CidRuns> Map { get; }
 
@@ -218,6 +127,8 @@ internal sealed class CidCharacters(int[] characters)
     /// none. A CID that stands for a character and its variation selector answers the character.
     /// </summary>
     internal int Of(int cid) => (uint)cid < (uint)characters.Length ? characters[cid] : 0;
+
+    internal ReadOnlySpan<int> AsSpan() => characters;
 }
 
 /// <summary>
