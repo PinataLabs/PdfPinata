@@ -503,8 +503,7 @@ internal class TopDownFormatter
     /// one line for the next area. That line may not stand alone, and the one line the next area
     /// can take back leaves the first line alone here. The paragraph renderer keeps such a
     /// paragraph together when it formats it whole, so it is formatted whole on the next area and
-    /// asked. A paragraph the next area does not hold whole is split as before, or it would never
-    /// be placed.
+    /// asked. A paragraph the next area does not hold whole is split, or it would never be placed.
     /// </remarks>
     private bool SplitsAParagraphTooShortToSplit(int idx, Renderer renderer)
     {
