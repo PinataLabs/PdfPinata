@@ -429,15 +429,47 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
         InitFieldInfos();
         FormatHeadersFooters();
+        var headerFooterPosition = new HeaderFooterPosition(sectionNumber, CurrentPagePosition);
         isNewSection = false;
 
         // Kept, because the render pass needs it and cannot work it out: CalcContentRect reads
         // currentSection, which means something only while the document is being formatted.
-        var contentRect = CalcContentRect(currentPage);
+        var contentRect = ClearOfHeaderAndFooter(CalcContentRect(currentPage), headerFooterPosition);
         pageContentRects[currentPage] = contentRect;
         return contentRect;
     }
     private int currentPage;
+
+    /// <summary>
+    /// The body's rectangle on the page being filled, shortened where its header reaches below the
+    /// top margin or its footer above the bottom margin. A header and footer that fit their
+    /// margins leave it exactly as it was.
+    /// </summary>
+    private Rectangle ClearOfHeaderAndFooter(Rectangle margins, HeaderFooterPosition position)
+    {
+        XUnit top = margins.Y;
+        XUnit bottom = margins.Y + margins.Height;
+        var shortened = false;
+
+        if (formattedHeaders.TryGetValue(position, out var header) &&
+            header.FlowExtent() is { } headerExtent && headerExtent.Bottom > top)
+        {
+            top = headerExtent.Bottom;
+            shortened = true;
+        }
+
+        if (formattedFooters.TryGetValue(position, out var footer) && footer.FlowExtent() is { } footerExtent)
+        {
+            XUnit footerTop = footerExtent.Top + footer.OffsetToBottomOf(GetFooterArea(currentSection, currentPage));
+            if (footerTop < bottom)
+            {
+                bottom = footerTop;
+                shortened = true;
+            }
+        }
+
+        return shortened ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
+    }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
 

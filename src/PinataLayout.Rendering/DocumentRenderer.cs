@@ -342,19 +342,13 @@ public class DocumentRenderer
         if (formattedFooter == null)
             return;
 
-        var footerArea = formattedDocument.GetFooterArea(page);
         var renderInfos = formattedFooter.GetRenderInfos();
         if (renderInfos.Length == 0)
             return;
 
         // A footer sits at the bottom of its area rather than the top, so the content has to
-        // come down by however much of the area it leaves empty. That is one distance for the
-        // whole of it: moving each element to the same place instead lays them all on top of
-        // one another. See https://github.com/ststeiger/PdfSharpCore/issues/414.
-        var firstLayoutInfo = renderInfos[0].LayoutInfo;
-        XUnit formattedTop = firstLayoutInfo.ContentArea.Y - firstLayoutInfo.MarginTop;
-        XUnit renderedTop = footerArea.Y + footerArea.Height - RenderInfo.GetTotalHeight(renderInfos);
-        XUnit distance = renderedTop - formattedTop;
+        // come down by however much of the area it leaves empty.
+        var distance = formattedFooter.OffsetToBottomOf(formattedDocument.GetFooterArea(page));
 
         var fieldInfos = formattedDocument.GetFieldInfos(page);
 

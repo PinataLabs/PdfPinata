@@ -30,6 +30,7 @@
 
 #endregion
 
+using System;
 using System.Collections;
 using PinataLayout.DocumentObjectModel;
 using PdfPinata.Drawing;
@@ -89,6 +90,46 @@ internal class FormattedHeaderFooter : IAreaProvider
     }
 
     internal Rectangle ContentRect { get; set; }
+
+    /// <summary>
+    /// The top and bottom of what this lays out in the flow, where it was formatted, or null
+    /// where nothing is in the flow. A shape positioned on the page takes no room from the body,
+    /// so it is left out.
+    /// </summary>
+    internal (XUnit Top, XUnit Bottom)? FlowExtent()
+    {
+        (XUnit Top, XUnit Bottom)? extent = null;
+        foreach (var renderInfo in GetRenderInfos())
+        {
+            var layoutInfo = renderInfo.LayoutInfo;
+            if (!TopDownFormatter.IsPlacedAfterPreviousElement(layoutInfo))
+                continue;
+
+            XUnit top = layoutInfo.ContentArea.Y;
+            XUnit bottom = top + layoutInfo.ContentArea.Height;
+            extent = extent is { } sofar
+                ? (Math.Min(sofar.Top, top), Math.Max(sofar.Bottom, bottom))
+                : (top, bottom);
+        }
+
+        return extent;
+    }
+
+    /// <summary>
+    /// How far a footer comes down from where it was formatted to sit at the bottom of its area.
+    /// </summary>
+    /// <remarks>
+    /// One distance for the whole of it: moving each element to the same place instead lays them
+    /// all on top of one another.
+    /// </remarks>
+    internal XUnit OffsetToBottomOf(Rectangle footerArea)
+    {
+        var renderInfos = GetRenderInfos();
+        var firstLayoutInfo = renderInfos[0].LayoutInfo;
+        XUnit formattedTop = firstLayoutInfo.ContentArea.Y - firstLayoutInfo.MarginTop;
+        XUnit renderedTop = footerArea.Y + footerArea.Height - RenderInfo.GetTotalHeight(renderInfos);
+        return renderedTop - formattedTop;
+    }
 
     bool IAreaProvider.PositionVertically(LayoutInfo layoutInfo)
     {
