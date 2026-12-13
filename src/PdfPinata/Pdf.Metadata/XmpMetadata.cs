@@ -411,10 +411,35 @@ public sealed class XmpMetadata
     private static string Iso8601(DateTime? value) =>
         value is { } date ? PdfDateFormat.Xmp(date) : null;
 
-    private static string Escape(string value) => value
-        .Replace("&", "&amp;")
-        .Replace("<", "&lt;")
-        .Replace(">", "&gt;");
+    /// <summary>
+    /// A value made fit to stand as XML text: markup escaped, and every character XML 1.0 has no way
+    /// to write at all left out — the controls other than tab, line feed and carriage return, and
+    /// U+FFFE and U+FFFF. Not even a character reference can carry one, and a PDF string may hold any
+    /// of them, so writing one through would give a packet no parser accepts.
+    /// </summary>
+    private static string Escape(string value)
+    {
+        StringBuilder escaped = null;
+        for (var idx = 0; idx < value.Length; idx++)
+        {
+            var ch = value[idx];
+            var replacement = ch switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                < ' ' and not ('\t' or '\n' or '\r') or '￾' or '￿' => "",
+                _ => null
+            };
+
+            if (replacement != null)
+                (escaped ??= new StringBuilder(value, 0, idx, value.Length + 16)).Append(replacement);
+            else
+                escaped?.Append(ch);
+        }
+
+        return escaped?.ToString() ?? value;
+    }
 
     /// <summary>
     /// The same three characters <see cref="Escape"/> handles, and the quotation mark besides. An

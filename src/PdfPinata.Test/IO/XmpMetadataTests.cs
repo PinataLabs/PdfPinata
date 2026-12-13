@@ -695,6 +695,43 @@ public class XmpMetadataTests
     }
 
     [Test]
+    public void ACharacterXmlForbidsIsLeftOutRatherThanWritten()
+    {
+        // XML 1.0 has no way to write a control character other than a tab, a line feed or a carriage
+        // return, not even as a character reference, and no way to write U+FFFE or U+FFFF. A PDF
+        // string may hold any of them, so a title copied from somewhere else, or read from a file,
+        // would otherwise give a packet no parser accepts — and a PDF/A claim resting on it.
+        var bytes = Save(document =>
+        {
+            document.Options.WriteXmpMetadata = true;
+            document.Info.Title = "Quarterly\u0000 report\u000B\u001F￾￿";
+            document.Info.Author = "Tab\there";
+        });
+
+        var packet = ParsePacket(bytes);
+        XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        packet.Descendants(dc + "title").Descendants(rdf + "li").Single().Value
+            .Should().Be("Quarterly report");
+        packet.Descendants(dc + "creator").Descendants(rdf + "li").Single().Value
+            .Should().Be("Tab\there", "a tab is one of the three control characters XML allows");
+    }
+
+    [Test]
+    public void AnExtensionSchemaValueLosesTheSameCharacters()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "Example schema", "http://example.invalid/example/1.0/", "ex",
+            [new XmpSchemaProperty("Note", "A note\u0001", XmpPropertyCategory.External, "one\u0002two")]));
+
+        var packet = ParsePacket(metadata.Build());
+
+        XNamespace ex = "http://example.invalid/example/1.0/";
+        packet.Descendants(ex + "Note").Single().Value.Should().Be("onetwo");
+    }
+
+    [Test]
     public void ADocumentThatClaimsNothingIsUnchanged()
     {
         var bytes = Save(_ => { });

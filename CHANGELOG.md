@@ -94,6 +94,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Signatures & Metadata
 
+#### Fixed
+
+- **An XMP packet stays well-formed when a value holds a character XML cannot write.** A title, author, subject, keywords, creator, producer or extension-schema value carrying a control character other than tab, line feed or carriage return, or U+FFFE or U+FFFF, was written into the packet as it stood. XML 1.0 has no way to write any of those, not even as a character reference, so the packet could not be parsed, and a PDF/A or PDF/UA claim resting on it failed validation. A PDF string may hold any of them, so a document read from a file could carry one in its `/Info` without the caller setting it. Those characters are now left out of the packet; `/Info` keeps them.
+
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
