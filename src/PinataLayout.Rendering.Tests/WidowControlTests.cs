@@ -26,16 +26,22 @@ public class WidowControlTests
     private static Document OneLineThenThree(double pageHeight, bool widowControl = true, double spaceAfter = 0)
     {
         var document = ThreeLines(pageHeight, widowControl);
-
-        var first = new Paragraph();
-        first.AddText("First");
-        first.Format.SpaceAfter = Unit.FromPoint(spaceAfter);
-        document.LastSection.Elements.InsertObject(0, first);
-
+        PutFirstBefore(document).Format.SpaceAfter = Unit.FromPoint(spaceAfter);
         return document;
     }
 
-    private static Document ThreeLines(double pageHeight, bool widowControl = true)
+    private static Paragraph PutFirstBefore(Document document)
+    {
+        var first = new Paragraph();
+        first.AddText("First");
+        document.LastSection.Elements.InsertObject(0, first);
+        return first;
+    }
+
+    private static Document ThreeLines(double pageHeight, bool widowControl = true) =>
+        Lines(3, pageHeight, widowControl);
+
+    private static Document Lines(int count, double pageHeight, bool widowControl = true, double spaceBefore = 0)
     {
         var document = new Document();
         document.Styles[StyleNames.Normal]!.Font.Size = 10;
@@ -47,11 +53,13 @@ public class WidowControlTests
 
         var paragraph = section.AddParagraph();
         paragraph.Format.WidowControl = widowControl;
-        paragraph.AddText("Second one");
-        paragraph.AddLineBreak();
-        paragraph.AddText("Second two");
-        paragraph.AddLineBreak();
-        paragraph.AddText("Second three");
+        paragraph.Format.SpaceBefore = Unit.FromPoint(spaceBefore);
+        for (var line = 1; line <= count; line++)
+        {
+            if (line > 1)
+                paragraph.AddLineBreak();
+            paragraph.AddText($"Second {line}");
+        }
 
         return document;
     }
@@ -100,6 +108,37 @@ public class WidowControlTests
         var document = OneLineThenThree(PageHolding(lines: 2));
 
         LinesOnEachPageOf(document).Should().Equal([1, 1, 2]);
+    }
+
+    [Test]
+    public void AParagraphWithSpaceBeforeItGoesOverWholeWhereTheNextPageHoldsBoth()
+    {
+        const double spaceBefore = 12;
+        var document = Lines(3, PageHolding(lines: 3) + spaceBefore, spaceBefore: spaceBefore);
+        PutFirstBefore(document);
+
+        LinesOnEachPageOf(document).Should().Equal([1, 3]);
+    }
+
+    [Test]
+    public void AParagraphTheNextPageHoldsOnlyWithoutItsSpaceBeforeStillSplits()
+    {
+        // The space before a paragraph is kept at the top of a page, so three lines under twelve
+        // points need 46.5 and fit on no page of 40. Sent over, it would leave one line alone a
+        // page later, and take a page more.
+        var document = Lines(3, pageHeight: 40, spaceBefore: 12);
+        PutFirstBefore(document).Format.Font.Size = 2;
+
+        LinesOnEachPageOf(document).Should().Equal([2, 2]);
+    }
+
+    [Test]
+    public void AParagraphOfFourLinesLeavesTwoOnEachPage()
+    {
+        var document = Lines(4, PageHolding(lines: 3));
+        PutFirstBefore(document);
+
+        LinesOnEachPageOf(document).Should().Equal([3, 2]);
     }
 
     [Test]
