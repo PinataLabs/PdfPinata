@@ -8,22 +8,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   A header or footer too tall for the margin it sits in leaves room for itself in the body (#521).
-/// </summary>
-/// <remarks>
-///   <para>
-///   A footer is drawn up from <see cref="PageSetup.FooterDistance"/>, so one taller than the gap
-///   between that and the bottom margin reaches up into the body; a header is drawn down from
-///   <see cref="PageSetup.HeaderDistance"/> and reaches down into it the same way. The body used to
-///   be laid out between the margins whatever the header and footer held, and its lines were
-///   printed through them.
-///   </para>
-///   <para>
-///   The body is paragraphs of the word "Body" and the header and footer paragraphs of "Zulu", so
-///   which is which can be read off the glyphs: PinataLayout draws one run per word.
-///   </para>
-/// </remarks>
 public class TallHeaderFooterTests
 {
     private const int TallLines = 6;
@@ -46,7 +30,7 @@ public class TallHeaderFooterTests
             headerFooter.AddParagraph("Zulu");
     }
 
-    private static List<double> BaselinesOf(PdfPage page, string word)
+    private static List<double> BaselinesOfTheWord(PdfPage page, string word)
     {
         var glyphs = Glyphs.For(word);
         return Glyphs.PlacedOn(page)
@@ -55,14 +39,13 @@ public class TallHeaderFooterTests
             .ToList();
     }
 
-    /// <summary>The distance from one line of the furniture to the next.</summary>
     private static double PitchOf(List<double> baselines) =>
         baselines.Max() - baselines.Where(y => y < baselines.Max()).Max();
 
     private static void TheBodyEndsAboveTheFooter(PdfPage page)
     {
-        var body = BaselinesOf(page, "Body");
-        var footer = BaselinesOf(page, "Zulu");
+        var body = BaselinesOfTheWord(page, "Body");
+        var footer = BaselinesOfTheWord(page, "Zulu");
 
         footer.Should().HaveCount(TallLines);
         body.Min().Should().BeGreaterThan(footer.Max() + PitchOf(footer),
@@ -85,8 +68,8 @@ public class TallHeaderFooterTests
         Fill(ASectionOfBody(document).Headers.Primary, TallLines);
 
         var page = Rendered.FirstPageOf(document);
-        var body = BaselinesOf(page, "Body");
-        var header = BaselinesOf(page, "Zulu");
+        var body = BaselinesOfTheWord(page, "Body");
+        var header = BaselinesOfTheWord(page, "Zulu");
 
         header.Should().HaveCount(TallLines);
         body.Max().Should().BeLessThan(header.Min() - PitchOf(header),
@@ -107,7 +90,7 @@ public class TallHeaderFooterTests
 
         after.PageCount.Should().Be(before.PageCount);
         for (var index = 0; index < before.PageCount; index++)
-            BaselinesOf(after.Pages[index], "Body").Should().Equal(BaselinesOf(before.Pages[index], "Body"));
+            BaselinesOfTheWord(after.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(before.Pages[index], "Body"));
     }
 
     [Test]
@@ -122,7 +105,7 @@ public class TallHeaderFooterTests
         var pages = Rendered.Of(document);
 
         TheBodyEndsAboveTheFooter(pages.Pages[0]);
-        BaselinesOf(pages.Pages[1], "Body").Min().Should().BeLessThan(BaselinesOf(pages.Pages[0], "Body").Min(),
+        BaselinesOfTheWord(pages.Pages[1], "Body").Min().Should().BeLessThan(BaselinesOfTheWord(pages.Pages[0], "Body").Min(),
             "the second page's footer fits in the margin, so its body runs on down to the margin");
     }
 
@@ -139,7 +122,7 @@ public class TallHeaderFooterTests
 
         pages.PageCount.Should().BeGreaterThan(3);
         TheBodyEndsAboveTheFooter(pages.Pages[1]);
-        BaselinesOf(pages.Pages[2], "Body").Min().Should().BeLessThan(BaselinesOf(pages.Pages[1], "Body").Min(),
+        BaselinesOfTheWord(pages.Pages[2], "Body").Min().Should().BeLessThan(BaselinesOfTheWord(pages.Pages[1], "Body").Min(),
             "an odd page's footer fits in the margin, so its body runs on down to the margin");
     }
 }

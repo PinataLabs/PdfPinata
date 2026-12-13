@@ -440,11 +440,6 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
     private int currentPage;
 
-    /// <summary>
-    /// The body's rectangle on the page being filled, shortened where its header reaches below the
-    /// top margin or its footer above the bottom margin. A header and footer that fit their
-    /// margins leave it exactly as it was.
-    /// </summary>
     private Rectangle ClearOfHeaderAndFooter(Rectangle margins, HeaderFooterPosition position)
     {
         XUnit top = margins.Y;
@@ -452,13 +447,13 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         var shortened = false;
 
         if (formattedHeaders.TryGetValue(position, out var header) &&
-            header.FlowExtent() is { } headerExtent && headerExtent.Bottom > top)
+            header.FormattedFlowExtent() is { } headerExtent && headerExtent.Bottom > top)
         {
             top = headerExtent.Bottom;
             shortened = true;
         }
 
-        if (formattedFooters.TryGetValue(position, out var footer) && footer.FlowExtent() is { } footerExtent)
+        if (formattedFooters.TryGetValue(position, out var footer) && footer.FormattedFlowExtent() is { } footerExtent)
         {
             XUnit footerTop = footerExtent.Top + footer.OffsetToBottomOf(GetFooterArea(currentSection, currentPage));
             if (footerTop < bottom)

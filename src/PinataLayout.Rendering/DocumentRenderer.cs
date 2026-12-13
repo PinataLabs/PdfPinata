@@ -346,8 +346,6 @@ public class DocumentRenderer
         if (renderInfos.Length == 0)
             return;
 
-        // A footer sits at the bottom of its area rather than the top, so the content has to
-        // come down by however much of the area it leaves empty.
         var distance = formattedFooter.OffsetToBottomOf(formattedDocument.GetFooterArea(page));
 
         var fieldInfos = formattedDocument.GetFieldInfos(page);
