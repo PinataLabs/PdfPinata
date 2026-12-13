@@ -108,6 +108,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Fixed
 
+- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
 - **A `Tag` set on a `Text` or a `Paragraph` is still there after the document is flattened for rendering.** Flattening cuts a text into one text per word and a paragraph into one paragraph per paragraph break, and it built each piece new, so every piece had a null `Tag`. Each piece now carries the `Tag` of the object it was cut from, the same object on every piece. (#523)
 
 ### Documentation & Samples
