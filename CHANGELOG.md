@@ -98,6 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
 
+### PinataLayout & DDL
+
+#### Fixed
+
+- **A `Tag` set on a `Text` or a `Paragraph` is still there after the document is flattened for rendering.** Flattening cuts a text into one text per word and a paragraph into one paragraph per paragraph break, and it built each piece new, so every piece had a null `Tag`. Each piece now carries the `Tag` of the object it was cut from, the same object on every piece. (#523)
+
 ### Documentation & Samples
 
 #### Added
