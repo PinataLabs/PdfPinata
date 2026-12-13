@@ -302,7 +302,6 @@ public class FlatteningTests
     [Test]
     public void ACellAtTheFarEndThatOnlyHadItsBorderReadDoesNotTakeTheMergedCellsOwnAway()
     {
-        // Reading Borders.Right creates an empty border, which says nothing and so overrides nothing.
         var table = ThreeByThree();
         table[0, 0].MergeRight = 1;
         table[0, 0].MergeDown = 1;
