@@ -77,7 +77,8 @@ public sealed class XFontMetrics
     public int Descent { get; }
 
     /// <summary>
-    /// Gets the average width.
+    /// Gets the average advance width, in design units: the face's OS/2 xAvgCharWidth, or the mean
+    /// of its non-zero advance widths where the face leaves that at zero.
     /// </summary>
     public int AverageWidth { get; }
 
@@ -97,17 +98,17 @@ public sealed class XFontMetrics
     public int LineSpacing { get; }
 
     /// <summary>
-    /// Gets the maximum width of a character.
+    /// Gets the largest advance width, in design units: the face's hhea advanceWidthMax.
     /// </summary>
     public int MaxWidth { get; }
 
     /// <summary>
-    /// Gets an internal value.
+    /// Gets the width of horizontal stems. Always 0: no table of an OpenType face states it.
     /// </summary>
     public int StemH { get; }
 
     /// <summary>
-    /// Gets an internal value.
+    /// Gets the width of vertical stems. Always 0: no table of an OpenType face states it.
     /// </summary>
     public int StemV { get; }
 
