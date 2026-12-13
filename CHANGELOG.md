@@ -92,17 +92,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Binary strings that open with a byte order mark are read as the bytes the file holds.** A certificate in a signature seed value and a document ID opening with FE FF were read as UTF-16 text, so a certificate threw and `PdfInternals.FirstDocumentGuid` answered `Guid.Empty`; `SecondDocumentGuid` also read the first ID rather than the second (#444).
 - **An encrypted file whose string decrypts to FE FF and an odd number of bytes opens.** `PdfReader.Open` threw `IndexOutOfRangeException`, and ciphertext that opened FE FF by chance, about one AES string in 65,536, was decrypted two bytes short and garbled. Strings are now decrypted from the bytes the file holds (#408).
 
-### PinataLayout & DDL
+### Fonts & Text
 
 #### Fixed
 
-- **A table cell merged right or down keeps its own right or bottom border when the cell at the far end sets none.** `MergedCellList.GetEffectiveBorders` took the far cell's border for the edge of the span and dropped the merged cell's own one when the far cell had none, so a span reaching the side or foot of the table was drawn with that edge open. The far cell's border still wins wherever it sets one, including one of no width or one made invisible. (#518)
+- **A viewer draws a line of text to the end it was measured to.** The glyph widths a font dictionary states, `/W` for an Identity-H font and `/Widths` for a WinAnsi one, were cut down to whole thousandths of an em, while layout measured with the exact advances. A viewer moves the pen by the stated width after each glyph, so every glyph of a face that is not 1000 units to the em, which is every 2048-unit TrueType face, was drawn up to a thousandth of an em short: a line of 115 glyphs of Liberation Sans at 12 pt ended 0.52 pt before its measured end, right-aligned and justified lines stopped short of their edge, and text selection drifted from the glyphs. Widths are now written to three decimals, the precision of a `TJ` displacement, which holds a hundred glyphs at 12 pt within 0.0006 pt. A width that is a whole number is written without a fraction, so a face of 1000 units to the em is written as it was. The bytes of every other document with an embedded font change (#525).
 
 ### Signatures & Metadata
 
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.
+
+### PinataLayout & DDL
+
+#### Fixed
+
+- **A footer taller than the bottom margin no longer prints over the body text, nor a header taller than the top margin.** The body was laid out between the page margins whatever the header and footer held. A footer is drawn up from `FooterDistance`, so one taller than `BottomMargin - FooterDistance` reached up into the body, and a header reached down into it the same way. The body on each page now ends above that page's footer and begins below its header, so a first-page or even-page footer is measured on its own pages. A shape positioned on the page is not counted, a header and footer that fit their margins move nothing, and where a header and footer leave the body no room at all, the body is laid out between the margins and prints over them, as before, rather than being pushed off the page. (#521)
+- **A table cell merged right or down keeps its own right or bottom border when the cell at the far end sets none.** `MergedCellList.GetEffectiveBorders` took the far cell's border for the edge of the span and dropped the merged cell's own one when the far cell had none, so a span reaching the side or foot of the table was drawn with that edge open. The far cell's border still wins wherever it sets one, including one of no width or one made invisible. (#518)
 
 ### Documentation & Samples
 
