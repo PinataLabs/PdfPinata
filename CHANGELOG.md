@@ -96,7 +96,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Fixed
 
-- **Widow control no longer leaves the first line of a three-line paragraph alone at the foot of a page.** Where two lines of such a paragraph fit at the foot of a page, the paragraph started there, and the one line left over could not stand alone on the next page, so a line was taken back and the first line stayed behind alone. The paragraph now goes to the next page whole when it fits there, and a heading kept with it by `KeepWithNext` goes with it. A paragraph that fits on no page is split as before. **This moves page breaks**: a document with such a paragraph at the foot of a page ends that page one line earlier, and can gain a page. (#520)
+- **Widow control no longer leaves the first line of a three-line paragraph alone at the foot of a page.** Where two lines of such a paragraph fit at the foot of a page, the paragraph started there, and the one line left over could not stand alone on the next page, so a line was taken back and the first line stayed behind alone. The paragraph now goes to the next page whole when it fits there with the space before it, its footnotes and a heading kept with it by `KeepWithNext`, and the heading goes with it. A paragraph that does not fit there whole is split as before. **This moves page breaks**: a document with such a paragraph at the foot of a page ends that page one line earlier, and can gain a page. (#520)
 
 ### Signatures & Metadata
 
