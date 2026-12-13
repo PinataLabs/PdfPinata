@@ -4,7 +4,11 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.Shapes;
 using PdfPinata.Test.Helpers;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using SkiaSharp;
 using TUnit.Core;
 using static PdfPinata.Test.Helpers.JpegFrame;

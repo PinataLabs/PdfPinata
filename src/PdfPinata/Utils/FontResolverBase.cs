@@ -36,7 +36,7 @@ public readonly struct FontMetadata
 /// The family name and style of a single-font file are read with <see cref="OpenTypeFontMetadata"/>
 /// unless a derived class reads them its own way; describing the faces of a collection is left to
 /// a derived class, so that PdfPinata itself does not depend on any particular font library.
-/// Use the resolver from PdfPinata.Skia or PdfPinata.ImageSharp, or derive your own.
+/// Use the resolver from PdfPinata.Skia or PdfPinata.ImagePastel, or derive your own.
 /// </summary>
 public abstract class FontResolverBase
     : IFontResolver

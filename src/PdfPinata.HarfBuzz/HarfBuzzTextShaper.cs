@@ -20,7 +20,7 @@ namespace PdfPinata.HarfBuzz;
 /// <para>
 /// This is a package of its own rather than a class in <c>PdfPinata.Skia</c> because shaping
 /// must not require a particular imaging backend. It depends on <c>HarfBuzzSharp</c> alone, so a
-/// consumer using <c>PdfPinata.ImageSharp</c> - which is pinned to SixLabors.Fonts 1.0.1 for
+/// consumer using <c>PdfPinata.ImagePastel</c> - which is pinned to SixLabors.Fonts 1.0.1 for
 /// licence reasons and cannot shape for itself - gets the same shaping a Skia consumer does.
 /// </para>
 /// <para>

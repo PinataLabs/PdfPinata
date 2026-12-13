@@ -17,7 +17,7 @@ namespace PdfPinata.Utils;
 /// This is the resolver for a platform with no font files to find - Blazor WebAssembly above
 /// all, where <see cref="FontResolverBase"/> has nothing to scan - and for an app that would
 /// rather ship its fonts than depend on what a server happens to have installed. It needs no
-/// imaging backend, so it works with PdfPinata.Skia, with PdfPinata.ImageSharp or with neither.
+/// imaging backend, so it works with PdfPinata.Skia, with PdfPinata.ImagePastel or with neither.
 /// </para>
 /// <para>
 /// Each font names its own family and style: <see cref="AddFont(byte[])"/> reads them from the

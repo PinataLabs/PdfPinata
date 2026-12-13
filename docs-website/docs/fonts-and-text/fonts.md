@@ -23,7 +23,7 @@ using PdfPinata.Utils;
 
 GlobalFontSettings.FontResolver = new SkiaFontResolver();          // PdfPinata.Skia
 // or
-GlobalFontSettings.FontResolver = new ImageSharpFontResolver();    // PdfPinata.ImageSharp4 or PdfPinata.ImageSharp
+GlobalFontSettings.FontResolver = new ImageSharpFontResolver();    // PdfPinata.ImagePastel or PdfPinata.ImageSharp4
 ```
 
 Both resolvers search the operating system's font folders the first time they are asked for a

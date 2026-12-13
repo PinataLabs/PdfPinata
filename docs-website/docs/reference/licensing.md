@@ -33,10 +33,10 @@ their licences as their NuGet packages declare them.
 |---|---|---|
 | `PdfPinata` | SharpZipLib 1.4.2 | MIT |
 | `PdfPinata.Skia` | SkiaSharp, and its native asset packages | MIT |
+| `PdfPinata.ImagePastel` | PinataLabs.ImagePastel 3.0.0 or later 3.x versions | Apache-2.0 |
+| | SixLabors.Fonts 1.0.1 | Apache-2.0 |
 | `PdfPinata.ImageSharp4` | SixLabors.ImageSharp 4.1.3 or later 4.x versions | Six Labors Split License |
 | | SixLabors.Fonts 3.2.0 or later 3.x versions | Six Labors Split License |
-| `PdfPinata.ImageSharp` | SixLabors.ImageSharp 2.1.13 or later 2.1 versions | Apache-2.0 |
-| | SixLabors.Fonts 1.0.1 | Apache-2.0 |
 | `PdfPinata.HarfBuzz` | HarfBuzzSharp, and its native asset packages | MIT |
 | `PdfPinata.Signing` | System.Security.Cryptography.Pkcs | MIT |
 | `PdfPinata.Charting` | None | |
@@ -73,17 +73,20 @@ can be built. Your application's build does not run that check, because the chec
 the packages that depend on ImageSharp. If your application also references ImageSharp or Fonts
 directly, the Split License applies to that use, as it would without PdfPinata.
 
-**`PdfPinata.ImageSharp`** depends on SixLabors.ImageSharp 2.1 and SixLabors.Fonts 1.0.1, the last
-releases under Apache-2.0. Its version range stops below ImageSharp 3.0, so installing it never
-brings the Split License into your application. ImageSharp 2.1 is end of life and has five security
-advisories that will never be fixed. Use this package if every dependency must be under Apache-2.0,
-or if you build for Unity.
+**`PdfPinata.ImagePastel`** depends on PinataLabs.ImagePastel and SixLabors.Fonts 1.0.1, both under
+Apache-2.0. PinataLabs.ImagePastel is Pinata Labs' fork of SixLabors.ImageSharp 2.1.13, the last
+release under Apache-2.0, and it keeps the copyright notices of Six Labors and its contributors. Its
+version range stops below ImagePastel 4.0, and SixLabors.Fonts is held at 1.0.1, so installing it
+never brings the Split License into your application. Use this package if every dependency must be
+under Apache-2.0, or if you build for Unity. Six Labors does not support the fork; Pinata Labs does.
+The package replaces `PdfPinata.ImageSharp`, which used ImageSharp 2.1 itself.
 
-Each package keeps the ImageSharp major version it was made for. A new ImageSharp major gets a new
+Each package keeps the major version of the library it was made for. A new major gets a new
 package, so a routine update of a PdfPinata package never changes the licence of its dependencies.
 
-`PdfPinata.Skia` has no ImageSharp dependency. With it, your application can use any version of
-ImageSharp for its own work, under that version's licence.
+`PdfPinata.Skia` has no ImageSharp dependency, and `PdfPinata.ImagePastel` has no dependency on SixLabors.ImageSharp. With
+either, your application can use any version of ImageSharp for its own work, under that version's
+licence.
 
 ## Build-time tools
 

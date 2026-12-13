@@ -8,9 +8,15 @@ using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Skia;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel;
+using PinataLabs.ImagePastel.Formats.Png;
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using SkiaSharp;
 using TUnit.Core;
 

@@ -4,9 +4,15 @@ using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Test.Helpers;
 using PdfPinata.Utils;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel;
+using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Processing;
+#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+#endif
 using TUnit.Core;
 
 namespace PdfPinata.Test;

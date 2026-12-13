@@ -38,7 +38,7 @@ jobs:
         PdfPinata.Skia
         PdfPinata.Rendering.Skia
         PdfPinata.Rendering.ImagePastel
-        PdfPinata.ImageSharp
+        PdfPinata.ImagePastel
         PdfPinata.ImageSharp4
         PdfPinata.HarfBuzz
         PdfPinata.Signing

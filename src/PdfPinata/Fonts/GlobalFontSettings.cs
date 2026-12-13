@@ -50,7 +50,7 @@ public static class GlobalFontSettings
     /// same instance of your font resolver in every subsequent setting of this property.
     /// In a web application set the font resolver in Global.asax.
     /// A resolver must be set before the first font operation. Install PdfPinata.Skia and use
-    /// <c>new SkiaFontResolver()</c>, install PdfPinata.ImageSharp and use <c>new ImageSharpFontResolver()</c>,
+    /// <c>new SkiaFontResolver()</c>, install PdfPinata.ImagePastel and use <c>new ImageSharpFontResolver()</c>,
     /// or derive your own from <see cref="T:PdfPinata.Utils.FontResolverBase"/>.
     /// </summary>
     public static IFontResolver FontResolver
@@ -118,7 +118,7 @@ public static class GlobalFontSettings
     /// Gets or sets the provider that turns text into glyph outlines for the current application domain.
     /// Only <see cref="T:PdfPinata.Drawing.XGraphicsPath"/>.AddString needs one; drawing and measuring
     /// text do not. Install PdfPinata.Skia and use <c>new SkiaGlyphOutlineProvider()</c>, or install
-    /// PdfPinata.ImageSharp and use <c>new ImageSharpGlyphOutlineProvider()</c>.
+    /// PdfPinata.ImagePastel and use <c>new ImageSharpGlyphOutlineProvider()</c>.
     /// </summary>
     /// <remarks>
     /// Separate from <see cref="FontResolver"/> rather than part of it: <see cref="IFontResolver"/> is
@@ -138,7 +138,7 @@ public static class GlobalFontSettings
                         "No IGlyphOutlineProvider has been configured. Set GlobalFontSettings.GlyphOutlineProvider "
                         + "before adding text to a path, e.g. 'GlobalFontSettings.GlyphOutlineProvider = "
                         + "new SkiaGlyphOutlineProvider();' from the PdfPinata.Skia package, or "
-                        + "'new ImageSharpGlyphOutlineProvider();' from PdfPinata.ImageSharp.");
+                        + "'new ImageSharpGlyphOutlineProvider();' from PdfPinata.ImagePastel.");
                 return _glyphOutlineProvider;
             }
             finally { Lock.ExitFontFactory(); }

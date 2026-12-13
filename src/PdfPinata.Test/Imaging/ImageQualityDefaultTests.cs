@@ -4,8 +4,15 @@ using AwesomeAssertions;
 using PdfPinata.Skia;
 using PdfPinata.Utils;
 using PinataLayout.DocumentObjectModel.Shapes;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.Formats.Png;
+using PinataLabs.ImagePastel.PixelFormats;
+using ImageSharpImage = PinataLabs.ImagePastel.Image;
+#else
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
+using ImageSharpImage = SixLabors.ImageSharp.Image;
+#endif
 using SkiaSharp;
 using TUnit.Core;
 
@@ -75,10 +82,10 @@ public class ImageQualityDefaultTests
         var png = Png();
 
         var jpeg = Jpeg(ImageSharpImageSource<Rgba32>.FromImageSharpImage(
-            SixLabors.ImageSharp.Image.Load<Rgba32>(png), PngFormat.Instance, quality: null));
+            ImageSharpImage.Load<Rgba32>(png), PngFormat.Instance, quality: null));
 
         jpeg.Should().Equal(Jpeg(ImageSharpImageSource<Rgba32>.FromImageSharpImage(
-            SixLabors.ImageSharp.Image.Load<Rgba32>(png), PngFormat.Instance, quality: 75)));
+            ImageSharpImage.Load<Rgba32>(png), PngFormat.Instance, quality: 75)));
     }
 
     /// <summary>

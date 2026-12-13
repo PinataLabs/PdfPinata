@@ -21,7 +21,7 @@ throws an `InvalidOperationException` that names the property to set.
 
 | To do this | Install |
 |---|---|
-| Draw pages with `XGraphics`, or change existing PDFs | A backend: `PdfPinata.Skia`, `PdfPinata.ImageSharp4` or `PdfPinata.ImageSharp` (each one brings in `PdfPinata`) |
+| Draw pages with `XGraphics`, or change existing PDFs | A backend: `PdfPinata.Skia`, `PdfPinata.ImagePastel` or `PdfPinata.ImageSharp4` (each one brings in `PdfPinata`) |
 | Lay out documents with paragraphs, tables and styles | `PinataLayout.Rendering` and a backend |
 | Draw charts on an `XGraphics` page | `PdfPinata.Charting` and a backend |
 | Shape Arabic, Indic scripts, ligatures and kerning | `PdfPinata.HarfBuzz`, in addition to a backend |
@@ -29,51 +29,55 @@ throws an `InvalidOperationException` that names the property to set.
 | Attach a Factur-X or ZUGFeRD invoice | `PdfPinata.EInvoice` |
 
 `PinataLayout.Rendering` brings in `PinataLayout.DocumentObjectModel` and `PdfPinata.Charting`. All
-ten packages have the same version number, so install the same version of each.
+twelve packages have the same version number, so install the same version of each.
 
 ## Choose a backend
 
 The backend reads font files and decodes images for PdfPinata. Install one of the three.
 
-| | `PdfPinata.Skia` | `PdfPinata.ImageSharp4` | `PdfPinata.ImageSharp` |
+| | `PdfPinata.Skia` | `PdfPinata.ImagePastel` | `PdfPinata.ImageSharp4` |
 |---|---|---|---|
-| Built on | SkiaSharp | SixLabors.ImageSharp 4 and SixLabors.Fonts 3 | SixLabors.ImageSharp 2.1 and SixLabors.Fonts 1.0 |
+| Built on | SkiaSharp | PinataLabs.ImagePastel 3 and SixLabors.Fonts 1.0 | SixLabors.ImageSharp 4 and SixLabors.Fonts 3 |
 | Native libraries | Yes, one package for each operating system | No, fully managed | No, fully managed |
-| Licence of the dependency | MIT | Six Labors Split License | Apache-2.0 |
-| Target frameworks | `netstandard2.1`, `net8.0`, `net10.0`, `net11.0` | `net8.0`, `net10.0`, `net11.0` | `netstandard2.1`, `net8.0`, `net10.0`, `net11.0` |
-| ImageSharp your app can use beside it | Any version | 4.x only | 2.1.x only |
-| Open ImageSharp security advisories | Not applicable | None | Five, never to be fixed |
+| Licence of the dependency | MIT | Apache-2.0 | Six Labors Split License |
+| Target frameworks | `netstandard2.1`, `net8.0`, `net10.0`, `net11.0` | `netstandard2.1`, `net8.0`, `net10.0`, `net11.0` | `net8.0`, `net10.0`, `net11.0` |
+| SixLabors.ImageSharp your app can use beside it | Any version | Any version | 4.x only |
+| Maintained by | Skia authors and Pinata Labs | Pinata Labs, without Six Labors support | Six Labors |
 
 **`PdfPinata.Skia` is the recommended backend.** Choose an ImageSharp backend when you cannot ship
 native libraries. The next section says which of the two to use.
 
 ## Choose an ImageSharp package
 
-There are two ImageSharp backends. They have the same types in the same namespaces, and they give
-the same results. The difference is the version of ImageSharp that each one uses.
+There are two ImageSharp-based backends. They have the same backend types, and they give the same
+results. The difference is the imaging library that each one uses.
 
-**Use `PdfPinata.ImageSharp4` unless one of these applies to you:**
+**Use `PdfPinata.ImagePastel` unless you want the ImageSharp line that Six Labors supports.**
+`PinataLabs.ImagePastel` is Pinata Labs' fork of ImageSharp 2.1.13, the last Apache-2.0 release.
+Six Labors ended the 2.x line and published five security advisories against it that it will
+never fix:
+[GHSA-gwg2-r3hj-4w44](https://github.com/advisories/GHSA-gwg2-r3hj-4w44),
+[GHSA-j3p4-wp97-rph4](https://github.com/advisories/GHSA-j3p4-wp97-rph4),
+[GHSA-wmxv-xphr-5c9g](https://github.com/advisories/GHSA-wmxv-xphr-5c9g),
+[GHSA-jjfr-hcj7-qf5w](https://github.com/advisories/GHSA-jjfr-hcj7-qf5w) and
+[GHSA-j9gm-c75j-xc9q](https://github.com/advisories/GHSA-j9gm-c75j-xc9q).
+ImagePastel 3.0.0 fixes all five. `PdfPinata.ImagePastel` is:
 
-- **You build for Unity.** ImageSharp 4 targets `net8.0` only, so `PdfPinata.ImageSharp4` has no
-  `netstandard2.1` build. Unity needs one, and only `PdfPinata.ImageSharp` has it.
-- **Every dependency must be under Apache-2.0.** ImageSharp 4 and SixLabors.Fonts 3 are under the
-  Six Labors Split License. `PdfPinata.ImageSharp` uses ImageSharp 2.1 and SixLabors.Fonts 1.0, the
-  last releases under Apache-2.0.
+- **Apache-2.0 throughout.** It needs no Six Labors licence key, and no dependency of it is under
+  the Six Labors Split License.
+- **The backend for Unity.** It has a `netstandard2.1` build. ImageSharp 4 targets `net8.0` only,
+  so `PdfPinata.ImageSharp4` has none.
+- **Not in conflict with your own ImageSharp.** ImagePastel's types are in the `PinataLabs.ImagePastel`
+  namespace and assembly, so an application can also use SixLabors.ImageSharp 3 or 4 for its own work.
+  The one thing it cannot combine is SixLabors.Fonts 1.0 with SixLabors.Fonts 3.
 
-If you use `PdfPinata.ImageSharp`, know these limits:
+**Know the limit of `PdfPinata.ImagePastel`:** Pinata Labs maintains ImagePastel, and Six Labors does
+not support it. A defect in it is fixed by Pinata Labs only. NuGet's vulnerability audit does not
+report on it, because the advisories name `SixLabors.ImageSharp` and not `PinataLabs.ImagePastel`. If
+your policy needs a library with a supported upstream, use `PdfPinata.ImageSharp4`.
 
-- **ImageSharp 2.1 is end of life.** It has five security advisories that will never be fixed:
-  [GHSA-gwg2-r3hj-4w44](https://github.com/advisories/GHSA-gwg2-r3hj-4w44),
-  [GHSA-j3p4-wp97-rph4](https://github.com/advisories/GHSA-j3p4-wp97-rph4),
-  [GHSA-wmxv-xphr-5c9g](https://github.com/advisories/GHSA-wmxv-xphr-5c9g),
-  [GHSA-jjfr-hcj7-qf5w](https://github.com/advisories/GHSA-jjfr-hcj7-qf5w) and
-  [GHSA-j9gm-c75j-xc9q](https://github.com/advisories/GHSA-j9gm-c75j-xc9q). Two of them are in the
-  decoders, for ICC colour profiles and for BigTIFF files. The other three are in histogram
-  equalization and in the TIFF encoder, which the backend does not call. If your application loads
-  images that you do not control, use `PdfPinata.ImageSharp4` or `PdfPinata.Skia`.
-- **Your application cannot use a later ImageSharp.** NuGet gives an application one version of
-  ImageSharp. If your application already uses ImageSharp 3 or later for its own work, use
-  `PdfPinata.ImageSharp4` (for ImageSharp 4) or `PdfPinata.Skia` (for any version).
+**Use `PdfPinata.ImageSharp4` if you want the ImageSharp line that Six Labors maintains.** It has no
+known advisories, and its dependencies are under the Six Labors Split License.
 
 **You need no Six Labors licence key to use `PdfPinata.ImageSharp4`.** Six Labors checks its key
 when a project that references ImageSharp directly is built. That check runs when PdfPinata builds
@@ -82,25 +86,33 @@ that depends on our libraries, you do not need a license." If your application a
 ImageSharp 4 directly, the Six Labors licence applies to that use. See
 [Licensing](./reference/licensing.md).
 
-**To switch between the two, change the package reference only.** The code that registers the
-backend is the same for both. Replace one line in your project file:
+**To switch between the two, change the package reference and the pixel format namespace.** The
+backend types are the same for both. Replace one line in your project file:
 
 ```xml
 <!-- Before -->
-<PackageReference Include="PdfPinata.ImageSharp" Version="..." />
+<PackageReference Include="PdfPinata.ImagePastel" Version="..." />
 <!-- After -->
 <PackageReference Include="PdfPinata.ImageSharp4" Version="..." />
 ```
+
+Then change the namespace of the pixel format in the code that registers the backend, from
+`PinataLabs.ImagePastel.PixelFormats` to `SixLabors.ImageSharp.PixelFormats`.
+
+**`PdfPinata.ImageSharp` no longer exists.** `PdfPinata.ImagePastel` replaces it. Replace the package
+reference, and replace `using SixLabors.ImageSharp...` with `using PinataLabs.ImagePastel...` in your
+own code. If your project referenced `SixLabors.ImageSharp` 2.1.x only for the backend, remove that
+reference.
 
 Images decode to the same pixels in both packages, with one exception. A JPEG image can differ by up
 to 2 levels in 255 in each colour channel, because ImageSharp 3 has a new JPEG decoder. So a PDF made
 from a JPEG image is not always byte for byte the same after a switch. PNG images decode to the same
 pixels. Both packages keep an embedded ICC colour profile and do not apply it.
 
-Each package accepts one major version of ImageSharp. `PdfPinata.ImageSharp4` accepts 4.1.3 up to,
-but not including, 5.0. `PdfPinata.ImageSharp` accepts 2.1.13 up to, but not including, 3.0. The
-majors are not binary compatible, so NuGet reports a conflict when your application asks for another
-one. See [Things to know](#things-to-know).
+Each package accepts one major version of its library. `PdfPinata.ImageSharp4` accepts SixLabors.ImageSharp
+4.1.3 up to, but not including, 5.0. `PdfPinata.ImagePastel` accepts PinataLabs.ImagePastel 3.0.0 up
+to, but not including, 4.0. The majors are not binary compatible, so NuGet reports a conflict when
+your application asks for another one. See [Things to know](#things-to-know).
 
 ## Install the packages
 
@@ -153,7 +165,7 @@ example:
 You can also list `SkiaSharp.NativeAssets.Win32` and `SkiaSharp.NativeAssets.macOS` explicitly.
 This does no harm and makes every version visible in your project file.
 
-`PdfPinata.ImageSharp4` and `PdfPinata.ImageSharp` need no native libraries.
+`PdfPinata.ImagePastel` and `PdfPinata.ImageSharp4` need no native libraries.
 [Platforms and deployment](./reference/platforms-and-deployment.md) has more about Linux, containers
 and Unity.
 
@@ -175,13 +187,13 @@ ImageSource.ImageSourceImpl = new SkiaImageSource();
 GlobalFontSettings.GlyphOutlineProvider = new SkiaGlyphOutlineProvider();
 ```
 
-For `PdfPinata.ImageSharp4` or `PdfPinata.ImageSharp` (the code is the same for both):
+For `PdfPinata.ImagePastel` or `PdfPinata.ImageSharp4` (the code is the same for both, except for the pixel format namespace):
 
 ```csharp
 using PdfPinata.Fonts;
 using PdfPinata.Utils;
 using PinataLayout.DocumentObjectModel.Shapes;
-using SixLabors.ImageSharp.PixelFormats;
+using PinataLabs.ImagePastel.PixelFormats; // PdfPinata.ImageSharp4: SixLabors.ImageSharp.PixelFormats
 
 GlobalFontSettings.FontResolver = new ImageSharpFontResolver();
 ImageSource.ImageSourceImpl = new ImageSharpImageSource<Rgba32>();
@@ -231,7 +243,7 @@ See [Fonts](./fonts-and-text/fonts.md).
   must stay the same between runs.
 - **If you use an ImageSharp backend, treat warning `NU1608` as an error.** NuGet reports it when
   your project references a major version of ImageSharp that the backend does not accept: anything
-  but 4.x for `PdfPinata.ImageSharp4`, anything but 2.1.x for `PdfPinata.ImageSharp`. Without the
+  but 4.x for `PdfPinata.ImageSharp4`, anything but 3.x for `PinataLabs.ImagePastel`. Without the
   error, the build succeeds and the backend throws an `InvalidOperationException` when it decodes an
   image. Add this to your project file:
 

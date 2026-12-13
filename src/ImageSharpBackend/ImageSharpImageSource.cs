@@ -1,15 +1,30 @@
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel;
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 using PinataLayout.DocumentObjectModel.Shapes;
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 #if !IMAGESHARP4
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.Advanced;
+#else
 using SixLabors.ImageSharp.Advanced;
 #endif
+#endif
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.Formats;
+using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Png;
+#else
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
+#endif
 
 namespace PdfPinata.Utils;
 
@@ -353,8 +368,9 @@ public class ImageSharpImageSource<TPixel> : ImageSource where TPixel : unmanage
 
 /// <summary>
 /// Translates the binding failures that occur when this assembly is run against a major version of
-/// SixLabors.ImageSharp other than the one it was compiled against: the Apache-2.0 licensed 2.1.x
-/// line for PdfPinata.ImageSharp, the 4.x line for PdfPinata.ImageSharp4.
+/// SixLabors.ImageSharp or PinataLabs.ImagePastel other than the one it was compiled against:
+/// PinataLabs.ImagePastel 3.x, the Apache-2.0 fork of the 2.1.x line, for PdfPinata.ImagePastel, and
+/// the 4.x line for PdfPinata.ImageSharp4.
 /// </summary>
 internal static class ImageSharpVersion
 {
@@ -371,19 +387,21 @@ internal static class ImageSharpVersion
         return new InvalidOperationException(
             "PdfPinata.ImageSharp4 is built against SixLabors.ImageSharp 4.x (4.1.3 or later, below "
             + "5.0), but version " + loaded + " was loaded at runtime, and the two are not binary "
-            + "compatible. Either pin SixLabors.ImageSharp to a 4.x version, use PdfPinata.ImageSharp "
-            + "for the 2.1.x line, or switch to the PdfPinata.Skia backend "
+            + "compatible. Either pin SixLabors.ImageSharp to a 4.x version, use PdfPinata.ImagePastel "
+            + "for the Apache-2.0 2.1.x fork, or switch to the PdfPinata.Skia backend "
+            + "('ImageSource.ImageSourceImpl = new SkiaImageSource();') which has no such constraint.",
+            inner);
+#elif IMAGEPASTEL
+        return new InvalidOperationException(
+            "PdfPinata.ImagePastel is built against PinataLabs.ImagePastel 3.x (3.0.0 or later, below "
+            + "4.0), but " + typeof(Image).Assembly.GetName().Name + " " + loaded + " was loaded at "
+            + "runtime, and a different major is not binary compatible with it. Either pin "
+            + "PinataLabs.ImagePastel to a 3.x version, use PdfPinata.ImageSharp4 for the supported "
+            + "Six Labors line, or switch to the PdfPinata.Skia backend "
             + "('ImageSource.ImageSourceImpl = new SkiaImageSource();') which has no such constraint.",
             inner);
 #else
-        return new InvalidOperationException(
-            "PdfPinata.ImageSharp is built against SixLabors.ImageSharp 2.1.x, but version "
-            + loaded + " was loaded at runtime. ImageSharp 3.0 removed the "
-            + "Image.Load(..., out IImageFormat) overloads and changed the encoder properties, so the "
-            + "two are not binary compatible. Either pin SixLabors.ImageSharp to a 2.1.x version, or "
-            + "switch to the PdfPinata.Skia backend "
-            + "('ImageSource.ImageSourceImpl = new SkiaImageSource();') which has no such constraint.",
-            inner);
+#error The ImageSharp backend is compiled by PdfPinata.ImagePastel, which defines IMAGEPASTEL, or PdfPinata.ImageSharp4, which defines IMAGESHARP4.
 #endif
     }
 }
