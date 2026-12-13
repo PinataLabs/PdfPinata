@@ -104,6 +104,17 @@ public class WidowControlTests
     }
 
     [Test]
+    public void AHeadingGoesOverWithAParagraphThatHasSpaceBeforeIt()
+    {
+        const double spaceBefore = 12;
+        var document = Lines(3, PageHolding(lines: 4) + spaceBefore, spaceBefore: spaceBefore);
+        PutFirstBefore(document);
+        PutHeadingBeforeTheLast(document);
+
+        LinesOnEachPageOf(document).Should().Equal([1, 4]);
+    }
+
+    [Test]
     public void AHeadingIsNotLeftBehindWhereThePageDoesNotHoldItAndTheParagraph()
     {
         var document = OneLineThenThree(PageHolding(lines: 3));

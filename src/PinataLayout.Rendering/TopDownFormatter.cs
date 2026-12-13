@@ -183,12 +183,13 @@ internal class TopDownFormatter
         if (breakRequested || IsForcedAreaBreak(state.Index, renderer, state.Area))
             return true;
 
-        // Not from under an element kept with this one: that element is placed by now, and would
-        // be left alone at the foot of the area, which is what it was kept with this one to avoid.
-        return !IsKeptWithTheElementBefore(state) && SplitsAParagraphTooShortToSplit(state.Index, renderer, 0);
+        // A paragraph does not go over without the element kept with it: that element is already
+        // placed here, and would be left alone at the foot of the area.
+        return !FollowsAnElementKeptWithIt(state) &&
+               SplitsAParagraphTooShortToSplit(state.Index, renderer, DistanceBefore(renderer.InitialLayoutInfo, 0));
     }
 
-    private static bool IsKeptWithTheElementBefore(FormattingState state) =>
+    private static bool FollowsAnElementKeptWithIt(FormattingState state) =>
         state.RenderInfos.Count > 0 &&
         ((RenderInfo)state.RenderInfos[state.RenderInfos.Count - 1]).LayoutInfo.KeepWithNext;
 
@@ -510,16 +511,16 @@ internal class TopDownFormatter
     /// can take back leaves the first line alone here. The paragraph renderer keeps such a
     /// paragraph together when it formats it whole, so it is formatted whole on the next area and
     /// asked. A paragraph the next area does not hold whole is split, or it would never be placed.
-    /// The next area is first made as small as it will be when the paragraph is placed there: the
-    /// elements kept with it go before it, the space before a paragraph is kept at the top of an
-    /// area, and its footnotes go at the foot.
+    /// Space before a paragraph is kept at the top of an area, so it counts against the next
+    /// area, as do the elements kept with the paragraph and its footnotes.
     /// </remarks>
     /// <param name="idx">Index of the document element.</param>
     /// <param name="renderer">A formatted renderer for the document element.</param>
-    /// <param name="keptBefore">
-    /// The height of the elements kept with this one that would go to the next area before it.
+    /// <param name="roomAbove">
+    /// The room taken above the element on the next area: the space before it, and before that
+    /// the elements kept with it and the gaps between them.
     /// </param>
-    private bool SplitsAParagraphTooShortToSplit(int idx, Renderer renderer, XUnit keptBefore)
+    private bool SplitsAParagraphTooShortToSplit(int idx, Renderer renderer, XUnit roomAbove)
     {
         if (renderer.RenderInfo.FormatInfo is not ParagraphFormatInfo
             {
@@ -536,8 +537,7 @@ internal class TopDownFormatter
             return false;
 
         var whole = Renderer.Create(gfx, documentRenderer, elements[idx], areaProvider.AreaFieldInfos);
-        nextArea = nextArea.Lower(keptBefore + DistanceBefore(whole.InitialLayoutInfo, 0)).Shorten(footnotes.Value);
-        whole.Format(nextArea, null);
+        whole.Format(nextArea.Lower(roomAbove).Shorten(footnotes.Value), null);
         return whole.RenderInfo.FormatInfo.IsComplete && whole.RenderInfo.LayoutInfo.KeepTogether;
     }
 
@@ -615,8 +615,8 @@ internal class TopDownFormatter
                 return true;
 
             currRenderer.Format(area, null);
-            var keptBefore = layoutInfo.ContentArea.Height + (area.Y - remainingArea.Y);
-            if (SplitsAParagraphTooShortToSplit(index, currRenderer, keptBefore))
+            var roomAbove = DistanceBefore(layoutInfo, 0) + layoutInfo.ContentArea.Height + (area.Y - remainingArea.Y);
+            if (SplitsAParagraphTooShortToSplit(index, currRenderer, roomAbove))
                 return true;
 
             var verdict = KeptElementVerdict(currRenderer);
