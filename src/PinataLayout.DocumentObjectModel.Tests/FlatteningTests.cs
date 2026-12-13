@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.Tables;
 using PinataLayout.DocumentObjectModel.Visitors;
@@ -299,5 +300,56 @@ public class FlatteningTests
                                   current.Column.Index > previous.Column.Index);
             goesForward.Should().BeTrue($"cell {index} should come after cell {index - 1}");
         }
+    }
+
+    // ----- what a caller attached ---------------------------------------------------------------------
+
+    [Test]
+    public void EveryWordCutFromATextCarriesTheTagTheTextHad()
+    {
+        var document = new Document();
+        var paragraph = document.AddSection().AddParagraph();
+        paragraph.AddText("two words").Tag = "plain";
+        paragraph.AddFormattedText().AddText("bold words").Tag = "bold";
+
+        Flattened(document);
+
+        var words = paragraph.Elements.OfType<Text>().ToArray();
+        words.Select(word => word.Content).Should().Equal("two", " ", "words");
+        words.Select(word => word.Tag).Should().Equal("plain", "plain", "plain");
+        var boldWords = paragraph.Elements.OfType<FormattedText>().Single().Elements.OfType<Text>().ToArray();
+        boldWords.Select(word => word.Content).Should().Equal("bold", " ", "words");
+        boldWords.Select(word => word.Tag).Should().Equal("bold", "bold", "bold");
+    }
+
+    [Test]
+    public void EveryParagraphCutAtAParagraphBreakCarriesTheTagTheParagraphHad()
+    {
+        var document = new Document();
+        var section = document.AddSection();
+        var paragraph = section.AddParagraph("one");
+        paragraph.Tag = "cut";
+        paragraph.AddCharacter(SymbolName.ParaBreak);
+        paragraph.AddText("two");
+
+        Flattened(document);
+
+        section.Elements.Cast<Paragraph>().Select(piece => piece.Tag).Should().Equal("cut", "cut");
+    }
+
+    [Test]
+    public void WhatFlatteningLeavesInPlaceKeepsItsTag()
+    {
+        var document = new Document();
+        var paragraph = document.AddSection().AddParagraph();
+        paragraph.AddCharacter(SymbolName.Tab).Tag = "character";
+        paragraph.AddPageField().Tag = "field";
+        paragraph.AddFormattedText("formatted").Tag = "formatted";
+        paragraph.AddHyperlink("target").Tag = "hyperlink";
+
+        Flattened(document);
+
+        paragraph.Elements.Cast<DocumentObject>().Select(element => element.Tag)
+            .Should().Equal("character", "field", "formatted", "hyperlink");
     }
 }
