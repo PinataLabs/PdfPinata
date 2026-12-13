@@ -78,10 +78,12 @@ public class OutputProfileTests
     }
 
     [Test]
-    public void APngRenderedToDisplayP3CarriesTheProfile()
+    [Arguments(SKEncodedImageFormat.Png)]
+    [Arguments(SKEncodedImageFormat.Jpeg)]
+    public void AnImageRenderedToDisplayP3CarriesTheProfile(SKEncodedImageFormat format)
     {
         using var stream = new MemoryStream();
-        Filled("1 0 0 rg").ToImage(stream, SKEncodedImageFormat.Png, options: new PageRenderOptions { ColorManagement = ToDisplayP3 })
+        Filled("1 0 0 rg").ToImage(stream, format, options: new PageRenderOptions { ColorManagement = ToDisplayP3 })
             .IsComplete.Should().BeTrue();
 
         stream.Position = 0;

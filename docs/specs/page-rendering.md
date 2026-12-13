@@ -446,6 +446,93 @@ interpolation and about a third is reading the samples and decoding them through
 now goes through a table of each component's 256 values. Neither is threaded; a render draws a page
 on the thread that called it.
 
+### The output profile (#496)
+
+`PageColorManagement.OutputProfile` names the RGB profile every converter answers in, and so what
+the numbers a device paints mean. Null, which is what the base class answers, is sRGB, and then
+nothing in this item changes: no profile is read for it and no converter is made.
+`new IccColorManagement(defaultCmykProfile, outputProfile)` takes one, and
+`IccColorManagement.DisplayP3` and `IccColorManagement.AdobeRgb` are two that ImagePastel writes.
+
+- **It is a property of the colour management and not an option of a render.** The engine's
+  destination and the Skia tag are then read from one object and cannot disagree, and the
+  document's `RenderColorCache` is already made again for another colour management, so no
+  converter or lattice of one output is used for another. An option beside the colour management
+  would have needed a new argument on `CreateConverter`, and would have allowed an output with no
+  engine to convert into it.
+- **sRGB becomes a source like any other.** The core works colour out in sRGB itself in five
+  places: DeviceRGB and DeviceGray with no profile behind them, DeviceCMYK by complement and
+  multiply, CalGray, CalRGB and Lab, and the device space a JPX image's enumerated colour names.
+  With an output profile, each is converted from sRGB through the colour management's converter of
+  the core's own `sRGB-v2-micro.icc`, so no number reaches the device as sRGB. DeviceRGB is a
+  `ManagedColorSpace` over that profile, so an image in it is converted in runs and through the
+  lattice, under the intent in force as any profile is. The others are an `SrgbChainColorSpace`:
+  the space's sRGB, then the converter, always under the relative colorimetric intent, so that a
+  shading or an image in one is not kept once for each intent. This is what Ghostscript does given
+  `-sOutputICCProfile`: its DeviceRGB is sRGB and its DeviceCMYK the default CMYK profile, each
+  converted into the output.
+- **What converts to itself is still not converted.** The test the fast path above makes is made
+  against the output: an ICCBased space or an output intent whose profile is the output's is drawn
+  as the plain device space. An output profile that is sRGB itself is found to be so the same way,
+  once for a document, and after that one converter costs what naming none does.
+- **A profile that is not RGB is refused** with `ArgumentException` from the render, because a page
+  is drawn in RGB. It is a mistake in what the caller passed, not in the file.
+- **The Skia bitmap is tagged and drawn untagged.** `ToSKBitmap` and `ToImage` make the bitmap in
+  `SKColorSpace.CreateIcc` of the profile, and draw the page through a surface over the same pixels
+  with no colour space. Drawn onto the tagged bitmap, Skia would take every `SKColor`, image and
+  vertex colour for sRGB and convert it again: it draws sRGB red onto a Display P3 bitmap as
+  (234, 51, 35), which is exactly what Ghostscript makes of it. `SkiaPageDevice` is unchanged.
+  Skia's PNG and JPEG encoders write the profile into the file. `Background`, an `SKColor` and so
+  sRGB, is converted into the output by Skia before it is painted. A profile Skia cannot describe,
+  one of tables rather than curves and a matrix, is refused with `ArgumentException` when a bitmap
+  is asked for.
+- **`Render(canvas)` and `ToSKPicture` paint the output's numbers and tag nothing.** On a canvas
+  with no colour space they are what lands. A canvas with one takes them for sRGB and converts them
+  again. Tagging each paint instead would have rewritten every colour of the device, and a mesh's
+  vertex colours carry no colour space, so a shading would still have been converted twice.
+
+What `OutputSpaceFidelityTests` measured, at 72 DPI, against Ghostscript 10.08 given the same
+profile as `-sOutputICCProfile` and FOGRA39 as `-sDefaultCMYKProfile`. No pixel was over the
+threshold in any of them.
+
+| page | into Display P3 | into Adobe RGB |
+|---|---|---|
+| twelve DeviceRGB fills | 0.028 | 0.056 |
+| twelve DeviceGray fills | 0.194 | |
+| twelve DeviceCMYK fills, default profile | 0.028 | 0.056 |
+| twelve Lab fills inside sRGB | 0.056 | |
+| an ICCBased Adobe RGB image | 0.027 | |
+| the same in 208 by 208 samples, through the lattice | 0.079 | |
+| a DeviceRGB image of 208 by 208 samples, through the lattice | 0.049 | |
+| a DeviceCMYK image of 448 by 448 samples, through the lattice | 0.113 | 0.096 |
+
+Drawn into one space and compared with Ghostscript's drawing into the other, the DeviceRGB fills
+measured 19.9 (Display P3 against sRGB), 20.0 (sRGB against Display P3) and 9.4 (Adobe RGB against
+Display P3), and the DeviceCMYK fills 6.6 (Display P3 against sRGB).
+
+**The lattice is linearised by sRGB's curve whatever the output.** Against the converter, over
+512 by 512 colours picked at random, it is at most 1 level of 255 and 0.059 on average from sRGB to
+Display P3, 2 and 0.129 from FOGRA39 to Display P3, 5 and 0.085 from sRGB to Adobe RGB, and 18 and
+0.155 from FOGRA39 to Adobe RGB. ImagePastel answers 0 for a channel of Adobe RGB a colour falls
+below, where it answers a negative number into sRGB or Display P3, and interpolating across that
+crease is the likely cause of the 18, though that was not measured. Against Ghostscript the image
+through it measured 0.096.
+
+What it costs, measured with a Release build on a 32-thread Windows machine busy with other work,
+the three ways run in turn five times, each the median of five renders after a first, the median of
+the five given and the range after it. The page is one image drawn on 400 by 300 points at 72 DPI,
+its samples a gradient with noise, or 20,000 small fills of random DeviceRGB colours.
+
+| page | no colour management | `IccColorManagement.Default` (sRGB) | into Display P3 |
+|---|---|---|---|
+| 12 MP DeviceRGB image | 332 ms (328 to 351) | 344 ms (324 to 386) | 844 ms (794 to 1,022) |
+| 12 MP DeviceCMYK image | 485 ms (425 to 553) | 1,055 ms (990 to 1,165) | 1,051 ms (1,031 to 1,400) |
+| 20,000 DeviceRGB fills | 168 ms (149 to 225) | 191 ms (151 to 217) | 189 ms (177 to 219) |
+
+A DeviceRGB image into Display P3 costs what a CMYK image costs into sRGB, and for the same
+reason: every sample goes through the lattice. A CMYK image costs the same into either, because it
+goes through a lattice either way. The fills measured no difference.
+
 ### What was left out
 
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
@@ -456,7 +543,13 @@ on the thread that called it.
   it has an Adobe marker, and not drawn where it has none, as before.
 - **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
   a sample's own value can fall either side of it.
-- **Any output space but sRGB.** The engine converts to sRGB, and the device paints it.
+- **A CalGray, CalRGB or Lab colour outside sRGB, drawn into a wider output.** The core works these
+  out in sRGB and holds each channel to it before converting into the output, so the output's
+  wider gamut does not keep them. Working them out in XYZ and converting that would (#505).
+- **An output profile that is not RGB**, and a bitmap of more than 8 bits a channel.
+- **Soft proofing**: drawing content as a press would print it and showing that on a display. It
+  is source to press to display inside a converter, which a colour management of its own can do
+  through `CreateConverter` with no change to the core, and `IccColorManagement` does not (#506).
 - **The blending colour space of a transparency group.** Groups are still composed in RGB, and a
   group that asks for DeviceCMYK or DeviceGray is still reported with the subject `/CS`, as item
   13 says. Colour management changes what colours go into the group, not what space they are
