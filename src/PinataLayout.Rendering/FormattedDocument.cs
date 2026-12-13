@@ -418,13 +418,13 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
         // Kept, because the render pass needs it and cannot work it out: CalcContentRect reads
         // currentSection, which means something only while the document is being formatted.
-        var contentRect = ContentRectOf(currentPage, headerFooterPosition, currentFieldInfos);
+        var contentRect = FormatHeaderFooterAndMeasureBody(currentPage, headerFooterPosition, currentFieldInfos);
         pageContentRects[currentPage] = contentRect;
         return contentRect;
     }
     private int currentPage;
 
-    private Rectangle ContentRectOf(int page, HeaderFooterPosition position, FieldInfos fieldInfos)
+    private Rectangle FormatHeaderFooterAndMeasureBody(int page, HeaderFooterPosition position, FieldInfos fieldInfos)
     {
         FormatHeadersFooters(position, page, fieldInfos);
         return ClearOfHeaderAndFooter(CalcContentRect(page), position, page);
@@ -459,7 +459,8 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
 
     /// <summary>
-    /// The rectangle the page's body text was laid out in - the page less its margins.
+    /// The rectangle the page's body text was laid out in - the page less its margins, and less a
+    /// header or footer taller than its margin.
     /// </summary>
     internal Rectangle ContentRectOf(int page) =>
         pageContentRects.TryGetValue(page, out var rect) ? rect : CalcContentRect(page);
@@ -579,7 +580,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     {
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
-        return ContentRectOf(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1));
+        return FormatHeaderFooterAndMeasureBody(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1));
     }
 
     private FieldInfos FieldInfosOf(int page, int shownNumber)
