@@ -577,7 +577,19 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     {
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
-        return FormatHeaderFooterAndMeasureBody(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1));
+        var headerWasFormatted = formattedHeaders.ContainsKey(position);
+        var footerWasFormatted = formattedFooters.ContainsKey(position);
+
+        // A numbered paragraph in the header or footer moves the list numbering on, so the page
+        // has to format them again when it is reached, at the point in the body it always did.
+        var area = documentRenderer.LeavingListNumberingAlone(() =>
+            FormatHeaderFooterAndMeasureBody(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1)));
+        if (!headerWasFormatted)
+            formattedHeaders.Remove(position);
+        if (!footerWasFormatted)
+            formattedFooters.Remove(position);
+
+        return area;
     }
 
     private FieldInfos FieldInfosOf(int page, int shownNumber)
