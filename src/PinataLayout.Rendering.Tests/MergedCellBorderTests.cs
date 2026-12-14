@@ -121,6 +121,20 @@ public class MergedCellBorderTests
             "the foot is stroked once along its length");
     }
 
+    [Test]
+    public void TheCellsBelowASpanDrawItsFootInTheColourTheMergedCellGivesIt()
+    {
+        var document = new Document();
+        var table = ThreeByThree(document, mergeDown: 1);
+        table[0, 0].Borders.Color = Colors.Lime;
+        table[1, 0].Borders.Bottom.Width = 2;
+
+        var foot = StrokedLines.Of(Rendered.FirstPageOf(document)).Where(line => line.IsHorizontal && line.Width == 2).ToList();
+
+        foot.Should().NotBeEmpty().And.OnlyContain(line => line.Colour == "0,1,0",
+            "the far cell leaves the colour to the merged cell, and the cells below draw the foot as the merged cell does");
+    }
+
     private static Table ThreeByThree(Document document, int mergeDown)
     {
         var table = document.AddSection().AddTable();
