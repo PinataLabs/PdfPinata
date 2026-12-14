@@ -447,26 +447,28 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
 
     /// <summary>
-    /// The body of the page just started, where its header and footer leave it room for a line.
-    /// Where they do not, the page is left to them and the body starts on the next page, if that
-    /// page has room for a line; if it has not either, the body has this page's margins, over its
-    /// header and footer.
+    /// The body of the page just started, where its header and footer leave it room for the line
+    /// it would start with. Where they do not, the page is left to them and the body starts on the
+    /// next page, if that page has room for the line; if it has not either, the body has this
+    /// page's margins, over its header and footer.
     /// </summary>
+    /// <param name="body">The body as the page's header and footer leave it.</param>
+    /// <param name="holdsTheFirstLine">Whether an area has room for the line the body starts with.</param>
     /// <remarks>
     /// A page is left empty once at most: if the page moved to turns out to have no room after
     /// all, it falls back to its margins rather than passing the body on again.
     /// </remarks>
-    internal Area RoomForTheBody(Area body)
+    internal Area RoomForTheBody(Area body, Func<Area, bool> holdsTheFirstLine)
     {
-        if (HasALineOfRoom(body, currentPage))
+        if (HasRoom(body, currentPage, holdsTheFirstLine))
             return body;
 
         IAreaProvider provider = this;
-        if (HasALineOfRoom(NextPagesBody(), currentPage + 1))
+        if (HasRoom(NextPagesBody(), currentPage + 1, holdsTheFirstLine))
         {
             provider.StoreRenderInfos(new ArrayList());
             body = provider.GetNextArea();
-            if (HasALineOfRoom(body, currentPage))
+            if (HasRoom(body, currentPage, holdsTheFirstLine))
                 return body;
         }
 
@@ -474,17 +476,13 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
 
     /// <summary>
-    /// Whether a page's body has room for a line of the Normal style. One its header and footer
-    /// do not reach into always has, however small its margins.
+    /// Whether a page's body has room for the line it starts with. One its header and footer do
+    /// not reach into always has, however small its margins.
     /// </summary>
-    private bool HasALineOfRoom(Area body, int page)
+    private bool HasRoom(Area body, int page, Func<Area, bool> holdsTheFirstLine)
     {
         var margins = CalcContentRect(page);
-        if (body.Y == margins.Y && body.Height == margins.Height)
-            return true;
-
-        var normal = document.Styles[StyleNames.Normal].ParagraphFormat;
-        return body.Height >= ParagraphRenderer.GetLineHeight(normal, gfx, documentRenderer);
+        return body.Y == margins.Y && body.Height == margins.Height || holdsTheFirstLine(body);
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
@@ -604,13 +602,13 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     private XUnit reservedForFootnotes;
 
     /// <remarks>
-    /// A next page with no line of room is answered with its margins, which is what the body has
+    /// A next page with no room at all is answered with its margins, which is what the body has
     /// there if it is not moved on past it.
     /// </remarks>
     Area IAreaProvider.ProbeNextArea()
     {
         var body = NextPagesBody();
-        return HasALineOfRoom(body, currentPage + 1) ? body : CalcContentRect(currentPage + 1);
+        return body.Height > 0 ? body : CalcContentRect(currentPage + 1);
     }
 
     private Rectangle NextPagesBody()

@@ -36,6 +36,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.DocumentObjectModel.Fields;
+using PinataLayout.DocumentObjectModel.Tables;
 using PdfPinata.Drawing;
 
 namespace PinataLayout.Rendering;
@@ -371,8 +372,69 @@ internal class TopDownFormatter
     {
         state.Area = areaProvider.GetNextArea();
         if (!state.Ready && areaProvider is FormattedDocument document)
-            state.Area = document.RoomForTheBody(state.Area);
+            state.Area = document.RoomForTheBody(state.Area, area => HoldsTheFirstLine(state, area));
         state.MaxHeight = state.Area.Height;
+    }
+
+    /// <summary>
+    /// Whether an area has room for the first line of the element the state has got to, below the
+    /// space before it, at its own height rather than squeezed to fit as the first line of an area
+    /// is. A table's first line is a line of the row at its top. Anything not made of lines has room.
+    /// </summary>
+    private bool HoldsTheFirstLine(FormattingState state, Area area)
+    {
+        for (var idx = state.Index; idx < elements.Count; ++idx)
+        {
+            var previous = idx == state.Index ? state.PrevFormatInfo : null;
+            switch (elements[idx])
+            {
+                case BookmarkField:
+                    continue;
+
+                case Paragraph paragraph:
+                    return documentRenderer.LeavingListNumberingAlone(() => SetsALine(paragraph, previous, area));
+
+                case Table table:
+                    return area.Height >= LineOfTheRowAtTheTop(table, previous);
+
+                default:
+                    return true;
+            }
+        }
+
+        return true;
+    }
+
+    private bool SetsALine(Paragraph paragraph, FormatInfo previous, Area area)
+    {
+        var renderer = Renderer.Create(gfx, documentRenderer, paragraph, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        renderer.Format(previous == null ? area.Lower(DistanceBefore(renderer.InitialLayoutInfo, 0)) : area, previous);
+        return !renderer.RenderInfo.FormatInfo.IsEmpty;
+    }
+
+    /// <summary>
+    /// The height of a line of the row a table starts an area with: its heading row, or the row it
+    /// goes on from. A row of fixed height is one line.
+    /// </summary>
+    private XUnit LineOfTheRowAtTheTop(Table table, FormatInfo previous)
+    {
+        if (table.Rows.Count == 0)
+            return 0;
+
+        var index = previous is TableFormatInfo info && !table.Rows[0].HeadingFormat ? info.endRow + 1 : 0;
+        var row = table.Rows[Math.Min(index, table.Rows.Count - 1)];
+        if (row.HeightRule == RowHeightRule.Exactly)
+            return row.Height.Point;
+
+        XUnit line = 0;
+        foreach (Cell cell in row.Cells)
+        {
+            if (cell.Elements.Count > 0 && cell.Elements[0] is Paragraph paragraph)
+                line = Math.Max(line, paragraph.Format.SpaceBefore.Point +
+                                      ParagraphRenderer.GetLineHeight(paragraph.Format, gfx, documentRenderer));
+        }
+
+        return row.TopPadding.Point + line + row.BottomPadding.Point;
     }
 
     /// <summary>
