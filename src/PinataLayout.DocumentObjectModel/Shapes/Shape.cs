@@ -115,8 +115,9 @@ public partial class Shape : DocumentObject
   /// </summary>
   /// <remarks>
   /// With <see cref="RelativeVertical"/> set to Line or Paragraph, Top lowers the shape from the bottom
-  /// of the element before it only when the text does not wrap beside it (<see cref="WrapStyle.None"/> or
-  /// <see cref="WrapStyle.Through"/>). A shape the text wraps beside (<see cref="WrapStyle.Left"/>,
+  /// of the element before it only when the text does not wrap beside it (<see cref="WrapStyle.None"/>,
+  /// <see cref="WrapStyle.Through"/> or <see cref="WrapStyle.TopBottom"/>, which ignores a negative Top).
+  /// A shape the text wraps beside (<see cref="WrapStyle.Left"/>,
   /// <see cref="WrapStyle.Right"/>, <see cref="WrapStyle.Both"/> or <see cref="WrapStyle.Largest"/>)
   /// always starts at the line, and its Top is ignored.
   /// </remarks>

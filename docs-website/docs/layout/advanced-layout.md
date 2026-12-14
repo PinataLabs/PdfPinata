@@ -129,8 +129,8 @@ a line that would clear it by a hair moves past it instead.
   and the text is laid out as if it were not there.
 - **`Top` does not move a side-wrapped shape.** With `RelativeVertical` set to `Line` or `Paragraph`, `Top`
   lowers a shape from the bottom of the element before it only when the text does not wrap beside it
-  (`None` or `Through`). A shape wrapped with `Left`, `Right`, `Both` or `Largest` always starts at the
-  line, and its `Top` is ignored.
+  (`None`, `Through` or `TopBottom`; `TopBottom` ignores a negative `Top`). A shape wrapped with `Left`,
+  `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored.
 - **Side wrapping is for paragraphs.** Wrapping a table beside a shape is not supported.
 - **A shape that does not fit falls back.** When a side-wrapped shape is taller than the room left on
   the page, or would cross a page break, it is laid out as `TopBottom` instead.
