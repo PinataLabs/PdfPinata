@@ -82,9 +82,12 @@ public sealed class XmpMetadata
     /// <para>
     /// <b>Each entry has to be well-formed XML 1.0.</b> It may use the <c>rdf</c> and <c>x</c>
     /// prefixes, which the packet declares around it, and has to declare any other prefix itself.
-    /// <see cref="Build"/>, and so a save, throws <see cref="InvalidOperationException"/> naming the
-    /// entry when one is not, or when it holds a character XML cannot write, because written into
-    /// the packet it would leave the whole packet unreadable.
+    /// It may not begin with an XML declaration, because the packet writes it inside
+    /// <c>rdf:RDF</c>, and may not hold an <c>xpacket</c> processing instruction, which a reader
+    /// could take for the packet's own header or trailer. <see cref="Build"/>, and so a save, throws
+    /// <see cref="InvalidOperationException"/> naming the entry when one breaks any of these rules,
+    /// or holds a character XML cannot write, because a reader could not read the packet written
+    /// around it.
     /// </para>
     /// <para>
     /// <b>A document claiming PDF/A has to declare a namespace before it uses one.</b> ISO 19005
@@ -166,7 +169,8 @@ public sealed class XmpMetadata
     /// second one in front of that is a parse error in some readers.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML.
+    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or carries an XML
+    /// declaration or an <c>xpacket</c> processing instruction.
     /// </exception>
     public byte[] Build()
     {
@@ -220,16 +224,30 @@ public sealed class XmpMetadata
                     new StringReader(AdditionalDescriptions[index] ?? ""), settings, context);
                 while (reader.Read())
                 {
+                    if (reader.NodeType == XmlNodeType.XmlDeclaration)
+                    {
+                        throw Refused(index, "it begins with an XML declaration, which the packet "
+                            + "would put inside rdf:RDF, where a parser cannot read it");
+                    }
+
+                    if (reader.NodeType == XmlNodeType.ProcessingInstruction && reader.Name == "xpacket")
+                    {
+                        throw Refused(index, "it holds an xpacket processing instruction, and a reader "
+                            + "looking for the packet's own header or trailer could stop at it");
+                    }
                 }
             }
             catch (XmlException e)
             {
-                throw new InvalidOperationException(
-                    "AdditionalDescriptions[" + index + "] is not well-formed XML, and written into "
-                    + "the XMP packet it would leave the whole packet unreadable: " + e.Message, e);
+                throw Refused(index, "it is not well-formed XML, and would leave the whole packet "
+                    + "unreadable: " + e.Message, e);
             }
         }
     }
+
+    private static InvalidOperationException Refused(int index, string reason, Exception inner = null) =>
+        new("AdditionalDescriptions[" + index + "] cannot be written into the XMP packet: " + reason,
+            inner);
 
     private void AppendDublinCore(StringBuilder xmp)
     {
