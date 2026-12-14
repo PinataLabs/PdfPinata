@@ -446,6 +446,17 @@ public class DocumentRenderer
         previousListInfo = listInfo;
         return listNumber;
     }
+
+    internal T LeavingListNumberingAlone<T>(Func<T> layOut)
+    {
+        var listInfo = previousListInfo;
+        var listNumbers = (Hashtable)previousListNumbers.Clone();
+        var result = layOut();
+        previousListInfo = listInfo;
+        previousListNumbers = listNumbers;
+        return result;
+    }
+
     private ListInfo previousListInfo;
     private Hashtable previousListNumbers;
     private readonly Document document;
