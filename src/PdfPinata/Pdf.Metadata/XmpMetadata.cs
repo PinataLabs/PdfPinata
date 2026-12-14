@@ -411,10 +411,16 @@ public sealed class XmpMetadata
     private static string Iso8601(DateTime? value) =>
         value is { } date ? PdfDateFormat.Xmp(date) : null;
 
+    /// <summary>
+    /// The value as element content. A carriage return is written as a character reference, because
+    /// a parser reads a raw one, or one followed by a line feed, as a line feed alone, and PDF/A-1
+    /// holds each <c>/Info</c> entry to the exact text of its property.
+    /// </summary>
     private static string Escape(string value) => WithoutWhatXmlCannotWrite(value)
         .Replace("&", "&amp;")
         .Replace("<", "&lt;")
-        .Replace(">", "&gt;");
+        .Replace(">", "&gt;")
+        .Replace("\r", "&#13;");
 
     /// <summary>
     /// The value with every character XML 1.0 has no way to write left out: the controls other than
@@ -451,13 +457,16 @@ public sealed class XmpMetadata
     }
 
     /// <summary>
-    /// The same three characters <see cref="Escape"/> handles, and the quotation mark besides. An
-    /// extension schema's namespace URI and prefix are written into <em>attribute</em> values, where a
-    /// quotation mark ends the attribute early and everything after it becomes markup — a mistake
-    /// <see cref="Escape"/> alone cannot catch because none of the built-in descriptions it serves ever
-    /// land in an attribute.
+    /// What <see cref="Escape"/> writes, and the quotation mark, tab and line feed besides. An
+    /// extension schema's namespace URI is written into an <em>attribute</em> value, where a
+    /// quotation mark ends the attribute early and everything after it becomes markup, and where a
+    /// parser reads a raw tab or line feed as a space — mistakes <see cref="Escape"/> alone cannot
+    /// catch because none of the built-in descriptions it serves ever land in an attribute.
     /// </summary>
-    private static string EscapeAttribute(string value) => Escape(value).Replace("\"", "&quot;");
+    private static string EscapeAttribute(string value) => Escape(value)
+        .Replace("\"", "&quot;")
+        .Replace("\t", "&#9;")
+        .Replace("\n", "&#10;");
 
     private static string NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
 

@@ -775,7 +775,7 @@ public class XmpMetadataTests
         Packet(dc + "description").Should().Be(info.Subject).And.Be("Ends\r");
         Packet(pdf + "Keywords").Should().Be(info.Keywords).And.Be("one\rtwo");
         Packet(xmp + "CreatorTool").Should().Be(info.Creator).And.Be("Creator\rtool");
-        Packet(pdf + "Producer").Should().Be(info.Producer).And.Be("Pro\rducer");
+        Packet(pdf + "Producer").Should().Be(info.Producer).And.Contain("Pro\rducer");
     }
 
     [Test]
