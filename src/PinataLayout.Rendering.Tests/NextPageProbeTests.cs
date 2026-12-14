@@ -124,4 +124,46 @@ public class NextPageProbeTests
         HeadersOf(measured).Should().BeEquivalentTo(HeadersOf(unmeasured), options => options.WithStrictOrdering(),
             "measuring page 3 from page 2 does not choose its header for it");
     }
+
+    private static Document TwoSectionsWithBookmarksInEveryHeaderAndFooter(bool widowControl)
+    {
+        var document = new Document();
+        document.Styles[StyleNames.Normal].Font.Size = 11;
+        var names = new List<string>();
+        for (var number = 0; number < 2; number++)
+        {
+            var section = document.AddSection();
+            section.PageSetup.OddAndEvenPagesHeaderFooter = true;
+            var oddHead = section.Headers.Primary.AddParagraph("Odd head ");
+            oddHead.AddPageField();
+            oddHead.AddBookmark("oddHead" + number);
+            var evenHead = section.Headers.EvenPage.AddParagraph("Even head ");
+            evenHead.AddPageField();
+            evenHead.AddBookmark("evenHead" + number);
+            section.Footers.Primary.AddParagraph("Odd foot").AddBookmark("oddFoot" + number);
+            section.Footers.EvenPage.AddParagraph("Even foot").AddBookmark("evenFoot" + number);
+            names.AddRange(["oddHead" + number, "evenHead" + number, "oddFoot" + number, "evenFoot" + number]);
+
+            if (number == 1)
+                section.AddParagraph("Filler").Format.WidowControl = widowControl;
+            for (var index = 0; index < 25; index++)
+                section.AddParagraph(string.Join(" ", Enumerable.Repeat("Item words", 30))).Format.WidowControl = widowControl;
+        }
+
+        var links = document.LastSection.AddParagraph();
+        foreach (var name in names)
+            links.AddHyperlink(name).AddText(name + " ");
+        return document;
+    }
+
+    [Test]
+    public void MeasuringPastTheEndOfASectionRecordsNoBookmark()
+    {
+        var measured = Rendered.Of(TwoSectionsWithBookmarksInEveryHeaderAndFooter(widowControl: true));
+        var unmeasured = Rendered.Of(TwoSectionsWithBookmarksInEveryHeaderAndFooter(widowControl: false));
+
+        measured.PageCount.Should().Be(unmeasured.PageCount);
+        PagesLinkedTo(measured).Should().Equal(PagesLinkedTo(unmeasured),
+            "a footer records its bookmark on a page it is printed on, never on a page that was only measured");
+    }
 }
