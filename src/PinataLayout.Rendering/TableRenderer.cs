@@ -266,8 +266,7 @@ internal class TableRenderer : Renderer
   /// side of a stroke, and blending them twice draws every edge inside a table heavier than the
   /// edges round it. It is the later cell that keeps the edge, because its shading is painted after
   /// the earlier cell's borders and runs right up to the edge - a stroke drawn before it would be
-  /// left with its inner side painted over. A merged cell shares an edge with several cells, none of
-  /// which strokes the whole of it, so an edge gives way a part at a time.
+  /// left with its inner side painted over.
   /// </remarks>
   private void RenderBorders(Cell cell, Rectangle innerRect)
   {
@@ -278,27 +277,33 @@ internal class TableRenderer : Renderer
       bordersRenderer.GetWidth(BorderType.Left), bordersRenderer.GetWidth(BorderType.Top),
       bordersRenderer.GetWidth(BorderType.Right), bordersRenderer.GetWidth(BorderType.Bottom));
 
-    var edges = StraightEdgesOf(cell, innerRect, bordersRenderer)
-      .Select(edge => (Edge: edge, Stroke: bordersRenderer.StrokeOf(edge.Type, edge.Left, edge.Top, edge.Length)))
-      .Where(edge => edge.Stroke != null)
-      .ToList();
-
-    // Only a cell still to come can take an edge away from this one.
-    foreach (var (_, stroke) in edges)
+    var edges = new List<((BorderType Type, XUnit Left, XUnit Top, XUnit Length) Edge, BorderStroke Stroke)>();
+    foreach (var edge in StraightEdgesOf(cell, innerRect, bordersRenderer))
     {
-      if (_strokesToCome.TryGetValue(stroke!.Value.Line, out var onLine))
-        onLine.RemoveAll(later => later.Cell == cell);
+      if (bordersRenderer.StrokeOf(edge.Type, edge.Left, edge.Top, edge.Length) is { } stroke)
+        edges.Add((edge, stroke));
     }
+
+    foreach (var (_, stroke) in edges)
+      ForgetStroke(cell, stroke);
 
     foreach (var ((type, left, top, length), stroke) in edges)
     {
-      foreach (var (from, to) in UncoveredPartsOf(stroke!.Value))
+      // A straight edge runs on across the corners at its ends, where the edges of the cells
+      // beside it overlap it anyway, so only the part between them is looked for elsewhere.
+      var between = type is BorderType.Left or BorderType.Right
+        ? (From: stroke.Start, To: stroke.End - bordersRenderer.GetWidth(BorderType.Bottom).Point)
+        : (From: stroke.Start + bordersRenderer.GetWidth(BorderType.Left).Point, To: stroke.End - bordersRenderer.GetWidth(BorderType.Right).Point);
+
+      foreach (var part in UncoveredPartsOf(stroke.Line, between))
       {
-        var (partLeft, partTop, partLength) = (from, to) == (stroke.Value.Start, stroke.Value.End)
+        var from = part.From == between.From ? stroke.Start : part.From;
+        var to = part.To == between.To ? stroke.End : part.To;
+        var (partLeft, partTop, partLength) = (from, to) == (stroke.Start, stroke.End)
           ? (left, top, length)
           : type is BorderType.Left or BorderType.Right
-            ? (left, top + (from - stroke.Value.Start), new XUnit(to - from))
-            : (left + (from - stroke.Value.Start), top, new XUnit(to - from));
+            ? (left, top + (from - stroke.Start), new XUnit(to - from))
+            : (left + (from - stroke.Start), top, new XUnit(to - from));
 
         if (type is BorderType.Left or BorderType.Right)
           bordersRenderer.RenderVertically(type, partLeft, partTop, partLength);
@@ -310,35 +315,41 @@ internal class TableRenderer : Renderer
     RenderDiagonalBorders(mergedBorders, innerRect);
   }
 
+  private void ForgetStroke(Cell cell, BorderStroke stroke)
+  {
+    if (_strokesToCome.TryGetValue(stroke.Line, out var onLine))
+      onLine.RemoveAll(later => later.Cell == cell);
+  }
+
   /// <summary>
-  /// The parts of <paramref name="stroke"/> that no cell still to come strokes the same way, from
-  /// start to end.
+  /// The parts of <paramref name="span"/> along <paramref name="line"/> that no cell still to come
+  /// strokes, from start to end.
   /// </summary>
-  private IEnumerable<(double From, double To)> UncoveredPartsOf(BorderStroke stroke)
+  private IEnumerable<(double From, double To)> UncoveredPartsOf(BorderLine line, (double From, double To) span)
   {
     // Two cells reach a point on an edge by different arithmetic; a part shorter than this is
     // where they disagree, not a gap.
     const double tolerance = 0.01;
 
-    var from = stroke.Start;
-    if (_strokesToCome.TryGetValue(stroke.Line, out var later))
+    var from = span.From;
+    if (_strokesToCome.TryGetValue(line, out var later))
     {
       foreach (var (_, start, end) in later.OrderBy(part => part.Start))
       {
         if (end <= from + tolerance)
           continue;
-        if (start >= stroke.End - tolerance)
+        if (start >= span.To - tolerance)
           break;
         if (start > from + tolerance)
           yield return (from, start);
 
         from = end;
-        if (from >= stroke.End - tolerance)
+        if (from >= span.To - tolerance)
           yield break;
       }
     }
 
-    yield return (from, stroke.End);
+    yield return (from, span.To);
   }
 
   /// <summary>
@@ -1047,8 +1058,8 @@ internal class TableRenderer : Renderer
   private XUnit _startY;
 
   /// <summary>
-  /// The top and left edges of every cell drawn in this area, which the cell above or to the left
-  /// of each one leaves to it. See <see cref="RenderBorders"/>.
+  /// The edges of the cells in this area not yet drawn, which a cell drawn before them leaves to
+  /// them. See <see cref="RenderBorders"/>.
   /// </summary>
   private Dictionary<BorderLine, List<(Cell Cell, double Start, double End)>> _strokesToCome = [];
 

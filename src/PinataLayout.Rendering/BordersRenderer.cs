@@ -318,18 +318,15 @@ internal readonly record struct BorderStroke(bool Vertical, double X, double Y, 
 {
   internal static double Snap(XUnit value) => Math.Round(value.Point, 3);
 
-  /// <summary>The line the stroke lies on and the pen it is drawn with.</summary>
   internal BorderLine Line => new(Vertical, Vertical ? X : Y, Width, Color, Style);
 
-  /// <summary>Where along <see cref="Line"/> the stroke starts.</summary>
   internal double Start => Vertical ? Y : X;
 
-  /// <summary>Where along <see cref="Line"/> the stroke ends.</summary>
   internal double End => Start + Length;
 }
 
 /// <summary>
-/// A straight border without where along it a stroke starts and ends: two strokes on one line
-/// look the same wherever they overlap.
+/// The line a straight border lies on and the pen it is drawn with: two strokes on one line look
+/// the same wherever they overlap.
 /// </summary>
 internal readonly record struct BorderLine(bool Vertical, double Across, double Width, XColor Color, BorderStyle Style);

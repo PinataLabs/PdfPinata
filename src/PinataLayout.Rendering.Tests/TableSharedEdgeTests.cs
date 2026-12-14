@@ -95,7 +95,6 @@ public class TableSharedEdgeTests
         var rules = Segments(page).Where(segment => segment.Horizontal).ToList();
         var between = rules.Select(rule => rule.Y).Distinct().OrderByDescending(y => y).ElementAt(1);
 
-        // The tops of the three cells below, which between them cover the spanning cell's foot.
         rules.Where(rule => rule.Y == between).Should().HaveCount(Columns);
         ShouldStrokeNoPartTwice(page);
     }
@@ -107,8 +106,6 @@ public class TableSharedEdgeTests
     [Arguments(1, 0, 1)]
     public void NoPartOfAnEdgeIsStrokedTwiceRoundACellMergedRightOrDown(int column, int mergeRight, int mergeDown)
     {
-        // Merged down from the second column, the span's left side runs beside a cell of a later
-        // row, which is drawn after it.
         var document = Grid(rows: 3);
         var table = (Table)document.LastSection.Elements[0];
         table[0, column].MergeRight = mergeRight;
@@ -118,8 +115,6 @@ public class TableSharedEdgeTests
         var segments = Segments(page);
         ShouldStrokeNoPartTwice(page);
 
-        // And nothing is left out: the rule along the span's right side runs the table's full
-        // height, and the one along its foot the table's full width.
         var horizontal = segments.Where(segment => segment.Horizontal).ToList();
         var vertical = segments.Where(segment => !segment.Horizontal).ToList();
         var height = horizontal.Max(rule => rule.Y) - horizontal.Min(rule => rule.Y);
@@ -127,15 +122,25 @@ public class TableSharedEdgeTests
         var rightSide = vertical.Select(rule => rule.X).Distinct().OrderBy(x => x).ElementAt(1 + column + mergeRight);
         var foot = horizontal.Select(rule => rule.Y).Distinct().OrderByDescending(y => y).ElementAt(1 + mergeDown);
 
-        vertical.Where(rule => rule.X == rightSide).Sum(rule => rule.Top - rule.Y)
+        LengthCovered(vertical.Where(rule => rule.X == rightSide).Select(rule => (rule.Y, rule.Top)))
             .Should().BeApproximately(height, 1, "the rule down the span's right side has no gap");
-        horizontal.Where(rule => rule.Y == foot).Sum(rule => rule.Right - rule.X)
+        LengthCovered(horizontal.Where(rule => rule.Y == foot).Select(rule => (rule.X, rule.Right)))
             .Should().BeApproximately(width, 1, "the rule along the span's foot has no gap");
     }
 
-    /// <summary>
-    ///   That no two strokes on one line overlap, so no part of an edge is blended twice.
-    /// </summary>
+    private static double LengthCovered(IEnumerable<(double From, double To)> spans)
+    {
+        var covered = 0.0;
+        var reached = double.MinValue;
+        foreach (var (from, to) in spans.OrderBy(span => span.From))
+        {
+            covered += Math.Max(0, to - Math.Max(from, reached));
+            reached = Math.Max(reached, to);
+        }
+
+        return covered;
+    }
+
     private static void ShouldStrokeNoPartTwice(PdfPage page)
     {
         var overlapping =
