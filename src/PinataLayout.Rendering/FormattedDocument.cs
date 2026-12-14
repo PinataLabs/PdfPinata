@@ -130,16 +130,16 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         HeaderFooterPosition hfp, int page, FieldInfos fieldInfos)
     {
         var header = formattedHeaders.GetValueOrDefault(hfp) ?? Format(nameof(currentSection.Headers),
-            hfp, GetHeaderArea(currentSection, page), fieldInfos);
+            hfp, page, GetHeaderArea(currentSection, page), fieldInfos);
         var footer = formattedFooters.GetValueOrDefault(hfp) ?? Format(nameof(currentSection.Footers),
-            hfp, GetFooterArea(currentSection, page), fieldInfos);
+            hfp, page, GetFooterArea(currentSection, page), fieldInfos);
         return (header, footer);
     }
 
-    private FormattedHeaderFooter Format(string headersOrFooters, HeaderFooterPosition hfp, Rectangle area, FieldInfos fieldInfos)
+    private FormattedHeaderFooter Format(string headersOrFooters, HeaderFooterPosition hfp, int page, Rectangle area, FieldInfos fieldInfos)
     {
         var all = (HeadersFooters)currentSection.GetValue(headersOrFooters, GV.ReadOnly);
-        var headerFooter = all == null ? null : ChooseHeaderFooter(all, hfp.pagePosition);
+        var headerFooter = all == null ? null : ChooseHeaderFooter(all, hfp.pagePosition, page);
         if (headerFooter == null)
             return null;
 
@@ -325,7 +325,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
 
 
-    private HeaderFooter ChooseHeaderFooter(HeadersFooters hfs, PagePosition pagePos)
+    private HeaderFooter ChooseHeaderFooter(HeadersFooters hfs, PagePosition pagePos, int page)
     {
         if (hfs == null)
             return null;
@@ -337,7 +337,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             if (pageSetup.DifferentFirstPageHeaderFooter)
                 return (HeaderFooter)hfs.GetValue(nameof(hfs.FirstPage), GV.ReadOnly);
         }
-        if (pagePos == PagePosition.Even || currentPage % 2 == 0)
+        if (pagePos == PagePosition.Even || page % 2 == 0)
         {
             if (pageSetup.OddAndEvenPagesHeaderFooter)
                 return (HeaderFooter)hfs.GetValue(nameof(hfs.EvenPage), GV.ReadOnly);
