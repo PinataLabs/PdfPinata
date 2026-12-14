@@ -93,8 +93,8 @@ the schema and writes its properties in one step:
 If you write your own XML into `XmpMetadata.AdditionalDescriptions` instead, you must also write the
 `pdfaExtension:schemas` declaration yourself. Without it the file opens normally in every reader and
 fails validation. Each entry is written into the packet as it is, so it must be well-formed XML. It
-can use the `rdf` prefix without declaring it, and must declare every other prefix it uses. The save
-throws an `InvalidOperationException` that names the entry if it is not well-formed.
+can use the `rdf` and `x` prefixes without declaring them, and must declare every other prefix it
+uses. The save throws an `InvalidOperationException` that names the entry if it is not well-formed.
 
 To write an XMP packet for a document that claims nothing, set `Options.WriteXmpMetadata = true`.
 
