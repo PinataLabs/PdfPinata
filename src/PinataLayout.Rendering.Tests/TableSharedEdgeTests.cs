@@ -101,15 +101,18 @@ public class TableSharedEdgeTests
     }
 
     [Test]
-    [Arguments(1, 1)]
-    [Arguments(1, 0)]
-    [Arguments(0, 1)]
-    public void NoPartOfAnEdgeIsStrokedTwiceRoundACellMergedRightOrDown(int mergeRight, int mergeDown)
+    [Arguments(0, 1, 1)]
+    [Arguments(0, 1, 0)]
+    [Arguments(0, 0, 1)]
+    [Arguments(1, 0, 1)]
+    public void NoPartOfAnEdgeIsStrokedTwiceRoundACellMergedRightOrDown(int column, int mergeRight, int mergeDown)
     {
+        // Merged down from the second column, the span's left side runs beside a cell of a later
+        // row, which is drawn after it.
         var document = Grid(rows: 3);
         var table = (Table)document.LastSection.Elements[0];
-        table[0, 0].MergeRight = mergeRight;
-        table[0, 0].MergeDown = mergeDown;
+        table[0, column].MergeRight = mergeRight;
+        table[0, column].MergeDown = mergeDown;
 
         var page = Rendered.FirstPageOf(document);
         var segments = Segments(page);
@@ -121,7 +124,7 @@ public class TableSharedEdgeTests
         var vertical = segments.Where(segment => !segment.Horizontal).ToList();
         var height = horizontal.Max(rule => rule.Y) - horizontal.Min(rule => rule.Y);
         var width = vertical.Max(rule => rule.X) - vertical.Min(rule => rule.X);
-        var rightSide = vertical.Select(rule => rule.X).Distinct().OrderBy(x => x).ElementAt(1 + mergeRight);
+        var rightSide = vertical.Select(rule => rule.X).Distinct().OrderBy(x => x).ElementAt(1 + column + mergeRight);
         var foot = horizontal.Select(rule => rule.Y).Distinct().OrderByDescending(y => y).ElementAt(1 + mergeDown);
 
         vertical.Where(rule => rule.X == rightSide).Sum(rule => rule.Top - rule.Y)
