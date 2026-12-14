@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
+using System.Xml;
 
 namespace PdfPinata.Pdf.Metadata;
 
@@ -77,6 +79,14 @@ public sealed class XmpMetadata
     /// right — including its own namespace declarations.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// <b>Each entry has to be well-formed XML 1.0.</b> It may use the <c>rdf</c> and <c>x</c>
+    /// prefixes, which the packet declares around it, and has to declare any other prefix itself.
+    /// <see cref="Build"/>, and so a save, throws <see cref="InvalidOperationException"/> naming the
+    /// entry when one is not, or when it holds a character XML cannot write, because written into
+    /// the packet it would leave the whole packet unreadable.
+    /// </para>
+    /// <para>
     /// <b>A document claiming PDF/A has to declare a namespace before it uses one.</b> ISO 19005
     /// clause 6.6.2.3.1 holds every property in the packet to a schema the file either predefines
     /// or describes, so a property in a namespace of the caller's own needs a
@@ -85,6 +95,7 @@ public sealed class XmpMetadata
     /// — for its metadata rather than for anything a reader would notice, which is a confusing way
     /// to be wrong. <c>PdfPinata.EInvoice</c> writes exactly that pair for the invoice
     /// namespace, and is worth reading as the worked example.
+    /// </para>
     /// </remarks>
     public IList<string> AdditionalDescriptions { get; } = new List<string>();
 
@@ -154,8 +165,13 @@ public sealed class XmpMetadata
     /// <c>begin</c> attribute of the processing instruction, where the specification puts it, and a
     /// second one in front of that is a parse error in some readers.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML.
+    /// </exception>
     public byte[] Build()
     {
+        EnsureAdditionalDescriptionsParse();
+
         var xmp = new StringBuilder();
 
         // U+FEFF inside the attribute is how a scanner works out the encoding of what follows.
@@ -186,6 +202,33 @@ public sealed class XmpMetadata
         xmp.Append("<?xpacket end=\"w\"?>\n");
 
         return new UTF8Encoding(false).GetBytes(xmp.ToString());
+    }
+
+    private void EnsureAdditionalDescriptionsParse()
+    {
+        var inScope = new XmlNamespaceManager(new NameTable());
+        inScope.AddNamespace("x", "adobe:ns:meta/");
+        inScope.AddNamespace("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        var context = new XmlParserContext(null, inScope, null, XmlSpace.None);
+        var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
+
+        for (var index = 0; index < AdditionalDescriptions.Count; index++)
+        {
+            try
+            {
+                using var reader = XmlReader.Create(
+                    new StringReader(AdditionalDescriptions[index] ?? ""), settings, context);
+                while (reader.Read())
+                {
+                }
+            }
+            catch (XmlException e)
+            {
+                throw new InvalidOperationException(
+                    "AdditionalDescriptions[" + index + "] is not well-formed XML, and written into "
+                    + "the XMP packet it would leave the whole packet unreadable: " + e.Message, e);
+            }
+        }
     }
 
     private void AppendDublinCore(StringBuilder xmp)
