@@ -203,4 +203,99 @@ public class TallHeaderFooterTests
             (await Interruptibly.Run(() => WordsDrawnOnThePageWith(lines, crowded)))
                 .Should().Be(Words, $"{lines} lines may crowd the body, but not lose it, push it off the page or never finish");
     }
+
+    private const int LessThanALine = 65;
+
+    private const int NoRoom = 70;
+
+    private static Section ASectionOfOneLongParagraph(Document document)
+    {
+        var section = ASectionOfBody(document, 0);
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
+        return section;
+    }
+
+    private static PdfDocument WithoutAHeader()
+    {
+        var plain = new Document();
+        ASectionOfOneLongParagraph(plain);
+        return Rendered.Of(plain);
+    }
+
+    [Test]
+    [Arguments(LessThanALine)]
+    [Arguments(NoRoom)]
+    public void ABodyAFirstPageHeaderLeavesNoLineOfRoomStartsOnTheNextPage(int lines)
+    {
+        var document = new Document();
+        var section = ASectionOfOneLongParagraph(document);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Fill(section.Headers.FirstPage, lines);
+
+        var pages = Rendered.Of(document);
+        var plain = WithoutAHeader();
+
+        BaselinesOfTheWord(pages.Pages[0], "Body").Should().BeEmpty("the header leaves no line of room, and the next page has room");
+        BaselinesOfTheWord(pages.Pages[0], "Zulu").Should().NotBeEmpty();
+        pages.PageCount.Should().Be(plain.PageCount + 1);
+        BaselinesOfTheWord(pages.Pages[1], "Body").Should().Equal(BaselinesOfTheWord(plain.Pages[0], "Body"),
+            "the second page's header fits in the margin, so the body is laid out there as it is with no header");
+    }
+
+    [Test]
+    [Arguments(LessThanALine)]
+    [Arguments(NoRoom)]
+    public void ABodyNoPageHasALineOfRoomForFallsBackToTheMargins(int lines)
+    {
+        var document = new Document();
+        Fill(ASectionOfOneLongParagraph(document).Headers.Primary, lines);
+
+        var pages = Rendered.Of(document);
+        var plain = WithoutAHeader();
+
+        pages.PageCount.Should().Be(plain.PageCount, "no page has room under the header, so each page uses its margins");
+        for (var index = 0; index < plain.PageCount; index++)
+            BaselinesOfTheWord(pages.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(plain.Pages[index], "Body"));
+    }
+
+    [Test]
+    public void ASecondSectionsBodyStartsAfterItsTallFirstPageHeader()
+    {
+        var document = new Document();
+        ASectionOfBody(document, 5);
+        var section = ASectionOfOneLongParagraph(document);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Fill(section.Headers.FirstPage, LessThanALine);
+
+        var pages = Rendered.Of(document);
+        var plain = WithoutAHeader();
+
+        pages.PageCount.Should().Be(plain.PageCount + 2);
+        BaselinesOfTheWord(pages.Pages[0], "Body").Should().HaveCount(5);
+        BaselinesOfTheWord(pages.Pages[1], "Body").Should().BeEmpty("the second section's first page has room for its header alone");
+        BaselinesOfTheWord(pages.Pages[2], "Body").Should().Equal(BaselinesOfTheWord(plain.Pages[0], "Body"));
+    }
+
+    private static int WordsAfterAFrameTallerThanThePage(bool firstPageOnly)
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = firstPageOnly;
+        Fill(firstPageOnly ? section.Headers.FirstPage : section.Headers.Primary, NoRoom);
+        section.AddTextFrame().Height = "40cm";
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
+
+        var glyphs = Glyphs.For("Body");
+        return Rendered.Of(document).Pages.Cast<PdfPage>()
+            .Sum(page => Glyphs.PlacedOn(page).Count(placed => placed.Run.SequenceEqual(glyphs)));
+    }
+
+    [Test, Timeout(60_000)]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnElementNoPageHasRoomForUnderATallHeaderIsStillPlaced(bool firstPageOnly)
+    {
+        (await Interruptibly.Run(() => WordsAfterAFrameTallerThanThePage(firstPageOnly)))
+            .Should().Be(Words, "an element that fits on no page is placed anyway, and the layout finishes");
+    }
 }
