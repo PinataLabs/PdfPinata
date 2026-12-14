@@ -222,13 +222,17 @@ internal class TopDownFormatter
     /// <summary>
     /// The space to leave above an element that starts afresh on the area: the previous
     /// element's bottom margin, or this one's top margin where it is larger and the element is
-    /// placed after the previous one.
+    /// placed after the previous one. A shape anchored to the previous element that the text
+    /// does not make room for is lowered by its Top instead, as far as a shape the text does make
+    /// room for would be, so the wrap style moves the text and not the shape.
     /// </summary>
     private static XUnit DistanceBefore(LayoutInfo initialLayoutInfo, XUnit prevBottomMargin)
     {
         var distance = prevBottomMargin;
         if (IsPlacedAfterPreviousElement(initialLayoutInfo))
             distance = MarginMax(initialLayoutInfo.MarginTop, distance);
+        else if (initialLayoutInfo.VerticalReference == VerticalReference.PreviousElement)
+            distance = MarginMax(initialLayoutInfo.Top, distance);
 
         return distance;
     }
