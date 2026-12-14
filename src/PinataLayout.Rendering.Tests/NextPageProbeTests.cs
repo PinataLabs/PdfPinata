@@ -5,6 +5,8 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -71,5 +73,56 @@ public class NextPageProbeTests
         measured.PageCount.Should().BeGreaterThan(2);
         HeadersOf(measured).Take(3).Should().BeEquivalentTo(HeadersOf(unmeasured).Take(3), options => options.WithStrictOrdering(),
             "each page's header is numbered when that page is laid out, whether or not it was measured before");
+    }
+
+    private static Document EvenHeaderAndFooterWithBookmarks(bool widowControl)
+    {
+        var document = new Document();
+        var section = document.AddSection();
+        section.PageSetup.OddAndEvenPagesHeaderFooter = true;
+        section.Headers.Primary.AddParagraph("Odd head");
+        section.Headers.EvenPage.AddParagraph("Even head").AddBookmark("evenHead");
+        section.Footers.EvenPage.AddParagraph("Even foot").AddBookmark("evenFoot");
+
+        section.AddParagraph("Filler").Format.WidowControl = widowControl;
+        for (var index = 0; index < 60; index++)
+            section.AddParagraph(string.Join(" ", Enumerable.Repeat("Item words", 30))).Format.WidowControl = widowControl;
+
+        var links = section.AddParagraph();
+        links.AddHyperlink("evenHead").AddText("Head ");
+        links.AddHyperlink("evenFoot").AddText("Foot");
+        return document;
+    }
+
+    private static List<int> PagesLinkedTo(PdfDocument pdf)
+    {
+        var pages = pdf.Pages.Cast<PdfPage>().Select(page => page.Reference!.ObjectNumber).ToList();
+        return pdf.Pages.Cast<PdfPage>()
+            .SelectMany(page => page.Annotations.OfType<PdfAnnotation>())
+            .Select(link => (PdfArray)(link.Elements["/Dest"] ?? ((PdfDictionary)link.Elements["/A"]).Elements["/D"]))
+            .Select(destination => pages.IndexOf(((PdfReference)destination.Elements[0]).ObjectNumber) + 1)
+            .ToList();
+    }
+
+    [Test]
+    public void ABookmarkInTheEvenHeaderOrFooterIsOnAnEvenPage()
+    {
+        var measured = Rendered.Of(EvenHeaderAndFooterWithBookmarks(widowControl: true));
+        var unmeasured = Rendered.Of(EvenHeaderAndFooterWithBookmarks(widowControl: false));
+
+        PagesLinkedTo(unmeasured).Should().Equal(2, 2);
+        PagesLinkedTo(measured).Should().Equal(PagesLinkedTo(unmeasured),
+            "the even header and footer are first laid out on page 2, and measuring an odd page does not lay them out");
+    }
+
+    [Test]
+    public void AnOddPageShowsTheOddHeaderAndFooterAfterAnEvenPageMeasuredIt()
+    {
+        var measured = Rendered.Of(EvenHeaderAndFooterWithBookmarks(widowControl: true));
+        var unmeasured = Rendered.Of(EvenHeaderAndFooterWithBookmarks(widowControl: false));
+
+        measured.PageCount.Should().BeGreaterThan(3);
+        HeadersOf(measured).Should().BeEquivalentTo(HeadersOf(unmeasured), options => options.WithStrictOrdering(),
+            "measuring page 3 from page 2 does not choose its header for it");
     }
 }
