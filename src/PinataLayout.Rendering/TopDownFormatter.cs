@@ -110,7 +110,7 @@ internal class TopDownFormatter
         internal int Index;
         internal bool Ready;
         internal bool IsFirstOnPage = true;
-        internal bool LeftThePageBeforeEmpty;
+        internal bool LeftAPageEmptyForThisElement;
         internal XUnit PrevBottomMargin;
         internal RenderInfo PrevRenderInfo;
         internal FormatInfo PrevFormatInfo;
@@ -383,13 +383,13 @@ internal class TopDownFormatter
     /// formatted again.
     /// </summary>
     /// <remarks>
-    /// A page is left empty for an element once at most, or one that the next page held when it
-    /// was asked and then did not could leave every page after it empty too.
+    /// Once at most, or an element the next page held when asked and then did not, such as one
+    /// whose footnotes grew, could leave every page after it empty.
     /// </remarks>
     private void MakeRoomUnderTheHeaderAndFooter(FormattingState state, Renderer renderer, DocumentObject docObj,
         FormattedDocument document)
     {
-        if (!state.LeftThePageBeforeEmpty && StartsOnTheNextPage(state, renderer, docObj))
+        if (!state.LeftAPageEmptyForThisElement && StartsOnTheNextPage(state, renderer, docObj))
         {
             areaProvider.StoreRenderInfos(state.RenderInfos);
             state.RenderInfos = new ArrayList();
@@ -421,13 +421,16 @@ internal class TopDownFormatter
     private void StartNextArea(FormattingState state, bool leavingThisPageEmpty = false)
     {
         state.Area = areaProvider.GetNextArea();
-        state.LeftThePageBeforeEmpty = leavingThisPageEmpty;
-
-        // The tallest a line or a row may be made to fit is the page's margins, not what a tall
-        // header or footer leaves of them, or a line too tall for that gap would be squeezed into
-        // it and drawn below it.
-        state.MaxHeight = (areaProvider as FormattedDocument)?.MarginsTheBodyIsKeptOutOf()?.Height ?? state.Area.Height;
+        state.LeftAPageEmptyForThisElement = leavingThisPageEmpty;
+        state.MaxHeight = TallestAnElementMayBeMadeToFit(state.Area);
     }
+
+    /// <summary>
+    /// The page's margins rather than what a tall header or footer leaves of them, or a line too
+    /// tall for that gap would be squeezed into it and drawn below it.
+    /// </summary>
+    private XUnit TallestAnElementMayBeMadeToFit(Area area) =>
+        (areaProvider as FormattedDocument)?.MarginsTheBodyIsKeptOutOf()?.Height ?? area.Height;
 
     /// <summary>
     /// How much of the area to set aside for the footnotes this element carries.

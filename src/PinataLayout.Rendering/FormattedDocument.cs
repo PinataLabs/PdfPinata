@@ -456,9 +456,6 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         if (!shortened)
             return margins;
 
-        // No room at all is an area of no height rather than the margins. Whether the body moves
-        // to the next page or is set over the header is decided by the formatter, which knows what
-        // the body is.
         return new Rectangle(margins.X, top, margins.Width, top < bottom ? bottom - top : 0);
     }
 
