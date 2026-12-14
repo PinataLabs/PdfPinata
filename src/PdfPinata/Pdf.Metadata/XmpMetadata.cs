@@ -288,9 +288,9 @@ public sealed class XmpMetadata
     private static void AppendSchemaDeclaration(StringBuilder xmp, XmpExtensionSchema schema)
     {
         xmp.Append("     <rdf:li rdf:parseType=\"Resource\">\n");
-        xmp.Append("      <pdfaSchema:schema>").Append(EscapeAttribute(schema.SchemaName))
+        xmp.Append("      <pdfaSchema:schema>").Append(Escape(schema.SchemaName))
            .Append("</pdfaSchema:schema>\n");
-        xmp.Append("      <pdfaSchema:namespaceURI>").Append(EscapeAttribute(schema.NamespaceUri))
+        xmp.Append("      <pdfaSchema:namespaceURI>").Append(Escape(schema.NamespaceUri))
            .Append("</pdfaSchema:namespaceURI>\n");
         xmp.Append("      <pdfaSchema:prefix>").Append(schema.Prefix).Append("</pdfaSchema:prefix>\n");
         xmp.Append("      <pdfaSchema:property>\n");
@@ -304,7 +304,7 @@ public sealed class XmpMetadata
             xmp.Append("         <pdfaProperty:valueType>Text</pdfaProperty:valueType>\n");
             xmp.Append("         <pdfaProperty:category>").Append(CategoryOf(property.Category))
                .Append("</pdfaProperty:category>\n");
-            xmp.Append("         <pdfaProperty:description>").Append(EscapeAttribute(property.Description))
+            xmp.Append("         <pdfaProperty:description>").Append(Escape(property.Description))
                .Append("</pdfaProperty:description>\n");
             xmp.Append("        </rdf:li>\n");
         }
@@ -322,7 +322,7 @@ public sealed class XmpMetadata
         foreach (var property in schema.Properties)
         {
             xmp.Append("   <").Append(schema.Prefix).Append(':').Append(property.Name).Append('>')
-               .Append(EscapeAttribute(property.Value))
+               .Append(Escape(property.Value))
                .Append("</").Append(schema.Prefix).Append(':').Append(property.Name).Append(">\n");
         }
 
@@ -412,9 +412,9 @@ public sealed class XmpMetadata
         value is { } date ? PdfDateFormat.Xmp(date) : null;
 
     /// <summary>
-    /// The value as element content. A carriage return is written as a character reference, because
-    /// a parser reads a raw one, or one followed by a line feed, as a line feed alone, and PDF/A-1
-    /// holds each <c>/Info</c> entry to the exact text of its property.
+    /// A carriage return is written as a character reference, because a parser reads a raw one, or
+    /// one followed by a line feed, as a line feed alone, and PDF/A-1 holds each <c>/Info</c> entry
+    /// to the exact text of its property.
     /// </summary>
     private static string Escape(string value) => WithoutWhatXmlCannotWrite(value)
         .Replace("&", "&amp;")
@@ -457,11 +457,9 @@ public sealed class XmpMetadata
     }
 
     /// <summary>
-    /// What <see cref="Escape"/> writes, and the quotation mark, tab and line feed besides. An
-    /// extension schema's namespace URI is written into an <em>attribute</em> value, where a
-    /// quotation mark ends the attribute early and everything after it becomes markup, and where a
-    /// parser reads a raw tab or line feed as a space — mistakes <see cref="Escape"/> alone cannot
-    /// catch because none of the built-in descriptions it serves ever land in an attribute.
+    /// For the one attribute value written from a caller's text, an extension schema's namespace
+    /// URI: there a quotation mark ends the attribute early and everything after it becomes markup,
+    /// and a parser reads a raw tab or line feed as a space.
     /// </summary>
     private static string EscapeAttribute(string value) => Escape(value)
         .Replace("\"", "&quot;")
