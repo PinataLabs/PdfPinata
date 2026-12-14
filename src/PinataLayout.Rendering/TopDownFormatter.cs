@@ -186,8 +186,21 @@ internal class TopDownFormatter
         var breakRequested = areaProvider.IsAreaBreakBefore(renderer.RenderInfo.LayoutInfo);
         if (state.IsFirstOnPage)
             return false;
-        return breakRequested || IsForcedAreaBreak(state.Index, renderer, state.Area);
+        var startsItsChain = !FollowsAnElementKeptWithIt(state);
+        if (breakRequested || IsForcedAreaBreak(state.Index, renderer, state.Area, startsItsChain))
+            return true;
+
+        return startsItsChain &&
+               SplitsAParagraphTooShortToSplit(state.Index, renderer, DistanceBefore(renderer.InitialLayoutInfo, 0));
     }
+
+    /// <summary>
+    /// Whether the element last placed on this area is kept with the one being formatted, and so
+    /// would be left alone at the foot of the area if that one went over.
+    /// </summary>
+    private static bool FollowsAnElementKeptWithIt(FormattingState state) =>
+        state.RenderInfos.Count > 0 &&
+        ((RenderInfo)state.RenderInfos[state.RenderInfos.Count - 1]).LayoutInfo.KeepWithNext;
 
     /// <summary>
     /// Passes over an element that has no renderer, registering it first if it is a bookmark.
@@ -241,7 +254,7 @@ internal class TopDownFormatter
             renderer.MaxElementHeight = state.MaxHeight;
             renderer.Format(state.Area, state.PrevRenderInfo.FormatInfo);
         }
-        else if (NeedsEndingOnNextArea(state.Index, renderer, state.Area, state.IsFirstOnPage))
+        else if (NeedsEndingOnNextArea(state, renderer))
         {
             renderer.RenderInfo.RemoveEnding();
             // No break was forced before this element, or it would not have been placed at all.
@@ -479,7 +492,8 @@ internal class TopDownFormatter
     /// <param name="idx">Index of the document element.</param>
     /// <param name="renderer">A formatted renderer for the document element.</param>
     /// <param name="remainingArea">The remaining area.</param>
-    private bool IsForcedAreaBreak(int idx, Renderer renderer, Area remainingArea)
+    /// <param name="startsItsChain">Whether no element kept with this one is placed above it.</param>
+    private bool IsForcedAreaBreak(int idx, Renderer renderer, Area remainingArea, bool startsItsChain)
     {
         var formatInfo = renderer.RenderInfo.FormatInfo;
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
@@ -494,7 +508,76 @@ internal class TopDownFormatter
             return false;
 
         var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return NextElementsDontFit(idx, area, layoutInfo.MarginBottom);
+        return NextElementsDontFit(idx, area, layoutInfo, startsItsChain);
+    }
+
+    /// <summary>
+    /// Whether the element is a paragraph under widow control that starts on this area with two
+    /// lines, and that the next area holds whole in so few lines that it may not be split.
+    /// </summary>
+    /// <remarks>
+    /// Two lines are enough to start a paragraph, so a paragraph of three starts here and leaves
+    /// one line for the next area. That line may not stand alone, and the one line the next area
+    /// can take back leaves the first line alone here. The paragraph renderer keeps such a
+    /// paragraph together when it formats it whole, so it is formatted whole on the next area and
+    /// asked. A paragraph the next area does not hold whole is split, or it would never be placed.
+    /// Space before a paragraph is kept at the top of an area, so it counts against the next
+    /// area, as do the elements kept with the paragraph and its footnotes.
+    /// </remarks>
+    /// <param name="idx">Index of the document element.</param>
+    /// <param name="renderer">A formatted renderer for the document element.</param>
+    /// <param name="roomAbove">
+    /// The room taken above the element on the next area: the space before it, and before that
+    /// the elements kept with it and the gaps between them.
+    /// </param>
+    private bool SplitsAParagraphTooShortToSplit(int idx, Renderer renderer, XUnit roomAbove)
+    {
+        if (renderer.RenderInfo.FormatInfo is not ParagraphFormatInfo
+            {
+                widowControl: true, isStarting: true, isEnding: false, LineCount: 2
+            })
+            return false;
+
+        var nextArea = areaProvider.ProbeNextArea();
+        if (nextArea == null)
+            return false;
+
+        var footnotes = FootnoteBlockHeightOf(elements[idx]);
+        if (footnotes == null)
+            return false;
+
+        var whole = Renderer.Create(gfx, documentRenderer, elements[idx],
+            areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        whole.Format(nextArea.Lower(roomAbove).Shorten(footnotes.Value), null);
+        return whole.RenderInfo.FormatInfo.IsComplete && whole.RenderInfo.LayoutInfo.KeepTogether;
+    }
+
+    /// <summary>
+    /// The room the element's footnotes take at the foot of an area that holds no others, zero
+    /// where it has none, and null where one of them has not been laid out and so has no height.
+    /// </summary>
+    /// <remarks>
+    /// Read from the notes as they were laid out for the area the element was last formatted on.
+    /// Reserving the room on the area provider would register the notes on a page the element may
+    /// never reach.
+    /// </remarks>
+    private XUnit? FootnoteBlockHeightOf(DocumentObject element)
+    {
+        var notes = Footnotes.In(element);
+        if (notes.Count == 0)
+            return 0;
+
+        var height = FormattedDocument.FootnoteSeparatorBand;
+        foreach (var note in notes)
+        {
+            var formatted = documentRenderer.Footnotes.FormattedOf(note);
+            if (formatted == null)
+                return null;
+
+            height += formatted.ContentHeight;
+        }
+
+        return height;
     }
 
     /// <summary>
@@ -524,9 +607,9 @@ internal class TopDownFormatter
     /// </summary>
     private static readonly int MaxCombineElements = 10;
 
-    private bool NextElementsDontFit(int idx, Area remainingArea, XUnit previousMarginBottom)
+    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
     {
-        var elementDistance = previousMarginBottom;
+        var elementDistance = layoutInfo.MarginBottom;
         var area = remainingArea;
         for (var index = idx + 1; index < elements.Count; ++index)
         {
@@ -543,6 +626,10 @@ internal class TopDownFormatter
                 return true;
 
             currRenderer.Format(area, null);
+            var roomAbove = DistanceBefore(layoutInfo, 0) + layoutInfo.ContentArea.Height + (area.Y - remainingArea.Y);
+            if (startsItsChain && SplitsAParagraphTooShortToSplit(index, currRenderer, roomAbove))
+                return true;
+
             var verdict = KeptElementVerdict(currRenderer);
             if (verdict.HasValue)
                 return verdict.Value;
@@ -583,10 +670,10 @@ internal class TopDownFormatter
         return null;
     }
 
-    private bool NeedsEndingOnNextArea(int idx, Renderer renderer, Area remainingArea, bool isFirstOnPage)
+    private bool NeedsEndingOnNextArea(FormattingState state, Renderer renderer)
     {
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
-        if (isFirstOnPage && layoutInfo.KeepTogether)
+        if (state.IsFirstOnPage && layoutInfo.KeepTogether)
             return false;
         var formatInfo = renderer.RenderInfo.FormatInfo;
 
@@ -596,8 +683,8 @@ internal class TopDownFormatter
         if (!layoutInfo.KeepWithNext)
             return false;
 
-        remainingArea = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return NextElementsDontFit(idx, remainingArea, layoutInfo.MarginBottom);
+        var remainingArea = state.Area.Lower(layoutInfo.ContentArea.Height);
+        return NextElementsDontFit(state.Index, remainingArea, layoutInfo, !FollowsAnElementKeptWithIt(state));
     }
 
     private readonly DocumentRenderer documentRenderer;

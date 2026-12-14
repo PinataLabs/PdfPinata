@@ -66,6 +66,17 @@ internal class FieldInfos
         internal double top;
     }
 
+    /// <summary>
+    /// The same infos over a copy of the bookmarks, so that formatting an element somewhere it is
+    /// not placed cannot move a bookmark.
+    /// </summary>
+    internal FieldInfos WithBookmarksOfItsOwn()
+    {
+        var copy = (FieldInfos)MemberwiseClone();
+        copy.bookmarks = new Dictionary<string, BookmarkInfo>(bookmarks);
+        return copy;
+    }
+
     internal void AddBookmark(string name, XUnit verticalPosition)
     {
         if (pyhsicalPageNr <= 0)
@@ -124,7 +135,7 @@ internal class FieldInfos
         return -1;
     }
 
-    private readonly Dictionary<string, BookmarkInfo> bookmarks;
+    private Dictionary<string, BookmarkInfo> bookmarks;
     internal int displayPageNr;
     internal int pyhsicalPageNr;
 
