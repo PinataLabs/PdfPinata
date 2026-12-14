@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
+using PinataLayout.DocumentObjectModel.Shapes;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
 using PdfPinata.Test.Helpers;
@@ -297,5 +300,68 @@ public class TallHeaderFooterTests
     {
         (await Interruptibly.Run(() => WordsAfterAFrameTallerThanThePage(firstPageOnly)))
             .Should().Be(Words, "an element that fits on no page is placed anyway, and the layout finishes");
+    }
+
+    private static void NoWordIsDrawnOverTheHeaderOrFooter(PdfDocument pages, string word)
+    {
+        foreach (var page in pages.Pages.Cast<PdfPage>())
+        {
+            var headerFooter = BaselinesOfTheWord(page, "Zulu");
+            if (headerFooter.Count == 0)
+                continue;
+
+            var (bottom, top) = (headerFooter.Min() - 3, headerFooter.Max() + 8);
+            BaselinesOfTheWord(page, word).Where(y => y + 8 > bottom && y - 3 < top).Should().BeEmpty(
+                $"the band of the header or footer, {bottom:0.#} to {top:0.#}, leaves room for a line under it");
+        }
+    }
+
+    private static Image AnImage(Section section, string height)
+    {
+        var image = section.AddImage(ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "lenna.png")));
+        image.Height = height;
+        image.LockAspectRatio = true;
+        return image;
+    }
+
+    [Test]
+    public void AnImageFirstUnderATallHeaderLeavesTheTextAfterItClearOfTheHeader()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        Fill(section.Headers.Primary, 55);
+        AnImage(section, "6cm");
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", 200)));
+
+        NoWordIsDrawnOverTheHeaderOrFooter(Rendered.Of(document), "Body");
+    }
+
+    [Test]
+    public void AnImageTallerThanWhatATallFooterLeavesKeepsTheTextAfterItClearOfTheFooter()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        Fill(section.Footers.Primary, TallLines);
+        AnImage(section, "24cm");
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", 200)));
+
+        NoWordIsDrawnOverTheHeaderOrFooter(Rendered.Of(document), "Body");
+    }
+
+    [Test]
+    public void AFrameTallerThanWhatATallHeaderLeavesKeepsItsTextClearOfTheHeader()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        Fill(section.Headers.Primary, 30);
+        var frame = section.AddTextFrame();
+        frame.Height = "24cm";
+        frame.Width = "8cm";
+        frame.AddParagraph("Kilo");
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", 200)));
+
+        var pages = Rendered.Of(document);
+        NoWordIsDrawnOverTheHeaderOrFooter(pages, "Kilo");
+        NoWordIsDrawnOverTheHeaderOrFooter(pages, "Body");
     }
 }

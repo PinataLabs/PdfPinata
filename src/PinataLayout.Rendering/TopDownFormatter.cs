@@ -79,7 +79,8 @@ internal class TopDownFormatter
     {
         gfx = graphics;
         var state = new FormattingState { Ready = elements.Count == 0 };
-        StartNextArea(state);
+        state.Area = areaProvider.GetNextArea();
+        state.MaxHeight = state.Area.Height;
         if (state.Ready)
         {
             areaProvider.StoreRenderInfos(state.RenderInfos);
@@ -110,7 +111,6 @@ internal class TopDownFormatter
         internal int Index;
         internal bool Ready;
         internal bool IsFirstOnPage = true;
-        internal bool LeftAPageEmptyForThisElement;
         internal XUnit PrevBottomMargin;
         internal RenderInfo PrevRenderInfo;
         internal FormatInfo PrevFormatInfo;
@@ -329,15 +329,7 @@ internal class TopDownFormatter
     private void BreakArea(FormattingState state, Renderer renderer, DocumentObject docObj, bool pagebreakBefore)
     {
         if (renderer.RenderInfo.FormatInfo.IsEmpty && state.IsFirstOnPage)
-        {
-            if (areaProvider is FormattedDocument document && document.MarginsTheBodyIsKeptOutOf() != null)
-            {
-                MakeRoomUnderTheHeaderAndFooter(state, renderer, docObj, document);
-                return;
-            }
-
             renderer = FormatOnUnboundedArea(state, docObj);
-        }
 
         FinishArea(state, renderer.RenderInfo, pagebreakBefore);
         state.IsFirstOnPage = true;
@@ -376,61 +368,11 @@ internal class TopDownFormatter
         state.PrevBottomMargin = 0;
     }
 
-    /// <summary>
-    /// Deals with an element that is the first on a page and does not fit in what a tall header or
-    /// footer leaves of it: moves it to the next page if that page holds it, or else gives this
-    /// page's body its whole margins, over the header and footer. Either way the element is
-    /// formatted again.
-    /// </summary>
-    /// <remarks>
-    /// Once at most, or an element the next page held when asked and then did not, such as one
-    /// whose footnotes grew, could leave every page after it empty.
-    /// </remarks>
-    private void MakeRoomUnderTheHeaderAndFooter(FormattingState state, Renderer renderer, DocumentObject docObj,
-        FormattedDocument document)
-    {
-        if (!state.LeftAPageEmptyForThisElement && StartsOnTheNextPage(state, renderer, docObj))
-        {
-            areaProvider.StoreRenderInfos(state.RenderInfos);
-            state.RenderInfos = new ArrayList();
-            StartNextArea(state, leavingThisPageEmpty: true);
-        }
-        else
-        {
-            state.Area = document.FallBackToMargins();
-        }
-    }
-
-    /// <summary>
-    /// Whether an element that does not fit on this page fits at the top of the next.
-    /// </summary>
-    private bool StartsOnTheNextPage(FormattingState state, Renderer renderer, DocumentObject docObj)
-    {
-        var nextArea = areaProvider.ProbeNextArea();
-        var footnotes = FootnoteBlockHeightOf(docObj);
-        if (nextArea == null || footnotes == null)
-            return false;
-
-        var roomAbove = state.PrevFormatInfo == null ? DistanceBefore(renderer.InitialLayoutInfo, 0) : 0;
-        var trial = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
-        trial.MaxElementHeight = state.MaxHeight;
-        trial.Format(nextArea.Lower(roomAbove).Shorten(footnotes.Value), state.PrevFormatInfo);
-        return !trial.RenderInfo.FormatInfo.IsEmpty;
-    }
-
-    private void StartNextArea(FormattingState state, bool leavingThisPageEmpty = false)
+    private void StartNextArea(FormattingState state)
     {
         state.Area = areaProvider.GetNextArea();
-        state.LeftAPageEmptyForThisElement = leavingThisPageEmpty;
-        state.MaxHeight = TallestAnElementMayBeMadeToFit(state.Area);
+        state.MaxHeight = state.Area.Height;
     }
-
-    /// <summary>
-    /// The page's margins rather than what a tall header or footer leaves of them, or a line too
-    /// tall for that gap would be squeezed into it and drawn below it.
-    /// </summary>
-    private XUnit TallestAnElementMayBeMadeToFit(Area area) =>
-        (areaProvider as FormattedDocument)?.MarginsTheBodyIsKeptOutOf()?.Height ?? area.Height;
 
     /// <summary>
     /// How much of the area to set aside for the footnotes this element carries.
