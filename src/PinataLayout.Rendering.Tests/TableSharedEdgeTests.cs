@@ -83,7 +83,7 @@ public class TableSharedEdgeTests
     }
 
     [Test]
-    public void AnEdgeOnlyPartlySharedIsDrawnByBothCells()
+    public void AnEdgeOnlyPartlySharedIsStrokedOnce()
     {
         // The first cell of the top row spans two columns, so its foot runs under two cells of the
         // row below, and neither of their tops is the same stroke as it.
@@ -95,9 +95,63 @@ public class TableSharedEdgeTests
         var rules = Segments(page).Where(segment => segment.Horizontal).ToList();
         var between = rules.Select(rule => rule.Y).Distinct().OrderByDescending(y => y).ElementAt(1);
 
-        // The spanning cell's foot, which matches no top below it, and the three tops. The foot of
-        // the last cell above is the same stroke as the top of the one below it, and goes.
-        rules.Where(rule => rule.Y == between).Should().HaveCount(1 + Columns);
+        rules.Where(rule => rule.Y == between).Should().HaveCount(Columns);
+        ShouldStrokeNoPartTwice(page);
+    }
+
+    [Test]
+    [Arguments(0, 1, 1)]
+    [Arguments(0, 1, 0)]
+    [Arguments(0, 0, 1)]
+    [Arguments(1, 0, 1)]
+    public void NoPartOfAnEdgeIsStrokedTwiceRoundACellMergedRightOrDown(int column, int mergeRight, int mergeDown)
+    {
+        var document = Grid(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table[0, column].MergeRight = mergeRight;
+        table[0, column].MergeDown = mergeDown;
+
+        var page = Rendered.FirstPageOf(document);
+        var segments = Segments(page);
+        ShouldStrokeNoPartTwice(page);
+
+        var horizontal = segments.Where(segment => segment.Horizontal).ToList();
+        var vertical = segments.Where(segment => !segment.Horizontal).ToList();
+        var height = horizontal.Max(rule => rule.Y) - horizontal.Min(rule => rule.Y);
+        var width = vertical.Max(rule => rule.X) - vertical.Min(rule => rule.X);
+        var rightSide = vertical.Select(rule => rule.X).Distinct().OrderBy(x => x).ElementAt(1 + column + mergeRight);
+        var foot = horizontal.Select(rule => rule.Y).Distinct().OrderByDescending(y => y).ElementAt(1 + mergeDown);
+
+        LengthCovered(vertical.Where(rule => rule.X == rightSide).Select(rule => (rule.Y, rule.Top)))
+            .Should().BeApproximately(height, 1, "the rule down the span's right side has no gap");
+        LengthCovered(horizontal.Where(rule => rule.Y == foot).Select(rule => (rule.X, rule.Right)))
+            .Should().BeApproximately(width, 1, "the rule along the span's foot has no gap");
+    }
+
+    private static double LengthCovered(IEnumerable<(double From, double To)> spans)
+    {
+        var covered = 0.0;
+        var reached = double.MinValue;
+        foreach (var (from, to) in spans.OrderBy(span => span.From))
+        {
+            covered += Math.Max(0, to - Math.Max(from, reached));
+            reached = Math.Max(reached, to);
+        }
+
+        return covered;
+    }
+
+    private static void ShouldStrokeNoPartTwice(PdfPage page)
+    {
+        var overlapping =
+            from line in Segments(page).GroupBy(segment => (segment.Horizontal, Across: segment.Horizontal ? segment.Y : segment.X))
+            let spans = line.Select(segment => line.Key.Horizontal ? (From: segment.X, To: segment.Right) : (From: segment.Y, To: segment.Top))
+                .OrderBy(span => span.From).ToList()
+            from pair in spans.Zip(spans.Skip(1))
+            where pair.Second.From < pair.First.To - 1
+            select (line.Key, pair.First, pair.Second);
+
+        overlapping.Should().BeEmpty("no part of an edge is stroked twice");
     }
 
     /// <summary>
