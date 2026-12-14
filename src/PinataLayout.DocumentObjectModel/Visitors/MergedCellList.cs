@@ -114,13 +114,11 @@ public class MergedCellList : List<Cell>
   /// </exception>
   public Borders GetEffectiveBorders(Cell cell)
   {
-    var borders = OwnBordersCopy(cell);
-
     var cellIdx = BinarySearch(cell, new CellComparer());
     if (!(cellIdx >= 0 && cellIdx < Count))
       throw new ArgumentException(@"cell is not a relevant cell", nameof(cell));
 
-    TakeOuterBordersOfMergedCells(cell, borders);
+    var borders = BordersToItsFarEdges(cell);
 
     var leftNeighbor = GetNeighbor(cellIdx, NeighborPosition.Left);
     var rightNeighbor = GetNeighbor(cellIdx, NeighborPosition.Right);
@@ -133,6 +131,18 @@ public class MergedCellList : List<Cell>
     TakeNeighborBorderIfHeavier(borders, BorderType.Right, rightNeighbor, BorderType.Left, neighborWinsTie: false);
     TakeNeighborBorderIfHeavier(borders, BorderType.Top, topNeighbor, BorderType.Bottom, neighborWinsTie: true);
     TakeNeighborBorderIfHeavier(borders, BorderType.Bottom, bottomNeighbor, BorderType.Top, neighborWinsTie: false);
+    return borders;
+  }
+
+  /// <summary>
+  /// A copy of the cell's own borders, with the right and bottom of a merged cell taken as the far
+  /// cells resolve them. This is what a cell brings to the comparison with its neighbours, whichever
+  /// side of the edge it is on.
+  /// </summary>
+  private static Borders BordersToItsFarEdges(Cell cell)
+  {
+    var borders = OwnBordersCopy(cell);
+    TakeOuterBordersOfMergedCells(cell, borders);
     return borders;
   }
 
@@ -177,11 +187,44 @@ public class MergedCellList : List<Cell>
     if (neighbor?.GetValue("Borders", GV.ReadOnly) is not Borders neighborBorders)
       return;
 
+    var isMerged = neighbor.mergeRight > 0 || neighbor.mergeDown > 0;
+    if (isMerged)
+      neighborBorders = BordersToItsFarEdges(neighbor);
+
     var neighborWidth = GetEffectiveBorderWidth(neighborBorders, facingSide);
     var ownWidth = GetEffectiveBorderWidth(borders, side);
     var isHeavier = neighborWinsTie ? neighborWidth >= ownWidth : neighborWidth > ownWidth;
-    if (isHeavier)
-      borders.SetValue(side.ToString(), GetBorderFromBorders(neighborBorders, facingSide));
+    if (!isHeavier)
+      return;
+
+    var taken = GetBorderFromBorders(neighborBorders, facingSide);
+    if (isMerged)
+      FillAsDrawnIn(taken, neighborBorders);
+    borders.SetValue(side.ToString(), taken);
+  }
+
+  /// <summary>
+  /// Writes onto <paramref name="border"/> the width, colour and style it is drawn with in
+  /// <paramref name="borders"/>, wherever it leaves them to that collection.
+  /// </summary>
+  /// <remarks>
+  /// A merged cell draws its far edges with the far cells' borders, and what those leave unset
+  /// comes from the merged cell's collection. The cell beyond the edge would fill them from its
+  /// own, and draw a different line along the same edge.
+  /// </remarks>
+  private static void FillAsDrawnIn(Border border, Borders borders)
+  {
+    var hidden = !border.IsNull("Visible") && !border.Visible;
+    var asksToBeDrawn = !border.IsNull("Width") || !border.IsNull("Color") || !border.IsNull("Style") || border.Visible;
+    if (hidden || !asksToBeDrawn)
+      return;
+
+    if (border.IsNull("Width"))
+      border.Width = borders.IsNull("Width") ? 0.5 : borders.Width;
+    if (border.Color.IsEmpty && !borders.Color.IsEmpty)
+      border.Color = borders.Color;
+    if (border.IsNull("Style") && !borders.IsNull("Style"))
+      border.Style = borders.Style;
   }
 
   /// <summary>
