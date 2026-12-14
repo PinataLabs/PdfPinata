@@ -132,6 +132,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A RenderPage demo and a "Render a page to an image" documentation page.** The demo writes a PDF, reads it back, draws its first page to a PNG with `PdfPinata.Rendering.Skia` and puts the picture on a page, so the docs gallery shows a page drawn by this library's own renderer. SampleApp now references `PdfPinata.Rendering.Skia`. (#389)
 - **A Split demo and a "Split and extract large files" documentation page** covering `PdfSplitter` and `PdfDocumentOpenMode.Lazy`: when to choose `Lazy` over `Import`, how long the source has to stay open, and why a target has to be saved before its source is disposed. "Opening documents" and "Merge, split and assemble" now say that pages can be copied out of a `Lazy` document too. (#366)
 
+#### Changed
+
+- **The documentation says that `Top` does not move a side-wrapped shape placed relative to the line or the paragraph.** A text frame or image with `RelativeVertical` set to `Line` or `Paragraph` and `WrapStyle` `Left`, `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored; `None` and `Through` honour it. The XML documentation of `Shape.Top`, `Shape.RelativeVertical` and `WrapFormat.Style` and the "Columns, drop caps and wrapping" page now say so. (#550)
+
 ## [0.6.0] - 2026-11-15
 
 ### API & Packaging

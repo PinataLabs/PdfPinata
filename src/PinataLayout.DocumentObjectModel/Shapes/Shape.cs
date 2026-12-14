@@ -87,6 +87,10 @@ public partial class Shape : DocumentObject
   /// <summary>
   /// Gets or sets the reference point of the Top property.
   /// </summary>
+  /// <remarks>
+  /// A shape placed relative to the line or the paragraph that the text wraps beside starts at the line
+  /// whatever its Top is. See <see cref="Top"/>.
+  /// </remarks>
   public RelativeVertical RelativeVertical
   {
     get => relativeVertical ?? default;
@@ -109,6 +113,13 @@ public partial class Shape : DocumentObject
   /// <summary>
   /// Gets or sets the position of the top side of the shape.
   /// </summary>
+  /// <remarks>
+  /// With <see cref="RelativeVertical"/> set to Line or Paragraph, Top lowers the shape from the bottom
+  /// of the element before it only when the text does not wrap beside it (<see cref="WrapStyle.None"/> or
+  /// <see cref="WrapStyle.Through"/>). A shape the text wraps beside (<see cref="WrapStyle.Left"/>,
+  /// <see cref="WrapStyle.Right"/>, <see cref="WrapStyle.Both"/> or <see cref="WrapStyle.Largest"/>)
+  /// always starts at the line, and its Top is ignored.
+  /// </remarks>
   public TopPosition Top
   {
     get => top;

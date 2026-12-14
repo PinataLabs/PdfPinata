@@ -65,6 +65,10 @@ public partial class WrapFormat : DocumentObject
   /// <summary>
   /// Gets or sets the wrapping style.
   /// </summary>
+  /// <remarks>
+  /// Left, Right, Both and Largest put the text beside the shape. A shape placed relative to the line or
+  /// the paragraph then starts at the line, and its Top is ignored; None and Through honour it.
+  /// </remarks>
   public WrapStyle Style
   {
     get => style ?? default;
