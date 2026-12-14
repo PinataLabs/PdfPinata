@@ -297,8 +297,8 @@ internal class TableRenderer : Renderer
 
       foreach (var part in UncoveredPartsOf(stroke.Line, between))
       {
-        var from = part.From == between.From ? stroke.Start : part.From;
-        var to = part.To == between.To ? stroke.End : part.To;
+        var from = part.From <= between.From ? stroke.Start : part.From;
+        var to = part.To >= between.To ? stroke.End : part.To;
         var (partLeft, partTop, partLength) = (from, to) == (stroke.Start, stroke.End)
           ? (left, top, length)
           : type is BorderType.Left or BorderType.Right
