@@ -662,6 +662,35 @@ public class XmpMetadataTests
     }
 
     [Test]
+    [Arguments("<?xml version=\"1.0\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
+    [Arguments("<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
+    [Arguments("<?xpacket end=\"w\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*xpacket*")]
+    [Arguments("<rdf:Description rdf:about=\"\"><?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?></rdf:Description>", "*AdditionalDescriptions[1]*xpacket*")]
+    public void AnAdditionalDescriptionWellFormedAloneButNotInsideThePacketIsRefused(string entry, string message)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:b=\"urn:example:b#\"><b:Two>fine</b:Two></rdf:Description>");
+        metadata.AdditionalDescriptions.Add(entry);
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Test]
+    public void AnAdditionalDescriptionMayCarryCommentsAndOtherProcessingInstructions()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<!-- note --><?probe data?><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<a:One>x</a:One></rdf:Description>");
+
+        XNamespace a = "urn:example:a#";
+        ParsePacket(metadata.Build()).Descendants(a + "One").Single().Value.Should().Be("x");
+    }
+
+    [Test]
     public void ADocumentUsingOnlyAdditionalDescriptionsWritesNoExtensionSchemaBlock()
     {
         // No schema was declared, so AppendExtensionSchemas has nothing to write — the same path
