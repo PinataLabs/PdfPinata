@@ -617,6 +617,51 @@ public class XmpMetadataTests
     }
 
     [Test]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\u0001y</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\uD800y</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\"><undeclared:One>x</undeclared:One></rdf:Description>")]
+    public void AnAdditionalDescriptionXmlCannotParseIsRefusedWhenThePacketIsBuilt(string unparseable)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:b=\"urn:example:b#\"><b:Two>fine</b:Two></rdf:Description>");
+        metadata.AdditionalDescriptions.Add(unparseable);
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>()
+            .WithMessage("*AdditionalDescriptions[1]*not well-formed XML*");
+    }
+
+    [Test]
+    public void ADocumentWhoseAdditionalDescriptionXmlCannotParseIsNotSaved()
+    {
+        var document = new PdfDocument();
+        _ = document.AddPage();
+        document.Info.Title = Title;
+        document.Options.WriteXmpMetadata = true;
+        document.CustomizeMetadata = metadata => metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</rdf:Description>");
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*AdditionalDescriptions[0]*");
+    }
+
+    [Test]
+    public void AnAdditionalDescriptionMayUseThePrefixesThePacketAlreadyDeclares()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<a:List><rdf:Bag><rdf:li xml:lang=\"en\">one</rdf:li></rdf:Bag></a:List></rdf:Description>");
+
+        XNamespace a = "urn:example:a#";
+        ParsePacket(metadata.Build()).Descendants(a + "List").Single().Value.Should().Be("one");
+    }
+
+    [Test]
     public void ADocumentUsingOnlyAdditionalDescriptionsWritesNoExtensionSchemaBlock()
     {
         // No schema was declared, so AppendExtensionSchemas has nothing to write — the same path
