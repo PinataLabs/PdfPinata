@@ -81,6 +81,8 @@ internal abstract class ShapeRenderer : Renderer
       {
         layoutInfo.MarginTop = Math.Max(layoutInfo.MarginTop, shape.Top.Position);
       }
+      if (shape.Top.ShapePosition == ShapePosition.Undefined)
+        layoutInfo.Top = shape.Top.Position.Point;
       return layoutInfo;
     }
   }
