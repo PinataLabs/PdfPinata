@@ -262,6 +262,33 @@ public class TallHeaderFooterTests
     }
 
     [Test]
+    public void ParagraphsKeptWithTheNextLayOutUnderAHeaderLeavingNoPageRoomAsBetweenTheMargins()
+    {
+        static Section KeptTogether(Section section)
+        {
+            for (var index = 0; index < 30; index++)
+            {
+                var paragraph = section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", 50)));
+                paragraph.Format.KeepWithNext = index % 4 != 3;
+            }
+            return section;
+        }
+
+        var document = new Document();
+        Fill(KeptTogether(ASectionOfBody(document, 0)).Headers.Primary, NoRoom);
+        var plain = new Document();
+        KeptTogether(ASectionOfBody(plain, 0));
+
+        var pages = Rendered.Of(document);
+        var before = Rendered.Of(plain);
+
+        pages.PageCount.Should().Be(before.PageCount);
+        for (var index = 0; index < before.PageCount; index++)
+            BaselinesOfTheWord(pages.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(before.Pages[index], "Body"),
+                "a page with no room under its header has its margins, and so does the next page asked about");
+    }
+
+    [Test]
     public void ASecondSectionsBodyStartsAfterItsTallFirstPageHeader()
     {
         var document = new Document();
