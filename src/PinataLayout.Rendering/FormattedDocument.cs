@@ -565,7 +565,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
         var (header, footer) = documentRenderer.LeavingListNumberingAlone(() =>
-            FormatHeaderAndFooter(position, nextPage, FieldInfosOf(nextPage, shownPageNumber + 1)));
+            FormatHeaderAndFooter(position, nextPage, FieldInfosOf(nextPage, shownPageNumber + 1).WithBookmarksOfItsOwn()));
         return ClearOfHeaderAndFooter(CalcContentRect(nextPage), header, footer, nextPage);
     }
 
