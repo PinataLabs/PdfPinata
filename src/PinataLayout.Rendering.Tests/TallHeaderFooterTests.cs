@@ -492,4 +492,27 @@ public class TallHeaderFooterTests
         for (var index = 0; index < before.PageCount; index++)
             BaselinesOfTheWord(pages.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(before.Pages[index], "Body"));
     }
+
+    [Test]
+    public void AnImageFirstUnderAHeaderLeavingNoPageRoomLaysOutBetweenTheMargins()
+    {
+        static Section ImageFirst(Section section)
+        {
+            AnImage(section, "6cm");
+            section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", 200)));
+            return section;
+        }
+
+        var document = new Document();
+        Fill(ImageFirst(ASectionOfBody(document, 0)).Headers.Primary, NoRoom);
+        var plain = new Document();
+        ImageFirst(ASectionOfBody(plain, 0));
+
+        var pages = Rendered.Of(document);
+        var before = Rendered.Of(plain);
+
+        pages.PageCount.Should().Be(before.PageCount, "no page has room under the header, so each page uses its margins");
+        for (var index = 0; index < before.PageCount; index++)
+            BaselinesOfTheWord(pages.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(before.Pages[index], "Body"));
+    }
 }
