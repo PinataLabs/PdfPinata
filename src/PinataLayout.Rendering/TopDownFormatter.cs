@@ -195,12 +195,20 @@ internal class TopDownFormatter
     }
 
     /// <summary>
-    /// Whether the element last placed on this area is kept with the one being formatted, and so
-    /// would be left alone at the foot of the area if that one went over.
+    /// Whether the element last placed in the flow on this area is kept with the one being
+    /// formatted, and so would be left alone at the foot of the area if that one went over.
     /// </summary>
-    private static bool FollowsAnElementKeptWithIt(FormattingState state) =>
-        state.RenderInfos.Count > 0 &&
-        ((RenderInfo)state.RenderInfos[state.RenderInfos.Count - 1]).LayoutInfo.KeepWithNext;
+    private static bool FollowsAnElementKeptWithIt(FormattingState state)
+    {
+        for (var idx = state.RenderInfos.Count - 1; idx >= 0; --idx)
+        {
+            var layoutInfo = ((RenderInfo)state.RenderInfos[idx]).LayoutInfo;
+            if (IsPlacedAfterPreviousElement(layoutInfo))
+                return layoutInfo.KeepWithNext;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Passes over an element that has no renderer, registering it first if it is a bookmark.
@@ -619,6 +627,9 @@ internal class TopDownFormatter
 
             var obj = elements[index];
             var currRenderer = Renderer.Create(gfx, documentRenderer, obj, areaProvider.AreaFieldInfos);
+            if (!IsPlacedAfterPreviousElement(currRenderer.InitialLayoutInfo))
+                continue;
+
             elementDistance = MarginMax(elementDistance, currRenderer.InitialLayoutInfo.MarginTop);
             area = area.Lower(elementDistance);
 
@@ -654,9 +665,6 @@ internal class TopDownFormatter
     {
         var currFormatInfo = currRenderer.RenderInfo.FormatInfo;
         var currLayoutInfo = currRenderer.RenderInfo.LayoutInfo;
-
-        if (currLayoutInfo.VerticalReference != VerticalReference.PreviousElement)
-            return false;
 
         if (!currFormatInfo.StartingIsComplete)
             return true;
