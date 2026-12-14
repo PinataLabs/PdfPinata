@@ -462,7 +462,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             return body;
 
         IAreaProvider provider = this;
-        if (HasALineOfRoom(provider.ProbeNextArea(), currentPage + 1))
+        if (HasALineOfRoom(NextPagesBody(), currentPage + 1))
         {
             provider.StoreRenderInfos(new ArrayList());
             body = provider.GetNextArea();
@@ -603,7 +603,17 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private XUnit reservedForFootnotes;
 
+    /// <remarks>
+    /// A next page with no line of room is answered with its margins, which is what the body has
+    /// there if it is not moved on past it.
+    /// </remarks>
     Area IAreaProvider.ProbeNextArea()
+    {
+        var body = NextPagesBody();
+        return HasALineOfRoom(body, currentPage + 1) ? body : CalcContentRect(currentPage + 1);
+    }
+
+    private Rectangle NextPagesBody()
     {
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
