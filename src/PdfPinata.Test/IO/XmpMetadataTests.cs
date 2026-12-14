@@ -617,6 +617,80 @@ public class XmpMetadataTests
     }
 
     [Test]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\u0001y</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\uD800y</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\"><undeclared:One>x</undeclared:One></rdf:Description>")]
+    public void AnAdditionalDescriptionXmlCannotParseIsRefusedWhenThePacketIsBuilt(string unparseable)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:b=\"urn:example:b#\"><b:Two>fine</b:Two></rdf:Description>");
+        metadata.AdditionalDescriptions.Add(unparseable);
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>()
+            .WithMessage("*AdditionalDescriptions[1]*not well-formed XML*");
+    }
+
+    [Test]
+    public void ADocumentWhoseAdditionalDescriptionXmlCannotParseIsNotSaved()
+    {
+        var document = new PdfDocument();
+        _ = document.AddPage();
+        document.Info.Title = Title;
+        document.Options.WriteXmpMetadata = true;
+        document.CustomizeMetadata = metadata => metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</rdf:Description>");
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*AdditionalDescriptions[0]*");
+    }
+
+    [Test]
+    public void AnAdditionalDescriptionMayUseThePrefixesThePacketAlreadyDeclares()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<a:List><rdf:Bag><rdf:li xml:lang=\"en\">one</rdf:li></rdf:Bag></a:List></rdf:Description>");
+
+        XNamespace a = "urn:example:a#";
+        ParsePacket(metadata.Build()).Descendants(a + "List").Single().Value.Should().Be("one");
+    }
+
+    [Test]
+    [Arguments("<?xml version=\"1.0\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
+    [Arguments("<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
+    [Arguments("<?xpacket end=\"w\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*xpacket*")]
+    [Arguments("<rdf:Description rdf:about=\"\"><?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?></rdf:Description>", "*AdditionalDescriptions[1]*xpacket*")]
+    public void AnAdditionalDescriptionWellFormedAloneButNotInsideThePacketIsRefused(string entry, string message)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:b=\"urn:example:b#\"><b:Two>fine</b:Two></rdf:Description>");
+        metadata.AdditionalDescriptions.Add(entry);
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Test]
+    public void AnAdditionalDescriptionMayCarryCommentsAndOtherProcessingInstructions()
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(
+            "<!-- note --><?probe data?><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<a:One>x</a:One></rdf:Description>");
+
+        XNamespace a = "urn:example:a#";
+        ParsePacket(metadata.Build()).Descendants(a + "One").Single().Value.Should().Be("x");
+    }
+
+    [Test]
     public void ADocumentUsingOnlyAdditionalDescriptionsWritesNoExtensionSchemaBlock()
     {
         // No schema was declared, so AppendExtensionSchemas has nothing to write — the same path
