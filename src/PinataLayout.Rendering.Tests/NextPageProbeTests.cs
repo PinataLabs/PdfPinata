@@ -164,6 +164,6 @@ public class NextPageProbeTests
 
         measured.PageCount.Should().Be(unmeasured.PageCount);
         PagesLinkedTo(measured).Should().Equal(PagesLinkedTo(unmeasured),
-            "a footer records its bookmark on a page it is printed on, never on a page that was only measured");
+            "a header or footer records its bookmark only on a page it is printed on, never on one that was only measured");
     }
 }
