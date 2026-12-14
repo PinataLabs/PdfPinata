@@ -96,11 +96,10 @@ public class NextPageProbeTests
 
     private static List<int> PagesLinkedTo(PdfDocument pdf)
     {
-        var pages = pdf.Pages.Cast<PdfPage>().Select(page => page.Reference!.ObjectNumber).ToList();
+        var pages = pdf.Pages.Cast<PdfPage>().Select(page => page.Reference.ObjectNumber).ToList();
         return pdf.Pages.Cast<PdfPage>()
             .SelectMany(page => page.Annotations.OfType<PdfAnnotation>())
-            .Select(link => (PdfArray)(link.Elements["/Dest"] ?? ((PdfDictionary)link.Elements["/A"]).Elements["/D"]))
-            .Select(destination => pages.IndexOf(((PdfReference)destination.Elements[0]).ObjectNumber) + 1)
+            .Select(link => pages.IndexOf(((PdfReference)link.Elements.GetArray("/Dest").Elements[0]).ObjectNumber) + 1)
             .ToList();
     }
 
