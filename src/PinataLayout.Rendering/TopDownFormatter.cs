@@ -79,8 +79,7 @@ internal class TopDownFormatter
     {
         gfx = graphics;
         var state = new FormattingState { Ready = elements.Count == 0 };
-        state.Area = areaProvider.GetNextArea();
-        state.MaxHeight = state.Area.Height;
+        StartNextArea(state);
         if (state.Ready)
         {
             areaProvider.StoreRenderInfos(state.RenderInfos);
@@ -371,6 +370,8 @@ internal class TopDownFormatter
     private void StartNextArea(FormattingState state)
     {
         state.Area = areaProvider.GetNextArea();
+        if (!state.Ready && areaProvider is FormattedDocument document)
+            state.Area = document.RoomForTheBody(state.Area);
         state.MaxHeight = state.Area.Height;
     }
 

@@ -460,24 +460,44 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
 
     /// <summary>
-    /// The current page's margins, where a header or footer reaching into them leaves the body
-    /// less of the page; null where the body has the whole of them.
+    /// The body of the page just started, where its header and footer leave it room for a line.
+    /// Where they do not, the page is left to them and the body starts on the next page, if that
+    /// page has room for a line; if it has not either, the body has this page's margins, over its
+    /// header and footer.
     /// </summary>
-    internal Rectangle MarginsTheBodyIsKeptOutOf()
+    /// <remarks>
+    /// A page is left empty once at most: if the page moved to turns out to have no room after
+    /// all, it falls back to its margins rather than passing the body on again.
+    /// </remarks>
+    internal Area RoomForTheBody(Area body)
     {
-        var margins = CalcContentRect(currentPage);
-        var body = pageContentRects[currentPage];
-        return body.Y == margins.Y && body.Height == margins.Height ? null : margins;
+        if (HasALineOfRoom(body, currentPage))
+            return body;
+
+        IAreaProvider provider = this;
+        if (HasALineOfRoom(provider.ProbeNextArea(), currentPage + 1))
+        {
+            provider.StoreRenderInfos(new ArrayList());
+            body = provider.GetNextArea();
+            if (HasALineOfRoom(body, currentPage))
+                return body;
+        }
+
+        return pageContentRects[currentPage] = CalcContentRect(currentPage);
     }
 
     /// <summary>
-    /// Gives the current page's body the whole of its margins, over its header and footer. What is
-    /// left when neither this page nor the next has room under them.
+    /// Whether a page's body has room for a line of the Normal style. One its header and footer
+    /// do not reach into always has, however small its margins.
     /// </summary>
-    internal Rectangle FallBackToMargins()
+    private bool HasALineOfRoom(Area body, int page)
     {
-        reservedForFootnotes = 0;
-        return pageContentRects[currentPage] = CalcContentRect(currentPage);
+        var margins = CalcContentRect(page);
+        if (body.Y == margins.Y && body.Height == margins.Height)
+            return true;
+
+        var normal = document.Styles[StyleNames.Normal].ParagraphFormat;
+        return body.Height >= ParagraphRenderer.GetLineHeight(normal, gfx, documentRenderer);
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
