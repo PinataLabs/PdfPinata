@@ -115,7 +115,6 @@ public class MergedCellBorderPrecedenceTests
         }
     }
 
-    // The far cell's own values are the ones #518 says must still win: no width, and hidden.
     private static Unit WidthOf(Tier tier) => tier switch { Tier.Inherited => 0.5, Tier.Merged => 2, _ => 0 };
 
     private static BorderStyle StyleOf(Tier tier) =>

@@ -785,6 +785,8 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
         table.format = OwnFormat(table.format, format, table, null);
 
+        GiveFarCellsTheMergedCellsBorders(table);
+
         var columns = table.Columns.Count;
         for (var idxclm = 0; idxclm < columns; idxclm++)
             FlattenColumn(table, table.Columns[idxclm]);
@@ -792,6 +794,27 @@ public abstract class VisitorBase : DocumentObjectVisitor
         var rows = table.Rows.Count;
         for (var idxrow = 0; idxrow < rows; idxrow++)
             FlattenRow(table, table.Rows[idxrow]);
+    }
+
+    /// <summary>
+    /// A cell merged right or down is drawn to the far side of the last cell it covers, with that
+    /// cell's right or bottom border. Each setting the far cell leaves unset is filled from the
+    /// merged cell's own border.
+    /// </summary>
+    private void GiveFarCellsTheMergedCellsBorders(Table table)
+    {
+        for (var idxrow = 0; idxrow < table.Rows.Count; idxrow++)
+        {
+            for (var idxclm = 0; idxclm < table.Columns.Count; idxclm++)
+            {
+                var cell = table[idxrow, idxclm];
+                if (cell.mergeRight > 0 && cell.borders?.right is { } right && !right.IsNull())
+                    FlattenBorder(table[idxrow, cell.MergedRightColumnIndex].Borders.Right, right);
+
+                if (cell.mergeDown > 0 && cell.borders?.bottom is { } bottom && !bottom.IsNull())
+                    FlattenBorder(table[cell.MergedBottomRowIndex, idxclm].Borders.Bottom, bottom);
+            }
+        }
     }
 
     private void FlattenColumn(Table table, Column column)
