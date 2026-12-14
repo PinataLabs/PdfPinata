@@ -10,18 +10,11 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   Widow control lays out the next page's header and footer to learn how much room its body has.
-///   That page is laid out for real later, so measuring it must not change anything.
-/// </summary>
-/// <remarks>
-///   Items of four lines are what make the measuring happen: two lines fit at the foot of the
-///   first page, so widow control asks whether the next page could take the whole item.
-/// </remarks>
 public class NextPageProbeTests
 {
     private const int Items = 40;
     private static readonly Unit TopMargin = Unit.FromCentimeter(2.5);
+    private static readonly string FourLinesThatWidowControlMeasuresTheNextPageFor = string.Join(" ", Enumerable.Repeat("Item words", 40));
 
     private static Document NumberedItems(bool numberedHeader, bool widowControl = true)
     {
@@ -36,7 +29,7 @@ public class NextPageProbeTests
 
         for (var index = 0; index < Items; index++)
         {
-            var item = section.AddParagraph(string.Join(" ", Enumerable.Repeat("Item words", 40)));
+            var item = section.AddParagraph(FourLinesThatWidowControlMeasuresTheNextPageFor);
             item.Format.ListInfo.ListType = ListType.NumberList1;
             item.Format.WidowControl = widowControl;
         }

@@ -446,23 +446,15 @@ public class DocumentRenderer
         previousListInfo = listInfo;
         return listNumber;
     }
-    /// <summary>
-    /// Lays something out without moving the list numbering on: whatever it numbers, the next list
-    /// item is numbered as if it had never been laid out.
-    /// </summary>
+
     internal T LeavingListNumberingAlone<T>(Func<T> layOut)
     {
         var listInfo = previousListInfo;
         var listNumbers = (Hashtable)previousListNumbers.Clone();
-        try
-        {
-            return layOut();
-        }
-        finally
-        {
-            previousListInfo = listInfo;
-            previousListNumbers = listNumbers;
-        }
+        var result = layOut();
+        previousListInfo = listInfo;
+        previousListNumbers = listNumbers;
+        return result;
     }
 
     private ListInfo previousListInfo;

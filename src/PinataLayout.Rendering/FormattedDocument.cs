@@ -126,43 +126,26 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private static PagePosition PagePositionWithinSection(int page) => page % 2 == 0 ? PagePosition.Even : PagePosition.Odd;
 
-    private void FormatHeadersFooters(HeaderFooterPosition hfp, int page, FieldInfos fieldInfos)
+    private (FormattedHeaderFooter Header, FormattedHeaderFooter Footer) FormatHeaderAndFooter(
+        HeaderFooterPosition hfp, int page, FieldInfos fieldInfos)
     {
-        var headers = (HeadersFooters)currentSection.GetValue(nameof(currentSection.Headers), GV.ReadOnly);
-        if (headers != null && !formattedHeaders.ContainsKey(hfp))
-            FormatHeader(hfp, ChooseHeaderFooter(headers, hfp.pagePosition), page, fieldInfos);
-
-        var footers = (HeadersFooters)currentSection.GetValue(nameof(currentSection.Footers), GV.ReadOnly);
-        if (footers != null && !formattedFooters.ContainsKey(hfp))
-            FormatFooter(hfp, ChooseHeaderFooter(footers, hfp.pagePosition), page, fieldInfos);
+        var header = formattedHeaders.GetValueOrDefault(hfp) ?? Format(nameof(currentSection.Headers),
+            hfp, GetHeaderArea(currentSection, page), fieldInfos);
+        var footer = formattedFooters.GetValueOrDefault(hfp) ?? Format(nameof(currentSection.Footers),
+            hfp, GetFooterArea(currentSection, page), fieldInfos);
+        return (header, footer);
     }
 
-
-    private void FormatHeader(HeaderFooterPosition hfp, HeaderFooter header, int page, FieldInfos fieldInfos)
+    private FormattedHeaderFooter Format(string headersOrFooters, HeaderFooterPosition hfp, Rectangle area, FieldInfos fieldInfos)
     {
-        if (header == null)
-            return;
+        var all = (HeadersFooters)currentSection.GetValue(headersOrFooters, GV.ReadOnly);
+        var headerFooter = all == null ? null : ChooseHeaderFooter(all, hfp.pagePosition);
+        if (headerFooter == null)
+            return null;
 
-        var formattedHeaderFooter = new FormattedHeaderFooter(header, documentRenderer, fieldInfos)
-            {
-                ContentRect = GetHeaderArea(currentSection, page)
-            };
-        formattedHeaderFooter.Format(gfx);
-        formattedHeaders.Add(hfp, formattedHeaderFooter);
-    }
-
-
-    private void FormatFooter(HeaderFooterPosition hfp, HeaderFooter footer, int page, FieldInfos fieldInfos)
-    {
-        if (footer == null)
-            return;
-
-        var formattedHeaderFooter = new FormattedHeaderFooter(footer, documentRenderer, fieldInfos)
-            {
-                ContentRect = GetFooterArea(currentSection, page)
-            };
-        formattedHeaderFooter.Format(gfx);
-        formattedFooters.Add(hfp, formattedHeaderFooter);
+        var formatted = new FormattedHeaderFooter(headerFooter, documentRenderer, fieldInfos) { ContentRect = area };
+        formatted.Format(gfx);
+        return formatted;
     }
 
     /// <summary>
@@ -426,24 +409,28 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private Rectangle FormatHeaderFooterAndMeasureBody(int page, HeaderFooterPosition position, FieldInfos fieldInfos)
     {
-        FormatHeadersFooters(position, page, fieldInfos);
-        return ClearOfHeaderAndFooter(CalcContentRect(page), position, page);
+        var (header, footer) = FormatHeaderAndFooter(position, page, fieldInfos);
+        if (header != null)
+            formattedHeaders[position] = header;
+        if (footer != null)
+            formattedFooters[position] = footer;
+        return ClearOfHeaderAndFooter(CalcContentRect(page), header, footer, page);
     }
 
-    private Rectangle ClearOfHeaderAndFooter(Rectangle margins, HeaderFooterPosition position, int page)
+    private Rectangle ClearOfHeaderAndFooter(Rectangle margins, FormattedHeaderFooter header, FormattedHeaderFooter footer, int page)
     {
         XUnit top = margins.Y;
         XUnit bottom = margins.Y + margins.Height;
         var shortened = false;
 
-        if (formattedHeaders.TryGetValue(position, out var header) &&
+        if (header != null &&
             header.FormattedFlowExtent() is { } headerExtent && headerExtent.Bottom > top)
         {
             top = headerExtent.Bottom;
             shortened = true;
         }
 
-        if (formattedFooters.TryGetValue(position, out var footer) && footer.FormattedFlowExtent() is { } footerExtent)
+        if (footer != null && footer.FormattedFlowExtent() is { } footerExtent)
         {
             XUnit footerTop = footerExtent.Top + footer.OffsetToBottomOf(GetFooterArea(currentSection, page));
             if (footerTop < bottom)
@@ -577,19 +564,9 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     {
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
-        var headerWasFormatted = formattedHeaders.ContainsKey(position);
-        var footerWasFormatted = formattedFooters.ContainsKey(position);
-
-        // A numbered paragraph in the header or footer moves the list numbering on, so the page
-        // has to format them again when it is reached, at the point in the body it always did.
-        var area = documentRenderer.LeavingListNumberingAlone(() =>
-            FormatHeaderFooterAndMeasureBody(nextPage, position, FieldInfosOf(nextPage, shownPageNumber + 1)));
-        if (!headerWasFormatted)
-            formattedHeaders.Remove(position);
-        if (!footerWasFormatted)
-            formattedFooters.Remove(position);
-
-        return area;
+        var (header, footer) = documentRenderer.LeavingListNumberingAlone(() =>
+            FormatHeaderAndFooter(position, nextPage, FieldInfosOf(nextPage, shownPageNumber + 1)));
+        return ClearOfHeaderAndFooter(CalcContentRect(nextPage), header, footer, nextPage);
     }
 
     private FieldInfos FieldInfosOf(int page, int shownNumber)
