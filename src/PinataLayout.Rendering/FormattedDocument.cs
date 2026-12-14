@@ -453,8 +453,34 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             }
         }
 
-        var bodyHasRoomBetweenThem = top < bottom;
-        return shortened && bodyHasRoomBetweenThem ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
+        if (!shortened)
+            return margins;
+
+        // No room at all is an area of no height rather than the margins. Whether the body moves
+        // to the next page or is set over the header is decided by the formatter, which knows what
+        // the body is.
+        return new Rectangle(margins.X, top, margins.Width, top < bottom ? bottom - top : 0);
+    }
+
+    /// <summary>
+    /// The current page's margins, where a header or footer reaching into them leaves the body
+    /// less of the page; null where the body has the whole of them.
+    /// </summary>
+    internal Rectangle MarginsTheBodyIsKeptOutOf()
+    {
+        var margins = CalcContentRect(currentPage);
+        var body = pageContentRects[currentPage];
+        return body.Y == margins.Y && body.Height == margins.Height ? null : margins;
+    }
+
+    /// <summary>
+    /// Gives the current page's body the whole of its margins, over its header and footer. What is
+    /// left when neither this page nor the next has room under them.
+    /// </summary>
+    internal Rectangle FallBackToMargins()
+    {
+        reservedForFootnotes = 0;
+        return pageContentRects[currentPage] = CalcContentRect(currentPage);
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
