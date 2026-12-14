@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AwesomeAssertions;
@@ -13,11 +14,6 @@ using static PdfPinata.Test.Helpers.ContentOperands;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   A shape placed relative to the line or the paragraph is lowered by its Top from the bottom
-///   of the element before it, whether or not the text wraps around it. The wrap style decides
-///   whether the text after the shape moves, never where the shape itself goes.
-/// </summary>
 public class LineRelativeShapeTopTests
 {
     [Test]
@@ -117,6 +113,6 @@ public class LineRelativeShapeTopTests
         shape.WrapFormat.Style = wrapStyle;
     }
 
-    private static System.Collections.Generic.IEnumerable<COperator> Operators(PdfPinata.Pdf.PdfPage page) =>
+    private static IEnumerable<COperator> Operators(PdfPinata.Pdf.PdfPage page) =>
         ContentReader.ReadContent(PageContent.Of(page)).OfType<COperator>();
 }
