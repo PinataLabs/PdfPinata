@@ -122,6 +122,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A carriage return in an XMP value reads back as itself.** The packet wrote a carriage return raw, and an XML parser reads a raw carriage return, or a carriage return and line feed, as a line feed. So a title, author, subject, keywords, creator or producer holding one no longer matched its `/Info` entry, and a document claiming PDF/A-1 failed validation (6.7.3). A carriage return is now written as `&#13;`, and a tab or line feed in an extension schema's namespace URI, which is an attribute value, as `&#9;` or `&#10;`. (#540)
 
+- **An `XmpMetadata.AdditionalDescriptions` entry that XML cannot parse is refused rather than written.** Each entry is written into the packet as it is. One that was not well-formed, or that held a character XML 1.0 cannot write, left the whole packet unreadable, and a PDF/A or PDF/UA claim failed validation for its metadata with nothing said at save. `XmpMetadata.Build`, and so a save, now throws an `InvalidOperationException` naming the entry. So does an entry that begins with an XML declaration, which the packet would put where a parser cannot read it, or that holds an `xpacket` processing instruction, which a reader could take for the packet's own trailer. An entry may use the `rdf` and `x` prefixes the packet declares around it. (#541)
+
 #### Security
 
 - **`PdfPinata.Signing` now depends on System.Security.Cryptography.Pkcs 10.0.16 and 11.0.1, rather than 10.0.13 and 11.0.0.** Every 10.0.x release up to 10.0.15, and 11.0.0, is covered by a .NET denial-of-service advisory (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) through `Microsoft.Bcl.Cryptography`. The new versions take the fixed one.

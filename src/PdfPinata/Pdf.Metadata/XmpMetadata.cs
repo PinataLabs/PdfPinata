@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
+using System.Xml;
 
 namespace PdfPinata.Pdf.Metadata;
 
@@ -77,6 +79,17 @@ public sealed class XmpMetadata
     /// right — including its own namespace declarations.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// <b>Each entry has to be well-formed XML 1.0.</b> It may use the <c>rdf</c> and <c>x</c>
+    /// prefixes, which the packet declares around it, and has to declare any other prefix itself.
+    /// It may not begin with an XML declaration, because the packet writes it inside
+    /// <c>rdf:RDF</c>, and may not hold an <c>xpacket</c> processing instruction, which a reader
+    /// could take for the packet's own header or trailer. <see cref="Build"/>, and so a save, throws
+    /// <see cref="InvalidOperationException"/> naming the entry when one breaks any of these rules,
+    /// or holds a character XML cannot write, because a reader could not read the packet written
+    /// around it.
+    /// </para>
+    /// <para>
     /// <b>A document claiming PDF/A has to declare a namespace before it uses one.</b> ISO 19005
     /// clause 6.6.2.3.1 holds every property in the packet to a schema the file either predefines
     /// or describes, so a property in a namespace of the caller's own needs a
@@ -85,6 +98,7 @@ public sealed class XmpMetadata
     /// — for its metadata rather than for anything a reader would notice, which is a confusing way
     /// to be wrong. <c>PdfPinata.EInvoice</c> writes exactly that pair for the invoice
     /// namespace, and is worth reading as the worked example.
+    /// </para>
     /// </remarks>
     public IList<string> AdditionalDescriptions { get; } = new List<string>();
 
@@ -154,8 +168,14 @@ public sealed class XmpMetadata
     /// <c>begin</c> attribute of the processing instruction, where the specification puts it, and a
     /// second one in front of that is a parse error in some readers.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or carries an XML
+    /// declaration or an <c>xpacket</c> processing instruction.
+    /// </exception>
     public byte[] Build()
     {
+        EnsureAdditionalDescriptionsParse();
+
         var xmp = new StringBuilder();
 
         // U+FEFF inside the attribute is how a scanner works out the encoding of what follows.
@@ -187,6 +207,47 @@ public sealed class XmpMetadata
 
         return new UTF8Encoding(false).GetBytes(xmp.ToString());
     }
+
+    private void EnsureAdditionalDescriptionsParse()
+    {
+        var inScope = new XmlNamespaceManager(new NameTable());
+        inScope.AddNamespace("x", "adobe:ns:meta/");
+        inScope.AddNamespace("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        var context = new XmlParserContext(null, inScope, null, XmlSpace.None);
+        var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
+
+        for (var index = 0; index < AdditionalDescriptions.Count; index++)
+        {
+            try
+            {
+                using var reader = XmlReader.Create(
+                    new StringReader(AdditionalDescriptions[index] ?? ""), settings, context);
+                while (reader.Read())
+                {
+                    if (reader.NodeType == XmlNodeType.XmlDeclaration)
+                    {
+                        throw Refused(index, "it begins with an XML declaration, which the packet "
+                            + "would put inside rdf:RDF, where a parser cannot read it");
+                    }
+
+                    if (reader.NodeType == XmlNodeType.ProcessingInstruction && reader.Name == "xpacket")
+                    {
+                        throw Refused(index, "it holds an xpacket processing instruction, and a reader "
+                            + "looking for the packet's own header or trailer could stop at it");
+                    }
+                }
+            }
+            catch (XmlException e)
+            {
+                throw Refused(index, "it is not well-formed XML, and would leave the whole packet "
+                    + "unreadable: " + e.Message, e);
+            }
+        }
+    }
+
+    private static InvalidOperationException Refused(int index, string reason, Exception inner = null) =>
+        new("AdditionalDescriptions[" + index + "] cannot be written into the XMP packet: " + reason,
+            inner);
 
     private void AppendDublinCore(StringBuilder xmp)
     {
