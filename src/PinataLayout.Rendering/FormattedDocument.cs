@@ -476,13 +476,13 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     }
 
     /// <summary>
-    /// Whether a page's body has room for the line it starts with. One its header and footer do
-    /// not reach into always has, however small its margins.
+    /// Whether a page's body has room for the line it starts with.
     /// </summary>
     private bool HasRoom(Area body, int page, Func<Area, bool> holdsTheFirstLine)
     {
         var margins = CalcContentRect(page);
-        return body.Y == margins.Y && body.Height == margins.Height || holdsTheFirstLine(body);
+        var untouchedByHeaderAndFooter = body.Y == margins.Y && body.Height == margins.Height;
+        return untouchedByHeaderAndFooter || body.Height > 0 && holdsTheFirstLine(body);
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
@@ -601,10 +601,6 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
 
     private XUnit reservedForFootnotes;
 
-    /// <remarks>
-    /// A next page with no room at all is answered with its margins, which is what the body has
-    /// there if it is not moved on past it.
-    /// </remarks>
     Area IAreaProvider.ProbeNextArea()
     {
         var body = NextPagesBody();

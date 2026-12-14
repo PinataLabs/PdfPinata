@@ -378,8 +378,8 @@ internal class TopDownFormatter
 
     /// <summary>
     /// Whether an area has room for the first line of the element the state has got to, below the
-    /// space before it, at its own height rather than squeezed to fit as the first line of an area
-    /// is. A table's first line is a line of the row at its top. Anything not made of lines has room.
+    /// space before it. A table's first line is a line of the row at its top. Anything not made of
+    /// lines has room.
     /// </summary>
     private bool HoldsTheFirstLine(FormattingState state, Area area)
     {
@@ -405,6 +405,10 @@ internal class TopDownFormatter
         return true;
     }
 
+    /// <remarks>
+    /// The renderer is given no <see cref="Renderer.MaxElementHeight"/>, which would shorten a line
+    /// taller than the area until it fitted.
+    /// </remarks>
     private bool SetsALine(Paragraph paragraph, FormatInfo previous, Area area)
     {
         var renderer = Renderer.Create(gfx, documentRenderer, paragraph, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
@@ -422,7 +426,7 @@ internal class TopDownFormatter
             return 0;
 
         var index = previous is TableFormatInfo info && !table.Rows[0].HeadingFormat ? info.endRow + 1 : 0;
-        var row = table.Rows[Math.Min(index, table.Rows.Count - 1)];
+        var row = table.Rows[index];
         if (row.HeightRule == RowHeightRule.Exactly)
             return row.Height.Point;
 
