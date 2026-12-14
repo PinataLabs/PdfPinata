@@ -15,10 +15,6 @@ namespace PinataLayout.Rendering.Tests;
 ///   next paragraph is kept with the paragraph after such a shape, so the pages break exactly
 ///   where they would without the shape.
 /// </summary>
-/// <remarks>
-///   The page height is swept a point at a time, so that at some height the heading lands at the
-///   foot of the first page with no room for the paragraph beneath it.
-/// </remarks>
 public class KeepWithNextPastAShapeTests
 {
     private const double LineHeight = 11.5;
@@ -43,7 +39,7 @@ public class KeepWithNextPastAShapeTests
     [Arguments(Placement.OnThePage, Body.UnderWidowControl)]
     public void AShapeBetweenAHeadingAndItsParagraphMovesNoPageBreak(Placement placement, Body body)
     {
-        for (var pageHeight = 3 * LineHeight; pageHeight <= 8 * LineHeight; pageHeight += 1)
+        foreach (var pageHeight in PageHeightsThatBringTheHeadingToTheFoot())
         {
             var without = TextPerPage(Laid(pageHeight, body, shape: null));
             var with = TextPerPage(Laid(pageHeight, body, placement));
@@ -51,6 +47,12 @@ public class KeepWithNextPastAShapeTests
             with.Should().BeEquivalentTo(without, options => options.WithStrictOrdering(),
                 $"a frame {placement} takes no part in the flow, so on a page {pageHeight}pt high it moves no break");
         }
+    }
+
+    private static IEnumerable<double> PageHeightsThatBringTheHeadingToTheFoot()
+    {
+        for (var pageHeight = 3 * LineHeight; pageHeight <= 8 * LineHeight; pageHeight += 1)
+            yield return pageHeight;
     }
 
     private static Document Laid(double pageHeight, Body body, Placement? shape)
