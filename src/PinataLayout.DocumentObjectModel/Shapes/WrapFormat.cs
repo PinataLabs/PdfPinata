@@ -67,7 +67,7 @@ public partial class WrapFormat : DocumentObject
   /// </summary>
   /// <remarks>
   /// Left, Right, Both and Largest put the text beside the shape. A shape placed relative to the line or
-  /// the paragraph then starts at the line, and its Top is ignored; None, Through and TopBottom honour it.
+  /// the paragraph then starts at the line, and its Top is ignored; None and Through honour it, and TopBottom honours a positive Top and ignores a negative one.
   /// </remarks>
   public WrapStyle Style
   {

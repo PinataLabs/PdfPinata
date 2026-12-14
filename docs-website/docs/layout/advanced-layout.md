@@ -128,9 +128,11 @@ a line that would clear it by a hair moves past it instead.
   `Paragraph` or `Line`. A shape anchored to the `Page` or `Margin` is placed at a fixed position,
   and the text is laid out as if it were not there.
 - **`Top` does not move a side-wrapped shape.** With `RelativeVertical` set to `Line` or `Paragraph`, `Top`
-  lowers a shape from the bottom of the element before it only when the text does not wrap beside it
-  (`None`, `Through` or `TopBottom`; `TopBottom` ignores a negative `Top`). A shape wrapped with `Left`,
-  `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored.
+  moves a shape only when the text does not wrap beside it: `None` and `Through` honour it, and
+  `TopBottom` honours a positive `Top` and ignores a negative one. A positive `Top` sets the space above
+  the shape in place of the previous element's `SpaceAfter` when it is larger, and is not added to it:
+  with a `SpaceAfter` of 30 and a `Top` of 20 the shape lands where a `Top` of 0 puts it. A shape wrapped with
+  `Left`, `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored.
 - **Side wrapping is for paragraphs.** Wrapping a table beside a shape is not supported.
 - **A shape that does not fit falls back.** When a side-wrapped shape is taller than the room left on
   the page, or would cross a page break, it is laid out as `TopBottom` instead.

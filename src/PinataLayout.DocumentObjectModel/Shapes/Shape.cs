@@ -114,10 +114,11 @@ public partial class Shape : DocumentObject
   /// Gets or sets the position of the top side of the shape.
   /// </summary>
   /// <remarks>
-  /// With <see cref="RelativeVertical"/> set to Line or Paragraph, Top lowers the shape from the bottom
-  /// of the element before it only when the text does not wrap beside it (<see cref="WrapStyle.None"/>,
-  /// <see cref="WrapStyle.Through"/> or <see cref="WrapStyle.TopBottom"/>, which ignores a negative Top).
-  /// A shape the text wraps beside (<see cref="WrapStyle.Left"/>,
+  /// With <see cref="RelativeVertical"/> set to Line or Paragraph, Top moves the shape only when the text
+  /// does not wrap beside it: <see cref="WrapStyle.None"/> and <see cref="WrapStyle.Through"/> honour it,
+  /// and <see cref="WrapStyle.TopBottom"/> honours a positive Top and ignores a negative one. A positive
+  /// Top sets the space above the shape in place of the previous element's SpaceAfter when it is larger,
+  /// and is not added to it. A shape the text wraps beside (<see cref="WrapStyle.Left"/>,
   /// <see cref="WrapStyle.Right"/>, <see cref="WrapStyle.Both"/> or <see cref="WrapStyle.Largest"/>)
   /// always starts at the line, and its Top is ignored.
   /// </remarks>
