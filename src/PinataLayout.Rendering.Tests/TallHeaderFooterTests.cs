@@ -391,4 +391,105 @@ public class TallHeaderFooterTests
         NoWordIsDrawnOverTheHeaderOrFooter(pages, "Kilo");
         NoWordIsDrawnOverTheHeaderOrFooter(pages, "Body");
     }
+
+    public enum Edge { Header, Footer }
+
+    private static Section ASectionOfOneLongParagraphUnder(Document document, Edge edge, double space)
+    {
+        var section = ASectionOfOneLongParagraph(document);
+        var spacer = (edge == Edge.Header ? section.Headers.Primary : section.Footers.Primary).AddParagraph("Zulu");
+        spacer.Format.Font.Size = 10;
+        if (edge == Edge.Header)
+            spacer.Format.SpaceBefore = space;
+        else
+            spacer.Format.SpaceAfter = space;
+        return section;
+    }
+
+    [Test]
+    [Arguments(Edge.Footer, 700)]
+    [Arguments(Edge.Header, 720)]
+    public void ABodyLineSmallerThanANormalStyleLineIsSetInTheRoomLeftForIt(Edge edge, double space)
+    {
+        var document = new Document();
+        document.Styles[StyleNames.Normal].Font.Size = 30;
+        ASectionOfOneLongParagraphUnder(document, edge, space).LastParagraph.Format.Font.Size = 8;
+
+        var pages = Rendered.Of(document);
+
+        pages.PageCount.Should().BeGreaterThan(1, "every page has room for a line of the body, so the body runs on from page to page");
+        foreach (var page in pages.Pages.Cast<PdfPage>())
+        {
+            var body = BaselinesOfTheWord(page, "Body");
+            var line = BaselinesOfTheWord(page, "Zulu").Single();
+            if (edge == Edge.Header)
+                body.Max().Should().BeLessThan(line - 8, "the body begins below the header's line");
+            else
+                body.Min().Should().BeGreaterThan(line + 8, "the body ends above the footer's line");
+        }
+    }
+
+    [Test]
+    public void ASingleSpacedBodyLineIsSetInTheRoomADoubleSpacedNormalStyleLeaves()
+    {
+        var document = new Document();
+        document.Styles[StyleNames.Normal].ParagraphFormat.LineSpacingRule = LineSpacingRule.Double;
+        ASectionOfOneLongParagraphUnder(document, Edge.Footer, 700).LastParagraph.Format.LineSpacingRule = LineSpacingRule.Single;
+
+        var pages = Rendered.Of(document);
+
+        pages.PageCount.Should().BeGreaterThan(1, "every page has room for a line of the body, so the body runs on from page to page");
+        NoWordIsDrawnOverTheHeaderOrFooter(pages, "Body");
+    }
+
+    private const double RoomForANormalLineAlone = 718;
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ALineTallerThanTheRoomOnTheFirstPageStartsOnTheNextPage(bool behindAHeading)
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        var spacer = section.Headers.FirstPage.AddParagraph("Zulu");
+        spacer.Format.SpaceBefore = RoomForANormalLineAlone;
+        if (behindAHeading)
+        {
+            var heading = section.AddParagraph("Kilo");
+            heading.Format.Font.Size = 24;
+            heading.Format.KeepWithNext = true;
+        }
+        var body = section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
+        body.Format.Font.Size = behindAHeading ? 10 : 24;
+
+        var pages = Rendered.Of(document);
+
+        BaselinesOfTheWord(pages.Pages[0], "Zulu").Should().NotBeEmpty();
+        BaselinesOfTheWord(pages.Pages[0], behindAHeading ? "Kilo" : "Body").Should().BeEmpty(
+            "the first page has room for a line of the Normal style but not for the 24-point line the body starts with");
+        BaselinesOfTheWord(pages.Pages[1], behindAHeading ? "Kilo" : "Body").Should().NotBeEmpty();
+    }
+
+    [Test]
+    public void ALineTallerThanTheRoomOnEveryPageFallsBackToTheMargins()
+    {
+        static Section TwentyFourPoint(Section section)
+        {
+            section.LastParagraph.Format.Font.Size = 24;
+            return section;
+        }
+
+        var document = new Document();
+        TwentyFourPoint(ASectionOfOneLongParagraphUnder(document, Edge.Header, RoomForANormalLineAlone));
+        var plain = new Document();
+        TwentyFourPoint(ASectionOfOneLongParagraph(plain));
+
+        var pages = Rendered.Of(document);
+        var before = Rendered.Of(plain);
+
+        pages.PageCount.Should().Be(before.PageCount, "no page has room for a 24-point line under the header, so each page uses its margins");
+        for (var index = 0; index < before.PageCount; index++)
+            BaselinesOfTheWord(pages.Pages[index], "Body").Should().Equal(BaselinesOfTheWord(before.Pages[index], "Body"));
+    }
 }
