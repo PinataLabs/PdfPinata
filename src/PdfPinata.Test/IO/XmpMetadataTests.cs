@@ -750,6 +750,51 @@ public class XmpMetadataTests
     }
 
     [Test]
+    public void ACarriageReturnInAnInfoEntryReadsBackFromThePacketAsItself()
+    {
+        var bytes = Save(document =>
+        {
+            Conforming(PdfAConformance.PdfA1B)(document);
+            document.Info.Title = "Carriage\rreturn";
+            document.Info.Author = "Return\r\nand feed";
+            document.Info.Subject = "Ends\r";
+            document.Info.Keywords = "one\rtwo";
+            document.Info.Creator = "Creator\rtool";
+            document.Info.Elements.SetString("/Producer", "Pro\rducer", PdfStringEncoding.Unicode);
+        });
+
+        var info = Reader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import).Info;
+        var packet = ParsePacket(bytes);
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        XNamespace pdf = "http://ns.adobe.com/pdf/1.3/";
+        XNamespace xmp = "http://ns.adobe.com/xap/1.0/";
+        string Packet(XName name) => packet.Descendants(name).DescendantsAndSelf().Last().Value;
+
+        Packet(dc + "title").Should().Be(info.Title).And.Be("Carriage\rreturn");
+        Packet(dc + "creator").Should().Be(info.Author).And.Be("Return\r\nand feed");
+        Packet(dc + "description").Should().Be(info.Subject).And.Be("Ends\r");
+        Packet(pdf + "Keywords").Should().Be(info.Keywords).And.Be("one\rtwo");
+        Packet(xmp + "CreatorTool").Should().Be(info.Creator).And.Be("Creator\rtool");
+        Packet(pdf + "Producer").Should().Be(info.Producer).And.Be("Pro\rducer");
+    }
+
+    [Test]
+    public void AnExtensionSchemaKeepsItsWhitespaceInElementsAndInItsNamespaceAttribute()
+    {
+        const string namespaceUri = "http://example.invalid/tab\there/line\nfeed/return\r/";
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "Example schema", namespaceUri, "ex",
+            [new XmpSchemaProperty("Note", "A\rnote", XmpPropertyCategory.External, "one\rtwo\r\n")]));
+
+        var packet = ParsePacket(metadata.Build());
+
+        XNamespace ex = namespaceUri;
+        packet.Descendants(ex + "Note").Single().Value.Should().Be("one\rtwo\r\n");
+        packet.Descendants(PdfaProperty + "description").Single().Value.Should().Be("A\rnote");
+    }
+
+    [Test]
     public void AnInfoEntryLeftWithNothingIsLeftOutAsItsPropertyIs()
     {
         var bytes = Save(document =>
