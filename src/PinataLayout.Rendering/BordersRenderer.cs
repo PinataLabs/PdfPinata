@@ -317,4 +317,16 @@ internal class BordersRenderer
 internal readonly record struct BorderStroke(bool Vertical, double X, double Y, double Length, double Width, XColor Color, BorderStyle Style)
 {
   internal static double Snap(XUnit value) => Math.Round(value.Point, 3);
+
+  internal BorderLine Line => new(Vertical, Vertical ? X : Y, Width, Color, Style);
+
+  internal double Start => Vertical ? Y : X;
+
+  internal double End => Start + Length;
 }
+
+/// <summary>
+/// The line a straight border lies on and the pen it is drawn with: two strokes on one line look
+/// the same wherever they overlap.
+/// </summary>
+internal readonly record struct BorderLine(bool Vertical, double Across, double Width, XColor Color, BorderStyle Style);

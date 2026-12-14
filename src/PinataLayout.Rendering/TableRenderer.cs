@@ -30,6 +30,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PdfPinata.Drawing;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.DocumentObjectModel.Visitors;
@@ -256,8 +257,8 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
-  /// Draws a cell's borders, leaving out a right or bottom edge that a cell drawn after it strokes
-  /// identically as its left or top.
+  /// Draws a cell's borders, leaving out every part of an edge that a cell drawn after it strokes
+  /// the same way.
   /// </summary>
   /// <remarks>
   /// Every cell describes all four of its edges, so the edge between two cells is described twice,
@@ -276,25 +277,79 @@ internal class TableRenderer : Renderer
       bordersRenderer.GetWidth(BorderType.Left), bordersRenderer.GetWidth(BorderType.Top),
       bordersRenderer.GetWidth(BorderType.Right), bordersRenderer.GetWidth(BorderType.Bottom));
 
-    foreach (var (type, left, top, length) in StraightEdgesOf(cell, innerRect, bordersRenderer))
+    var edges = new List<((BorderType Type, XUnit Left, XUnit Top, XUnit Length) Edge, BorderStroke Stroke)>();
+    foreach (var edge in StraightEdgesOf(cell, innerRect, bordersRenderer))
     {
-      if (bordersRenderer.StrokeOf(type, left, top, length) is { } stroke)
-      {
-        // A leading edge is struck off as its own cell draws it, so only a cell still to come
-        // can take an edge away from this one.
-        if (type is BorderType.Left or BorderType.Top)
-          _leadingEdges.Remove(stroke);
-        else if (_leadingEdges.Contains(stroke))
-          continue;
-      }
+      if (bordersRenderer.StrokeOf(edge.Type, edge.Left, edge.Top, edge.Length) is { } stroke)
+        edges.Add((edge, stroke));
+    }
 
-      if (type is BorderType.Left or BorderType.Right)
-        bordersRenderer.RenderVertically(type, left, top, length);
-      else
-        bordersRenderer.RenderHorizontally(type, left, top, length);
+    foreach (var (_, stroke) in edges)
+      ForgetStroke(cell, stroke);
+
+    foreach (var ((type, left, top, length), stroke) in edges)
+    {
+      // A straight edge runs on across the corners at its ends, where the edges of the cells
+      // beside it overlap it anyway, so only the part between them is looked for elsewhere.
+      var between = type is BorderType.Left or BorderType.Right
+        ? (From: stroke.Start, To: stroke.End - bordersRenderer.GetWidth(BorderType.Bottom).Point)
+        : (From: stroke.Start + bordersRenderer.GetWidth(BorderType.Left).Point, To: stroke.End - bordersRenderer.GetWidth(BorderType.Right).Point);
+
+      foreach (var part in UncoveredPartsOf(stroke.Line, between))
+      {
+        var from = part.From <= between.From ? stroke.Start : part.From;
+        var to = part.To >= between.To ? stroke.End : part.To;
+        var (partLeft, partTop, partLength) = (from, to) == (stroke.Start, stroke.End)
+          ? (left, top, length)
+          : type is BorderType.Left or BorderType.Right
+            ? (left, top + (from - stroke.Start), new XUnit(to - from))
+            : (left + (from - stroke.Start), top, new XUnit(to - from));
+
+        if (type is BorderType.Left or BorderType.Right)
+          bordersRenderer.RenderVertically(type, partLeft, partTop, partLength);
+        else
+          bordersRenderer.RenderHorizontally(type, partLeft, partTop, partLength);
+      }
     }
 
     RenderDiagonalBorders(mergedBorders, innerRect);
+  }
+
+  private void ForgetStroke(Cell cell, BorderStroke stroke)
+  {
+    if (_strokesToCome.TryGetValue(stroke.Line, out var onLine))
+      onLine.RemoveAll(later => later.Cell == cell);
+  }
+
+  /// <summary>
+  /// The parts of <paramref name="span"/> along <paramref name="line"/> that no cell still to come
+  /// strokes, from start to end.
+  /// </summary>
+  private IEnumerable<(double From, double To)> UncoveredPartsOf(BorderLine line, (double From, double To) span)
+  {
+    // Two cells reach a point on an edge by different arithmetic; a part shorter than this is
+    // where they disagree, not a gap.
+    const double tolerance = 0.01;
+
+    var from = span.From;
+    if (_strokesToCome.TryGetValue(line, out var later))
+    {
+      foreach (var (_, start, end) in later.OrderBy(part => part.Start))
+      {
+        if (end <= from + tolerance)
+          continue;
+        if (start >= span.To - tolerance)
+          break;
+        if (start > from + tolerance)
+          yield return (from, start);
+
+        from = end;
+        if (from >= span.To - tolerance)
+          yield break;
+      }
+    }
+
+    yield return (from, span.To);
   }
 
   /// <summary>
@@ -328,12 +383,11 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
-  /// The stroke of every top and left edge <paramref name="cells"/> will draw - the edges a right or
-  /// bottom edge drawn before them gives way to.
+  /// Every straight edge <paramref name="cells"/> will draw, by the line it lies on.
   /// </summary>
-  private HashSet<BorderStroke> LeadingEdgesOf(List<Cell> cells)
+  private Dictionary<BorderLine, List<(Cell Cell, double Start, double End)>> StrokesOf(List<Cell> cells)
   {
-    var edges = new HashSet<BorderStroke>();
+    var strokes = new Dictionary<BorderLine, List<(Cell, double, double)>>();
     var startingHeight = CalcStartingHeight();
     foreach (var cell in cells)
     {
@@ -342,12 +396,16 @@ internal class TableRenderer : Renderer
 
       foreach (var (type, left, top, length) in StraightEdgesOf(cell, innerRect, bordersRenderer))
       {
-        if (type is BorderType.Left or BorderType.Top && bordersRenderer.StrokeOf(type, left, top, length) is { } stroke)
-          edges.Add(stroke);
+        if (bordersRenderer.StrokeOf(type, left, top, length) is not { } stroke)
+          continue;
+
+        if (!strokes.TryGetValue(stroke.Line, out var onLine))
+          strokes[stroke.Line] = onLine = [];
+        onLine.Add((cell, stroke.Start, stroke.End));
       }
     }
 
-    return edges;
+    return strokes;
   }
 
   private static void RenderRoundedCorner(BordersRenderer bordersRenderer, RoundedCorner corner, Rectangle innerRect,
@@ -452,7 +510,7 @@ internal class TableRenderer : Renderer
     InitRendering();
 
     var cells = CellsToRender();
-    _leadingEdges = LeadingEdgesOf(cells);
+    _strokesToCome = StrokesOf(cells);
 
     Tagger.EndList();
     using (Tagger.Container(Gfx, _table, PdfTag.Table, out var element))
@@ -1000,9 +1058,9 @@ internal class TableRenderer : Renderer
   private XUnit _startY;
 
   /// <summary>
-  /// The top and left edges of every cell drawn in this area, which the cell above or to the left
-  /// of each one leaves to it. See <see cref="RenderBorders"/>.
+  /// The edges of the cells in this area not yet drawn, which a cell drawn before them leaves to
+  /// them. See <see cref="RenderBorders"/>.
   /// </summary>
-  private HashSet<BorderStroke> _leadingEdges = [];
+  private Dictionary<BorderLine, List<(Cell Cell, double Start, double End)>> _strokesToCome = [];
 
 }
