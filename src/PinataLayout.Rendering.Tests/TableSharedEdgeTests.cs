@@ -128,6 +128,111 @@ public class TableSharedEdgeTests
             .Should().BeApproximately(width, 1, "the rule along the span's foot has no gap");
     }
 
+    [Test]
+    public void ASideMergedDownBesideSeveralCellsIsDrawnWithThePenEachOfThemSettles()
+    {
+        // The span's left side runs past three cells, and only the lowest sets a border of its own:
+        // as heavy as the span's, so the cell on the left keeps that stretch.
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table[0, 1].MergeDown = 2;
+        table[0, 1].Borders.Left.Width = 1;
+        table[2, 0].Borders.Right.Width = 1;
+        table[2, 0].Borders.Right.Color = Colors.Blue;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        var side = lines.Where(line => line.IsVertical && line.Width == 1).OrderBy(line => line.Bottom).ToList();
+        side.Should().HaveCount(2);
+        side[0].Colour.Should().Be("0,0,1", "the cell beside the lowest row wins the tie with the span");
+        side[1].Colour.Should().Be(StrokedLines.Black, "the cells beside the two upper rows set nothing");
+        side[0].Top.Should().BeApproximately(side[1].Bottom, 0.01, "the two stretches meet");
+    }
+
+    [Test]
+    public void ASideMergedDownBesideACellMergedRightIsDrawnWithThePenThatCellSettles()
+    {
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table[0, 2].MergeDown = 2;
+        table[0, 2].Borders.Left.Width = 1;
+        table[2, 0].MergeRight = 1;
+        table[2, 0].Borders.Right.Width = 1;
+        table[2, 0].Borders.Right.Color = Colors.Blue;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        lines.Where(line => line.IsVertical && line.Colour == "0,0,1").Should().ContainSingle(
+            "the span on the left wins the tie along the lowest row, and nobody strokes black over it");
+    }
+
+    [Test]
+    public void ATopMergedRightUnderSeveralCellsIsDrawnWithThePenEachOfThemSettles()
+    {
+        // The span along the bottom row runs under a cell merged down out of the first column and
+        // two single cells, and only the merged one sets a heavier foot.
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table.Borders.Width = 1;
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Bottom.Width = 1.5;
+        table[2, 0].MergeRight = 2;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        var heavy = lines.Where(line => line.IsHorizontal && line.Width == 1.5).ToList();
+        heavy.Should().ContainSingle("only the first column's foot is heavier");
+        Math.Abs(heavy[0].X2 - heavy[0].X1).Should().BeLessThan(Columns * 0.5 * Unit.FromCentimeter(3).Point,
+            "the heavier foot stops where the merged cell above it does");
+    }
+
+    /// <summary>
+    ///   That no stretch of the page is stroked twice in two pens: two strokes lying along the same
+    ///   edge, one over the other for more than a point, are one edge drawn twice.
+    /// </summary>
+    private static void ShouldStrokeNoStretchInTwoPens(IReadOnlyList<StrokedLines.Line> lines)
+    {
+        static (double Across, double From, double To) Extent(StrokedLines.Line line) => line.IsVertical
+            ? (line.X1, line.Bottom, line.Top)
+            : (line.Y1, Math.Min(line.X1, line.X2), Math.Max(line.X1, line.X2));
+
+        var twice =
+            from first in lines.Select((line, index) => (Line: line, Index: index))
+            from second in lines.Select((line, index) => (Line: line, Index: index))
+            where first.Index < second.Index && first.Line.IsVertical == second.Line.IsVertical
+            let a = Extent(first.Line)
+            let b = Extent(second.Line)
+            where Math.Abs(a.Across - b.Across) < Math.Max(first.Line.Width, second.Line.Width)
+            where Math.Min(a.To, b.To) - Math.Max(a.From, b.From) > 1
+            select $"{first.Line} and {second.Line}";
+
+        twice.Should().BeEmpty("every stretch of an edge is stroked once, with the pen the cells either side of it settle");
+    }
+
+    /// <summary>
+    ///   A table of <see cref="Columns"/> columns, a centimetre to a row, with no borders but those a
+    ///   test sets.
+    /// </summary>
+    private static Document RuledByCellsOnly(int rows)
+    {
+        var document = new Document();
+        var table = document.AddSection().AddTable();
+        for (var column = 0; column < Columns; column++)
+            table.AddColumn(Unit.FromCentimeter(3));
+
+        for (var r = 0; r < rows; r++)
+        {
+            var row = table.AddRow();
+            row.Height = Unit.FromCentimeter(1);
+            row.HeightRule = RowHeightRule.Exactly;
+        }
+
+        return document;
+    }
+
     private static double LengthCovered(IEnumerable<(double From, double To)> spans)
     {
         var covered = 0.0;
