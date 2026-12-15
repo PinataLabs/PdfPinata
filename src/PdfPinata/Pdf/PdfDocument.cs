@@ -227,14 +227,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     public void Save(string path)
     {
-        // Before the file is opened, because opening it empties it: a save refused afterwards, over
-        // the file the document was read from, would leave neither document behind.
+        // Every check that can refuse the save runs before the file is opened, because opening it
+        // empties it: a save refused afterwards would leave neither the file that was there nor
+        // the document it was to be replaced with.
         EnsureCanSave();
         var fullPath = Path.GetFullPath(path);
         EnsureNoLazySourceReadsFrom(source => source.ReadsFromFile(fullPath), $"the file '{fullPath}'");
+        var securityHandler = SecurityHandlerForWriting;
+        PrepareToWrite();
 
         using Stream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        Save(stream);
+        Write(new PdfWriter(stream, securityHandler));
     }
 
     /// <summary>
@@ -673,18 +676,30 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     private void DoSave(PdfWriter writer)
     {
+        PrepareToWrite();
+        Write(writer);
+    }
+
+    /// <summary>
+    /// Everything a save does before it writes a byte, every check that can refuse it included.
+    /// </summary>
+    private void PrepareToWrite()
+    {
         EnsureCanDeduplicate();
         EnsureHasPages();
 
+        var encrypt = PrepareTrailerForSave();
+
+        PrepareForSave();
+
+        if (encrypt)
+            _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    private void Write(PdfWriter writer)
+    {
         try
         {
-            var encrypt = PrepareTrailerForSave();
-
-            PrepareForSave();
-
-            if (encrypt)
-                _securitySettings.SecurityHandler.PrepareEncryption();
-
             if (Options.CrossReferenceFormat == PdfCrossReferenceFormat.Stream)
                 WriteWithCrossReferenceStream(writer);
             else
