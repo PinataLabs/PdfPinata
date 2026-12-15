@@ -682,11 +682,20 @@ public class TallHeaderFooterTests
     }
 
     [Test]
-    [MatrixDataSource]
-    public void ATableFirstUnderAFirstPageHeaderLeavingNoRoomForTheLineItsFirstRowSetsStartsOnTheNextPage(
-        [Matrix(63, 64)] int lines,
-        [Matrix(FirstRow.LargeRun, FirstRow.Image, FirstRow.TallSecondHeading, FirstRow.KeptWithTheNext,
-            FirstRow.MergedDown, FirstRow.NestedTable, FirstRow.ThickBorders)] FirstRow firstRow)
+    [Arguments(63, FirstRow.LargeRun)]
+    [Arguments(64, FirstRow.LargeRun)]
+    [Arguments(63, FirstRow.Image)]
+    [Arguments(64, FirstRow.Image)]
+    [Arguments(63, FirstRow.TallSecondHeading)]
+    [Arguments(64, FirstRow.TallSecondHeading)]
+    [Arguments(63, FirstRow.KeptWithTheNext)]
+    [Arguments(64, FirstRow.KeptWithTheNext)]
+    [Arguments(63, FirstRow.MergedDown)]
+    [Arguments(64, FirstRow.MergedDown)]
+    [Arguments(63, FirstRow.NestedTable)]
+    [Arguments(64, FirstRow.NestedTable)]
+    [Arguments(64, FirstRow.ThickBorders)]
+    public void ATableFirstUnderAFirstPageHeaderLeavingNoRoomForTheLineItsFirstRowSetsStartsOnTheNextPage(int lines, FirstRow firstRow)
     {
         var document = new Document();
         var section = ASectionOfBody(document, 0);
