@@ -440,8 +440,49 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
             }
         }
 
-        var bodyHasRoomBetweenThem = top < bottom;
-        return shortened && bodyHasRoomBetweenThem ? new Rectangle(margins.X, top, margins.Width, bottom - top) : margins;
+        if (!shortened)
+            return margins;
+
+        return new Rectangle(margins.X, top, margins.Width, top < bottom ? bottom - top : 0);
+    }
+
+    /// <summary>
+    /// The body of the page just started, where its header and footer leave it room for the line
+    /// it would start with. Where they do not, the page is left to them and the body starts on the
+    /// next page, if that page has room for the line; if it has not either, the body has this
+    /// page's margins, over its header and footer.
+    /// </summary>
+    /// <param name="body">The body as the page's header and footer leave it.</param>
+    /// <param name="holdsTheFirstLine">Whether an area has room for the line the body starts with.</param>
+    /// <remarks>
+    /// A page is left empty once at most: if the page moved to turns out to have no room after
+    /// all, it falls back to its margins rather than passing the body on again.
+    /// </remarks>
+    internal Area RoomForTheBody(Area body, Func<Area, bool> holdsTheFirstLine)
+    {
+        if (HasRoom(body, currentPage, holdsTheFirstLine))
+            return body;
+
+        IAreaProvider provider = this;
+        if (HasRoom(NextPagesBody(), currentPage + 1, holdsTheFirstLine))
+        {
+            provider.StoreRenderInfos(new ArrayList());
+            body = provider.GetNextArea();
+            if (HasRoom(body, currentPage, holdsTheFirstLine))
+                return body;
+        }
+
+        return pageContentRects[currentPage] = CalcContentRect(currentPage);
+    }
+
+    /// <summary>
+    /// Whether a page's body has room for the line it starts with.
+    /// </summary>
+    private bool HasRoom(Area body, int page, Func<Area, bool> holdsTheFirstLine)
+    {
+        var margins = CalcContentRect(page);
+        var untouchedByHeaderAndFooter = body.Y == margins.Y && body.Height == margins.Height;
+        return untouchedByHeaderAndFooter || body.Height > 0 && holdsTheFirstLine(body);
     }
 
     private readonly Dictionary<int, Rectangle> pageContentRects = new();
@@ -561,6 +602,12 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
     private XUnit reservedForFootnotes;
 
     Area IAreaProvider.ProbeNextArea()
+    {
+        var body = NextPagesBody();
+        return body.Height > 0 ? body : CalcContentRect(currentPage + 1);
+    }
+
+    private Rectangle NextPagesBody()
     {
         var nextPage = currentPage + 1;
         var position = new HeaderFooterPosition(sectionNumber, PagePositionWithinSection(nextPage));
