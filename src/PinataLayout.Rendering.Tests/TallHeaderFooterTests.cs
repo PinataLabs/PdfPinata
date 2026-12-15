@@ -612,4 +612,113 @@ public class TallHeaderFooterTests
         BaselinesOfTheWord(pages.Pages[0], "Body").Should().BeEmpty("the page starts with the 24-point paragraph after the bookmark");
         BaselinesOfTheWord(pages.Pages[1], "Body").Should().NotBeEmpty();
     }
+
+    public enum FirstRow { LargeRun, Image, TallSecondHeading, KeptWithTheNext, MergedDown, NestedTable, ThickBorders }
+
+    private static void ALargeRun(Cell cell) => cell.AddParagraph().AddFormattedText("Cell").Font.Size = 28;
+
+    private static int TableFirst(Section section, FirstRow firstRow)
+    {
+        var table = section.AddTable();
+        table.Borders.Width = firstRow == FirstRow.ThickBorders ? 6 : 0.5;
+        table.AddColumn("8cm");
+        if (firstRow == FirstRow.MergedDown)
+            table.AddColumn("4cm");
+        if (firstRow == FirstRow.TallSecondHeading)
+        {
+            for (var index = 0; index < 2; index++)
+            {
+                var heading = table.AddRow();
+                heading.HeadingFormat = true;
+                heading.Cells[0].AddParagraph("Kilo").Format.Font.Size = index == 1 ? 24 : 10;
+            }
+        }
+
+        const int rows = 30;
+        for (var index = 0; index < rows; index++)
+        {
+            var row = table.AddRow();
+            var cell = row.Cells[0];
+            switch (firstRow)
+            {
+                case FirstRow.LargeRun:
+                    ALargeRun(cell);
+                    break;
+
+                case FirstRow.Image:
+                    var image = cell.AddImage(ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "lenna.png")));
+                    image.Height = "1cm";
+                    image.LockAspectRatio = true;
+                    cell.AddParagraph("Cell");
+                    break;
+
+                case FirstRow.KeptWithTheNext:
+                    row.KeepWith = index % 2 == 0 ? 1 : 0;
+                    ALargeRun(cell);
+                    break;
+
+                case FirstRow.MergedDown:
+                    if (index % 2 == 0)
+                    {
+                        cell.MergeDown = 1;
+                        ALargeRun(cell);
+                    }
+                    row.Cells[1].AddParagraph("Cell");
+                    break;
+
+                case FirstRow.NestedTable:
+                    var nested = cell.Elements.AddTable();
+                    nested.AddColumn("4cm");
+                    ALargeRun(nested.AddRow().Cells[0]);
+                    break;
+
+                default:
+                    cell.AddParagraph("Cell");
+                    break;
+            }
+        }
+
+        return firstRow == FirstRow.MergedDown ? rows + rows / 2 : rows;
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ATableFirstUnderAFirstPageHeaderLeavingNoRoomForTheLineItsFirstRowSetsStartsOnTheNextPage(
+        [Matrix(63, 64)] int lines,
+        [Matrix(FirstRow.LargeRun, FirstRow.Image, FirstRow.TallSecondHeading, FirstRow.KeptWithTheNext,
+            FirstRow.MergedDown, FirstRow.NestedTable, FirstRow.ThickBorders)] FirstRow firstRow)
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Fill(section.Headers.FirstPage, lines);
+        var cells = TableFirst(section, firstRow);
+
+        var pages = Rendered.Of(document);
+        var drawn = Enumerable.Range(0, pages.PageCount).Select(index => BaselinesOfTheWord(pages.Pages[index], "Cell").Count).ToList();
+
+        drawn[0].Should().Be(0, $"a {lines}-line header leaves less room than the line the table's first row sets");
+        BaselinesOfTheWord(pages.Pages[0], "Kilo").Should().BeEmpty();
+        drawn.Sum().Should().Be(cells);
+    }
+
+    [Test]
+    public void PaddingBelowARowsFirstLineIsNotPartOfTheRoomItNeeds()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        Fill(section.Headers.Primary, 63);
+        var table = ATableOfCells(section, 60);
+        table.Borders.Width = 0.5;
+        foreach (Row row in table.Rows)
+        {
+            row.TopPadding = 12;
+            row.BottomPadding = 12;
+        }
+
+        var pages = Rendered.Of(document);
+
+        pages.PageCount.Should().Be(60, "each page has room for a row's top padding and first line, so it takes one row");
+        NoWordIsDrawnOverTheHeaderOrFooter(pages, "Cell");
+    }
 }
