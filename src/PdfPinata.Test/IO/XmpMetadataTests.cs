@@ -666,6 +666,20 @@ public class XmpMetadataTests
     [Arguments("<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
     [Arguments("<?xpacket end=\"w\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*xpacket*")]
     [Arguments("<rdf:Description rdf:about=\"\"><?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?></rdf:Description>", "*AdditionalDescriptions[1]*xpacket*")]
+    [Arguments("<?probe data?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<?xml-stylesheet href=\"a.css\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x<?probe?></a:One></rdf:Description>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><![CDATA[x]]></a:One></rdf:Description>", "*AdditionalDescriptions[1]*CDATA*")]
+    [Arguments("<![CDATA[x]]><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*CDATA*")]
+    [Arguments("stray <rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("<rdf:Description rdf:about=\"\"/> stray <rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("\u00A0<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("\uFEFF<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*byte order mark*")]
+    [Arguments(" \uFEFF<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*byte order mark*")]
+    [Arguments("<rdf:Description rdf:about=\"\"><One>x</One></rdf:Description>", "*AdditionalDescriptions[1]*<One>*no namespace*")]
+    [Arguments("<foo xmlns=\"urn:example:a#\"/>", "*AdditionalDescriptions[1]*<foo>*rdf:Description*")]
+    [Arguments("<a:Thing xmlns:a=\"urn:example:a#\" rdf:about=\"\"/>", "*AdditionalDescriptions[1]*<a:Thing>*rdf:Description*")]
+    [Arguments("<rdf:Bag><rdf:li>x</rdf:li></rdf:Bag>", "*AdditionalDescriptions[1]*<rdf:Bag>*rdf:Description*")]
     public void AnAdditionalDescriptionWellFormedAloneButNotInsideThePacketIsRefused(string entry, string message)
     {
         var metadata = new XmpMetadata { Title = "Invoice" };
@@ -679,12 +693,12 @@ public class XmpMetadataTests
     }
 
     [Test]
-    public void AnAdditionalDescriptionMayCarryCommentsAndOtherProcessingInstructions()
+    public void AnAdditionalDescriptionMayCarryCommentsAndWhitespace()
     {
         var metadata = new XmpMetadata { Title = "Invoice" };
         metadata.AdditionalDescriptions.Add(
-            "<!-- note --><?probe data?><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
-            + "<a:One>x</a:One></rdf:Description>");
+            " \n\t<!-- note --><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<!-- inside --><a:One>x<!-- in the value --></a:One></rdf:Description>\n ");
 
         XNamespace a = "urn:example:a#";
         ParsePacket(metadata.Build()).Descendants(a + "One").Single().Value.Should().Be("x");
