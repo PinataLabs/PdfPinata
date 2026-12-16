@@ -39,7 +39,7 @@ internal class FormattedFootnote : IAreaProvider
         Indent = CalcIndent(gfx);
         _isFirstArea = true;
         _formatter = new TopDownFormatter(this, _documentRenderer, Footnote.Elements);
-        _formatter.FormatOnAreas(gfx, false);
+        _documentRenderer.NumberingListsOfItsOwn(() => _formatter.FormatOnAreas(gfx, false));
     }
 
     /// <summary>
