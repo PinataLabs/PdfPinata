@@ -69,18 +69,7 @@ public partial class Row : DocumentObject, IVisitable
   /// <summary>
   /// Gets the table the row belongs to.
   /// </summary>
-  public Table Table
-  {
-    get
-    {
-      if (field != null)
-        return field;
-
-      if (Parent is Rows rws)
-        field = rws.Table;
-      return field;
-    }
-  }
+  public Table Table => (Parent as Rows)?.Table;
 
   /// <summary>
   /// Gets the index of the row. First row has index 0.

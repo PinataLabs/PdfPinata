@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Content;
 using PdfPinata.Pdf.Content.Objects;
@@ -44,9 +45,10 @@ internal static class TextBaselines
     /// <summary>Follows one page's text, one operator at a time.</summary>
     private sealed class PositionReader
     {
-        // The text line matrix, which Td moves and every run of text is drawn against. Only
-        // the translation is tracked: nothing here draws text turned or scaled.
-        private double _x, _y;
+        private XMatrix _textLineMatrix = XMatrix.Identity;
+
+        private XMatrix _ctm = XMatrix.Identity;
+        private readonly Stack<XMatrix> _saved = new();
 
         // The distance from one line to the next, which T* and the quote operators move by.
         private double _leading;
@@ -63,8 +65,22 @@ internal static class TextBaselines
         {
             switch (op.OpCode.OpCodeName)
             {
+                case OpCodeName.q:
+                    _saved.Push(_ctm);
+                    return true;
+
+                case OpCodeName.Q:
+                    if (_saved.Count > 0)
+                        _ctm = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (op.Operands.Count >= 6)
+                        _ctm.Prepend(Matrix(op.Operands));
+                    return true;
+
                 case OpCodeName.BT:
-                    _x = _y = 0;
+                    _textLineMatrix = XMatrix.Identity;
                     return true;
 
                 case OpCodeName.Td:
@@ -79,7 +95,7 @@ internal static class TextBaselines
 
                 case OpCodeName.Tx:
                     // T* is 0 -TL Td: down one line, and back to where this line began.
-                    _y -= _leading;
+                    NextLine();
                     return true;
 
                 case OpCodeName.Tm:
@@ -96,21 +112,27 @@ internal static class TextBaselines
             if (op.Operands.Count < 2)
                 return;
 
-            _x += Number(op.Operands[0]);
-            _y += Number(op.Operands[1]);
+            MoveLine(Number(op.Operands[0]), Number(op.Operands[1]));
 
             // TD sets the leading to the distance it moved down by, as well.
             if (op.OpCode.OpCodeName == OpCodeName.TD)
                 _leading = -Number(op.Operands[1]);
         }
 
+        private void MoveLine(double x, double y) => _textLineMatrix.Prepend(new XMatrix(1, 0, 0, 1, x, y));
+
+        private void NextLine() => MoveLine(0, -_leading);
+
         private void SetLine(CSequence operands)
         {
-            if (operands.Count < 6)
-                return;
+            if (operands.Count >= 6)
+                _textLineMatrix = Matrix(operands);
+        }
 
-            _x = Number(operands[4]);
-            _y = Number(operands[5]);
+        private (double X, double Y) Origin()
+        {
+            var origin = _ctm.Transform(new XPoint(_textLineMatrix.OffsetX, _textLineMatrix.OffsetY));
+            return (origin.X, origin.Y);
         }
 
         private void ShowText(OpCodeName name)
@@ -119,14 +141,14 @@ internal static class TextBaselines
             {
                 case OpCodeName.Tj:
                 case OpCodeName.TJ:
-                    Baselines.Add((_x, _y));
+                    Baselines.Add(Origin());
                     break;
 
                 case OpCodeName.QuoteSingle:
                 case OpCodeName.QuoteDbl:
                     // Both move down a line before showing the text, as T* does.
-                    _y -= _leading;
-                    Baselines.Add((_x, _y));
+                    NextLine();
+                    Baselines.Add(Origin());
                     break;
             }
         }

@@ -21,10 +21,9 @@ namespace PdfPinata.Charting.Tests.Helpers;
 ///   Reading the <c>re</c> operators back is the only way to see it short of rasterizing the page,
 ///   and rasterizing needs Ghostscript, which this project deliberately does not.
 ///
-///   Positions are as the content stream states them: x and y of the corner nearest the origin,
-///   with y increasing up the page, in the space the chart was drawn in. Every renderer here draws
-///   under the one translate the frame applies, so distances and orderings between two rectangles
-///   on the same page are exact and comparable, which is what the assertions ask of them.
+///   Positions are on the page: x and y of the corner nearest the origin, with y increasing up the
+///   page, carried through the translate the frame applies as <see cref="StrokedLines"/> carries
+///   its segments, so a position read here compares directly with one read there.
 ///
 ///   The graphics state is followed through q/Q for the same reason <see cref="StrokedLines"/>
 ///   follows it: the plot area renderers name a fill colour inside a save/restore pair, and
@@ -119,16 +118,17 @@ internal static class PaintedRectangles
         // how, and DrawRectangle writes one re per call, so in practice this holds one.
         private readonly List<(double X, double Y, double Width, double Height)> _pending = [];
 
-        private readonly Stack<(string Fill, string Stroke)> _saved = new();
+        private readonly Stack<(string Fill, string Stroke, XMatrix Ctm)> _saved = new();
         private string _fill = Black;
         private string _stroke = Black;
+        private XMatrix _ctm = XMatrix.Identity;
 
         internal List<Rectangle> Painted { get; } = [];
 
         internal void Read(COperator op)
         {
             var name = op.OpCode.OpCodeName;
-            if (FollowGraphicsState(name) || SetColour(name, op.Operands))
+            if (FollowGraphicsState(name, op.Operands) || SetColour(name, op.Operands))
                 return;
 
             if (name == OpCodeName.re)
@@ -137,18 +137,23 @@ internal static class PaintedRectangles
                 PaintPath(name);
         }
 
-        private bool FollowGraphicsState(OpCodeName name)
+        private bool FollowGraphicsState(OpCodeName name, CSequence operands)
         {
             switch (name)
             {
                 case OpCodeName.q:
-                    _saved.Push((_fill, _stroke));
+                    _saved.Push((_fill, _stroke, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
-                        (_fill, _stroke) = _saved.Pop();
+                        (_fill, _stroke, _ctm) = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (operands.Count >= 6)
+                        _ctm.Prepend(Matrix(operands));
                     return true;
 
                 default:
@@ -180,16 +185,12 @@ internal static class PaintedRectangles
             if (operands.Count < 4)
                 return;
 
-            var width = Number(operands[2]);
-            var height = Number(operands[3]);
-            var x = Number(operands[0]);
-            var y = Number(operands[1]);
+            var corner = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
+            var opposite = _ctm.Transform(new XPoint(Number(operands[0]) + Number(operands[2]),
+                Number(operands[1]) + Number(operands[3])));
 
-            // A negative extent names the same rectangle from the far corner.
-            (x, width) = FromNearCorner(x, width);
-            (y, height) = FromNearCorner(y, height);
-
-            _pending.Add((x, y, width, height));
+            _pending.Add((Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+                Math.Abs(opposite.X - corner.X), Math.Abs(opposite.Y - corner.Y)));
         }
 
         private void PaintPath(OpCodeName name)
@@ -254,7 +255,4 @@ internal static class PaintedRectangles
         operands.Count >= 4
             ? Cmyk(Number(operands[0]), Number(operands[1]), Number(operands[2]), Number(operands[3]))
             : null;
-
-    private static (double Start, double Extent) FromNearCorner(double start, double extent) =>
-        extent < 0 ? (start + extent, -extent) : (start, extent);
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Content;
 using PdfPinata.Pdf.Content.Objects;
@@ -22,9 +23,9 @@ namespace PdfPinata.Charting.Tests.Helpers;
 ///   names, how many of them are distinct, whether it curves, and the colours and width it was
 ///   painted with.
 ///
-///   Positions are as the content stream states them, y increasing up the page, in the space the
-///   chart was drawn in - the same convention as the two readers above, so a position read here
-///   compares directly with one read there.
+///   Positions are on the page, y increasing up it, carried through every <c>cm</c> in force - the
+///   same convention as the two readers above, so a position read here compares directly with one
+///   read there. The width and the dash pattern are as written.
 ///
 ///   The graphics state is followed through q/Q for the reason the other readers follow it: the
 ///   plot area draws its markers inside a save/restore pair that also clips, and reading on without
@@ -139,7 +140,8 @@ internal static class PaintedPaths
         private readonly List<(double X, double Y)> _points = [];
         private int _curves;
 
-        private readonly Stack<(string Fill, string Stroke, double Width, IReadOnlyList<double> Dash, double Phase)> _saved = new();
+        private readonly Stack<(string Fill, string Stroke, double Width, IReadOnlyList<double> Dash, double Phase, XMatrix Ctm)> _saved = new();
+        private XMatrix _ctm = XMatrix.Identity;
         private string _fill = PaintedRectangles.Black;
         private string _stroke = PaintedRectangles.Black;
         private double _width = 1;
@@ -162,13 +164,18 @@ internal static class PaintedPaths
             switch (name)
             {
                 case OpCodeName.q:
-                    _saved.Push((_fill, _stroke, _width, _dash, _phase));
+                    _saved.Push((_fill, _stroke, _width, _dash, _phase, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
-                        (_fill, _stroke, _width, _dash, _phase) = _saved.Pop();
+                        (_fill, _stroke, _width, _dash, _phase, _ctm) = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (operands.Count >= 6)
+                        _ctm.Prepend(Matrix(operands));
                     return true;
 
                 case OpCodeName.w:
@@ -245,7 +252,7 @@ internal static class PaintedPaths
                 return false;
 
             for (var idx = 0; idx < count * 2; idx += 2)
-                _points.Add((Number(operands[idx]), Number(operands[idx + 1])));
+                AddPoint(Number(operands[idx]), Number(operands[idx + 1]));
             return true;
         }
 
@@ -258,10 +265,16 @@ internal static class PaintedPaths
             var y = Number(operands[1]);
             var w = Number(operands[2]);
             var h = Number(operands[3]);
-            _points.Add((x, y));
-            _points.Add((x + w, y));
-            _points.Add((x + w, y + h));
-            _points.Add((x, y + h));
+            AddPoint(x, y);
+            AddPoint(x + w, y);
+            AddPoint(x + w, y + h);
+            AddPoint(x, y + h);
+        }
+
+        private void AddPoint(double x, double y)
+        {
+            var point = _ctm.Transform(new XPoint(x, y));
+            _points.Add((point.X, point.Y));
         }
 
         private void PaintPath(OpCodeName name)

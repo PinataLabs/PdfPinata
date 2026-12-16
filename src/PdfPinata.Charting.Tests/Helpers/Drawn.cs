@@ -64,4 +64,8 @@ internal static class Drawn
     ///   own origin is not also drawing at the page's.
     /// </summary>
     private const double Margin = 20;
+
+    internal const double FrameLeft = Margin;
+
+    internal const double FrameBottom = Margin;
 }

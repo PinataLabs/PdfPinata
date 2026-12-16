@@ -70,7 +70,6 @@ public partial class Cell : DocumentObject, IVisitable
     /// </summary>
     internal override void ResetCachedValues()
     {
-        row = null;
         clm = null;
     }
 
@@ -159,18 +158,7 @@ public partial class Cell : DocumentObject, IVisitable
     /// <summary>
     /// Gets the table the cell belongs to.
     /// </summary>
-    public Table Table
-    {
-        get
-        {
-            if (field != null)
-                return field;
-
-            if (Parent is Cells cls)
-                field = cls.Table;
-            return field;
-        }
-    }
+    public Table Table => (Parent as Cells)?.Table;
 
     /// <summary>
     /// Gets the column the cell belongs to.
@@ -197,20 +185,7 @@ public partial class Cell : DocumentObject, IVisitable
     /// <summary>
     /// Gets the row the cell belongs to.
     /// </summary>
-    public Row Row
-    {
-        get
-        {
-            if (row != null)
-                return row;
-
-            var cells = Parent as Cells;
-            // ReSharper disable once PossibleNullReferenceException
-            row = cells.Row;
-            return row;
-        }
-    }
-    private Row row;
+    public Row Row => (Parent as Cells)?.Row;
 
     /// <summary>
     /// Sets or gets the style name.

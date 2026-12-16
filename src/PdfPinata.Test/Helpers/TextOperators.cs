@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Content;
 using PdfPinata.Pdf.Content.Objects;
@@ -158,7 +159,8 @@ internal static class TextOperators
     /// <remarks>
     ///   <para>
     ///     For a test that has to say <em>where</em> something landed rather than only in what
-    ///     order. Positions are as PDF measures them, so a bigger Y is further up the page.
+    ///     order. Positions are in default user space, as PDF measures them, so a bigger Y is
+    ///     further up the page.
     ///   </para>
     ///   <para>
     ///     One entry per operator, not per string: a <c>TJ</c> array is a single run drawn at a
@@ -209,9 +211,9 @@ internal static class TextOperators
     /// </summary>
     /// <remarks>
     ///   <para>
-    ///     The position is accumulated from the text-positioning operators: <c>Tm</c> sets it
-    ///     outright and <c>Td</c> moves it, both relative to the start of the text object, which is
-    ///     enough to place what is on one page against itself.
+    ///     The position is the origin of the text line matrix, which <c>Tm</c> sets outright and
+    ///     <c>Td</c> moves within, carried onto the page by the transformation <c>cm</c> sets and
+    ///     <c>q</c> and <c>Q</c> save and restore.
     ///   </para>
     ///   <para>
     ///     <b>Showing text also moves the pen</b>, by the width of what was shown - and that width
@@ -238,7 +240,9 @@ internal static class TextOperators
     private static List<(double X, double Y, int Written, string Text, bool Exact)> Placed(byte[] content)
     {
         var shown = new List<(double X, double Y, int Written, string Text, bool Exact)>();
-        double x = 0, y = 0;
+        var ctm = XMatrix.Identity;
+        var saved = new Stack<XMatrix>();
+        var line = XMatrix.Identity;
 
         // Whether the pen is where the positioning operators alone say it is.
         var exact = true;
@@ -248,21 +252,32 @@ internal static class TextOperators
             var operands = op.Operands;
             switch (op.OpCode.OpCodeName)
             {
+                case OpCodeName.q:
+                    saved.Push(ctm);
+                    break;
+
+                case OpCodeName.Q:
+                    if (saved.Count > 0)
+                        ctm = saved.Pop();
+                    break;
+
+                case OpCodeName.cm when operands.Count == 6:
+                    ctm.Prepend(Matrix(operands));
+                    break;
+
                 case OpCodeName.BT:
-                    x = y = 0;
+                    line = XMatrix.Identity;
                     exact = true;
                     break;
 
                 case OpCodeName.Tm when operands.Count == 6:
-                    x = Number(operands[4]);
-                    y = Number(operands[5]);
+                    line = Matrix(operands);
                     exact = true;
                     break;
 
                 case OpCodeName.Td when operands.Count == 2:
                 case OpCodeName.TD when operands.Count == 2:
-                    x += Number(operands[0]);
-                    y += Number(operands[1]);
+                    line.Prepend(new XMatrix(1, 0, 0, 1, Number(operands[0]), Number(operands[1])));
                     exact = true;
                     break;
 
@@ -271,7 +286,8 @@ internal static class TextOperators
                     // One entry for the operator, not one per string: the numbers between a TJ
                     // array's strings move the glyphs within the run rather than placing pieces of
                     // it separately, and the run began at the pen.
-                    shown.Add((x, y, shown.Count, string.Concat(operands
+                    var origin = ctm.Transform(new XPoint(line.OffsetX, line.OffsetY));
+                    shown.Add((origin.X, origin.Y, shown.Count, string.Concat(operands
                         .SelectMany(o => o is CArray array ? array.AsEnumerable() : [o])
                         .OfType<CString>()
                         .Select(text => text.Value)), exact));
@@ -291,8 +307,8 @@ internal static class TextOperators
                     // the renderer and no assertion here should be built on a guess about it.
                     throw new InvalidOperationException(
                         $"The page uses the {op.OpCode.Name} operator, which moves the pen by the "
-                        + "text leading. Positions and reading order here are accumulated from BT, "
-                        + "Td, TD and Tm alone, so neither can be given for this page.");
+                        + "text leading. Positions and reading order here follow BT, Td, TD and Tm "
+                        + "but not the leading, so neither can be given for this page.");
             }
         }
 

@@ -128,6 +128,101 @@ public class TableSharedEdgeTests
             .Should().BeApproximately(width, 1, "the rule along the span's foot has no gap");
     }
 
+    [Test]
+    public void ASideMergedDownBesideSeveralCellsIsDrawnWithThePenEachOfThemSettles()
+    {
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table[0, 1].MergeDown = 2;
+        table[0, 1].Borders.Left.Width = 1;
+        table[2, 0].Borders.Right.Width = 1;
+        table[2, 0].Borders.Right.Color = Colors.Blue;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        var side = lines.Where(line => line.IsVertical && line.Width == 1).ToList();
+        var lowest = side.Should().ContainSingle(line => line.Colour == "0,0,1",
+            "the cell beside the lowest row wins the tie with the span").Subject;
+        var upper = side.Where(line => line.Colour == StrokedLines.Black).ToList();
+        LengthCovered(upper.Select(line => (line.Bottom, line.Top))).Should().BeApproximately(2 * Unit.FromCentimeter(1).Point, 0.01,
+            "the cells beside the two upper rows set nothing, so the span's own border runs down both");
+        upper.Min(line => line.Bottom).Should().BeApproximately(lowest.Top, 0.01, "the two stretches meet");
+    }
+
+    [Test]
+    public void ASideMergedDownBesideACellMergedRightIsDrawnWithThePenThatCellSettles()
+    {
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table[0, 2].MergeDown = 2;
+        table[0, 2].Borders.Left.Width = 1;
+        table[2, 0].MergeRight = 1;
+        table[2, 0].Borders.Right.Width = 1;
+        table[2, 0].Borders.Right.Color = Colors.Blue;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        lines.Where(line => line.IsVertical && line.Colour == "0,0,1").Should().ContainSingle(
+            "the span on the left wins the tie along the lowest row, and nobody strokes black over it");
+    }
+
+    [Test]
+    public void ATopMergedRightUnderSeveralCellsIsDrawnWithThePenEachOfThemSettles()
+    {
+        var document = RuledByCellsOnly(rows: 3);
+        var table = (Table)document.LastSection.Elements[0];
+        table.Borders.Width = 1;
+        table[0, 0].MergeDown = 1;
+        table[0, 0].Borders.Bottom.Width = 1.5;
+        table[2, 0].MergeRight = 2;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        ShouldStrokeNoStretchInTwoPens(lines);
+
+        var heavy = lines.Where(line => line.IsHorizontal && line.Width == 1.5).ToList();
+        heavy.Should().ContainSingle("only the first column's foot is heavier");
+        Math.Abs(heavy[0].X2 - heavy[0].X1).Should().BeLessThan(Columns * 0.5 * Unit.FromCentimeter(3).Point,
+            "the heavier foot stops where the merged cell above it does");
+    }
+
+    private static void ShouldStrokeNoStretchInTwoPens(IReadOnlyList<StrokedLines.Line> lines)
+    {
+        static (double Across, double From, double To) Extent(StrokedLines.Line line) => line.IsVertical
+            ? (line.X1, line.Bottom, line.Top)
+            : (line.Y1, Math.Min(line.X1, line.X2), Math.Max(line.X1, line.X2));
+
+        var twice =
+            from first in lines.Select((line, index) => (Line: line, Index: index))
+            from second in lines.Select((line, index) => (Line: line, Index: index))
+            where first.Index < second.Index && first.Line.IsVertical == second.Line.IsVertical
+            let a = Extent(first.Line)
+            let b = Extent(second.Line)
+            where Math.Abs(a.Across - b.Across) < Math.Max(first.Line.Width, second.Line.Width)
+            where Math.Min(a.To, b.To) - Math.Max(a.From, b.From) > 1
+            select $"{first.Line} and {second.Line}";
+
+        twice.Should().BeEmpty("every stretch of an edge is stroked once, with the pen the cells either side of it settle");
+    }
+
+    private static Document RuledByCellsOnly(int rows)
+    {
+        var document = new Document();
+        var table = document.AddSection().AddTable();
+        for (var column = 0; column < Columns; column++)
+            table.AddColumn(Unit.FromCentimeter(3));
+
+        for (var r = 0; r < rows; r++)
+        {
+            var row = table.AddRow();
+            row.Height = Unit.FromCentimeter(1);
+            row.HeightRule = RowHeightRule.Exactly;
+        }
+
+        return document;
+    }
+
     private static double LengthCovered(IEnumerable<(double From, double To)> spans)
     {
         var covered = 0.0;

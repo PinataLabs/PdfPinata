@@ -65,31 +65,12 @@ public partial class Cells : DocumentObjectCollection
   /// <summary>
   /// Gets the table the cells collection belongs to.
   /// </summary>
-  public Table Table
-  {
-    get
-    {
-      if (field != null)
-        return field;
-
-      if (Parent is Row rw)
-        field = rw.Table;
-      return field;
-    }
-  }
+  public Table Table => Row?.Table;
 
   /// <summary>
   /// Gets the row the cells collection belongs to.
   /// </summary>
-  public Row Row
-  {
-    get
-    {
-      field ??= Parent as Row;
-
-      return field;
-    }
-  }
+  public Row Row => Parent as Row;
 
   /// <summary>
   /// Gets a cell by its index. The first cell has the index 0.

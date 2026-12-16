@@ -277,23 +277,21 @@ internal class TableRenderer : Renderer
       bordersRenderer.GetWidth(BorderType.Left), bordersRenderer.GetWidth(BorderType.Top),
       bordersRenderer.GetWidth(BorderType.Right), bordersRenderer.GetWidth(BorderType.Bottom));
 
-    var edges = new List<((BorderType Type, XUnit Left, XUnit Top, XUnit Length) Edge, BorderStroke Stroke)>();
-    foreach (var edge in StraightEdgesOf(cell, innerRect, bordersRenderer))
+    var edges = new List<(EdgeStretch Stretch, BorderStroke Stroke)>();
+    foreach (var stretch in StretchesOf(cell, innerRect, bordersRenderer, CalcStartingHeight()))
     {
-      if (bordersRenderer.StrokeOf(edge.Type, edge.Left, edge.Top, edge.Length) is { } stroke)
-        edges.Add((edge, stroke));
+      if (stretch.Stroke is { } stroke)
+        edges.Add((stretch, stroke));
     }
 
     foreach (var (_, stroke) in edges)
       ForgetStroke(cell, stroke);
 
-    foreach (var ((type, left, top, length), stroke) in edges)
+    foreach (var ((type, left, top, length, pen, penType, leadingCorner, trailingCorner), stroke) in edges)
     {
       // A straight edge runs on across the corners at its ends, where the edges of the cells
       // beside it overlap it anyway, so only the part between them is looked for elsewhere.
-      var between = type is BorderType.Left or BorderType.Right
-        ? (From: stroke.Start, To: stroke.End - bordersRenderer.GetWidth(BorderType.Bottom).Point)
-        : (From: stroke.Start + bordersRenderer.GetWidth(BorderType.Left).Point, To: stroke.End - bordersRenderer.GetWidth(BorderType.Right).Point);
+      var between = (From: stroke.Start + leadingCorner, To: stroke.End - trailingCorner);
 
       foreach (var part in UncoveredPartsOf(stroke.Line, between))
       {
@@ -306,9 +304,9 @@ internal class TableRenderer : Renderer
             : (left + (from - stroke.Start), top, new XUnit(to - from));
 
         if (type is BorderType.Left or BorderType.Right)
-          bordersRenderer.RenderVertically(type, partLeft, partTop, partLength);
+          pen.RenderVertically(penType, partLeft, partTop, partLength);
         else
-          bordersRenderer.RenderHorizontally(type, partLeft, partTop, partLength);
+          pen.RenderHorizontally(penType, partLeft, partTop, partLength);
       }
     }
 
@@ -383,6 +381,75 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
+  /// The straight edges of a cell cut where a cell across them starts part way along, each
+  /// stretch with the pen it is drawn with.
+  /// </summary>
+  private IEnumerable<EdgeStretch> StretchesOf(Cell cell, Rectangle innerRect, BordersRenderer bordersRenderer, XUnit startingHeight)
+  {
+    foreach (var (type, left, top, length) in StraightEdgesOf(cell, innerRect, bordersRenderer))
+    {
+      var vertical = type is BorderType.Left or BorderType.Right;
+      var leadingCorner = vertical ? 0 : bordersRenderer.GetWidth(BorderType.Left).Point;
+      var trailingCorner = vertical ? bordersRenderer.GetWidth(BorderType.Bottom).Point : bordersRenderer.GetWidth(BorderType.Right).Point;
+      var end = (vertical ? top : left) + length;
+
+      var stretch = new EdgeStretch(type, left, top, length, bordersRenderer, type, leadingCorner, trailingCorner);
+      foreach (var (neighbor, from) in NeighborsStartingAlong(cell, type, startingHeight))
+      {
+        yield return stretch with { Length = from - (vertical ? stretch.Top : stretch.Left), TrailingCorner = 0 };
+
+        var pen = new BordersRenderer(_mergedCells.GetEffectiveBorders(neighbor), Gfx);
+        var penType = type switch
+        {
+          BorderType.Left => BorderType.Right,
+          BorderType.Right => BorderType.Left,
+          BorderType.Top => BorderType.Bottom,
+          _ => BorderType.Top
+        };
+
+        var inwardShift = bordersRenderer.GetWidth(type) - pen.GetWidth(penType);
+        stretch = vertical
+          ? new EdgeStretch(type, left + inwardShift, from, end - from, pen, penType, 0, trailingCorner)
+          : new EdgeStretch(type, from, top + inwardShift, end - from, pen, penType, 0, trailingCorner);
+      }
+
+      yield return stretch;
+    }
+  }
+
+  /// <summary>
+  /// The cells across a side of <paramref name="cell"/> that start part way along it, in order,
+  /// each with where it starts.
+  /// </summary>
+  private IEnumerable<(Cell Neighbor, XUnit From)> NeighborsStartingAlong(Cell cell, BorderType side, XUnit startingHeight)
+  {
+    if (side is BorderType.Left or BorderType.Right)
+    {
+      var column = side == BorderType.Left ? cell.Column.Index - 1 : cell.MergedRightColumnIndex + 1;
+      if (column < 0 || column >= _table.Columns.Count)
+        yield break;
+
+      for (var row = cell.Row.Index + 1; row <= cell.MergedBottomRowIndex; ++row)
+      {
+        if (_mergedCells.GetCoveringCell(_table[row, column]) is { } neighbor && neighbor.Row.Index == row)
+          yield return (neighbor, InnerTopOfRow(startingHeight, row));
+      }
+    }
+    else
+    {
+      var row = side == BorderType.Top ? cell.Row.Index - 1 : cell.MergedBottomRowIndex + 1;
+      if (row < 0 || row >= _table.Rows.Count)
+        yield break;
+
+      for (var column = cell.Column.Index + 1; column <= cell.MergedRightColumnIndex; ++column)
+      {
+        if (_mergedCells.GetCoveringCell(_table[row, column]) is { } neighbor && neighbor.Column.Index == column)
+          yield return (neighbor, InnerLeftOfColumn(column));
+      }
+    }
+  }
+
+  /// <summary>
   /// Every straight edge <paramref name="cells"/> will draw, by the line it lies on.
   /// </summary>
   private Dictionary<BorderLine, List<(Cell Cell, double Start, double End)>> StrokesOf(List<Cell> cells)
@@ -394,9 +461,9 @@ internal class TableRenderer : Renderer
       var bordersRenderer = new BordersRenderer(_mergedCells.GetEffectiveBorders(cell), Gfx);
       var innerRect = GetInnerRect(startingHeight, cell);
 
-      foreach (var (type, left, top, length) in StraightEdgesOf(cell, innerRect, bordersRenderer))
+      foreach (var stretch in StretchesOf(cell, innerRect, bordersRenderer, startingHeight))
       {
-        if (bordersRenderer.StrokeOf(type, left, top, length) is not { } stroke)
+        if (stretch.Stroke is not { } stroke)
           continue;
 
         if (!strokes.TryGetValue(stroke.Line, out var onLine))
@@ -477,32 +544,48 @@ internal class TableRenderer : Renderer
     var formattedCell = _formattedCells[cell];
     var width = formattedCell.InnerWidth;
 
-    var y = _startY;
-    if (cell.Row.Index > _lastHeaderRow)
-      y += startingHeight;
-    else
-      y += CalcMaxTopBorderWidth(0);
+    var y = InnerTopOfRow(startingHeight, cell.Row.Index);
 
     var upperBorderPos = _bottomBorderMap[cell.Row.Index];
-
-    y += upperBorderPos;
-    if (cell.Row.Index > _lastHeaderRow)
-      y -= _bottomBorderMap[_startRow];
-
     var lowerBorderPos = _bottomBorderMap[cell.MergedBottomRowIndex + 1];
-
 
     XUnit height = lowerBorderPos - upperBorderPos;
     height -= BordersRenderer.WidthOf(borders, BorderType.Bottom);
 
+    return new Rectangle(InnerLeftOfColumn(cell.Column.Index), y, width, height);
+  }
+
+  /// <summary>
+  /// Where the cells of a row start down the page: the top of their inner rectangles.
+  /// </summary>
+  private XUnit InnerTopOfRow(XUnit startingHeight, int row)
+  {
+    var y = _startY;
+    if (row > _lastHeaderRow)
+      y += startingHeight;
+    else
+      y += CalcMaxTopBorderWidth(0);
+
+    y += _bottomBorderMap[row];
+    if (row > _lastHeaderRow)
+      y -= _bottomBorderMap[_startRow];
+
+    return y;
+  }
+
+  /// <summary>
+  /// Where the cells of a column start across the page: the left of their inner rectangles.
+  /// </summary>
+  private XUnit InnerLeftOfColumn(int column)
+  {
     var x = _startX;
-    for (var clmIdx = 0; clmIdx < cell.Column.Index; ++clmIdx)
+    for (var clmIdx = 0; clmIdx < column; ++clmIdx)
     {
       x += _table.Columns[clmIdx].Width;
     }
     x += LeftBorderOffset;
 
-    return new Rectangle(x, y, width, height);
+    return x;
   }
 
   internal override void Render()
@@ -1093,5 +1176,15 @@ internal class TableRenderer : Renderer
   /// them. See <see cref="RenderBorders"/>.
   /// </summary>
   private Dictionary<BorderLine, List<(Cell Cell, double Start, double End)>> _strokesToCome = [];
+
+  /// <summary>
+  /// A stretch of one straight edge of a cell, drawn with <see cref="Pen"/>'s border of
+  /// <see cref="PenType"/>. The corners are how far it runs on across the edges meeting its ends.
+  /// </summary>
+  private readonly record struct EdgeStretch(BorderType Type, XUnit Left, XUnit Top, XUnit Length,
+    BordersRenderer Pen, BorderType PenType, double LeadingCorner, double TrailingCorner)
+  {
+    internal BorderStroke? Stroke => Pen.StrokeOf(PenType, Left, Top, Length);
+  }
 
 }
