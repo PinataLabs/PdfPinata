@@ -666,6 +666,76 @@ public class XmpMetadataTests
     [Arguments("<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*XML declaration*")]
     [Arguments("<?xpacket end=\"w\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*xpacket*")]
     [Arguments("<rdf:Description rdf:about=\"\"><?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?></rdf:Description>", "*AdditionalDescriptions[1]*xpacket*")]
+    [Arguments("<?probe data?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<?xml-stylesheet href=\"a.css\"?><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x<?probe?></a:One></rdf:Description>", "*AdditionalDescriptions[1]*processing instruction*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><![CDATA[x]]></a:One></rdf:Description>", "*AdditionalDescriptions[1]*CDATA*")]
+    [Arguments("<![CDATA[x]]><rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*CDATA*")]
+    [Arguments("stray <rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("<rdf:Description rdf:about=\"\"/> stray <rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("\u00A0<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*text*")]
+    [Arguments("\uFEFF<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*byte order mark*")]
+    [Arguments(" \uFEFF<rdf:Description rdf:about=\"\"/>", "*AdditionalDescriptions[1]*byte order mark*")]
+    [Arguments("<rdf:Description rdf:about=\"\"><One>x</One></rdf:Description>", "*AdditionalDescriptions[1]*<One>*no namespace*")]
+    [Arguments("<foo xmlns=\"urn:example:a#\"/>", "*AdditionalDescriptions[1]*<foo>*rdf:Description*")]
+    [Arguments("<a:Thing xmlns:a=\"urn:example:a#\" rdf:about=\"\"/>", "*AdditionalDescriptions[1]*<a:Thing>*rdf:Description*")]
+    [Arguments("<rdf:Bag><rdf:li>x</rdf:li></rdf:Bag>", "*AdditionalDescriptions[1]*<rdf:Bag>*rdf:Description*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">stray<a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">\u00A0<a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag>stray<rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Bag>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\">stray<a:One>x</a:One></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*text*<a:Struct>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List>stray<rdf:Bag><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*both text and*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag>stray</a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*both text and*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag><rdf:Bag><rdf:li>y</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*more than one*")]
+    [Arguments("<rdf:Description rdf:about=\"\" Label=\"x\"/>", "*AdditionalDescriptions[1]*Label*<rdf:Description>*no namespace*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One Foo=\"x\">v</a:One></rdf:Description>", "*AdditionalDescriptions[1]*Foo*<a:One>*no namespace*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:parseType=\"Literal\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*parseType*Literal*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:li>x</rdf:li></a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*<rdf:li>*rdf:Bag, rdf:Seq or rdf:Alt*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><rdf:li>x</rdf:li></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:li>*rdf:Bag, rdf:Seq or rdf:Alt*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\"><rdf:li>x</rdf:li></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:li>*rdf:Bag, rdf:Seq or rdf:Alt*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description><rdf:li>x</rdf:li></rdf:Description></a:One></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:li>*rdf:Bag, rdf:Seq or rdf:Alt*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><rdf:value>x</rdf:value></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:value>*structure*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:value>x</rdf:value></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:value>*structure*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:value=\"x\" xmlns:a=\"urn:example:a#\"></rdf:Description>", "*AdditionalDescriptions[1]*rdf:value*structure*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:parseType=\"Resource\"><rdf:value>x</rdf:value><rdf:value>y</rdf:value></a:One></rdf:Description>", "*AdditionalDescriptions[1]*rdf:value*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xml:lang=\"en\"><rdf:Description><rdf:value xml:lang=\"fr\">x</rdf:value></rdf:Description></a:One></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:value>*xml:lang*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:ID=\"a\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:Description>*more than one of rdf:about, rdf:ID and rdf:nodeID*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:nodeID=\"a\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:Description>*more than one of rdf:about, rdf:ID and rdf:nodeID*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description rdf:about=\"x\" ID=\"i\"><a:Two>u</a:Two></rdf:Description></a:One></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:Description>*more than one of rdf:about, rdf:ID and rdf:nodeID*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:resource=\"http://example.com/\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*rdf:resource*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List rdf:resource=\"http://example.com/\"><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*rdf:resource*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:resource=\"http://example.com/\"> </a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*rdf:resource*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:ID=\"i\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*rdf:ID*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List rdf:ID=\"i\"><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*rdf:ID*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xml:space=\"preserve\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*xml:space*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xmlns:rdf=\"urn:other#\" rdf:parseType=\"Literal\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*rdf:parseType*urn:other#*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li a:Q=\"1\">x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:li>*a:Q*must be empty*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:parseType=\"Resource\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*rdf:parseType*not allowed on*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:resource=\"http://example.com/\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*rdf:resource*not allowed on*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:bagID=\"b\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*rdf:bagID*not allowed on*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" rdf:li=\"x\" xmlns:a=\"urn:example:a#\"></rdf:Description>", "*AdditionalDescriptions[1]*rdf:li*not allowed on*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag rdf:parseType=\"Resource\"><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*rdf:parseType*not allowed on*<rdf:Bag>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\" rdf:resource=\"http://example.com/\"><a:Two>u</a:Two></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*<a:Struct>*rdf:parseType=\"Resource\"*only xml:lang*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:ID=\"i\" rdf:parseType=\"Resource\"><a:Two>u</a:Two></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*<a:Struct>*rdf:parseType=\"Resource\"*only xml:lang*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:ID=\"i\" rdf:datatype=\"http://example.com/\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*rdf:datatype*only xml:lang*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List rdf:datatype=\"http://example.com/\"><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*rdf:datatype*text*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:RDF/></a:One></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*<rdf:RDF>*syntax term*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><rdf:bagID>x</rdf:bagID></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:bagID>*syntax term*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><rdf:Description><a:One>x</a:One></rdf:Description></rdf:Description>", "*AdditionalDescriptions[1]*<rdf:Description>*syntax term*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:about=\"x\"/></rdf:Description>", "*AdditionalDescriptions[1]*rdf:about*not allowed on*<a:One>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:li=\"x\"/></rdf:Description>", "*AdditionalDescriptions[1]*rdf:li*not allowed on*<a:One>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li about=\"x\"/></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*rdf:about*not allowed on*<rdf:li>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:resource=\"http://example.com/\" rdf:nodeID=\"n\"/></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*both rdf:resource and rdf:nodeID*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:resource=\"http://example.com/\" rdf:value=\"v\"/></rdf:Description>", "*AdditionalDescriptions[1]*<a:One>*both rdf:resource and rdf:value*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One><a:One>y</a:One></rdf:Description>", "*AdditionalDescriptions[1]*One*urn:example:a#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" a:One=\"x\" xmlns:a=\"urn:example:a#\"><a:One>y</a:One></rdf:Description>", "*AdditionalDescriptions[1]*One*urn:example:a#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>y</a:One></rdf:Description>", "*AdditionalDescriptions[1]*One*urn:example:a#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\"><a:Two>1</a:Two><a:Two>2</a:Two></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*Two*urn:example:a#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><a:Two>1</a:Two><a:Two>2</a:Two></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*Two*urn:example:a#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:b=\"urn:example:b#\"><b:Two>again</b:Two></rdf:Description>", "*AdditionalDescriptions[1]*Two*urn:example:b#*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">t</rdf:li></rdf:Alt></dc:title></rdf:Description>", "*AdditionalDescriptions[1]*title*http://purl.org/dc/elements/1.1/*more than once*")]
+    [Arguments("<rdf:Description rdf:about=\"uuid:a\"/><rdf:Description rdf:about=\"uuid:b\"/>", "*AdditionalDescriptions[1]*rdf:about*uuid:b*uuid:a*")]
+    [Arguments("<rdf:Description xmlns:rdf=\"urn:other#\" rdf:about=\"\"/>", "*AdditionalDescriptions[1]*<rdf:Description>*urn:other#*http://www.w3.org/1999/02/22-rdf-syntax-ns#*")]
     public void AnAdditionalDescriptionWellFormedAloneButNotInsideThePacketIsRefused(string entry, string message)
     {
         var metadata = new XmpMetadata { Title = "Invoice" };
@@ -679,12 +749,59 @@ public class XmpMetadataTests
     }
 
     [Test]
-    public void AnAdditionalDescriptionMayCarryCommentsAndOtherProcessingInstructions()
+    [Arguments("<rdf:Description about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>")]
+    [Arguments("<Description xmlns=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">\u2003<a:One>x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xml:lang=\"en\">x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List>\n <rdf:Bag>\n  <rdf:li>x</rdf:li>\n </rdf:Bag>\n</a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:parseType=\"Resource\"><rdf:value>x</rdf:value><a:Two>q</a:Two></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description><a:Two>x</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\" a:One=\"x\"><a:Two rdf:resource=\"http://example.com/\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><a:One>x</a:One></rdf:Bag></a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li xml:lang=\"en\">x</rdf:li></rdf:Bag></a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description rdf:nodeID=\"n\"><a:Two>x</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description rdf:about=\"uuid:x\"><a:Two>x</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description about=\"\"><a:Two>x</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:datatype=\"http://www.w3.org/2001/XMLSchema#string\">x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xml:lang=\"en\" rdf:datatype=\"http://www.w3.org/2001/XMLSchema#string\">x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One/><a:Two></a:Two></rdf:Description>")]
+    [Arguments("<r:Description xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" r:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></r:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><a:Thing><a:Two>x</a:Two></a:Thing></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Thing><a:Two>x</a:Two></rdf:Thing></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:ID=\"a\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description ID=\"a\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One a:Two=\"x\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One a:Two=\"x\" a:Three=\"y\" xml:lang=\"en\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag about=\"\"><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li rdf:resource=\"http://example.com/\"/></rdf:Bag></a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\"/>")]
+    [Arguments("<rdf:Description xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Alt><rdf:li xml:lang=\"x-default\" rdf:parseType=\"Resource\"><rdf:value>x</rdf:value></rdf:li></rdf:Alt></a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"uuid:a\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Two>y</a:Two></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:ID=\"i\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:nodeID=\"n\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:value=\"v\"/></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct xml:lang=\"en\" rdf:parseType=\"Resource\"><a:Two>u</a:Two></a:Struct></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\"> </a:Struct></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description><rdf:value>x</rdf:value><a:Two>q</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description rdf:value=\"x\" a:Two=\"q\"/></a:One></rdf:Description>")]
+    public void AnAdditionalDescriptionThatIsValidXmpIsAccepted(string entry)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(entry);
+
+        var building = () => metadata.Build();
+
+        building.Should().NotThrow();
+    }
+
+    [Test]
+    public void AnAdditionalDescriptionMayCarryCommentsAndWhitespace()
     {
         var metadata = new XmpMetadata { Title = "Invoice" };
         metadata.AdditionalDescriptions.Add(
-            "<!-- note --><?probe data?><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
-            + "<a:One>x</a:One></rdf:Description>");
+            " \n\t<!-- note --><rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">"
+            + "<!-- inside --><a:One>x<!-- in the value --></a:One></rdf:Description>\n ");
 
         XNamespace a = "urn:example:a#";
         ParsePacket(metadata.Build()).Descendants(a + "One").Single().Value.Should().Be("x");
