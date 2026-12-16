@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Content;
@@ -37,6 +38,7 @@ internal static class StrokedLines
         internal double Y1 { get; }
         internal double X2 { get; }
         internal double Y2 { get; }
+        /// <summary>The width as the <c>w</c> operator wrote it, not scaled by any transformation.</summary>
         internal double Width { get; }
 
         /// <summary>
@@ -120,7 +122,8 @@ internal static class StrokedLines
         // an inner scope for every segment drawn after it.
         private double _width = 1;
         private string _colour = Black;
-        private readonly Stack<(double Width, string Colour)> _saved = new();
+        private XMatrix _ctm = XMatrix.Identity;
+        private readonly Stack<(double Width, string Colour, XMatrix Ctm)> _saved = new();
 
         internal List<Line> Lines { get; } = [];
 
@@ -143,13 +146,18 @@ internal static class StrokedLines
                     return true;
 
                 case OpCodeName.q:
-                    _saved.Push((_width, _colour));
+                    _saved.Push((_width, _colour, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
-                        (_width, _colour) = _saved.Pop();
+                        (_width, _colour, _ctm) = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (operands.Count >= 6)
+                        _ctm.Prepend(Matrix(operands));
                     return true;
 
                 default:
@@ -212,8 +220,8 @@ internal static class StrokedLines
             if (operands.Count < 2)
                 return;
 
-            _x = _startX = Number(operands[0]);
-            _y = _startY = Number(operands[1]);
+            (_x, _y) = OnThePage(operands);
+            (_startX, _startY) = (_x, _y);
             _inSubpath = true;
         }
 
@@ -222,8 +230,7 @@ internal static class StrokedLines
             if (!_inSubpath || operands.Count < 2)
                 return;
 
-            var toX = Number(operands[0]);
-            var toY = Number(operands[1]);
+            var (toX, toY) = OnThePage(operands);
             _path.Add(new Line(_x, _y, toX, toY, _width, _colour));
             _x = toX;
             _y = toY;
@@ -239,6 +246,12 @@ internal static class StrokedLines
 
             _x = _startX;
             _y = _startY;
+        }
+
+        private (double X, double Y) OnThePage(CSequence operands)
+        {
+            var point = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
+            return (point.X, point.Y);
         }
 
         private void PaintPath(OpCodeName name)

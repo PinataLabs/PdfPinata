@@ -130,7 +130,9 @@ public class ChartAreaRenderingTests
     public void AFooterLegendTooWideForTheChartStaysInsideIt()
     {
         var document = new Document();
-        var chart = document.AddSection().AddChart(ChartType.Pie2D);
+        var section = document.AddSection();
+        section.PageSetup.LeftMargin = Unit.FromCentimeter(3);
+        var chart = section.AddChart(ChartType.Pie2D);
         chart.Width = Unit.FromCentimeter(12);
         chart.Height = Unit.FromCentimeter(8);
 
@@ -146,9 +148,9 @@ public class ChartAreaRenderingTests
         var placed = Glyphs.PlacedOn(Rendered.FirstPageOf(document));
 
         placed.Should().HaveCount(12);
-        // The chart draws in a space of its own, so its positions are measured from its left edge.
-        placed.Should().OnlyContain(run => run.X >= 0 && run.X < Unit.FromCentimeter(12).Point,
-            "every entry starts inside the chart");
+        var left = Unit.FromCentimeter(3).Point;
+        placed.Should().OnlyContain(run => run.X >= left && run.X < left + Unit.FromCentimeter(12).Point,
+            "every entry starts inside the chart, which stands at the left margin");
         placed.Select(run => System.Math.Round(run.Y, 2)).Distinct().Should().HaveCountGreaterThan(1,
             "twelve entries do not fit in one row across twelve centimetres");
     }
