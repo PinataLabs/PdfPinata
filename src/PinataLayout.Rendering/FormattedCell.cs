@@ -82,7 +82,7 @@ internal class FormattedCell : IAreaProvider
   internal bool HoldsItsFirstLine(Area area)
   {
     var content = CalcContentRect();
-    return cell.Elements.Count == 0 || area.Height > 0 &&
+    return cell.Elements.Count == 0 ||
       new TopDownFormatter(this, documentRenderer, cell.Elements)
         .HoldsTheFirstLineOfACell(gfx, new Rectangle(area.X, area.Y, content.Width, area.Height));
   }

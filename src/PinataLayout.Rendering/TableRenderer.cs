@@ -742,6 +742,9 @@ internal class TableRenderer : Renderer
       return true;
 
     var rowTop = CalcStartingHeight() + _table.Rows[_startRow].TopPadding.Point;
+    if (rowTop > area.Height)
+      return false;
+
     foreach (var (cell, formattedCell) in _formattedCells)
     {
       if (cell.Row.Index == _startRow && !formattedCell.HoldsItsFirstLine(area.Lower(rowTop)))
