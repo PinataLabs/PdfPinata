@@ -680,6 +680,16 @@ public class XmpMetadataTests
     [Arguments("<foo xmlns=\"urn:example:a#\"/>", "*AdditionalDescriptions[1]*<foo>*rdf:Description*")]
     [Arguments("<a:Thing xmlns:a=\"urn:example:a#\" rdf:about=\"\"/>", "*AdditionalDescriptions[1]*<a:Thing>*rdf:Description*")]
     [Arguments("<rdf:Bag><rdf:li>x</rdf:li></rdf:Bag>", "*AdditionalDescriptions[1]*<rdf:Bag>*rdf:Description*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">stray<a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">\u00A0<a:One>x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Description>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag>stray<rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*text*<rdf:Bag>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:Struct rdf:parseType=\"Resource\">stray<a:One>x</a:One></a:Struct></rdf:Description>", "*AdditionalDescriptions[1]*text*<a:Struct>*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List>stray<rdf:Bag><rdf:li>x</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*both text and*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag>stray</a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*both text and*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List><rdf:Bag><rdf:li>x</rdf:li></rdf:Bag><rdf:Bag><rdf:li>y</rdf:li></rdf:Bag></a:List></rdf:Description>", "*AdditionalDescriptions[1]*<a:List>*more than one*")]
+    [Arguments("<rdf:Description rdf:about=\"\" Label=\"x\"/>", "*AdditionalDescriptions[1]*Label*<rdf:Description>*no namespace*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One Foo=\"x\">v</a:One></rdf:Description>", "*AdditionalDescriptions[1]*Foo*<a:One>*no namespace*")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:parseType=\"Literal\">x</a:One></rdf:Description>", "*AdditionalDescriptions[1]*parseType*Literal*")]
     public void AnAdditionalDescriptionWellFormedAloneButNotInsideThePacketIsRefused(string entry, string message)
     {
         var metadata = new XmpMetadata { Title = "Invoice" };
@@ -690,6 +700,25 @@ public class XmpMetadataTests
         var building = () => metadata.Build();
 
         building.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Test]
+    [Arguments("<rdf:Description about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></rdf:Description>")]
+    [Arguments("<Description xmlns=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</a:One></Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\">\u2003<a:One>x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One xml:lang=\"en\">x</a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:List>\n <rdf:Bag>\n  <rdf:li>x</rdf:li>\n </rdf:Bag>\n</a:List></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One rdf:parseType=\"Resource\"><rdf:value>x</rdf:value><a:Two>q</a:Two></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One><rdf:Description><a:Two>x</a:Two></rdf:Description></a:One></rdf:Description>")]
+    [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\" a:One=\"x\"><a:Two rdf:resource=\"http://example.com/\"/></rdf:Description>")]
+    public void AnAdditionalDescriptionThatIsValidXmpIsAccepted(string entry)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice" };
+        metadata.AdditionalDescriptions.Add(entry);
+
+        var building = () => metadata.Build();
+
+        building.Should().NotThrow();
     }
 
     [Test]
