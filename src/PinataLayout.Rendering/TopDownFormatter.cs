@@ -749,29 +749,9 @@ internal class TopDownFormatter
         return null;
     }
 
-    /// <summary>
-    /// Whether taking the ending off a formatted piece would leave nothing of a paragraph already
-    /// begun on an earlier area.
-    /// </summary>
-    /// <remarks>
-    /// The formatter reads an empty piece as a paragraph not yet begun, so it would start again
-    /// from the first line, drawing a second time what the earlier area holds, and on areas no
-    /// roomier it would never finish. A widow, or a paragraph parted from the one it is kept
-    /// with, is the lesser fault. Emptying the piece that begins a paragraph is another matter: it
-    /// moves the whole paragraph on.
-    /// </remarks>
     private static bool EmptiesAParagraphAlreadyBegun(RenderInfo renderInfo) =>
         renderInfo.FormatInfo is ParagraphFormatInfo { IsStarting: false, IsAllEnding: true };
 
-    /// <summary>
-    /// Whether taking the last line of the previous area back to give this one's ending company
-    /// gets anywhere: it leaves a line there, or it moves the whole paragraph onto this area.
-    /// </summary>
-    /// <remarks>
-    /// See <see cref="EmptiesAParagraphAlreadyBegun"/>. Taking the only line of the piece that
-    /// begins a paragraph starts the paragraph again here, and where this area does not hold it
-    /// whole, its ending goes over alone to the next area and the same happens there.
-    /// </remarks>
     private bool TakingALineBackGetsAnywhere(FormattingState state, DocumentObject docObj)
     {
         if (state.PrevRenderInfo.FormatInfo is not ParagraphFormatInfo { IsAllEnding: true } previous)

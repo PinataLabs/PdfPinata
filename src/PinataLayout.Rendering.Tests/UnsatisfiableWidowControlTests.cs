@@ -10,14 +10,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   Widow control that no page has room to satisfy is given up, and the layout still finishes
-///   with every word drawn once.
-/// </summary>
-/// <remarks>
-///   Each document here leaves the body so little room that the last lines of a paragraph cannot
-///   be kept together on any page: a footnote, a paragraph border or a header takes the rest.
-/// </remarks>
 public class UnsatisfiableWidowControlTests
 {
     [Test, Timeout(30_000)]
@@ -109,10 +101,6 @@ public class UnsatisfiableWidowControlTests
         perPage.Should().Equal([0, 30], "the line the first page holds is taken back to keep the second company");
     }
 
-    /// <summary>
-    ///   An A4 section whose header's space before, or footer's space after, leaves the body
-    ///   between two and three lines of room.
-    /// </summary>
     private static Section ASection(Document document, bool footer, double space)
     {
         var section = document.AddSection();
