@@ -713,6 +713,34 @@ public class TallHeaderFooterTests
     }
 
     [Test]
+    public void AnEmptyFirstRowWhosePaddingTheRoomCannotHoldStartsOnTheNextPage()
+    {
+        static void ATableStartingWithAnEmptyPaddedRow(Section section)
+        {
+            var table = section.AddTable();
+            table.AddColumn("8cm");
+            table.AddRow().TopPadding = 20;
+            for (var index = 0; index < 20; index++)
+                table.AddRow().Cells[0].AddParagraph("Cell");
+        }
+
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Fill(section.Headers.FirstPage, 64);
+        ATableStartingWithAnEmptyPaddedRow(section);
+        var plain = new Document();
+        ATableStartingWithAnEmptyPaddedRow(ASectionOfBody(plain, 0));
+
+        var pages = Rendered.Of(document);
+
+        BaselinesOfTheWord(pages.Pages[0], "Cell").Should().BeEmpty();
+        BaselinesOfTheWord(pages.Pages[1], "Cell").Max().Should().BeApproximately(
+            BaselinesOfTheWord(Rendered.FirstPageOf(plain), "Cell").Max(), 0.01,
+            "the empty row's top padding does not fit under the header, so the table starts on the next page with it");
+    }
+
+    [Test]
     public void PaddingBelowARowsFirstLineIsNotPartOfTheRoomItNeeds()
     {
         var document = new Document();
