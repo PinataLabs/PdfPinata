@@ -219,7 +219,7 @@ public sealed class XmpMetadata
         AppendAccessibility(descriptions);
         AppendSchemaDeclarations(descriptions);
 
-        var check = new DescriptionCheck();
+        var check = new PacketCheck();
         var ownFault = check.WhyNot(descriptions.ToString(), out _);
         Debug.Assert(ownFault == null, ownFault);
 
@@ -267,17 +267,13 @@ public sealed class XmpMetadata
         return new UTF8Encoding(false).GetBytes(xmp.ToString());
     }
 
-    /// <summary>
-    /// Reads descriptions one after another as parts of one packet, so that a property set in an
-    /// earlier one counts against a later one.
-    /// </summary>
-    private sealed class DescriptionCheck
+    private sealed class PacketCheck
     {
         private readonly XmlReaderSettings _settings = new() { ConformanceLevel = ConformanceLevel.Fragment };
         private readonly XmlParserContext _context;
         private readonly RdfGrammar _grammar = new();
 
-        public DescriptionCheck()
+        public PacketCheck()
         {
             var inScope = new XmlNamespaceManager(new NameTable());
             inScope.AddNamespace("x", "adobe:ns:meta/");
@@ -718,12 +714,6 @@ public sealed class XmpMetadata
         xmp.Append("  </rdf:Description>\n");
     }
 
-    /// <summary>
-    /// One <c>pdfaExtension:schemas</c> description declaring every schema in <see cref="ExtensionSchemas"/>.
-    /// <see cref="SchemaValues"/> writes the values from the same list, <see cref="XmpExtensionSchema.Properties"/>,
-    /// so a property declared here is always one written there, and a property written there is always
-    /// one declared here.
-    /// </summary>
     private void AppendSchemaDeclarations(StringBuilder xmp)
     {
         if (_extensionSchemas.Count == 0)

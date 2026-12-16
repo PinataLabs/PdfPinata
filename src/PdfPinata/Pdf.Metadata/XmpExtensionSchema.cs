@@ -31,7 +31,10 @@ public sealed class XmpExtensionSchema
     /// The human-readable name of the schema, which is what a validator shows when it has something to
     /// say about it.
     /// </param>
-    /// <param name="namespaceUri">The namespace URI the schema's properties are written in.</param>
+    /// <param name="namespaceUri">
+    /// The namespace URI the schema's properties are written in. Refused when it is the one XML
+    /// reserves for <c>xml</c> or for <c>xmlns</c>, since XML binds those to no other prefix.
+    /// </param>
     /// <param name="prefix">
     /// The prefix the namespace is bound to. Refused when it is not an XML NCName, since it becomes
     /// part of an element name and of a namespace declaration.
@@ -82,10 +85,6 @@ public sealed class XmpExtensionSchema
         return value;
     }
 
-    /// <summary>
-    /// XML Namespaces binds these two URIs to the prefixes <c>xml</c> and <c>xmlns</c> and to no
-    /// other, so declaring either under the schema's prefix makes the packet not XML at all.
-    /// </summary>
     private static string RequireUnreservedNamespace(string value)
     {
         if (value is "http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/")

@@ -665,8 +665,6 @@ public class XmpMetadataTests
     [Arguments("http://www.w3.org/2000/xmlns/")]
     public void AReservedNamespaceIsRefusedWhenTheSchemaIsDescribed(string namespaceUri)
     {
-        // XML Namespaces binds each of these to its own prefix and to no other, so a packet
-        // declaring one under the schema's prefix is not XML at all.
         Action declaring = () => _ = new XmpExtensionSchema(
             "Reserved schema", namespaceUri, "reserved",
             [new XmpSchemaProperty("Note", "A note", XmpPropertyCategory.Internal, "value")]);
