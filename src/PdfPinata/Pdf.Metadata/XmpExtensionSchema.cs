@@ -44,7 +44,7 @@ public sealed class XmpExtensionSchema
         IReadOnlyList<XmpSchemaProperty> properties)
     {
         SchemaName = Require(schemaName, nameof(schemaName));
-        NamespaceUri = Require(namespaceUri, nameof(namespaceUri));
+        NamespaceUri = RequireUnreservedNamespace(Require(namespaceUri, nameof(namespaceUri)));
         Prefix = RequireName(Require(prefix, nameof(prefix)));
 
         if (properties == null || properties.Count == 0)
@@ -78,6 +78,20 @@ public sealed class XmpExtensionSchema
             throw new InvalidOperationException(
                 parameterName + " has to say something: it goes into the metadata, and a schema "
                 + "described by an empty string is described by nothing.");
+
+        return value;
+    }
+
+    /// <summary>
+    /// XML Namespaces binds these two URIs to the prefixes <c>xml</c> and <c>xmlns</c> and to no
+    /// other, so declaring either under the schema's prefix makes the packet not XML at all.
+    /// </summary>
+    private static string RequireUnreservedNamespace(string value)
+    {
+        if (value is "http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/")
+            throw new InvalidOperationException(
+                "The namespace '" + value + "' is reserved and cannot be declared: XML binds it to "
+                + "the prefix 'xml' or 'xmlns' and to no other.");
 
         return value;
     }
