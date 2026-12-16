@@ -280,6 +280,8 @@ public class MergedCellList : List<Cell>
       return 0;
 
     var border = borders.GetValue(type.ToString(), GV.GetNull) as Border;
+    if (border != null && !border.IsNull("Visible") && !border.Visible)
+      return 0;
 
     DocumentObject relevantDocObj = border;
     if (relevantDocObj == null || relevantDocObj.IsNull("Width"))
