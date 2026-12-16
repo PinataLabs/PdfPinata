@@ -258,7 +258,8 @@ internal class TopDownFormatter
     /// </summary>
     private void PlaceEndingElement(FormattingState state, Renderer renderer, DocumentObject docObj)
     {
-        if (PreviousRendererNeedsRemoveEnding(state.PrevRenderInfo, renderer.RenderInfo))
+        if (PreviousRendererNeedsRemoveEnding(state.PrevRenderInfo, renderer.RenderInfo) &&
+            TakingALineBackGetsAnywhere(state, docObj))
         {
             state.PrevRenderInfo.RemoveEnding();
             renderer = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos);
@@ -748,10 +749,27 @@ internal class TopDownFormatter
         return null;
     }
 
+    private static bool EmptiesAParagraphAlreadyBegun(RenderInfo renderInfo) =>
+        renderInfo.FormatInfo is ParagraphFormatInfo { IsStarting: false, IsAllEnding: true };
+
+    private bool TakingALineBackGetsAnywhere(FormattingState state, DocumentObject docObj)
+    {
+        if (state.PrevRenderInfo.FormatInfo is not ParagraphFormatInfo { IsAllEnding: true } previous)
+            return true;
+        if (!previous.IsStarting)
+            return false;
+
+        var whole = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        whole.Format(state.Area, null);
+        return whole.RenderInfo.FormatInfo.IsComplete;
+    }
+
     private bool NeedsEndingOnNextArea(FormattingState state, Renderer renderer)
     {
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
         if (state.IsFirstOnPage && layoutInfo.KeepTogether)
+            return false;
+        if (EmptiesAParagraphAlreadyBegun(renderer.RenderInfo))
             return false;
         var formatInfo = renderer.RenderInfo.FormatInfo;
 

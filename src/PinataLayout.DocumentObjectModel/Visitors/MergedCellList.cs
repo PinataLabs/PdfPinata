@@ -313,9 +313,7 @@ public class MergedCellList : List<Cell>
     return position switch
     {
       NeighborPosition.Top or NeighborPosition.Left => FindNeighborBefore(cell, cellIdx, position),
-      // The next cell in the list is the one to the right, if it is on the same row. Otherwise
-      // the neighbour is a cell merged down from a row above.
-      NeighborPosition.Right => NextCellInSameRow(cell, cellIdx) ?? FindNeighborBefore(cell, cellIdx, position),
+      NeighborPosition.Right => NextCellToTheRight(cell, cellIdx) ?? FindNeighborBefore(cell, cellIdx, position),
       NeighborPosition.Bottom => FindNeighborAfter(cell, cellIdx, position),
       _ => null
     };
@@ -338,15 +336,15 @@ public class MergedCellList : List<Cell>
   }
 
   /// <summary>
-  /// Returns the cell after the given one in this list, if it is on the same row.
+  /// Returns the cell after the given one in this list, if it is the given one's neighbour to the right.
   /// </summary>
-  private Cell NextCellInSameRow(Cell cell, int cellIdx)
+  private Cell NextCellToTheRight(Cell cell, int cellIdx)
   {
     if (cellIdx + 1 >= Count)
       return null;
 
     var next = this[cellIdx + 1];
-    return next.Row.Index == cell.Row.Index ? next : null;
+    return IsNeighbor(cell, next, NeighborPosition.Right) ? next : null;
   }
 
   /// <summary>
