@@ -53,7 +53,7 @@ internal class FormattedHeaderFooter : IAreaProvider
     {
         _isFirstArea = true;
         _formatter = new TopDownFormatter(this, _documentRenderer, _headerFooter.Elements);
-        _formatter.FormatOnAreas(gfx, false);
+        _documentRenderer.NumberingListsOfItsOwn(() => _formatter.FormatOnAreas(gfx, false));
     }
 
     Area IAreaProvider.GetNextArea()
