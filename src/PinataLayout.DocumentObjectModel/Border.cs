@@ -76,6 +76,13 @@ public partial class Border : DocumentObject
   /// <summary>
   /// Gets or sets a value indicating whether the border visible is.
   /// </summary>
+  /// <remarks>
+  /// A table cell shares each side with its neighbour, and a hidden side weighs nothing against
+  /// the neighbour's facing side. Where the table's borders set a width, hiding a cell's right or
+  /// bottom side removes the line it shares, as do the bottom side of a row and the right side of
+  /// a column. Hiding only a cell's left or top side does not, because the neighbour's inherited
+  /// right or bottom side still draws it: hide that facing side as well.
+  /// </remarks>
   public bool Visible
   {
     get => visible ?? false;

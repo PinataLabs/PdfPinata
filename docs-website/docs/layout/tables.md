@@ -69,6 +69,27 @@ column, the first row, the number of columns and rows, which edges to draw (`Edg
 ```csharp demo=Tables snippet=set-edge
 ```
 
+### Hiding one side of a shared border
+
+Two neighbouring cells share one line, and each cell has a say in it: the left cell's `Right` side
+and the right cell's `Left` side name the same line, and so do a cell's `Bottom` and the `Top` of
+the cell below. When the two disagree, the heavier one is drawn, and a hidden side weighs nothing.
+A cell that sets no border of its own inherits the table's, so with `Table.Borders.Width` set, the
+neighbour's side is still there to draw the line.
+
+So which side you hide matters when the table's `Borders` set a width:
+
+- These remove the line between two cells: a cell's `Borders.Right.Visible = false` or
+  `Borders.Bottom.Visible = false`, `Rows[n].Borders.Bottom.Visible = false`, and
+  `Columns[n].Borders.Right.Visible = false`.
+- Hiding only a cell's `Left` or `Top` side does not remove the line, because the neighbour's
+  inherited `Right` or `Bottom` side still draws it.
+
+To remove a line by hiding the left or top cell's side, hide the neighbour's facing side as well:
+`Left` of one cell and `Right` of the cell before it, or `Top` of one cell and `Bottom` of the cell
+above. A width on a hidden side does not help: it still weighs nothing. On the outer edge of the
+table there is no neighbour, so hiding any side removes it.
+
 `Table.SetShading` fills a block of cells the same way. The demo finishes with a total row that is
 shaded, bold and boxed:
 

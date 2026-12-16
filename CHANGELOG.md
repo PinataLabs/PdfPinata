@@ -149,6 +149,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Changed
 
 - **The documentation says that `Top` does not move a side-wrapped shape placed relative to the line or the paragraph.** A text frame or image with `RelativeVertical` set to `Line` or `Paragraph` and `WrapStyle` `Left`, `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored; `None` and `Through` honour it, and `TopBottom` honours a positive `Top` and ignores a negative one. The XML documentation of `Shape.Top`, `Shape.RelativeVertical` and `WrapFormat.Style` and the "Columns, drop caps and wrapping" page now say so. (#550)
+- **The documentation says which side of a table cell border removes a shared line.** With a width set on the table's borders, hiding a cell's right or bottom side, a row's bottom side or a column's right side removes the line between two cells. Hiding only a cell's left or top side does not, because the neighbour's inherited right or bottom side still draws it; hide the facing side as well. The "Tables" page and the XML documentation of `Border.Visible` now say so. (#557)
 
 ## [0.6.0] - 2026-11-15
 
