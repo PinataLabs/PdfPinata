@@ -739,7 +739,6 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         switch (align)
         {
             case ElementAlignment.Near:
-                // Not clamped at zero, so a shape can bleed off the page's edge.
                 xPos = layoutInfo.Left != 0 ? layoutInfo.Left : layoutInfo.MarginLeft;
                 layoutInfo.ContentArea.X = xPos;
                 break;
