@@ -702,12 +702,7 @@ internal class TableRenderer : Renderer
   /// <param name="previousFormatInfo"></param>
   internal override void Format(Area area, FormatInfo previousFormatInfo)
   {
-    if (DocumentRelations.GetParent(_table) is DocumentElements elements
-        && DocumentRelations.GetParent(elements) is Section section)
-      _doHorizontalBreak = section.PageSetup.HorizontalPageBreak;
-
-    renderInfo = new TableRenderInfo();
-    InitFormat(previousFormatInfo);
+    PrepareFormat(previousFormatInfo);
 
     var isEmpty = ProbeRows(area, StartingOffset(), out var currentHeight, out var startingHeight);
     if (!isEmpty)
@@ -718,6 +713,46 @@ internal class TableRenderer : Renderer
       formatInfo.endRow = _currRow;
     }
     FinishLayoutInfo(area, currentHeight, startingHeight);
+  }
+
+  /// <summary>
+  /// Sets the renderer up to lay the table out on an area, going on from where the previous area left it.
+  /// </summary>
+  private void PrepareFormat(FormatInfo previousFormatInfo)
+  {
+    if (DocumentRelations.GetParent(_table) is DocumentElements elements
+        && DocumentRelations.GetParent(elements) is Section section)
+      _doHorizontalBreak = section.PageSetup.HorizontalPageBreak;
+
+    renderInfo = new TableRenderInfo();
+    InitFormat(previousFormatInfo);
+  }
+
+  /// <summary>
+  /// Whether an area has room for the first line the table sets on it: the line each cell of the
+  /// row at the top starts with, below the top border, the heading rows and the row's top padding.
+  /// </summary>
+  internal bool HoldsItsFirstLine(Area area, FormatInfo previousFormatInfo)
+  {
+    PrepareFormat(previousFormatInfo);
+    if (_startRow >= _table.Rows.Count)
+      return true;
+
+    var connectedRowsFitWhole = _bottomBorderMap[_connectedRowsMap[_startRow] + 1] - StartingOffset() <= area.Height;
+    if (connectedRowsFitWhole)
+      return true;
+
+    var rowTop = CalcStartingHeight() + _table.Rows[_startRow].TopPadding.Point;
+    if (rowTop > area.Height)
+      return false;
+
+    foreach (var (cell, formattedCell) in _formattedCells)
+    {
+      if (cell.Row.Index == _startRow && !formattedCell.HoldsItsFirstLine(area.Lower(rowTop)))
+        return false;
+    }
+
+    return true;
   }
 
   /// <summary>
