@@ -248,14 +248,6 @@ public sealed class XmpMetadata
         }
     }
 
-    /// <summary>
-    /// Why the node the reader stands on would make the packet invalid XMP, or null when it would not.
-    /// </summary>
-    /// <remarks>
-    /// Each construct refused here was checked against veraPDF, which reports a packet holding it as
-    /// a serialization that "does not conform to XMP Specification". A comment passes, and so is
-    /// allowed.
-    /// </remarks>
     private static string WhyNotXmp(XmlReader reader)
     {
         switch (reader.NodeType)
