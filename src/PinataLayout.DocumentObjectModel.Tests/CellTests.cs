@@ -92,6 +92,30 @@ public class CellTests
     }
 
     [Test]
+    public void AnythingNotYetInATableHasNeitherTableNorRow()
+    {
+        new Cell().Row.Should().BeNull();
+        new Row().Table.Should().BeNull();
+        new Column().Table.Should().BeNull();
+        new Cells().Row.Should().BeNull();
+        new Cells().Table.Should().BeNull();
+        new Row().Cells.Table.Should().BeNull();
+    }
+
+    [Test]
+    public void ARowCellAndColumnAddedToATableAnswerThatTable()
+    {
+        var table = TwoByTwo(new Document().AddSection());
+
+        table.Rows[1].Table.Should().BeSameAs(table);
+        table.Columns[1].Table.Should().BeSameAs(table);
+        table.Rows[1].Cells.Table.Should().BeSameAs(table);
+        table.Rows[1].Cells.Row.Should().BeSameAs(table.Rows[1]);
+        table[1, 1].Row.Should().BeSameAs(table.Rows[1]);
+        table[1, 1].Table.Should().BeSameAs(table);
+    }
+
+    [Test]
     public void ACellKeepsWhatItIsGiven()
     {
         var cell = new Cell();
