@@ -587,7 +587,7 @@ internal class TopDownFormatter
             return false;
 
         var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return NextElementsDontFit(idx, area, layoutInfo, startsItsChain);
+        return documentRenderer.LeavingListNumberingAlone(() => NextElementsDontFit(idx, area, layoutInfo, startsItsChain));
     }
 
     /// <summary>
