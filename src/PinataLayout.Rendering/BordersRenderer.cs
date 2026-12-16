@@ -53,7 +53,7 @@ internal class BordersRenderer
 
   private static Border GetBorder(Borders borders, BorderType type)
   {
-    return (Border)borders.GetValue(type.ToString(), GV.ReadOnly);
+    return (Border)borders.GetValue(type.ToString(), GV.GetNull);
   }
 
   private XColor GetColor(BorderType type)
