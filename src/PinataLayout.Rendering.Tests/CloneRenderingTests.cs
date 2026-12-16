@@ -7,9 +7,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   A document's clone is drawn exactly as the document itself is.
-/// </summary>
 public class CloneRenderingTests
 {
     private static string ContentOf(Document document) =>
