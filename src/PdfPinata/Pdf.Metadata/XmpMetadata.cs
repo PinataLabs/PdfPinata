@@ -31,6 +31,8 @@ public sealed class XmpMetadata
     /// </summary>
     private const string PacketId = "W5M0MpCehiHzreSzNTczkc9d";
 
+    private const string RdfNamespace = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+
     /// <summary>The document title. Required by every PDF/A profile, and by PDF/UA.</summary>
     public string Title { get; set; }
 
@@ -84,7 +86,14 @@ public sealed class XmpMetadata
     /// prefixes, which the packet declares around it, and has to declare any other prefix itself.
     /// It may not begin with an XML declaration, because the packet writes it inside
     /// <c>rdf:RDF</c>, and may not hold an <c>xpacket</c> processing instruction, which a reader
-    /// could take for the packet's own header or trailer. <see cref="Build"/>, and so a save, throws
+    /// could take for the packet's own header or trailer.
+    /// </para>
+    /// <para>
+    /// <b>Each entry has to be valid XMP as well.</b> Its top-level elements are
+    /// <c>rdf:Description</c>s, with nothing but whitespace and comments between them; every element
+    /// is in a namespace; and it holds no processing instruction and no CDATA section. veraPDF reads
+    /// a packet breaking any of these as not XMP at all, and holds a PDF/A document carrying one to
+    /// PDF/A-1b rather than to the part it claims. <see cref="Build"/>, and so a save, throws
     /// <see cref="InvalidOperationException"/> naming the entry when one breaks any of these rules,
     /// or holds a character XML cannot write, because a reader could not read the packet written
     /// around it.
@@ -169,8 +178,10 @@ public sealed class XmpMetadata
     /// second one in front of that is a parse error in some readers.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or carries an XML
-    /// declaration or an <c>xpacket</c> processing instruction.
+    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or is well-formed but
+    /// not valid XMP: it holds an XML declaration, a processing instruction, a CDATA section, text or
+    /// a byte order mark between its descriptions, an element in no namespace, or a top-level element
+    /// other than <c>rdf:Description</c>.
     /// </exception>
     public byte[] Build()
     {
@@ -212,7 +223,7 @@ public sealed class XmpMetadata
     {
         var inScope = new XmlNamespaceManager(new NameTable());
         inScope.AddNamespace("x", "adobe:ns:meta/");
-        inScope.AddNamespace("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#");
+        inScope.AddNamespace("rdf", RdfNamespace);
         var context = new XmlParserContext(null, inScope, null, XmlSpace.None);
         var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
 
@@ -224,17 +235,9 @@ public sealed class XmpMetadata
                     new StringReader(AdditionalDescriptions[index] ?? ""), settings, context);
                 while (reader.Read())
                 {
-                    if (reader.NodeType == XmlNodeType.XmlDeclaration)
-                    {
-                        throw Refused(index, "it begins with an XML declaration, which the packet "
-                            + "would put inside rdf:RDF, where a parser cannot read it");
-                    }
-
-                    if (reader.NodeType == XmlNodeType.ProcessingInstruction && reader.Name == "xpacket")
-                    {
-                        throw Refused(index, "it holds an xpacket processing instruction, and a reader "
-                            + "looking for the packet's own header or trailer could stop at it");
-                    }
+                    var reason = WhyNotXmp(reader);
+                    if (reason != null)
+                        throw Refused(index, reason);
                 }
             }
             catch (XmlException e)
@@ -242,6 +245,53 @@ public sealed class XmpMetadata
                 throw Refused(index, "it is not well-formed XML, and would leave the whole packet "
                     + "unreadable: " + e.Message, e);
             }
+        }
+    }
+
+    /// <summary>
+    /// Why the node the reader stands on would make the packet invalid XMP, or null when it would not.
+    /// </summary>
+    /// <remarks>
+    /// Each construct refused here was checked against veraPDF, which reports a packet holding it as
+    /// a serialization that "does not conform to XMP Specification". A comment passes, and so is
+    /// allowed.
+    /// </remarks>
+    private static string WhyNotXmp(XmlReader reader)
+    {
+        switch (reader.NodeType)
+        {
+            case XmlNodeType.XmlDeclaration:
+                return "it begins with an XML declaration, which the packet would put inside rdf:RDF, "
+                    + "where a parser cannot read it";
+
+            case XmlNodeType.ProcessingInstruction when reader.Name == "xpacket":
+                return "it holds an xpacket processing instruction, and a reader looking for the "
+                    + "packet's own header or trailer could stop at it";
+
+            case XmlNodeType.ProcessingInstruction:
+                return "it holds the processing instruction <?" + reader.Name + "?>, and XMP allows "
+                    + "none inside rdf:RDF";
+
+            case XmlNodeType.CDATA:
+                return "it holds a CDATA section, which XMP does not allow; escape the text instead";
+
+            case XmlNodeType.Text when reader.Depth == 0:
+                return reader.Value.Contains('\uFEFF')
+                    ? "it holds a byte order mark, which belongs to the packet header alone"
+                    : "it holds text outside any element, and every child of rdf:RDF must be an "
+                    + "rdf:Description";
+
+            case XmlNodeType.Element when reader.NamespaceURI.Length == 0:
+                return "the element <" + reader.Name + "> is in no namespace, and XMP names every "
+                    + "element in one";
+
+            case XmlNodeType.Element when reader.Depth == 0
+                && (reader.LocalName != "Description" || reader.NamespaceURI != RdfNamespace):
+                return "the element <" + reader.Name + "> stands where XMP allows only an "
+                    + "rdf:Description";
+
+            default:
+                return null;
         }
     }
 
