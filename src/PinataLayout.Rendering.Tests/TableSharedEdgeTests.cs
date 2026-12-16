@@ -143,11 +143,13 @@ public class TableSharedEdgeTests
         var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
         ShouldStrokeNoStretchInTwoPens(lines);
 
-        var side = lines.Where(line => line.IsVertical && line.Width == 1).OrderBy(line => line.Bottom).ToList();
-        side.Should().HaveCount(2);
-        side[0].Colour.Should().Be("0,0,1", "the cell beside the lowest row wins the tie with the span");
-        side[1].Colour.Should().Be(StrokedLines.Black, "the cells beside the two upper rows set nothing");
-        side[0].Top.Should().BeApproximately(side[1].Bottom, 0.01, "the two stretches meet");
+        var side = lines.Where(line => line.IsVertical && line.Width == 1).ToList();
+        var lowest = side.Should().ContainSingle(line => line.Colour == "0,0,1",
+            "the cell beside the lowest row wins the tie with the span").Subject;
+        var upper = side.Where(line => line.Colour == StrokedLines.Black).ToList();
+        LengthCovered(upper.Select(line => (line.Bottom, line.Top))).Should().BeApproximately(2 * Unit.FromCentimeter(1).Point, 0.01,
+            "the cells beside the two upper rows set nothing, so the span's own border runs down both");
+        upper.Min(line => line.Bottom).Should().BeApproximately(lowest.Top, 0.01, "the two stretches meet");
     }
 
     [Test]
