@@ -152,7 +152,7 @@ internal abstract class ShapeRenderer : Renderer
     layoutInfo.VerticalAlignment = GetVerticalAlignment();
     layoutInfo.HorizontalAlignment = GetHorizontalAlignment();
 
-    if (shape.Left.ShapePosition == ShapePosition.Undefined)
+    if (!shape.IsNull(nameof(shape.Left)) && shape.Left.ShapePosition == ShapePosition.Undefined)
       layoutInfo.Left = shape.Left.Position.Point;
 
     layoutInfo.HorizontalReference = GetHorizontalReference();

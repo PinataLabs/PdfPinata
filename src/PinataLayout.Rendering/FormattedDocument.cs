@@ -703,9 +703,9 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         switch (align)
         {
             case ElementAlignment.Near:
-                if (layoutInfo.Left != 0)
+                if (layoutInfo.Left is { } left)
                 {
-                    layoutInfo.ContentArea.X += layoutInfo.Left;
+                    layoutInfo.ContentArea.X += left;
                     return true;
                 }
                 if (layoutInfo.MarginLeft != 0)
@@ -739,13 +739,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         switch (align)
         {
             case ElementAlignment.Near:
-                // Allow negative offsets (supporting "Anschnitt" for images)
-                if (layoutInfo.HorizontalReference is HorizontalReference.Page or
-                    HorizontalReference.PageMargin)
-                    xPos = layoutInfo.MarginLeft; // Ignore layoutInfo.Left if absolute position is specified
-                else
-                    xPos = Math.Max(layoutInfo.MarginLeft, layoutInfo.Left);
-
+                xPos = layoutInfo.Left ?? layoutInfo.MarginLeft;
                 layoutInfo.ContentArea.X = xPos;
                 break;
 
