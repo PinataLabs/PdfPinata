@@ -135,9 +135,9 @@ public class LayoutInfo
   internal XUnit Top { get; set; }
 
   /// <summary>
-  /// Gets or sets the left position of the element.
+  /// Gets or sets the left position of the element, or null where none was given.
   /// </summary>
-  internal XUnit Left { get; set; }
+  internal XUnit? Left { get; set; }
 
   /// <summary>
   /// Gets or sets the minimum width of the element.

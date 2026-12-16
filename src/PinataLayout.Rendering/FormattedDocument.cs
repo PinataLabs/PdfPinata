@@ -703,9 +703,9 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         switch (align)
         {
             case ElementAlignment.Near:
-                if (layoutInfo.Left != 0)
+                if (layoutInfo.Left is { } left)
                 {
-                    layoutInfo.ContentArea.X += layoutInfo.Left;
+                    layoutInfo.ContentArea.X += left;
                     return true;
                 }
                 if (layoutInfo.MarginLeft != 0)
@@ -739,7 +739,7 @@ public class FormattedDocument : IAreaProvider, IFootnoteAreaProvider
         switch (align)
         {
             case ElementAlignment.Near:
-                xPos = layoutInfo.Left != 0 ? layoutInfo.Left : layoutInfo.MarginLeft;
+                xPos = layoutInfo.Left ?? layoutInfo.MarginLeft;
                 layoutInfo.ContentArea.X = xPos;
                 break;
 

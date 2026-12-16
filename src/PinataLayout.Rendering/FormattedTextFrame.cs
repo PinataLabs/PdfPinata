@@ -134,10 +134,10 @@ internal class FormattedTextFrame : IAreaProvider
     switch (layoutInfo.HorizontalAlignment)
     {
       case ElementAlignment.Near:
-        if (layoutInfo.Left == 0)
+        if (layoutInfo.Left is not { } left)
           return false;
 
-        layoutInfo.ContentArea.X += layoutInfo.Left;
+        layoutInfo.ContentArea.X += left;
         return true;
 
       case ElementAlignment.Far:
