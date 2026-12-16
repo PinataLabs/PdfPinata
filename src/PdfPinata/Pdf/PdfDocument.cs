@@ -680,9 +680,6 @@ public sealed class PdfDocument : PdfObject, IDisposable
         Write(writer);
     }
 
-    /// <summary>
-    /// Everything a save does before it writes a byte, every check that can refuse it included.
-    /// </summary>
     private void PrepareToWrite()
     {
         EnsureCanDeduplicate();

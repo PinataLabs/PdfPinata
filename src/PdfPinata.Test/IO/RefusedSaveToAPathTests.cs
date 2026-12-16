@@ -10,10 +10,6 @@ using TUnit.Core;
 
 namespace PdfPinata.Test.IO;
 
-/// <summary>
-///   Saving to a path replaces the file there. A save that is refused has written nothing, so the
-///   file it was to replace has to be left as it was rather than emptied.
-/// </summary>
 public class RefusedSaveToAPathTests
 {
     public enum Refusal
