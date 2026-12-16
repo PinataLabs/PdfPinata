@@ -111,6 +111,25 @@ public class TableCloneAndLineFormatTests
         ddl.Should().Contain("left").And.Contain("right");
     }
 
+    [Test]
+    public void EverythingInACopiedTableFindsTheCopyAsItsTable()
+    {
+        var original = ATableWithEveryChildSet();
+        _ = original[0, 1].Column;
+        _ = original[0, 1].Row;
+        var copy = original.Clone();
+
+        var row = copy.Rows[0];
+        var cell = copy[0, 1];
+        row.Table.Should().BeSameAs(copy);
+        row.Cells.Table.Should().BeSameAs(copy);
+        row.Cells.Row.Should().BeSameAs(row);
+        copy.Columns[1].Table.Should().BeSameAs(copy);
+        cell.Table.Should().BeSameAs(copy);
+        cell.Row.Should().BeSameAs(row);
+        cell.Column.Should().BeSameAs(copy.Columns[1]);
+    }
+
     // ----- LineFormat.Serialize ---------------------------------------------------------------------
 
     [Test]

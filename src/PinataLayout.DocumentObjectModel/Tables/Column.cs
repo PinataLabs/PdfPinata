@@ -68,18 +68,7 @@ public partial class Column : DocumentObject
   /// <summary>
   /// Gets the table the Column belongs to.
   /// </summary>
-  public Table Table
-  {
-    get
-    {
-      if (field != null)
-        return field;
-
-      if (Parent is Columns clms)
-        field = clms.Parent as Table;
-      return field;
-    }
-  }
+  public Table Table => (Parent as Columns)?.Table;
 
   /// <summary>
   /// Gets the index of the column. First column has index 0.
