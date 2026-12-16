@@ -94,10 +94,21 @@ If you write your own XML into `XmpMetadata.AdditionalDescriptions` instead, you
 `pdfaExtension:schemas` declaration yourself. Without it the file opens normally in every reader and
 fails validation. Each entry is written into the packet as it is, so it must be well-formed XML. It
 can use the `rdf` and `x` prefixes without declaring them, and must declare every other prefix it
-uses. It must also be valid XMP. Its top-level elements must be `rdf:Description` elements, with
-only whitespace and comments between them. Every element must be in a namespace. It must not
-contain an XML declaration, a processing instruction or a CDATA section. The save throws an
-`InvalidOperationException` that names the entry if it breaks one of these rules.
+uses. It must also follow the RDF syntax that XMP uses:
+
+- Its top-level elements must be `rdf:Description` elements.
+- An element that holds properties must hold no text other than whitespace. Such elements are
+  `rdf:Description`, `rdf:Bag`, `rdf:Seq`, `rdf:Alt`, and a property with
+  `rdf:parseType="Resource"`.
+- Any other property must hold text or one element, not both.
+- Every element and every attribute must be in a namespace. The one exception is an unqualified
+  `about` attribute on an `rdf` element.
+- An `rdf:parseType` attribute must have the value `Resource`.
+- It must not contain an XML declaration, a processing instruction or a CDATA section.
+
+The save throws an `InvalidOperationException` that names the entry if it breaks one of these
+rules. These rules check the syntax only. A PDF/A validator also checks that each property is
+defined in a schema and that its value has the correct type.
 
 To write an XMP packet for a document that claims nothing, set `Options.WriteXmpMetadata = true`.
 
