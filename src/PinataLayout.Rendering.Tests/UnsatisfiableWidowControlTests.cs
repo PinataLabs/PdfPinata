@@ -91,6 +91,24 @@ public class UnsatisfiableWidowControlTests
         (await Interruptibly.Run(() => TimesDrawn(document, "Body"))).Should().Be(words);
     }
 
+    [Test, Timeout(30_000)]
+    public async Task AParagraphOfTwoLinesWhoseFirstPageHoldsOneStillMovesWholeToTheNext()
+    {
+        var document = new Document();
+        var section = ASection(document, footer: false, space: 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        var header = section.Headers.FirstPage.AddParagraph("Zulu");
+        header.Format.Font.Size = 10;
+        header.Format.SpaceBefore = 720;
+        section.AddParagraph(Words(30));
+
+        var perPage = await Interruptibly.Run(() => Rendered.Of(document).Pages.Cast<PdfPage>()
+            .Select(page => Glyphs.PlacedOn(page).Count(placed => placed.Run.SequenceEqual(Glyphs.For("Body"))))
+            .ToArray());
+
+        perPage.Should().Equal([0, 30], "the line the first page holds is taken back to keep the second company");
+    }
+
     /// <summary>
     ///   An A4 section whose header's space before, or footer's space after, leaves the body
     ///   between two and three lines of room.

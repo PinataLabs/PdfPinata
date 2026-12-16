@@ -28,6 +28,7 @@
 // DEALINGS IN THE SOFTWARE.
 #endregion
 
+using System;
 using System.Collections;
 using PdfPinata.Drawing;
 using PinataLayout.DocumentObjectModel;
@@ -173,16 +174,23 @@ internal class ParagraphFormatInfo : FormatInfo
     }
   }
 
+  /// <summary>
+  /// How many lines <see cref="RemoveEnding"/> takes off: the last two of an ending under widow
+  /// control, which may not be parted, and the last one otherwise.
+  /// </summary>
+  private int EndingLineCount => Math.Min(LineCount, widowControl && isEnding ? 2 : 1);
+
+  /// <summary>
+  /// Whether <see cref="RemoveEnding"/> would leave no line of this piece.
+  /// </summary>
+  internal bool IsAllEnding => LineCount <= EndingLineCount;
+
   internal void RemoveEnding()
   {
     if (IsEmpty)
       return;
 
-    if (widowControl && isEnding && LineCount >= 2)
-      lineInfos.RemoveAt(LineCount - 2);
-    if (LineCount > 0)
-      lineInfos.RemoveAt(LineCount - 1);
-
+    lineInfos.RemoveRange(LineCount - EndingLineCount, EndingLineCount);
     isEnding = false;
   }
 

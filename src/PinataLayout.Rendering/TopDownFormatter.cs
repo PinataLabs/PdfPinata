@@ -258,7 +258,8 @@ internal class TopDownFormatter
     /// </summary>
     private void PlaceEndingElement(FormattingState state, Renderer renderer, DocumentObject docObj)
     {
-        if (PreviousRendererNeedsRemoveEnding(state.PrevRenderInfo, renderer.RenderInfo))
+        if (PreviousRendererNeedsRemoveEnding(state.PrevRenderInfo, renderer.RenderInfo) &&
+            TakingALineBackGetsAnywhere(state, docObj))
         {
             state.PrevRenderInfo.RemoveEnding();
             renderer = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos);
@@ -748,10 +749,47 @@ internal class TopDownFormatter
         return null;
     }
 
+    /// <summary>
+    /// Whether taking the ending off a formatted piece would leave nothing of a paragraph already
+    /// begun on an earlier area.
+    /// </summary>
+    /// <remarks>
+    /// The formatter reads an empty piece as a paragraph not yet begun, so it would start again
+    /// from the first line, drawing a second time what the earlier area holds, and on areas no
+    /// roomier it would never finish. A widow, or a paragraph parted from the one it is kept
+    /// with, is the lesser fault. Emptying the piece that begins a paragraph is another matter: it
+    /// moves the whole paragraph on.
+    /// </remarks>
+    private static bool EmptiesAParagraphAlreadyBegun(RenderInfo renderInfo) =>
+        renderInfo.FormatInfo is ParagraphFormatInfo { IsStarting: false, IsAllEnding: true };
+
+    /// <summary>
+    /// Whether taking the last line of the previous area back to give this one's ending company
+    /// gets anywhere: it leaves a line there, or it moves the whole paragraph onto this area.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="EmptiesAParagraphAlreadyBegun"/>. Taking the only line of the piece that
+    /// begins a paragraph starts the paragraph again here, and where this area does not hold it
+    /// whole, its ending goes over alone to the next area and the same happens there.
+    /// </remarks>
+    private bool TakingALineBackGetsAnywhere(FormattingState state, DocumentObject docObj)
+    {
+        if (state.PrevRenderInfo.FormatInfo is not ParagraphFormatInfo { IsAllEnding: true } previous)
+            return true;
+        if (!previous.IsStarting)
+            return false;
+
+        var whole = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        whole.Format(state.Area, null);
+        return whole.RenderInfo.FormatInfo.IsComplete;
+    }
+
     private bool NeedsEndingOnNextArea(FormattingState state, Renderer renderer)
     {
         var layoutInfo = renderer.RenderInfo.LayoutInfo;
         if (state.IsFirstOnPage && layoutInfo.KeepTogether)
+            return false;
+        if (EmptiesAParagraphAlreadyBegun(renderer.RenderInfo))
             return false;
         var formatInfo = renderer.RenderInfo.FormatInfo;
 
