@@ -67,12 +67,7 @@ public class DocumentRenderer
     {
         var visitor = new PdfFlattenVisitor();
         visitor.Visit(document);
-        previousListNumbers = new Hashtable(3)
-        {
-            [ListType.NumberList1] = 0,
-            [ListType.NumberList2] = 0,
-            [ListType.NumberList3] = 0
-        };
+        previousListNumbers = NoListNumbers();
         formattedDocument = new FormattedDocument(document, this);
         //REM: Size should not be necessary in this case.
         var gfx = XGraphics.CreateMeasureContext(new XSize(2000, 2000), XGraphicsUnit.Point, XPageDirection.Downwards);
@@ -449,13 +444,30 @@ public class DocumentRenderer
 
     internal T LeavingListNumberingAlone<T>(Func<T> layOut)
     {
-        var listInfo = previousListInfo;
-        var listNumbers = (Hashtable)previousListNumbers.Clone();
-        var result = layOut();
-        previousListInfo = listInfo;
-        previousListNumbers = listNumbers;
+        var result = default(T);
+        NumberingWith(previousListInfo, (Hashtable)previousListNumbers.Clone(), () => result = layOut());
         return result;
     }
+
+    internal void NumberingListsOfItsOwn(Action layOut) => NumberingWith(null, NoListNumbers(), layOut);
+
+    private void NumberingWith(ListInfo listInfo, Hashtable listNumbers, Action layOut)
+    {
+        var listInfoBefore = previousListInfo;
+        var listNumbersBefore = previousListNumbers;
+        previousListInfo = listInfo;
+        previousListNumbers = listNumbers;
+        layOut();
+        previousListInfo = listInfoBefore;
+        previousListNumbers = listNumbersBefore;
+    }
+
+    private static Hashtable NoListNumbers() => new(3)
+    {
+        [ListType.NumberList1] = 0,
+        [ListType.NumberList2] = 0,
+        [ListType.NumberList3] = 0
+    };
 
     private ListInfo previousListInfo;
     private Hashtable previousListNumbers;
