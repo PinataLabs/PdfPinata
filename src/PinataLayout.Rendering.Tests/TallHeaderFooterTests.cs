@@ -713,6 +713,39 @@ public class TallHeaderFooterTests
     }
 
     [Test]
+    public void ATableWhoseFirstRowFitsWholeUnderATallHeaderStartsThatPage()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Fill(section.Headers.FirstPage, 63);
+        TableFirst(section, FirstRow.ThickBorders);
+
+        var page = Rendered.Of(document).Pages[0];
+        var cells = BaselinesOfTheWord(page, "Cell");
+
+        cells.Should().ContainSingle("the 63-line header leaves room for one 6-point-bordered row, whole");
+        cells.Single().Should().BeLessThan(BaselinesOfTheWord(page, "Zulu").Min());
+        cells.Single().Should().BeGreaterThan(Unit.FromCentimeter(2).Point, "the row ends above the bottom margin");
+    }
+
+    [Test]
+    public void AParagraphAfterATableWithNoRowsUnderATallHeaderStartsOnTheNextPage()
+    {
+        var document = new Document();
+        var section = ASectionOfBody(document, 0);
+        section.PageSetup.DifferentFirstPageHeaderFooter = true;
+        Spacer(section.Headers.FirstPage, RoomForLessThanANormalLine);
+        section.AddTable().AddColumn("8cm");
+        section.AddParagraph(string.Join(" ", Enumerable.Repeat("Body", Words)));
+
+        var pages = Rendered.Of(document);
+
+        BaselinesOfTheWord(pages.Pages[0], "Body").Should().BeEmpty("the header leaves less room than the paragraph's first line");
+        BaselinesOfTheWord(pages.Pages[1], "Body").Should().NotBeEmpty();
+    }
+
+    [Test]
     public void AnEmptyFirstRowWhosePaddingTheRoomCannotHoldStartsOnTheNextPage()
     {
         static void ATableStartingWithAnEmptyPaddedRow(Section section)
@@ -741,17 +774,23 @@ public class TallHeaderFooterTests
     }
 
     [Test]
-    public void PaddingBelowARowsFirstLineIsNotPartOfTheRoomItNeeds()
+    [Arguments(1)]
+    [Arguments(2)]
+    public void PaddingBelowARowsFirstLineIsNotPartOfTheRoomItNeeds(int columns)
     {
         var document = new Document();
         var section = ASectionOfBody(document, 0);
         Fill(section.Headers.Primary, 63);
-        var table = ATableOfCells(section, 60);
+        var table = section.AddTable();
         table.Borders.Width = 0.5;
-        foreach (Row row in table.Rows)
+        for (var column = 0; column < columns; column++)
+            table.AddColumn("6cm");
+        for (var index = 0; index < 60; index++)
         {
+            var row = table.AddRow();
             row.TopPadding = 12;
             row.BottomPadding = 12;
+            row.Cells[0].AddParagraph("Cell");
         }
 
         var pages = Rendered.Of(document);
