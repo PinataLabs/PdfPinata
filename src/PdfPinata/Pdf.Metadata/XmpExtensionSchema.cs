@@ -31,7 +31,10 @@ public sealed class XmpExtensionSchema
     /// The human-readable name of the schema, which is what a validator shows when it has something to
     /// say about it.
     /// </param>
-    /// <param name="namespaceUri">The namespace URI the schema's properties are written in.</param>
+    /// <param name="namespaceUri">
+    /// The namespace URI the schema's properties are written in. Refused when it is the one XML
+    /// reserves for <c>xml</c> or for <c>xmlns</c>, since XML binds those to no other prefix.
+    /// </param>
     /// <param name="prefix">
     /// The prefix the namespace is bound to. Refused when it is not an XML NCName, since it becomes
     /// part of an element name and of a namespace declaration.
@@ -44,7 +47,7 @@ public sealed class XmpExtensionSchema
         IReadOnlyList<XmpSchemaProperty> properties)
     {
         SchemaName = Require(schemaName, nameof(schemaName));
-        NamespaceUri = Require(namespaceUri, nameof(namespaceUri));
+        NamespaceUri = RequireUnreservedNamespace(Require(namespaceUri, nameof(namespaceUri)));
         Prefix = RequireName(Require(prefix, nameof(prefix)));
 
         if (properties == null || properties.Count == 0)
@@ -78,6 +81,16 @@ public sealed class XmpExtensionSchema
             throw new InvalidOperationException(
                 parameterName + " has to say something: it goes into the metadata, and a schema "
                 + "described by an empty string is described by nothing.");
+
+        return value;
+    }
+
+    private static string RequireUnreservedNamespace(string value)
+    {
+        if (value is "http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/")
+            throw new InvalidOperationException(
+                "The namespace '" + value + "' is reserved and cannot be declared: XML binds it to "
+                + "the prefix 'xml' or 'xmlns' and to no other.");
 
         return value;
     }

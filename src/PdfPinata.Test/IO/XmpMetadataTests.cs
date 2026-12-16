@@ -617,6 +617,63 @@ public class XmpMetadataTests
     }
 
     [Test]
+    [Arguments("http://purl.org/dc/elements/1.1/", "title", "*<clash:title>*set more than once*")]
+    [Arguments("http://purl.org/dc/1.1/", "title", "*<clash:title>*set more than once*")]
+    [Arguments("http://www.aiim.org/pdfa/ns/id/", "part", "*<clash:part>*set more than once*")]
+    [Arguments("http://www.aiim.org/pdfa/ns/extension/", "schemas", "*<clash:schemas>*set more than once*")]
+    [Arguments("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "Description", "*<clash:Description>*RDF syntax term*")]
+    [Arguments("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "li", "*<clash:li>*rdf:li*")]
+    [Arguments("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "value", "*<clash:value>*rdf:value*")]
+    public void ASchemaSettingAPropertyThePacketCannotHoldIsRefusedNamingTheSchema(
+        string namespaceUri, string property, string reason)
+    {
+        var metadata = new XmpMetadata { Title = "Invoice", Conformance = PdfAConformance.PdfA2B };
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "Clashing schema", namespaceUri, "clash",
+            [new XmpSchemaProperty(property, "A property", XmpPropertyCategory.External, "value")]));
+        metadata.AdditionalDescriptions.Add(
+            "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">"
+            + "<xmp:Label>Valid</xmp:Label></rdf:Description>");
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>()
+            .WithMessage("The schema 'Clashing schema'*prefix 'clash'*").WithMessage(reason)
+            .Which.Message.Should().NotContain("AdditionalDescriptions");
+    }
+
+    [Test]
+    public void TwoSchemasSettingOnePropertyOfOneNamespaceAreRefusedNamingTheSecond()
+    {
+        const string shared = "http://example.invalid/shared/1.0/";
+        var metadata = new XmpMetadata();
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "First schema", shared, "first",
+            [new XmpSchemaProperty("Note", "A note", XmpPropertyCategory.Internal, "one")]));
+        metadata.DeclareSchema(new XmpExtensionSchema(
+            "Second schema", shared, "second",
+            [new XmpSchemaProperty("Note", "A note", XmpPropertyCategory.External, "two")]));
+
+        var building = () => metadata.Build();
+
+        building.Should().Throw<InvalidOperationException>()
+            .WithMessage("The schema 'Second schema'*<second:Note>*set more than once*");
+    }
+
+    [Test]
+    [Arguments("http://www.w3.org/XML/1998/namespace")]
+    [Arguments("http://www.w3.org/2000/xmlns/")]
+    public void AReservedNamespaceIsRefusedWhenTheSchemaIsDescribed(string namespaceUri)
+    {
+        Action declaring = () => _ = new XmpExtensionSchema(
+            "Reserved schema", namespaceUri, "reserved",
+            [new XmpSchemaProperty("Note", "A note", XmpPropertyCategory.Internal, "value")]);
+
+        declaring.Should().Throw<InvalidOperationException>()
+            .WithMessage("*" + namespaceUri + "*reserved*");
+    }
+
+    [Test]
     [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x</rdf:Description>")]
     [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\u0001y</a:One></rdf:Description>")]
     [Arguments("<rdf:Description rdf:about=\"\" xmlns:a=\"urn:example:a#\"><a:One>x\uD800y</a:One></rdf:Description>")]

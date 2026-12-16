@@ -205,7 +205,9 @@ public sealed class XmpMetadata
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or breaks one of the
-    /// rules that property lists for reading the packet as XMP.
+    /// rules that property lists for reading the packet as XMP; or a schema in
+    /// <see cref="ExtensionSchemas"/> sets a property the packet already sets, or one those rules
+    /// do not allow at the top level, such as <c>rdf:li</c>.
     /// </exception>
     public byte[] Build()
     {
@@ -215,8 +217,29 @@ public sealed class XmpMetadata
         AppendBasic(descriptions);
         AppendConformance(descriptions);
         AppendAccessibility(descriptions);
-        AppendExtensionSchemas(descriptions);
-        EnsureAdditionalDescriptionsParse(descriptions.ToString());
+        AppendSchemaDeclarations(descriptions);
+
+        var check = new PacketCheck();
+        var ownFault = check.WhyNot(descriptions.ToString(), out _);
+        Debug.Assert(ownFault == null, ownFault);
+
+        foreach (var schema in _extensionSchemas)
+        {
+            var values = SchemaValues(schema);
+            var reason = check.WhyNot(values, out _);
+            if (reason != null)
+                throw new InvalidOperationException("The schema '" + schema.SchemaName + "' declared with "
+                    + "prefix '" + schema.Prefix + "' cannot be written into the XMP packet: " + reason);
+            descriptions.Append(values);
+        }
+
+        for (var index = 0; index < AdditionalDescriptions.Count; index++)
+        {
+            var reason = check.WhyNot(AdditionalDescriptions[index] ?? "", out var malformed);
+            if (reason != null)
+                throw new InvalidOperationException("AdditionalDescriptions[" + index + "] cannot be "
+                    + "written into the XMP packet: " + reason, malformed);
+        }
 
         var xmp = new StringBuilder();
 
@@ -244,44 +267,40 @@ public sealed class XmpMetadata
         return new UTF8Encoding(false).GetBytes(xmp.ToString());
     }
 
-    private void EnsureAdditionalDescriptionsParse(string ownDescriptions)
+    private sealed class PacketCheck
     {
-        var inScope = new XmlNamespaceManager(new NameTable());
-        inScope.AddNamespace("x", "adobe:ns:meta/");
-        inScope.AddNamespace("rdf", RdfNamespace);
-        var context = new XmlParserContext(null, inScope, null, XmlSpace.None);
-        var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
+        private readonly XmlReaderSettings _settings = new() { ConformanceLevel = ConformanceLevel.Fragment };
+        private readonly XmlParserContext _context;
+        private readonly RdfGrammar _grammar = new();
 
-        var grammar = new RdfGrammar();
-        var ownFault = FirstFault(ownDescriptions);
-        Debug.Assert(ownFault == null, ownFault);
-
-        for (var index = 0; index < AdditionalDescriptions.Count; index++)
+        public PacketCheck()
         {
+            var inScope = new XmlNamespaceManager(new NameTable());
+            inScope.AddNamespace("x", "adobe:ns:meta/");
+            inScope.AddNamespace("rdf", RdfNamespace);
+            _context = new XmlParserContext(null, inScope, null, XmlSpace.None);
+        }
+
+        public string WhyNot(string xml, out XmlException malformed)
+        {
+            malformed = null;
             try
             {
-                var reason = FirstFault(AdditionalDescriptions[index] ?? "");
-                if (reason != null)
-                    throw Refused(index, reason);
+                using var reader = XmlReader.Create(new StringReader(xml), _settings, _context);
+                while (reader.Read())
+                {
+                    var reason = _grammar.WhyNot(reader);
+                    if (reason != null)
+                        return reason;
+                }
+
+                return null;
             }
             catch (XmlException e)
             {
-                throw Refused(index, "it is not well-formed XML, and would leave the whole packet "
-                    + "unreadable: " + e.Message, e);
+                malformed = e;
+                return "it is not well-formed XML, and would leave the whole packet unreadable: " + e.Message;
             }
-        }
-
-        string FirstFault(string xml)
-        {
-            using var reader = XmlReader.Create(new StringReader(xml), settings, context);
-            while (reader.Read())
-            {
-                var reason = grammar.WhyNot(reader);
-                if (reason != null)
-                    return reason;
-            }
-
-            return null;
         }
     }
 
@@ -628,10 +647,6 @@ public sealed class XmpMetadata
         }
     }
 
-    private static InvalidOperationException Refused(int index, string reason, Exception inner = null) =>
-        new("AdditionalDescriptions[" + index + "] cannot be written into the XMP packet: " + reason,
-            inner);
-
     private void AppendDublinCore(StringBuilder xmp)
     {
         if (Title == null && Author == null && Subject == null)
@@ -699,14 +714,7 @@ public sealed class XmpMetadata
         xmp.Append("  </rdf:Description>\n");
     }
 
-    /// <summary>
-    /// One <c>pdfaExtension:schemas</c> description declaring every schema in <see cref="ExtensionSchemas"/>,
-    /// followed by one <c>rdf:Description</c> per schema carrying the values it declared. Both are
-    /// written from <see cref="XmpExtensionSchema.Properties"/> — the same list, walked twice — so a
-    /// property declared here is always one written below, and a property written below is always one
-    /// declared here.
-    /// </summary>
-    private void AppendExtensionSchemas(StringBuilder xmp)
+    private void AppendSchemaDeclarations(StringBuilder xmp)
     {
         if (_extensionSchemas.Count == 0)
             return;
@@ -724,9 +732,6 @@ public sealed class XmpMetadata
         xmp.Append("    </rdf:Bag>\n");
         xmp.Append("   </pdfaExtension:schemas>\n");
         xmp.Append("  </rdf:Description>\n");
-
-        foreach (var schema in _extensionSchemas)
-            AppendSchemaValues(xmp, schema);
     }
 
     private static void AppendSchemaDeclaration(StringBuilder xmp, XmpExtensionSchema schema)
@@ -758,8 +763,9 @@ public sealed class XmpMetadata
         xmp.Append("     </rdf:li>\n");
     }
 
-    private static void AppendSchemaValues(StringBuilder xmp, XmpExtensionSchema schema)
+    private static string SchemaValues(XmpExtensionSchema schema)
     {
+        var xmp = new StringBuilder();
         xmp.Append("  <rdf:Description rdf:about=\"\" xmlns:").Append(schema.Prefix).Append("=\"")
            .Append(EscapeAttribute(schema.NamespaceUri)).Append("\">\n");
 
@@ -771,6 +777,7 @@ public sealed class XmpMetadata
         }
 
         xmp.Append("  </rdf:Description>\n");
+        return xmp.ToString();
     }
 
     /// <summary>
