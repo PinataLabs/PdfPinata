@@ -14,9 +14,8 @@ namespace PinataLayout.Rendering.Tests;
 /// <remarks>
 ///   <para>
 ///     Every case below is one path through <c>BordersRenderer.GetWidth</c>, pinned at the width it
-///     answers today. Several of them are not what a reader would guess - a border that exists but
-///     says nothing is not drawn even when the collection gives a width, and a diagonal never takes
-///     the collection's settings at all - and that is exactly why they are written down.
+///     answers today. One of them is not what a reader would guess - a diagonal never takes the
+///     collection's settings at all - and that is exactly why they are written down.
 ///   </para>
 ///   <para>
 ///     <c>BordersRenderer</c> is internal and this repository carries no <c>InternalsVisibleTo</c>,
@@ -65,13 +64,14 @@ public class BorderWidthResolutionTests
     [Arguments(Own.Style, Shared.Nothing, BorderType.Top, Default)]
     [Arguments(Own.Visible, Shared.Width, BorderType.Top, SharedWidth)]
     [Arguments(Own.Visible, Shared.Nothing, BorderType.Top, Default)]
-    [Arguments(Own.SaysNothing, Shared.Width, BorderType.Top, 0)]
-    [Arguments(Own.SaysNothing, Shared.Visible, BorderType.Top, 0)]
     // A diagonal of its own is resolved exactly as any other border is.
     [Arguments(Own.Width, Shared.Nothing, BorderType.DiagonalDown, OwnWidth)]
     [Arguments(Own.Colour, Shared.Width, BorderType.DiagonalUp, SharedWidth)]
     [Arguments(Own.Hidden, Shared.Width, BorderType.DiagonalUp, 0)]
-    // With no border of its own, the collection decides - for every edge but a diagonal.
+    // With no border of its own, or one that says nothing, the collection decides - for every edge but a diagonal.
+    [Arguments(Own.SaysNothing, Shared.Width, BorderType.Top, SharedWidth)]
+    [Arguments(Own.SaysNothing, Shared.Visible, BorderType.Top, Default)]
+    [Arguments(Own.SaysNothing, Shared.Width, BorderType.DiagonalDown, 0)]
     [Arguments(Own.Absent, Shared.Nothing, BorderType.Top, 0)]
     [Arguments(Own.Absent, Shared.Hidden, BorderType.Top, 0)]
     [Arguments(Own.Absent, Shared.HiddenWithAWidth, BorderType.Top, 0)]
