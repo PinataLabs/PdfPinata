@@ -313,8 +313,6 @@ public class MergedCellList : List<Cell>
     return position switch
     {
       NeighborPosition.Top or NeighborPosition.Left => FindNeighborBefore(cell, cellIdx, position),
-      // The next cell in the list is the one to the right, if it is on the same row and starts in
-      // the next column. Otherwise the neighbour is a cell merged down from a row above.
       NeighborPosition.Right => NextCellToTheRight(cell, cellIdx) ?? FindNeighborBefore(cell, cellIdx, position),
       NeighborPosition.Bottom => FindNeighborAfter(cell, cellIdx, position),
       _ => null

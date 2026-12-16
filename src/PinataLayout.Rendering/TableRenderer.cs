@@ -384,12 +384,6 @@ internal class TableRenderer : Renderer
   /// The straight edges of a cell cut where a cell across them starts part way along, each
   /// stretch with the pen it is drawn with.
   /// </summary>
-  /// <remarks>
-  /// A cell settles each side against the one cell across it level with its first row or column,
-  /// and a merged cell's side can run past several. Each of the others starts part way along that
-  /// side and so settles its stretch against this cell, and its pen is the one both draw there:
-  /// two pens on the one stretch would be two strokes.
-  /// </remarks>
   private IEnumerable<EdgeStretch> StretchesOf(Cell cell, Rectangle innerRect, BordersRenderer bordersRenderer, XUnit startingHeight)
   {
     foreach (var (type, left, top, length) in StraightEdgesOf(cell, innerRect, bordersRenderer))
@@ -413,12 +407,10 @@ internal class TableRenderer : Renderer
           _ => BorderType.Top
         };
 
-        // A border lies along the inside of the line its cells meet on, so a different width
-        // moves it across.
-        var across = bordersRenderer.GetWidth(type) - pen.GetWidth(penType);
+        var inwardShift = bordersRenderer.GetWidth(type) - pen.GetWidth(penType);
         stretch = vertical
-          ? new EdgeStretch(type, left + across, from, end - from, pen, penType, 0, trailingCorner)
-          : new EdgeStretch(type, from, top + across, end - from, pen, penType, 0, trailingCorner);
+          ? new EdgeStretch(type, left + inwardShift, from, end - from, pen, penType, 0, trailingCorner)
+          : new EdgeStretch(type, from, top + inwardShift, end - from, pen, penType, 0, trailingCorner);
       }
 
       yield return stretch;
@@ -440,7 +432,7 @@ internal class TableRenderer : Renderer
       for (var row = cell.Row.Index + 1; row <= cell.MergedBottomRowIndex; ++row)
       {
         if (_mergedCells.GetCoveringCell(_table[row, column]) is { } neighbor && neighbor.Row.Index == row)
-          yield return (neighbor, RowTop(startingHeight, row));
+          yield return (neighbor, InnerTopOfRow(startingHeight, row));
       }
     }
     else
@@ -452,7 +444,7 @@ internal class TableRenderer : Renderer
       for (var column = cell.Column.Index + 1; column <= cell.MergedRightColumnIndex; ++column)
       {
         if (_mergedCells.GetCoveringCell(_table[row, column]) is { } neighbor && neighbor.Column.Index == column)
-          yield return (neighbor, ColumnLeft(column));
+          yield return (neighbor, InnerLeftOfColumn(column));
       }
     }
   }
@@ -552,7 +544,7 @@ internal class TableRenderer : Renderer
     var formattedCell = _formattedCells[cell];
     var width = formattedCell.InnerWidth;
 
-    var y = RowTop(startingHeight, cell.Row.Index);
+    var y = InnerTopOfRow(startingHeight, cell.Row.Index);
 
     var upperBorderPos = _bottomBorderMap[cell.Row.Index];
     var lowerBorderPos = _bottomBorderMap[cell.MergedBottomRowIndex + 1];
@@ -560,13 +552,13 @@ internal class TableRenderer : Renderer
     XUnit height = lowerBorderPos - upperBorderPos;
     height -= BordersRenderer.WidthOf(borders, BorderType.Bottom);
 
-    return new Rectangle(ColumnLeft(cell.Column.Index), y, width, height);
+    return new Rectangle(InnerLeftOfColumn(cell.Column.Index), y, width, height);
   }
 
   /// <summary>
   /// Where the cells of a row start down the page: the top of their inner rectangles.
   /// </summary>
-  private XUnit RowTop(XUnit startingHeight, int row)
+  private XUnit InnerTopOfRow(XUnit startingHeight, int row)
   {
     var y = _startY;
     if (row > _lastHeaderRow)
@@ -584,7 +576,7 @@ internal class TableRenderer : Renderer
   /// <summary>
   /// Where the cells of a column start across the page: the left of their inner rectangles.
   /// </summary>
-  private XUnit ColumnLeft(int column)
+  private XUnit InnerLeftOfColumn(int column)
   {
     var x = _startX;
     for (var clmIdx = 0; clmIdx < column; ++clmIdx)

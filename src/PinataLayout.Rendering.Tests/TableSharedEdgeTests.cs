@@ -131,8 +131,6 @@ public class TableSharedEdgeTests
     [Test]
     public void ASideMergedDownBesideSeveralCellsIsDrawnWithThePenEachOfThemSettles()
     {
-        // The span's left side runs past three cells, and only the lowest sets a border of its own:
-        // as heavy as the span's, so the cell on the left keeps that stretch.
         var document = RuledByCellsOnly(rows: 3);
         var table = (Table)document.LastSection.Elements[0];
         table[0, 1].MergeDown = 2;
@@ -173,8 +171,6 @@ public class TableSharedEdgeTests
     [Test]
     public void ATopMergedRightUnderSeveralCellsIsDrawnWithThePenEachOfThemSettles()
     {
-        // The span along the bottom row runs under a cell merged down out of the first column and
-        // two single cells, and only the merged one sets a heavier foot.
         var document = RuledByCellsOnly(rows: 3);
         var table = (Table)document.LastSection.Elements[0];
         table.Borders.Width = 1;
@@ -191,10 +187,6 @@ public class TableSharedEdgeTests
             "the heavier foot stops where the merged cell above it does");
     }
 
-    /// <summary>
-    ///   That no stretch of the page is stroked twice in two pens: two strokes lying along the same
-    ///   edge, one over the other for more than a point, are one edge drawn twice.
-    /// </summary>
     private static void ShouldStrokeNoStretchInTwoPens(IReadOnlyList<StrokedLines.Line> lines)
     {
         static (double Across, double From, double To) Extent(StrokedLines.Line line) => line.IsVertical
@@ -214,10 +206,6 @@ public class TableSharedEdgeTests
         twice.Should().BeEmpty("every stretch of an edge is stroked once, with the pen the cells either side of it settle");
     }
 
-    /// <summary>
-    ///   A table of <see cref="Columns"/> columns, a centimetre to a row, with no borders but those a
-    ///   test sets.
-    /// </summary>
     private static Document RuledByCellsOnly(int rows)
     {
         var document = new Document();
