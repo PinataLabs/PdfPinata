@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
-using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;

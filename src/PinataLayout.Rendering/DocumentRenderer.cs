@@ -449,22 +449,17 @@ public class DocumentRenderer
         return result;
     }
 
-    /// <summary>
-    /// Lays out a header or footer with list numbering of its own, starting from nothing. A header
-    /// is laid out once for each kind of page and in between two layouts of one body item, so
-    /// sharing the body's numbering would make the body's numbers depend on its headers.
-    /// </summary>
     internal void NumberingListsOfItsOwn(Action layOut) => NumberingWith(null, NoListNumbers(), layOut);
 
     private void NumberingWith(ListInfo listInfo, Hashtable listNumbers, Action layOut)
     {
-        var bodysListInfo = previousListInfo;
-        var bodysListNumbers = previousListNumbers;
+        var listInfoBefore = previousListInfo;
+        var listNumbersBefore = previousListNumbers;
         previousListInfo = listInfo;
         previousListNumbers = listNumbers;
         layOut();
-        previousListInfo = bodysListInfo;
-        previousListNumbers = bodysListNumbers;
+        previousListInfo = listInfoBefore;
+        previousListNumbers = listNumbersBefore;
     }
 
     private static Hashtable NoListNumbers() => new(3)
