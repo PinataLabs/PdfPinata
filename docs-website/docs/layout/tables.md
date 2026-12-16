@@ -75,6 +75,28 @@ shaded, bold and boxed:
 ```csharp demo=Tables snippet=total-row
 ```
 
+### Hiding one side of a shared border
+
+Two neighbouring cells share one line, and each cell has a say in it: the left cell's `Right` side
+and the right cell's `Left` side name the same line, and so do a cell's `Bottom` and the `Top` of
+the cell below. A cell that sets no border of its own inherits the table's. Where the two sides
+disagree, the wider one is drawn, and where they are equally wide, the left or upper cell's side
+wins. A hidden side with no width of its own counts as wide as the table's border.
+
+So which side you hide matters when the table's `Borders` set a width:
+
+- These remove the line between two cells: a cell's `Borders.Right.Visible = false` or
+  `Borders.Bottom.Visible = false`, `Rows[n].Borders.Bottom.Visible = false`, and
+  `Columns[n].Borders.Right.Visible = false`.
+- Hiding only a cell's `Left` or `Top` side does not remove the line, because the neighbour's
+  inherited `Right` or `Bottom` side wins the tie and still draws it.
+
+To remove a line by hiding the left or top cell's side, hide the neighbour's facing side as well:
+`Left` of one cell and `Right` of the cell before it, or `Top` of one cell and `Bottom` of the cell
+above. Do not give a hidden side a width of its own: a hidden side with a width counts as nothing,
+so the neighbour's side draws the line again. On the outer edge of the table there is no
+neighbour, so hiding any side removes it.
+
 ## Row height and alignment inside cells
 
 A row grows to fit its tallest cell. `Row.Height` with `Row.HeightRule` sets a minimum
