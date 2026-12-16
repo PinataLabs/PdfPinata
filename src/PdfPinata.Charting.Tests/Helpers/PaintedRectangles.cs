@@ -185,14 +185,12 @@ internal static class PaintedRectangles
             if (operands.Count < 4)
                 return;
 
-            // Both corners carried onto the page, and the rectangle named from whichever is nearer
-            // the origin: a negative extent names the same rectangle from the far corner.
-            var near = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
-            var far = _ctm.Transform(new XPoint(Number(operands[0]) + Number(operands[2]),
+            var corner = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
+            var opposite = _ctm.Transform(new XPoint(Number(operands[0]) + Number(operands[2]),
                 Number(operands[1]) + Number(operands[3])));
 
-            _pending.Add((Math.Min(near.X, far.X), Math.Min(near.Y, far.Y),
-                Math.Abs(far.X - near.X), Math.Abs(far.Y - near.Y)));
+            _pending.Add((Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+                Math.Abs(opposite.X - corner.X), Math.Abs(opposite.Y - corner.Y)));
         }
 
         private void PaintPath(OpCodeName name)

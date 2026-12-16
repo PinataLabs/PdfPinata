@@ -112,15 +112,14 @@ internal static class StrokedLines
         // how, so they are held here and kept only if that operator strokes.
         private readonly List<Line> _path = [];
 
-        // The current point and the point the subpath began at, on the page.
+        // The current point and the point the subpath began at.
         private double _x, _y, _startX, _startY;
         private bool _inSubpath;
 
         // The graphics state a stroked segment is drawn under. A q puts a copy of it away and the
         // matching Q brings that copy back, so anything named inside the pair stops applying at
         // the end of it. Reading a page without following that reports the colour and the width of
-        // an inner scope for every segment drawn after it. The transformation is part of it too,
-        // and maps the coordinates a path is written in onto the page.
+        // an inner scope for every segment drawn after it.
         private double _width = 1;
         private string _colour = Black;
         private XMatrix _ctm = XMatrix.Identity;

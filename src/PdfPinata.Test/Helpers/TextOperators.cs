@@ -213,8 +213,7 @@ internal static class TextOperators
     ///   <para>
     ///     The position is the origin of the text line matrix, which <c>Tm</c> sets outright and
     ///     <c>Td</c> moves within, carried onto the page by the transformation <c>cm</c> sets and
-    ///     <c>q</c> and <c>Q</c> save and restore. A text frame draws its content under a
-    ///     <c>cm</c>, so leaving it out puts every word in a frame off by the frame's own offset.
+    ///     <c>q</c> and <c>Q</c> save and restore.
     ///   </para>
     ///   <para>
     ///     <b>Showing text also moves the pen</b>, by the width of what was shown - and that width
@@ -258,7 +257,6 @@ internal static class TextOperators
                     break;
 
                 case OpCodeName.Q:
-                    // A Q with nothing put away is malformed content; read on rather than throw.
                     if (saved.Count > 0)
                         ctm = saved.Pop();
                     break;

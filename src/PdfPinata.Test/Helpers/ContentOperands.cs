@@ -41,7 +41,6 @@ internal static class ContentOperands
         _ => 0
     };
 
-    /// <summary>The matrix the six operands of a <c>cm</c> or a <c>Tm</c> spell.</summary>
     internal static XMatrix Matrix(CSequence operands) =>
         new(Number(operands[0]), Number(operands[1]), Number(operands[2]),
             Number(operands[3]), Number(operands[4]), Number(operands[5]));

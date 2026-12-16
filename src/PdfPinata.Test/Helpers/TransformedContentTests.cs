@@ -7,12 +7,6 @@ using TUnit.Core;
 
 namespace PdfPinata.Test.Helpers;
 
-/// <summary>
-///   What the content-stream readers answer for content drawn under a transformation:
-///   <see cref="TextOperators"/>, <see cref="TextBaselines"/> and <see cref="StrokedLines"/> all
-///   report positions in default user space, with every <c>cm</c> in force applied and <c>q</c>
-///   and <c>Q</c> saving and restoring it.
-/// </summary>
 /// <remarks>
 ///   The expected text positions are the ones Ghostscript's <c>txtwrite</c> device reports for the
 ///   same page, and the arithmetic of ISO 32000-1 8.4.4 and 9.4.2 gives them too. A text frame

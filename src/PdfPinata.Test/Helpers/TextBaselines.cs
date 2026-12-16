@@ -45,11 +45,8 @@ internal static class TextBaselines
     /// <summary>Follows one page's text, one operator at a time.</summary>
     private sealed class PositionReader
     {
-        // The text line matrix, which Td moves and every run of text is drawn against.
-        private XMatrix _line = XMatrix.Identity;
+        private XMatrix _textLineMatrix = XMatrix.Identity;
 
-        // The current transformation matrix, which maps the text space onto the page. A q puts
-        // a copy of it away and the matching Q brings it back.
         private XMatrix _ctm = XMatrix.Identity;
         private readonly Stack<XMatrix> _saved = new();
 
@@ -73,7 +70,6 @@ internal static class TextBaselines
                     return true;
 
                 case OpCodeName.Q:
-                    // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
                         _ctm = _saved.Pop();
                     return true;
@@ -84,7 +80,7 @@ internal static class TextBaselines
                     return true;
 
                 case OpCodeName.BT:
-                    _line = XMatrix.Identity;
+                    _textLineMatrix = XMatrix.Identity;
                     return true;
 
                 case OpCodeName.Td:
@@ -123,19 +119,19 @@ internal static class TextBaselines
                 _leading = -Number(op.Operands[1]);
         }
 
-        private void MoveLine(double x, double y) => _line.Prepend(new XMatrix(1, 0, 0, 1, x, y));
+        private void MoveLine(double x, double y) => _textLineMatrix.Prepend(new XMatrix(1, 0, 0, 1, x, y));
 
         private void NextLine() => MoveLine(0, -_leading);
 
         private void SetLine(CSequence operands)
         {
             if (operands.Count >= 6)
-                _line = Matrix(operands);
+                _textLineMatrix = Matrix(operands);
         }
 
         private (double X, double Y) Origin()
         {
-            var origin = _ctm.Transform(new XPoint(_line.OffsetX, _line.OffsetY));
+            var origin = _ctm.Transform(new XPoint(_textLineMatrix.OffsetX, _textLineMatrix.OffsetY));
             return (origin.X, origin.Y);
         }
 
