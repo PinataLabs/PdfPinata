@@ -77,7 +77,7 @@ internal class FormattedCell : IAreaProvider
 
   /// <summary>
   /// Whether an area, from the top of the cell's content down, has room for the first line the
-  /// cell sets. A cell with nothing in it sets none.
+  /// cell sets.
   /// </summary>
   internal bool HoldsItsFirstLine(Area area)
   {

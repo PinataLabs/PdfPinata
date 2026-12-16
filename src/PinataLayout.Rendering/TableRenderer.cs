@@ -715,6 +715,9 @@ internal class TableRenderer : Renderer
     FinishLayoutInfo(area, currentHeight, startingHeight);
   }
 
+  /// <summary>
+  /// Sets the renderer up to lay the table out on an area, going on from where the previous area left it.
+  /// </summary>
   private void PrepareFormat(FormatInfo previousFormatInfo)
   {
     if (DocumentRelations.GetParent(_table) is DocumentElements elements
@@ -729,16 +732,14 @@ internal class TableRenderer : Renderer
   /// Whether an area has room for the first line the table sets on it: the line each cell of the
   /// row at the top starts with, below the top border, the heading rows and the row's top padding.
   /// </summary>
-  /// <remarks>
-  /// An area the row fits whole has room, so a row is never asked for more than it takes.
-  /// </remarks>
   internal bool HoldsItsFirstLine(Area area, FormatInfo previousFormatInfo)
   {
     PrepareFormat(previousFormatInfo);
     if (_startRow >= _table.Rows.Count)
       return true;
 
-    if (_bottomBorderMap[_connectedRowsMap[_startRow] + 1] - StartingOffset() <= area.Height)
+    var connectedRowsFitWhole = _bottomBorderMap[_connectedRowsMap[_startRow] + 1] - StartingOffset() <= area.Height;
+    if (connectedRowsFitWhole)
       return true;
 
     var rowTop = CalcStartingHeight() + _table.Rows[_startRow].TopPadding.Point;

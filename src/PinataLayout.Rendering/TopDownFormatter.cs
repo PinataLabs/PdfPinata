@@ -386,8 +386,8 @@ internal class TopDownFormatter
         HoldsTheFirstLine(state.Index, state.PrevFormatInfo, area, inACell: false);
 
     /// <summary>
-    /// Whether an area has room for the first line of a cell: the first line of its first element,
-    /// or, where that element is not made of lines, the whole of it.
+    /// Whether an area has room for the first line a cell sets, or, where the cell starts with
+    /// something not made of lines, the whole of that.
     /// </summary>
     internal bool HoldsTheFirstLineOfACell(XGraphics graphics, Area area)
     {
