@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Content;
@@ -23,7 +24,8 @@ namespace PdfPinata.Charting.Tests.Helpers;
 ///
 ///   Positions are on the page: x and y of the corner nearest the origin, with y increasing up the
 ///   page, carried through the translate the frame applies as <see cref="StrokedLines"/> carries
-///   its segments, so a position read here compares directly with one read there.
+///   its segments, so a position read here compares directly with one read there. A rectangle
+///   drawn under a rotation is reported as the upright box enclosing all four of its corners.
 ///
 ///   The graphics state is followed through q/Q for the same reason <see cref="StrokedLines"/>
 ///   follows it: the plot area renderers name a fill colour inside a save/restore pair, and
@@ -185,12 +187,22 @@ internal static class PaintedRectangles
             if (operands.Count < 4)
                 return;
 
-            var corner = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
-            var opposite = _ctm.Transform(new XPoint(Number(operands[0]) + Number(operands[2]),
-                Number(operands[1]) + Number(operands[3])));
+            var x = Number(operands[0]);
+            var y = Number(operands[1]);
+            var width = Number(operands[2]);
+            var height = Number(operands[3]);
+            XPoint[] corners =
+            [
+                _ctm.Transform(new XPoint(x, y)),
+                _ctm.Transform(new XPoint(x + width, y)),
+                _ctm.Transform(new XPoint(x + width, y + height)),
+                _ctm.Transform(new XPoint(x, y + height))
+            ];
 
-            _pending.Add((Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
-                Math.Abs(opposite.X - corner.X), Math.Abs(opposite.Y - corner.Y)));
+            var left = corners.Min(corner => corner.X);
+            var bottom = corners.Min(corner => corner.Y);
+            _pending.Add((left, bottom,
+                corners.Max(corner => corner.X) - left, corners.Max(corner => corner.Y) - bottom));
         }
 
         private void PaintPath(OpCodeName name)

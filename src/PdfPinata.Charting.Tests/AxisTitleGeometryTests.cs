@@ -11,11 +11,10 @@ namespace PdfPinata.Charting.Tests;
 /// </summary>
 /// <remarks>
 ///   docs/specs/charting-renderer-seam.md names this the acceptance test for the seam: a rotated
-///   caption is drawn under a rotate of its own, so <c>ShownText</c> - which follows the text
-///   matrix rather than the transformation matrix - cannot see where it landed, and
-///   <c>AxisTitleTests</c> compared whole content streams instead. These tests ask the same
-///   questions of the geometry alone: a position and an angle, with no page, no
-///   <c>XGraphics</c> and nothing drawn.
+///   caption is drawn under a rotate of its own, and <c>AxisTitleTests</c> compares whole content
+///   streams to ask where it landed. These tests ask the same questions of the
+///   geometry alone: a position and an angle, with no page, no <c>XGraphics</c> and nothing
+///   drawn.
 /// </remarks>
 public class AxisTitleGeometryTests
 {
