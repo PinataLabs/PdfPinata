@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.Rendering;
@@ -135,25 +133,11 @@ public class TrimmedPageRenderingTests
     /// <summary>
     ///   Where each line of text sits on the sheet, in points down from the sheet's top edge.
     /// </summary>
-    /// <remarks>
-    ///   The renderer writes one <c>cm</c> for the whole page and everything after it is measured
-    ///   in the space that sets up, so the text matrix alone says nothing about where a line
-    ///   landed. Applying the translation is what turns it into a position a reader would agree
-    ///   with, and it is the only part of the matrix a page like this has.
-    /// </remarks>
     private static IReadOnlyList<double> BaselinesOnTheSheet(bool trimmed)
     {
         var page = Render(trimmed);
-        var content = Encoding.ASCII.GetString(PageContent.Of(page));
-
-        var offsetY = 0.0;
-        var cm = Regex.Match(content, @"1 0 0 1 (-?[\d.]+) (-?[\d.]+) cm");
-        if (cm.Success)
-            offsetY = double.Parse(cm.Groups[2].Value, CultureInfo.InvariantCulture);
-
         var sheetTop = page.Elements.GetRectangle("/MediaBox").Y2;
 
-        return [..TextBaselines.LinesOf(page)
-            .Select(baseline => sheetTop - (baseline + offsetY))];
+        return [..TextBaselines.LinesOf(page).Select(baseline => sheetTop - baseline)];
     }
 }

@@ -80,7 +80,7 @@ internal static class TextBaselines
 
                 case OpCodeName.cm:
                     if (op.Operands.Count >= 6)
-                        _ctm.Prepend(MatrixOf(op.Operands));
+                        _ctm.Prepend(Matrix(op.Operands));
                     return true;
 
                 case OpCodeName.BT:
@@ -130,7 +130,7 @@ internal static class TextBaselines
         private void SetLine(CSequence operands)
         {
             if (operands.Count >= 6)
-                _line = MatrixOf(operands);
+                _line = Matrix(operands);
         }
 
         private (double X, double Y) Origin()
@@ -138,10 +138,6 @@ internal static class TextBaselines
             var origin = _ctm.Transform(new XPoint(_line.OffsetX, _line.OffsetY));
             return (origin.X, origin.Y);
         }
-
-        private static XMatrix MatrixOf(CSequence operands) =>
-            new(Number(operands[0]), Number(operands[1]), Number(operands[2]),
-                Number(operands[3]), Number(operands[4]), Number(operands[5]));
 
         private void ShowText(OpCodeName name)
         {

@@ -264,7 +264,7 @@ internal static class TextOperators
                     break;
 
                 case OpCodeName.cm when operands.Count == 6:
-                    ctm.Prepend(MatrixOf(operands));
+                    ctm.Prepend(Matrix(operands));
                     break;
 
                 case OpCodeName.BT:
@@ -273,7 +273,7 @@ internal static class TextOperators
                     break;
 
                 case OpCodeName.Tm when operands.Count == 6:
-                    line = MatrixOf(operands);
+                    line = Matrix(operands);
                     exact = true;
                     break;
 
@@ -316,10 +316,6 @@ internal static class TextOperators
 
         return shown;
     }
-
-    private static XMatrix MatrixOf(CSequence operands) =>
-        new(Number(operands[0]), Number(operands[1]), Number(operands[2]),
-            Number(operands[3]), Number(operands[4]), Number(operands[5]));
 
     private static IEnumerable<CArray> TjArrays(PdfPage page)
     {

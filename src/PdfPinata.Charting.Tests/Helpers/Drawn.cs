@@ -64,4 +64,10 @@ internal static class Drawn
     ///   own origin is not also drawing at the page's.
     /// </summary>
     private const double Margin = 20;
+
+    /// <summary>Where the frame's left edge lies on the page.</summary>
+    internal const double Left = Margin;
+
+    /// <summary>Where the frame's bottom edge lies on the page, y increasing up it.</summary>
+    internal const double Bottom = Margin;
 }

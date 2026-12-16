@@ -38,6 +38,7 @@ internal static class StrokedLines
         internal double Y1 { get; }
         internal double X2 { get; }
         internal double Y2 { get; }
+        /// <summary>The width as the <c>w</c> operator wrote it, not scaled by any transformation.</summary>
         internal double Width { get; }
 
         /// <summary>
@@ -157,8 +158,7 @@ internal static class StrokedLines
 
                 case OpCodeName.cm:
                     if (operands.Count >= 6)
-                        _ctm.Prepend(new XMatrix(Number(operands[0]), Number(operands[1]), Number(operands[2]),
-                            Number(operands[3]), Number(operands[4]), Number(operands[5])));
+                        _ctm.Prepend(Matrix(operands));
                     return true;
 
                 default:
@@ -232,7 +232,7 @@ internal static class StrokedLines
                 return;
 
             var (toX, toY) = OnThePage(operands);
-            _path.Add(new Line(_x, _y, toX, toY, WidthOnThePage, _colour));
+            _path.Add(new Line(_x, _y, toX, toY, _width, _colour));
             _x = toX;
             _y = toY;
         }
@@ -242,7 +242,7 @@ internal static class StrokedLines
         {
             // ReSharper disable CompareOfFloatsByEqualityOperator
             if (_inSubpath && (_x != _startX || _y != _startY))
-                _path.Add(new Line(_x, _y, _startX, _startY, WidthOnThePage, _colour));
+                _path.Add(new Line(_x, _y, _startX, _startY, _width, _colour));
             // ReSharper restore CompareOfFloatsByEqualityOperator
 
             _x = _startX;
@@ -254,10 +254,6 @@ internal static class StrokedLines
             var point = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
             return (point.X, point.Y);
         }
-
-        // The width is written in the coordinates the path is, so a scaled transformation widens
-        // the line as much as it lengthens it. Exact for a uniform scale and a rotation.
-        private double WidthOnThePage => _width * Math.Sqrt(Math.Abs(_ctm.M11 * _ctm.M22 - _ctm.M12 * _ctm.M21));
 
         private void PaintPath(OpCodeName name)
         {

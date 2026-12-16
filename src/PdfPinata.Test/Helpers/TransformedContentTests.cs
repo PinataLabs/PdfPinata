@@ -37,7 +37,7 @@ public class TransformedContentTests
     private const string Lines = """
         q 1 0 0 1 100 50 cm 0 0 m 10 0 l S Q
         q 0 1 -1 0 0 0 cm 2 w 5 0 m 5 10 l S Q
-        q 2 0 0 2 0 0 cm 1.5 w 1 1 m 2 1 l S Q
+        q 2 0 0 2 0 0 cm 1 1 m 2 1 l S Q
         0 0 m 0 5 l S
         """;
 
@@ -95,7 +95,7 @@ public class TransformedContentTests
         lines.Select(line => (line.X1, line.Y1, line.X2, line.Y2, line.Width)).Should().Equal(
             (100.0, 50.0, 110.0, 50.0, 1.0),
             (0.0, 5.0, -10.0, 5.0, 2.0),
-            (2.0, 2.0, 4.0, 2.0, 3.0),
+            (2.0, 2.0, 4.0, 2.0, 1.0),
             (0.0, 0.0, 0.0, 5.0, 1.0));
     }
 

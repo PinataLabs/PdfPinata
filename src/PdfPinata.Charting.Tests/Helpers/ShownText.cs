@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Content;
@@ -32,12 +33,9 @@ namespace PdfPinata.Charting.Tests.Helpers;
 ///   time, simple fonts one. Anything with no map is returned as its raw bytes, so a font the
 ///   library starts writing differently shows up as unreadable output rather than as silence.
 ///
-///   One limit, and it is on the positions rather than on the text. What is followed here is the
-///   text matrix, not the transformation matrix - so a run drawn under a transform is reported in
-///   the space that transform set up rather than on the page. A chart applies one translate to
-///   everything it draws, which cancels out of any comparison between two runs on the same page,
-///   but a rotated axis title is drawn under a rotate of its own and is not comparable with
-///   anything. See <c>AxisTitleTests.RotatedCaption</c>, which compares content streams instead.
+///   A run's position is the origin of the text line matrix carried onto the page by every
+///   <c>cm</c> in force, so it compares directly with what <see cref="StrokedLines"/> and
+///   <see cref="PaintedRectangles"/> report, a rotated axis title's included.
 /// </remarks>
 internal static class ShownText
 {
@@ -122,11 +120,12 @@ internal static class ShownText
 
         // The text state is part of the graphics state (ISO 32000-1 Table 52), so q and Q save and
         // restore the font and its size together with the fill.
-        private readonly Stack<(string Fill, Decoding Current, double Size)> _saved = new();
+        private readonly Stack<(string Fill, Decoding Current, double Size, XMatrix Ctm)> _saved = new();
+        private XMatrix _ctm = XMatrix.Identity;
 
         // Where the current line starts, and where the next glyph goes. A chart draws one run per
         // line, so the two only differ if one ever writes two runs without moving between them.
-        private double _lineX, _lineY;
+        private XMatrix _line = XMatrix.Identity;
 
         internal RunReader(Dictionary<string, Decoding> fonts) => _fonts = fonts;
 
@@ -156,12 +155,17 @@ internal static class ShownText
             switch (name)
             {
                 case OpCodeName.q:
-                    _saved.Push((_fill, _current, _size));
+                    _saved.Push((_fill, _current, _size, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     if (_saved.Count > 0)
-                        (_fill, _current, _size) = _saved.Pop();
+                        (_fill, _current, _size, _ctm) = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (operands.Count >= 6)
+                        _ctm.Prepend(Matrix(operands));
                     return true;
 
                 // The fill colour, in whichever of the three device spaces it is named.
@@ -191,25 +195,18 @@ internal static class ShownText
             switch (name)
             {
                 case OpCodeName.BT:
-                    _lineX = _lineY = 0;
+                    _line = XMatrix.Identity;
                     return true;
 
                 case OpCodeName.Td:
                 case OpCodeName.TD:
                     if (operands.Count >= 2)
-                    {
-                        _lineX += Number(operands[0]);
-                        _lineY += Number(operands[1]);
-                    }
+                        _line.Prepend(new XMatrix(1, 0, 0, 1, Number(operands[0]), Number(operands[1])));
                     return true;
 
                 case OpCodeName.Tm:
-                    // The last two operands of a text matrix are its translation.
                     if (operands.Count >= 6)
-                    {
-                        _lineX = Number(operands[4]);
-                        _lineY = Number(operands[5]);
-                    }
+                        _line = Matrix(operands);
                     return true;
 
                 default:
@@ -229,8 +226,9 @@ internal static class ShownText
 
         private void Show(CSequence operands)
         {
+            var origin = _ctm.Transform(new XPoint(_line.OffsetX, _line.OffsetY));
             foreach (var text in StringsIn(operands))
-                Shown.Add(new Run(Decode(text, _current), _lineX, _lineY, _fill, _size, _current?.Face));
+                Shown.Add(new Run(Decode(text, _current), origin.X, origin.Y, _fill, _size, _current?.Face));
         }
     }
 
