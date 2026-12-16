@@ -51,11 +51,11 @@ public class EmptyBorderSideTests
     [Test]
     public void ReadingACellsSideThatWinsTheSharedEdgeChangesNothingDrawn()
     {
-        var untouched = LinesOf(Table(table => table[1, 2].Borders.Color = Colors.Red));
+        var untouched = LinesOf(Table(table => table[1, 1].Borders.Color = Colors.Red));
 
         var read = LinesOf(Table(table =>
         {
-            table[1, 2].Borders.Color = Colors.Red;
+            table[1, 1].Borders.Color = Colors.Red;
             _ = table[1, 1].Borders.Right;
         }));
 
@@ -96,6 +96,78 @@ public class EmptyBorderSideTests
         var hidden = LinesOf(Table(table => table.Borders.Right.Visible = false));
 
         hidden.Should().HaveCountLessThan(untouched.Count, "a hidden side is not an empty one");
+    }
+
+    public enum Hiding
+    {
+        CellRight,
+        CellBottom,
+        RowBottom,
+        ColumnRight,
+        CellLeftAndTheFacingRight,
+        CellLeftOnTheOuterEdge,
+        CellLeft,
+        CellTop,
+        CellRightGivenAWidth
+    }
+
+    /// <summary>The rule the documentation of <see cref="Border.Visible"/> states, which an empty side must not disturb.</summary>
+    [Test]
+    [Arguments(Hiding.CellRight, true)]
+    [Arguments(Hiding.CellBottom, true)]
+    [Arguments(Hiding.RowBottom, true)]
+    [Arguments(Hiding.ColumnRight, true)]
+    [Arguments(Hiding.CellLeftAndTheFacingRight, true)]
+    [Arguments(Hiding.CellLeftOnTheOuterEdge, true)]
+    [Arguments(Hiding.CellLeft, false)]
+    [Arguments(Hiding.CellTop, false)]
+    [Arguments(Hiding.CellRightGivenAWidth, false)]
+    public void HidingASideRemovesTheLineWhereTheDocumentationSaysItDoes(Hiding hiding, bool removed)
+    {
+        var untouched = LinesOf(Table(_ => { })).Distinct().Order().ToList();
+
+        var hidden = LinesOf(Table(table => Hide(table, hiding))).Distinct().Order().ToList();
+
+        if (removed)
+            hidden.Should().HaveCountLessThan(untouched.Count, "one stretch of rule is left out, and the rules meeting it may start a little further along");
+        else
+            hidden.Should().Equal(untouched);
+    }
+
+    private static void Hide(Table table, Hiding hiding)
+    {
+        switch (hiding)
+        {
+            case Hiding.CellRight:
+                table[1, 1].Borders.Right.Visible = false;
+                break;
+            case Hiding.CellBottom:
+                table[1, 1].Borders.Bottom.Visible = false;
+                break;
+            case Hiding.RowBottom:
+                table.Rows[1].Borders.Bottom.Visible = false;
+                break;
+            case Hiding.ColumnRight:
+                table.Columns[1].Borders.Right.Visible = false;
+                break;
+            case Hiding.CellLeftAndTheFacingRight:
+                table[1, 2].Borders.Left.Visible = false;
+                table[1, 1].Borders.Right.Visible = false;
+                break;
+            case Hiding.CellLeftOnTheOuterEdge:
+                table[1, 0].Borders.Left.Visible = false;
+                break;
+            case Hiding.CellLeft:
+                table[1, 2].Borders.Left.Visible = false;
+                break;
+            case Hiding.CellTop:
+                table[2, 1].Borders.Top.Visible = false;
+                break;
+            case Hiding.CellRightGivenAWidth:
+                table[1, 1].Borders.Right.Visible = false;
+                table[1, 1].Borders.Right.Width = 1;
+                break;
+        }
     }
 
     private static Document Table(Action<Table> arrange)
