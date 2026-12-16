@@ -227,14 +227,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     public void Save(string path)
     {
-        // Before the file is opened, because opening it empties it: a save refused afterwards, over
-        // the file the document was read from, would leave neither document behind.
+        // Every check that can refuse the save runs before the file is opened, because opening it
+        // empties it: a save refused afterwards would leave neither the file that was there nor
+        // the document it was to be replaced with.
         EnsureCanSave();
         var fullPath = Path.GetFullPath(path);
         EnsureNoLazySourceReadsFrom(source => source.ReadsFromFile(fullPath), $"the file '{fullPath}'");
+        var securityHandler = SecurityHandlerForWriting;
+        PrepareToWrite();
 
         using Stream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        Save(stream);
+        Write(new PdfWriter(stream, securityHandler));
     }
 
     /// <summary>
@@ -673,18 +676,27 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     private void DoSave(PdfWriter writer)
     {
+        PrepareToWrite();
+        Write(writer);
+    }
+
+    private void PrepareToWrite()
+    {
         EnsureCanDeduplicate();
         EnsureHasPages();
 
+        var encrypt = PrepareTrailerForSave();
+
+        PrepareForSave();
+
+        if (encrypt)
+            _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    private void Write(PdfWriter writer)
+    {
         try
         {
-            var encrypt = PrepareTrailerForSave();
-
-            PrepareForSave();
-
-            if (encrypt)
-                _securitySettings.SecurityHandler.PrepareEncryption();
-
             if (Options.CrossReferenceFormat == PdfCrossReferenceFormat.Stream)
                 WriteWithCrossReferenceStream(writer);
             else
@@ -923,7 +935,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// caller to reach it, which is what this is for: a PDF/UA identifier, a ZUGFeRD extension
     /// schema, or a namespace nobody has thought of, added through
     /// <see cref="Metadata.XmpMetadata.AdditionalDescriptions"/>. Each entry there is written
-    /// verbatim and has to be well-formed XML; a save refuses one that is not.
+    /// verbatim and has to be well-formed XML that an XMP parser can read in the packet; a save
+    /// refuses one that is not.
     /// </para>
     /// <para>
     /// Kept for compatibility, and it is a single slot: assigning it replaces whatever was there

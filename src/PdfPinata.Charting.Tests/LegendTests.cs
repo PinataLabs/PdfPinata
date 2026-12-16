@@ -27,8 +27,7 @@ namespace PdfPinata.Charting.Tests;
 ///   None of that leaves a trace but the page, so every assertion here is about the page: the
 ///   series names read back through <see cref="ShownText"/>, the swatches and the border through
 ///   <see cref="PaintedRectangles"/>, and the line keys through <see cref="StrokedLines"/> and
-///   <see cref="PaintedPaths"/>. Positions are in the space the chart was drawn in, which is the
-///   frame's own - so the legend's padding and docking can be stated against the frame's size.
+///   <see cref="PaintedPaths"/>.
 /// </remarks>
 public class LegendTests
 {
@@ -92,8 +91,8 @@ public class LegendTests
         var page = Drawn.Page(Bordered(DockingType.Right));
         var border = BorderOn(page);
 
-        border.Right.Should().BeApproximately(Drawn.DefaultWidth - Padding, 0.01);
-        border.CentreY.Should().BeApproximately(Drawn.DefaultHeight / 2, 0.01,
+        border.Right.Should().BeApproximately(Drawn.FrameLeft + Drawn.DefaultWidth - Padding, 0.01);
+        border.CentreY.Should().BeApproximately(Drawn.FrameBottom + Drawn.DefaultHeight / 2, 0.01,
             "a legend docked beside the chart is centred down its side");
         Columns(page).Should().NotBeEmpty().And.OnlyContain(column => column.Right <= border.X);
     }
@@ -104,8 +103,8 @@ public class LegendTests
         var page = Drawn.Page(Bordered(DockingType.Left));
         var border = BorderOn(page);
 
-        border.X.Should().BeApproximately(Padding, 0.01);
-        border.CentreY.Should().BeApproximately(Drawn.DefaultHeight / 2, 0.01);
+        border.X.Should().BeApproximately(Drawn.FrameLeft + Padding, 0.01);
+        border.CentreY.Should().BeApproximately(Drawn.FrameBottom + Drawn.DefaultHeight / 2, 0.01);
         Columns(page).Should().NotBeEmpty().And.OnlyContain(column => column.X >= border.Right);
         TickLabels(page).Should().NotBeEmpty().And.OnlyContain(label => label.X >= border.Right,
             "the value axis is pushed right to make room, labels and all");
@@ -117,8 +116,8 @@ public class LegendTests
         var page = Drawn.Page(Bordered(DockingType.Top));
         var border = BorderOn(page);
 
-        border.Top.Should().BeApproximately(Drawn.DefaultHeight - Padding, 0.01);
-        border.CentreX.Should().BeApproximately(Drawn.DefaultWidth / 2, 0.01,
+        border.Top.Should().BeApproximately(Drawn.FrameBottom + Drawn.DefaultHeight - Padding, 0.01);
+        border.CentreX.Should().BeApproximately(Drawn.FrameLeft + Drawn.DefaultWidth / 2, 0.01,
             "a legend docked above or below the chart is centred across it");
         Columns(page).Should().NotBeEmpty().And.OnlyContain(column => column.Top <= border.Y);
         TickLabels(page).Should().NotBeEmpty().And.OnlyContain(label => label.Y <= border.Y);
@@ -130,8 +129,8 @@ public class LegendTests
         var page = Drawn.Page(Bordered(DockingType.Bottom));
         var border = BorderOn(page);
 
-        border.Y.Should().BeApproximately(Padding, 0.01);
-        border.CentreX.Should().BeApproximately(Drawn.DefaultWidth / 2, 0.01);
+        border.Y.Should().BeApproximately(Drawn.FrameBottom + Padding, 0.01);
+        border.CentreX.Should().BeApproximately(Drawn.FrameLeft + Drawn.DefaultWidth / 2, 0.01);
         Columns(page).Should().NotBeEmpty().And.OnlyContain(column => column.Y >= border.Top);
         CategoryLabels(page).Should().NotBeEmpty().And.OnlyContain(label => label.Y >= border.Top);
     }
@@ -541,7 +540,7 @@ public class LegendTests
         var runs = ShownText.RunsOn(page).Where(run => TwelveRegions.Contains(run.Text)).ToList();
 
         runs.Select(run => run.Text).Should().BeEquivalentTo(TwelveRegions);
-        runs.Should().OnlyContain(run => run.X >= 0 && run.X + WidthOf(run.Text, DefaultFontSize) <= Drawn.DefaultWidth,
+        runs.Should().OnlyContain(run => run.X >= Drawn.FrameLeft && run.X + WidthOf(run.Text, DefaultFontSize) <= Drawn.FrameLeft + Drawn.DefaultWidth,
             "every entry is drawn inside the chart");
         runs.Select(run => Math.Round(run.Y, 2)).Distinct().Should().HaveCountGreaterThan(1,
             "twelve entries this wide do not fit in one row across the chart");
@@ -574,7 +573,7 @@ public class LegendTests
             var left = row.Min(run => run.X) - Swatch - MarkerToText;
             var last = row.OrderBy(run => run.X).Last();
             var right = last.X + WidthOf(last.Text, DefaultFontSize);
-            ((left + right) / 2).Should().BeApproximately(Drawn.DefaultWidth / 2, 0.01);
+            ((left + right) / 2).Should().BeApproximately(Drawn.FrameLeft + Drawn.DefaultWidth / 2, 0.01);
         }
     }
 
@@ -597,7 +596,7 @@ public class LegendTests
 
         lines.Should().HaveCountGreaterThan(1);
         string.Join(" ", lines.Select(line => line.Text)).Should().Be(longName);
-        lines.Should().OnlyContain(line => line.X >= 0 && line.X + WidthOf(line.Text, DefaultFontSize) <= Drawn.DefaultWidth);
+        lines.Should().OnlyContain(line => line.X >= Drawn.FrameLeft && line.X + WidthOf(line.Text, DefaultFontSize) <= Drawn.FrameLeft + Drawn.DefaultWidth);
         lines.Select(line => Math.Round(line.X, 2)).Distinct().Should().HaveCount(1, "the lines of one entry start together");
         for (var idx = 1; idx < lines.Count; idx++)
             (lines[idx - 1].Y - lines[idx].Y).Should().BeApproximately(HeightOf(DefaultFontSize), 0.01);

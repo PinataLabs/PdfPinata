@@ -94,8 +94,36 @@ If you write your own XML into `XmpMetadata.AdditionalDescriptions` instead, you
 `pdfaExtension:schemas` declaration yourself. Without it the file opens normally in every reader and
 fails validation. Each entry is written into the packet as it is, so it must be well-formed XML. It
 can use the `rdf` and `x` prefixes without declaring them, and must declare every other prefix it
-uses. It must not contain an XML declaration or an `xpacket` processing instruction. The save
-throws an `InvalidOperationException` that names the entry if it breaks one of these rules.
+uses. It must also follow RDF/XML as the XMP parser reads it. These are the rules that most often
+matter:
+
+- Its top-level elements must be `rdf:Description` elements.
+- Every element and every attribute must be in a namespace. The one exception is an unqualified
+  `about` or `ID` attribute on an `rdf` element.
+- An element that holds properties must hold no text other than whitespace. Such elements are
+  `rdf:Description`, `rdf:Bag`, `rdf:Seq`, `rdf:Alt`, and a property with
+  `rdf:parseType="Resource"`.
+- A node element can have only one of `rdf:about`, `rdf:ID` and `rdf:nodeID`. It must not have
+  another RDF syntax term, such as `rdf:parseType`, `rdf:resource` or `rdf:li`, as an attribute.
+- A property with no attribute other than `xml:lang` holds text, one element, or nothing.
+- A property with `rdf:datatype` holds text. A property with `rdf:parseType="Resource"` holds
+  properties. Neither can have an attribute other than `xml:lang`. `rdf:parseType` must have the
+  value `Resource`.
+- A property with any other attribute, such as `rdf:resource` or `rdf:ID`, must be empty. It cannot
+  have `rdf:resource` together with `rdf:nodeID` or `rdf:value`.
+- `rdf:li` can be only directly inside `rdf:Bag`, `rdf:Seq` or `rdf:Alt`. `rdf:value` can be only
+  inside a structure. No other RDF syntax term, such as `rdf:Description` or `rdf:RDF`, can be the
+  name of a property or of its value.
+- A property must not occur two times in one structure, in one array, or at the top level of the
+  packet. At the top level, the properties that `XmpMetadata` writes count too. For example, an entry
+  must not set `dc:title` when the document has a title.
+- All the top-level `rdf:about` values that are not empty must be the same.
+- It must not contain an XML declaration, a processing instruction or a CDATA section.
+
+The save throws an `InvalidOperationException` that names the entry and the rule if the entry
+breaks one of these rules. veraPDF reads a packet that breaks one of them as not XMP. These rules
+do not check that each property is defined in a schema or that its value has the correct type. A
+PDF/A validator checks those too.
 
 To write an XMP packet for a document that claims nothing, set `Options.WriteXmpMetadata = true`.
 
