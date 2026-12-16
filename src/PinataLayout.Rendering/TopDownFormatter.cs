@@ -682,7 +682,10 @@ internal class TopDownFormatter
     /// </summary>
     private static readonly int MaxCombineElements = 10;
 
-    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
+    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain) =>
+        documentRenderer.LeavingListNumberingAlone(() => FollowingElementsDontFit(idx, remainingArea, layoutInfo, startsItsChain));
+
+    private bool FollowingElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
     {
         var elementDistance = layoutInfo.MarginBottom;
         var area = remainingArea;
