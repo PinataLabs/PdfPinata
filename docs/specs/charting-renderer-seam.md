@@ -8,7 +8,7 @@ Follows `docs/specs/axis-renderer-duplication.md`, which should land first.
 |---|---|---|
 | 1 | An internal seam taking renderer parameters and answering computed geometry | proposed |
 | 2 | Geometry tests that need no page, no save and no parser | proposed |
-| 3 | Rotated captions brought within reach of an assertion | proposed |
+| 3 | Rotated captions brought within reach of an assertion | done: `AxisTitleGeometryTests` asks `AxisTitleGeometry`; `ShownText` reads the page position since #572 |
 | 4 | The round trip kept for what it is actually for | proposed |
 
 ## Problem Statement
@@ -29,10 +29,12 @@ glyph runs back into text through the font's own `/ToUnicode` map so that a test
 rather than a glyph number. That is 515 lines of decoder existing so that a test can ask what a
 338-line renderer computed.
 
-They also have a limit, and `ShownText` records it: what it follows is the text matrix, not the
-transformation matrix, so *"a rotated axis title is drawn under a rotate of its own and is not
-comparable with anything"*. `AxisTitleTests.RotatedCaption` compares content streams instead. One
-geometry case is simply out of reach of the assertion style everything else uses.
+They used to have a limit, and `ShownText` recorded it: what it followed was the text matrix, not
+the transformation matrix, so *"a rotated axis title is drawn under a rotate of its own and is not
+comparable with anything"*. So `AxisTitleTests.RotatedCaption` compares content streams instead, and
+one geometry case was out of reach of the assertion style everything else uses. #572 lifted that limit:
+every reader now carries what it reads through the `q`/`Q`/`cm` transformation in force, so a
+rotated caption's position is on the page like everything else's.
 
 The round trip is not wrong. It is the right test for *does this chart actually draw* and for golden
 images. It is a deep test path for a shallow question, used for every question because it is the only
