@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -90,20 +91,38 @@ public sealed class XmpMetadata
     /// could take for the packet's own header or trailer.
     /// </para>
     /// <para>
-    /// <b>Each entry has to follow the RDF syntax XMP is written in as well.</b> Its top-level
-    /// elements are <c>rdf:Description</c>s. An element that holds properties, such as an
-    /// <c>rdf:Description</c>, an <c>rdf:Bag</c>, <c>rdf:Seq</c> or <c>rdf:Alt</c>, or a property
-    /// with <c>rdf:parseType="Resource"</c>, holds no text but whitespace. Any other property holds
-    /// either text or a single element. Every element and every attribute is in a namespace, except
-    /// an unqualified <c>about</c> on an <c>rdf</c> element. An <c>rdf:parseType</c> is
-    /// <c>"Resource"</c>, and the entry holds no processing instruction and no CDATA section.
+    /// <b>Each entry has to follow RDF/XML as XMP's parser reads it, too.</b> The rules that most
+    /// often bite:
+    /// </para>
+    /// <list type="bullet">
+    /// <item>Its top-level elements are <c>rdf:Description</c>s. Every element and attribute is in
+    /// a namespace, except an unqualified <c>about</c> or <c>ID</c> on an <c>rdf</c> element.</item>
+    /// <item>A node, an <c>rdf:Bag</c>, <c>rdf:Seq</c> or <c>rdf:Alt</c>, and a property with
+    /// <c>rdf:parseType="Resource"</c> hold properties and no text but whitespace. A node carries
+    /// at most one of <c>rdf:about</c>, <c>rdf:ID</c> and <c>rdf:nodeID</c>, and no other RDF
+    /// syntax term such as <c>rdf:parseType</c>, <c>rdf:resource</c> or <c>rdf:li</c>.</item>
+    /// <item>A property with no attribute but <c>xml:lang</c> holds text, one node, or nothing. One
+    /// with <c>rdf:datatype</c> holds text, and one with <c>rdf:parseType="Resource"</c> holds
+    /// properties; neither carries another attribute but <c>xml:lang</c>. A property with any other
+    /// attribute, such as <c>rdf:resource</c> or <c>rdf:ID</c>, is empty, and never carries
+    /// <c>rdf:resource</c> with <c>rdf:nodeID</c> or <c>rdf:value</c>. No other
+    /// <c>rdf:parseType</c> is allowed.</item>
+    /// <item><c>rdf:li</c> stands only directly inside <c>rdf:Bag</c>, <c>rdf:Seq</c> or
+    /// <c>rdf:Alt</c>, and <c>rdf:value</c> only inside a structure. No other RDF syntax term, such
+    /// as <c>rdf:Description</c> or <c>rdf:RDF</c>, names a property or a property's value.</item>
+    /// <item>No property is set twice in one structure, in one array, or at the packet's top level,
+    /// where the properties this class writes count too: an entry may not set <c>dc:title</c> when
+    /// <see cref="Title"/> is set, or <c>pdfaid:part</c> when <see cref="Conformance"/> is.
+    /// Every top-level <c>rdf:about</c> that is not empty has the same value.</item>
+    /// <item>The entry holds no processing instruction and no CDATA section.</item>
+    /// </list>
+    /// <para>
     /// veraPDF reads a packet breaking any of these as not XMP at all, and holds a PDF/A document
     /// carrying one to PDF/A-1b rather than to the part it claims. <see cref="Build"/>, and so a
-    /// save, throws <see cref="InvalidOperationException"/> naming the entry when one breaks any of
-    /// these rules, or holds a character XML cannot write, because a reader could not read the
-    /// packet written around it. These rules check the syntax only. They do not make an entry valid
-    /// XMP for a PDF/A validator, which also checks that each property is defined in a schema and
-    /// holds a value of that property's type.
+    /// save, throws <see cref="InvalidOperationException"/> naming the entry and the rule when one
+    /// breaks any of them, or holds a character XML cannot write. These rules are about whether the
+    /// packet parses. They do not make an entry valid XMP for a PDF/A validator, which also checks
+    /// that each property is defined in a schema and holds a value of that property's type.
     /// </para>
     /// <para>
     /// <b>A document claiming PDF/A has to declare a namespace before it uses one.</b> ISO 19005
@@ -185,15 +204,19 @@ public sealed class XmpMetadata
     /// second one in front of that is a parse error in some readers.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or breaks the RDF
-    /// syntax XMP is written in: it holds an XML declaration, a processing instruction, a CDATA
-    /// section, a top-level element other than <c>rdf:Description</c>, text where XMP expects only
-    /// elements, a property with both text and an element or with two elements, an element or
-    /// attribute in no namespace, or an <c>rdf:parseType</c> other than <c>"Resource"</c>.
+    /// An entry of <see cref="AdditionalDescriptions"/> is not well-formed XML, or breaks one of the
+    /// rules that property lists for reading the packet as XMP.
     /// </exception>
     public byte[] Build()
     {
-        EnsureAdditionalDescriptionsParse();
+        var descriptions = new StringBuilder();
+        AppendDublinCore(descriptions);
+        AppendPdf(descriptions);
+        AppendBasic(descriptions);
+        AppendConformance(descriptions);
+        AppendAccessibility(descriptions);
+        AppendExtensionSchemas(descriptions);
+        EnsureAdditionalDescriptionsParse(descriptions.ToString());
 
         var xmp = new StringBuilder();
 
@@ -201,13 +224,7 @@ public sealed class XmpMetadata
         xmp.Append("<?xpacket begin=\"﻿\" id=\"").Append(PacketId).Append("\"?>\n");
         xmp.Append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n");
         xmp.Append(" <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
-
-        AppendDublinCore(xmp);
-        AppendPdf(xmp);
-        AppendBasic(xmp);
-        AppendConformance(xmp);
-        AppendAccessibility(xmp);
-        AppendExtensionSchemas(xmp);
+        xmp.Append(descriptions);
 
         foreach (var description in AdditionalDescriptions)
             xmp.Append("  ").Append(description).Append('\n');
@@ -227,7 +244,7 @@ public sealed class XmpMetadata
         return new UTF8Encoding(false).GetBytes(xmp.ToString());
     }
 
-    private void EnsureAdditionalDescriptionsParse()
+    private void EnsureAdditionalDescriptionsParse(string ownDescriptions)
     {
         var inScope = new XmlNamespaceManager(new NameTable());
         inScope.AddNamespace("x", "adobe:ns:meta/");
@@ -235,19 +252,17 @@ public sealed class XmpMetadata
         var context = new XmlParserContext(null, inScope, null, XmlSpace.None);
         var settings = new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment };
 
+        var grammar = new RdfGrammar();
+        var ownFault = FirstFault(ownDescriptions);
+        Debug.Assert(ownFault == null, ownFault);
+
         for (var index = 0; index < AdditionalDescriptions.Count; index++)
         {
             try
             {
-                using var reader = XmlReader.Create(
-                    new StringReader(AdditionalDescriptions[index] ?? ""), settings, context);
-                var grammar = new RdfGrammar();
-                while (reader.Read())
-                {
-                    var reason = grammar.WhyNot(reader);
-                    if (reason != null)
-                        throw Refused(index, reason);
-                }
+                var reason = FirstFault(AdditionalDescriptions[index] ?? "");
+                if (reason != null)
+                    throw Refused(index, reason);
             }
             catch (XmlException e)
             {
@@ -255,21 +270,59 @@ public sealed class XmpMetadata
                     + "unreadable: " + e.Message, e);
             }
         }
+
+        string FirstFault(string xml)
+        {
+            using var reader = XmlReader.Create(new StringReader(xml), settings, context);
+            while (reader.Read())
+            {
+                var reason = grammar.WhyNot(reader);
+                if (reason != null)
+                    return reason;
+            }
+
+            return null;
+        }
     }
 
     private sealed class RdfGrammar
     {
-        private enum Holds { Nodes, Properties, Value }
+        private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+        private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+        private const string DcNamespace = "http://purl.org/dc/elements/1.1/";
+        private const string DeprecatedDcNamespace = "http://purl.org/dc/1.1/";
 
-        private sealed class Open(Holds holds, string name)
+        private static readonly HashSet<string> CoreAndOldSyntaxTerms =
+        [
+            "RDF", "ID", "about", "parseType", "resource", "nodeID", "datatype",
+            "aboutEach", "aboutEachPrefix", "bagID"
+        ];
+
+        private enum Compound { TopLevel, Structure, Array }
+
+        private sealed class Properties(Compound compound, bool hasLanguage)
         {
-            public Holds Holds { get; } = holds;
-            public string Name { get; } = name;
+            public Compound Compound { get; } = compound;
+            public bool HasLanguage { get; } = hasLanguage;
+            public HashSet<(string Namespace, string LocalName)> Names { get; } = [];
+        }
+
+        private enum Holds { Properties, TextOrNode, Text, Nothing }
+
+        private sealed class Open
+        {
+            public string Name { get; set; }
+            public Holds Holds { get; set; }
+            public Properties Properties { get; set; }
+            public bool HasLanguage { get; set; }
+            public string EmptyBecause { get; set; }
             public bool HasText { get; set; }
             public bool HasNode { get; set; }
         }
 
         private readonly Stack<Open> _open = new();
+        private readonly Properties _topLevel = new(Compound.TopLevel, false);
+        private string _about;
 
         public string WhyNot(XmlReader reader)
         {
@@ -291,6 +344,8 @@ public sealed class XmpMetadata
                     return "it holds a CDATA section, which XMP does not allow; escape the text instead";
 
                 case XmlNodeType.Text:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
                     return WhyNotText(reader.Value);
 
                 case XmlNodeType.Element:
@@ -307,78 +362,253 @@ public sealed class XmpMetadata
 
         private string WhyNotText(string text)
         {
-            if (IsXmpWhitespace(text))
+            var open = _open.Count == 0 ? null : _open.Peek();
+            if (open is { Holds: Holds.Nothing })
+                return MustBeEmpty(open);
+
+            if (open is { Holds: Holds.Text } || IsXmpWhitespace(text))
                 return null;
 
-            if (_open.Count > 0 && _open.Peek() is { Holds: Holds.Value } property)
+            if (open is { Holds: Holds.TextOrNode })
             {
-                if (property.HasNode)
-                    return BothTextAndNode(property);
+                if (open.HasNode)
+                    return BothTextAndNode(open);
 
-                property.HasText = true;
+                open.HasText = true;
                 return null;
             }
 
             if (text.Contains('\uFEFF'))
                 return "it holds a byte order mark, which belongs to the packet header alone";
 
-            return _open.Count == 0
+            return open == null
                 ? "it holds text outside any element, and every child of rdf:RDF must be an "
                     + "rdf:Description"
-                : "it holds text inside <" + _open.Peek().Name + ">, where XMP allows only elements";
+                : "it holds text inside " + open.Name + ", where XMP allows only elements";
         }
 
         private string WhyNotElement(XmlReader reader)
         {
-            var name = reader.Name;
+            var name = "<" + reader.Name + ">";
             if (reader.NamespaceURI.Length == 0)
-                return "the element <" + name + "> is in no namespace, and XMP names every element in one";
+                return "the element " + name + " is in no namespace, and XMP names every element in one";
 
-            var parent = _open.Count == 0 ? Holds.Nodes : _open.Peek().Holds;
-            if (parent == Holds.Nodes && (reader.LocalName != "Description" || reader.NamespaceURI != RdfNamespace))
-                return "the element <" + name + "> stands where XMP allows only an rdf:Description";
-
-            if (parent == Holds.Value)
-            {
-                var property = _open.Peek();
-                if (property.HasText)
-                    return BothTextAndNode(property);
-                if (property.HasNode)
-                    return "<" + property.Name + "> holds more than one element, and the value of an "
-                        + "XMP property is a single node";
-                property.HasNode = true;
-            }
-
-            var holds = parent == Holds.Properties ? Holds.Value : Holds.Properties;
-            var isRdf = reader.NamespaceURI == RdfNamespace;
             var isEmpty = reader.IsEmptyElement;
-            while (reader.MoveToNextAttribute())
+            var parent = _open.Count == 0 ? null : _open.Peek();
+            var (reason, opened) = parent switch
             {
-                if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/")
-                    continue;
+                null => TopLevelNode(reader, name),
+                { Holds: Holds.Properties } => Property(reader, name, parent.Properties),
+                { Holds: Holds.TextOrNode } => ValueNode(reader, name, parent),
+                { Holds: Holds.Text } => (parent.Name + " carries rdf:datatype, so its value is "
+                    + "text and cannot be the element " + name, null),
+                _ => (MustBeEmpty(parent), null)
+            };
 
-                // veraPDF reads an unqualified about on an rdf element as rdf:about.
-                if (reader.NamespaceURI.Length == 0 && !(isRdf && reader.LocalName == "about"))
-                    return "the attribute " + reader.Name + " on <" + name + "> is in no namespace, "
-                        + "and XMP names every property in one";
-
-                if (reader.NamespaceURI == RdfNamespace && reader.LocalName == "parseType")
-                {
-                    if (reader.Value != "Resource")
-                        return "<" + name + "> has rdf:parseType=\"" + reader.Value + "\", and XMP "
-                            + "allows only \"Resource\"";
-                    holds = Holds.Properties;
-                }
-            }
-
-            if (!isEmpty)
-                _open.Push(new Open(holds, name));
-            return null;
+            if (reason == null && !isEmpty)
+                _open.Push(opened);
+            return reason;
         }
 
+        private (string Reason, Open Opened) TopLevelNode(XmlReader reader, string name)
+        {
+            if (reader.LocalName != "Description" || reader.NamespaceURI != RdfNamespace)
+                return ("the element " + name + " in the namespace " + reader.NamespaceURI
+                    + " stands where XMP allows only an rdf:Description, in the namespace "
+                    + RdfNamespace, null);
+
+            return Node(reader, name, _topLevel);
+        }
+
+        private (string Reason, Open Opened) ValueNode(XmlReader reader, string name, Open property)
+        {
+            if (property.HasText)
+                return (BothTextAndNode(property), null);
+            if (property.HasNode)
+                return (property.Name + " holds more than one element, and the value of an XMP "
+                    + "property is a single node", null);
+            property.HasNode = true;
+
+            var isRdf = reader.NamespaceURI == RdfNamespace;
+            if (isRdf && reader.LocalName == "li")
+                return (property.Name + " holds " + name + " as its value, but rdf:li stands only "
+                    + "directly inside rdf:Bag, rdf:Seq or rdf:Alt", null);
+            if (isRdf && CoreAndOldSyntaxTerms.Contains(reader.LocalName))
+                return (property.Name + " holds " + name + " as its value, and rdf:"
+                    + reader.LocalName + " is an RDF syntax term, which cannot name a node", null);
+
+            var isArray = isRdf && reader.LocalName is "Bag" or "Seq" or "Alt";
+            return Node(reader, name,
+                new Properties(isArray ? Compound.Array : Compound.Structure, property.HasLanguage));
+        }
+
+        private (string Reason, Open Opened) Node(XmlReader reader, string name, Properties properties)
+        {
+            var onRdf = reader.NamespaceURI == RdfNamespace;
+            var identities = 0;
+            while (reader.MoveToNextAttribute())
+            {
+                if (reader.NamespaceURI == XmlnsNamespace)
+                    continue;
+
+                var term = RdfTerm(reader, onRdf);
+                string reason;
+                if (term == null)
+                    reason = reader.NamespaceURI.Length == 0
+                        ? NoNamespace(reader, name)
+                        : Add(properties, reader.NamespaceURI, reader.LocalName, reader.Name);
+                else if (term is not ("about" or "ID" or "nodeID"))
+                    reason = "the attribute rdf:" + term + " is not allowed on the node element " + name;
+                else if (++identities > 1)
+                    reason = name + " carries more than one of rdf:about, rdf:ID and rdf:nodeID, "
+                        + "which name a node in ways that exclude one another";
+                else
+                    reason = term == "about" && properties == _topLevel ? WhyNotAbout(reader.Value) : null;
+
+                if (reason != null)
+                    return (reason, null);
+            }
+
+            return (null, new Open { Name = name, Holds = Holds.Properties, Properties = properties });
+        }
+
+        private (string Reason, Open Opened) Property(XmlReader reader, string name, Properties properties)
+        {
+            var isRdf = reader.NamespaceURI == RdfNamespace;
+            if (isRdf && (CoreAndOldSyntaxTerms.Contains(reader.LocalName) || reader.LocalName == "Description"))
+                return ("the element " + name + " is an RDF syntax term, which cannot name a property", null);
+
+            var isValue = isRdf && reader.LocalName == "value";
+            var added = Add(properties, reader.NamespaceURI, reader.LocalName, name);
+            if (added != null)
+                return (added, null);
+
+            var hasLanguage = false;
+            var attributes = new List<(string Term, string Name)>();
+            string parseType = null;
+            bool hasDatatype = false, hasResource = false, hasNodeId = false, hasValue = false;
+            while (reader.MoveToNextAttribute())
+            {
+                if (reader.NamespaceURI == XmlnsNamespace)
+                    continue;
+                if (reader.NamespaceURI == XmlNamespace && reader.LocalName == "lang")
+                {
+                    hasLanguage = true;
+                    continue;
+                }
+
+                var term = RdfTerm(reader, isRdf);
+                if (term == null && reader.NamespaceURI.Length == 0)
+                    return (NoNamespace(reader, name), null);
+
+                attributes.Add((term, AttributeName(reader, term)));
+                parseType = term == "parseType" ? reader.Value : parseType;
+                hasDatatype |= term == "datatype";
+                hasResource |= term == "resource";
+                hasNodeId |= term == "nodeID";
+                hasValue |= reader.NamespaceURI == RdfNamespace && reader.LocalName == "value";
+            }
+
+            if (isValue && hasLanguage && properties.HasLanguage)
+                return (name + " carries xml:lang, and so does the property it gives the value of", null);
+
+            if (parseType != null)
+            {
+                if (parseType != "Resource")
+                    return (name + " has rdf:parseType=\"" + parseType + "\", and XMP allows only "
+                        + "\"Resource\"", null);
+                if (attributes.Count > 1)
+                    return (name + " has rdf:parseType=\"Resource\", which allows only xml:lang beside it", null);
+
+                return (null, new Open
+                {
+                    Name = name, Holds = Holds.Properties,
+                    Properties = new Properties(Compound.Structure, hasLanguage)
+                });
+            }
+
+            if (hasDatatype)
+                return attributes.Count > 1
+                    ? (name + " carries rdf:datatype, which allows only xml:lang beside it", null)
+                    : (null, new Open { Name = name, Holds = Holds.Text });
+
+            if (attributes.Count == 0)
+                return (null, new Open { Name = name, Holds = Holds.TextOrNode, HasLanguage = hasLanguage });
+
+            foreach (var (term, attributeName) in attributes)
+            {
+                if (term is not (null or "ID" or "nodeID" or "resource"))
+                    return ("the attribute " + attributeName + " is not allowed on the property " + name, null);
+            }
+
+            if (hasResource && (hasNodeId || hasValue))
+                return (name + " carries both rdf:resource and " + (hasNodeId ? "rdf:nodeID" : "rdf:value")
+                    + ", which give its value in ways that exclude one another", null);
+
+            return (null, new Open { Name = name, Holds = Holds.Nothing, EmptyBecause = attributes[0].Name });
+        }
+
+        private static string Add(Properties properties, string ns, string localName, string name)
+        {
+            if (ns == RdfNamespace && localName == "li")
+                return properties.Compound == Compound.Array
+                    ? null
+                    : name + " is not directly inside rdf:Bag, rdf:Seq or rdf:Alt, the only place "
+                        + "rdf:li may stand";
+
+            if (ns == RdfNamespace && localName == "value" && properties.Compound != Compound.Structure)
+                return name + " is outside a structure, and rdf:value gives the value of a structure "
+                    + "that carries qualifiers";
+
+            if (properties.Names.Add((ns == DeprecatedDcNamespace ? DcNamespace : ns, localName)))
+                return null;
+
+            return "the property " + name + " of " + ns + " is set more than once "
+                + properties.Compound switch
+                {
+                    Compound.TopLevel => "at the top level of the packet, where the descriptions "
+                        + "the packet writes for itself count too",
+                    Compound.Structure => "in one structure",
+                    _ => "in one array"
+                };
+        }
+
+        private string WhyNotAbout(string about)
+        {
+            if (about.Length == 0)
+                return null;
+
+            _about ??= about;
+            return about == _about
+                ? null
+                : "rdf:about=\"" + about + "\" differs from the rdf:about=\"" + _about + "\" of an "
+                    + "earlier description, and every description in the packet is of one resource";
+        }
+
+        // veraPDF reads an unqualified about or ID on an rdf element as rdf:about or rdf:ID.
+        private static string RdfTerm(XmlReader attribute, bool onRdfElement)
+        {
+            var ns = attribute.NamespaceURI;
+            var local = attribute.LocalName;
+            var isRdf = ns == RdfNamespace || (ns.Length == 0 && onRdfElement && local is "about" or "ID");
+            return isRdf && (CoreAndOldSyntaxTerms.Contains(local) || local is "li" or "Description") ? local : null;
+        }
+
+        private static string AttributeName(XmlReader attribute, string term) =>
+            term != null ? "rdf:" + term
+            : attribute.NamespaceURI == XmlNamespace ? attribute.Name
+            : attribute.Name + " in the namespace " + attribute.NamespaceURI;
+
+        private static string NoNamespace(XmlReader attribute, string name) =>
+            "the attribute " + attribute.Name + " on " + name + " is in no namespace, and XMP names "
+            + "every property in one";
+
+        private static string MustBeEmpty(Open property) =>
+            property.Name + " carries " + property.EmptyBecause + ", and a property with any attribute "
+            + "but xml:lang, rdf:datatype or rdf:parseType must be empty";
+
         private static string BothTextAndNode(Open property) =>
-            "<" + property.Name + "> holds both text and an element, and an XMP property holds one "
-            + "or the other";
+            property.Name + " holds both text and an element, and an XMP property holds one or the other";
 
         // XMP's parser skips text that Java calls whitespace, which takes in every Unicode space
         // but the three no-break ones, and refuses any other text where it expects an element.

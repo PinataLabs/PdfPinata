@@ -935,8 +935,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// caller to reach it, which is what this is for: a PDF/UA identifier, a ZUGFeRD extension
     /// schema, or a namespace nobody has thought of, added through
     /// <see cref="Metadata.XmpMetadata.AdditionalDescriptions"/>. Each entry there is written
-    /// verbatim and has to be well-formed XML that follows XMP's RDF syntax; a save refuses one
-    /// that does not.
+    /// verbatim and has to be well-formed XML that an XMP parser can read in the packet; a save
+    /// refuses one that is not.
     /// </para>
     /// <para>
     /// Kept for compatibility, and it is a single slot: assigning it replaces whatever was there
