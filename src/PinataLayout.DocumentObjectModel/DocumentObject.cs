@@ -84,6 +84,7 @@ public abstract partial class DocumentObject
   {
     var value = (DocumentObject)MemberwiseClone();
     value.parent = null;
+    value.ResetCachedValues();
     foreach (var vd in Meta.ValueDescriptors)
     {
       // A DocumentObject-kind property with no field of its own - Style.Font, delegating to
