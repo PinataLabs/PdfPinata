@@ -111,7 +111,6 @@ public class EmptyBorderSideTests
         CellRightGivenAWidth
     }
 
-    /// <summary>The rule the documentation of <see cref="Border.Visible"/> states, which an empty side must not disturb.</summary>
     [Test]
     [Arguments(Hiding.CellRight, true)]
     [Arguments(Hiding.CellBottom, true)]

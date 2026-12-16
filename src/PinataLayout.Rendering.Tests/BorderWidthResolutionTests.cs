@@ -14,8 +14,7 @@ namespace PinataLayout.Rendering.Tests;
 /// <remarks>
 ///   <para>
 ///     Every case below is one path through <c>BordersRenderer.GetWidth</c>, pinned at the width it
-///     answers today. One of them is not what a reader would guess - a diagonal never takes the
-///     collection's settings at all - and that is exactly why they are written down.
+///     answers today.
 ///   </para>
 ///   <para>
 ///     <c>BordersRenderer</c> is internal and this repository carries no <c>InternalsVisibleTo</c>,
