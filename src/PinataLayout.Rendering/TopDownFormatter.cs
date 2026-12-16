@@ -587,7 +587,7 @@ internal class TopDownFormatter
             return false;
 
         var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
-        return documentRenderer.LeavingListNumberingAlone(() => NextElementsDontFit(idx, area, layoutInfo, startsItsChain));
+        return NextElementsDontFit(idx, area, layoutInfo, startsItsChain);
     }
 
     /// <summary>
@@ -686,7 +686,10 @@ internal class TopDownFormatter
     /// </summary>
     private static readonly int MaxCombineElements = 10;
 
-    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
+    private bool NextElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain) =>
+        documentRenderer.LeavingListNumberingAlone(() => FollowingElementsDontFit(idx, remainingArea, layoutInfo, startsItsChain));
+
+    private bool FollowingElementsDontFit(int idx, Area remainingArea, LayoutInfo layoutInfo, bool startsItsChain)
     {
         var elementDistance = layoutInfo.MarginBottom;
         var area = remainingArea;
