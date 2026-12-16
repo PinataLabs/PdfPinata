@@ -251,13 +251,13 @@ public class MergedCellList : List<Cell>
 
   /// <summary>
   /// Returns a copy of the border of the given borders-object of the specified type (top, bottom, ...).
-  /// If that border doesn't exist, it returns a new border object that inherits all properties from the given borders object.
+  /// If that border doesn't exist or sets nothing, it returns a new border object that inherits all properties from the given borders object.
   /// The copy matters: the caller hands the result to a throwaway Borders collection, which takes
   /// ownership of whatever it is given, and the neighbour's own border must not be carried off.
   /// </summary>
   private static Border GetBorderFromBorders(Borders borders, BorderType type)
   {
-    var returnBorder = borders.GetValue(type.ToString(), GV.ReadOnly) as Border;
+    var returnBorder = borders.GetValue(type.ToString(), GV.GetNull) as Border;
     if (returnBorder != null)
       return returnBorder.Clone();
 

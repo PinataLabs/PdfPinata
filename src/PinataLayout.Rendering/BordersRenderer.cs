@@ -51,9 +51,13 @@ internal class BordersRenderer
 
   private Border GetBorder(BorderType type) => GetBorder(borders, type);
 
+  /// <summary>
+  /// The border of <paramref name="type"/>, or null where there is none or it sets nothing: reading
+  /// a side creates one, and reading must not change what is drawn.
+  /// </summary>
   private static Border GetBorder(Borders borders, BorderType type)
   {
-    return (Border)borders.GetValue(type.ToString(), GV.ReadOnly);
+    return (Border)borders.GetValue(type.ToString(), GV.GetNull);
   }
 
   private XColor GetColor(BorderType type)
