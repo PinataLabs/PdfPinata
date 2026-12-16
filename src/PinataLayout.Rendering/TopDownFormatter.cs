@@ -378,67 +378,63 @@ internal class TopDownFormatter
 
     /// <summary>
     /// Whether an area has room for the first line of the element the state has got to, below the
-    /// space before it. A table's first line is a line of the row at its top. Anything not made of
-    /// lines has room.
+    /// space before it. A table's first line is the line the row at its top sets. Anything not
+    /// made of lines has room.
     /// </summary>
-    private bool HoldsTheFirstLine(FormattingState state, Area area)
+    private bool HoldsTheFirstLine(FormattingState state, Area area) =>
+        HoldsTheFirstLine(state.Index, state.PrevFormatInfo, area, inACell: false);
+
+    /// <summary>
+    /// Whether an area has room for the first line of a cell: the first line of its first element,
+    /// or, where that element is not made of lines, the whole of it.
+    /// </summary>
+    internal bool HoldsTheFirstLineOfACell(XGraphics graphics, Area area)
     {
-        for (var idx = state.Index; idx < elements.Count; ++idx)
+        gfx = graphics;
+        return HoldsTheFirstLine(0, null, area, inACell: true);
+    }
+
+    private bool HoldsTheFirstLine(int index, FormatInfo previousFormatInfo, Area area, bool inACell)
+    {
+        for (var idx = index; idx < elements.Count; ++idx)
         {
-            var previous = idx == state.Index ? state.PrevFormatInfo : null;
+            var previous = idx == index ? previousFormatInfo : null;
             switch (elements[idx])
             {
                 case BookmarkField:
                     continue;
 
                 case Paragraph paragraph:
-                    return documentRenderer.LeavingListNumberingAlone(() => SetsALine(paragraph, previous, area));
+                    return documentRenderer.LeavingListNumberingAlone(() => FitsAnyOf(paragraph, previous, area));
 
                 case Table table:
-                    return area.Height >= LineOfTheRowAtTheTop(table, previous);
+                    return documentRenderer.LeavingListNumberingAlone(() =>
+                        ((TableRenderer)Renderer.Create(gfx, documentRenderer, table, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn()))
+                        .HoldsItsFirstLine(area, previous));
 
                 default:
-                    return true;
+                    return !inACell || FitsAnyOf(elements[idx], null, area);
             }
         }
 
         return true;
     }
 
+    /// <summary>
+    /// Whether any of an element fits an area: the first line of a paragraph, the whole of a shape.
+    /// </summary>
     /// <remarks>
     /// The renderer is given no <see cref="Renderer.MaxElementHeight"/>, which would shorten a line
     /// taller than the area until it fitted.
     /// </remarks>
-    private bool SetsALine(Paragraph paragraph, FormatInfo previous, Area area)
+    private bool FitsAnyOf(DocumentObject docObj, FormatInfo previous, Area area)
     {
-        var renderer = Renderer.Create(gfx, documentRenderer, paragraph, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        var renderer = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos.WithBookmarksOfItsOwn());
+        if (renderer == null)
+            return true;
+
         renderer.Format(previous == null ? area.Lower(DistanceBefore(renderer.InitialLayoutInfo, 0)) : area, previous);
         return !renderer.RenderInfo.FormatInfo.IsEmpty;
-    }
-
-    /// <summary>
-    /// The height of a line of the row a table starts an area with: its heading row, or the row it
-    /// goes on from. A row of fixed height is one line.
-    /// </summary>
-    private XUnit LineOfTheRowAtTheTop(Table table, FormatInfo previous)
-    {
-        if (table.Rows.Count == 0)
-            return 0;
-
-        var index = previous is TableFormatInfo info && !table.Rows[0].HeadingFormat ? info.endRow + 1 : 0;
-        var row = table.Rows[index];
-        if (row.HeightRule == RowHeightRule.Exactly)
-            return row.Height.Point;
-
-        XUnit line = 0;
-        foreach (Cell cell in row.Cells)
-        {
-            if (cell.Elements.Count > 0 && cell.Elements[0] is Paragraph paragraph)
-                line = Math.Max(line, paragraph.Format.SpaceBefore.Point +
-                                      ParagraphRenderer.GetLineHeight(paragraph.Format, gfx, documentRenderer));
-        }
-
-        return row.TopPadding.Point + line + row.BottomPadding.Point;
     }
 
     /// <summary>

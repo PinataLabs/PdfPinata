@@ -75,6 +75,18 @@ internal class FormattedCell : IAreaProvider
     ContentHeight = CalcContentHeight(documentRenderer);
   }
 
+  /// <summary>
+  /// Whether an area, from the top of the cell's content down, has room for the first line the
+  /// cell sets. A cell with nothing in it sets none.
+  /// </summary>
+  internal bool HoldsItsFirstLine(Area area)
+  {
+    var content = CalcContentRect();
+    return cell.Elements.Count == 0 || area.Height > 0 &&
+      new TopDownFormatter(this, documentRenderer, cell.Elements)
+        .HoldsTheFirstLineOfACell(gfx, new Rectangle(area.X, area.Y, content.Width, area.Height));
+  }
+
   private Rectangle CalcContentRect()
   {
     var column = cell.Column;

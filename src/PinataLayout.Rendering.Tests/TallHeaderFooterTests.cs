@@ -578,7 +578,7 @@ public class TallHeaderFooterTests
     }
 
     [Test]
-    public void ARowOfFixedHeightIsOneLineTheRoomMustHold()
+    public void ARowOfFixedHeightTallerThanTheRoomStartsThePageWhereItsFirstLineFits()
     {
         var document = new Document();
         var section = ASectionOfBody(document, 0);
@@ -593,8 +593,9 @@ public class TallHeaderFooterTests
 
         var pages = Rendered.Of(document);
 
-        BaselinesOfTheWord(pages.Pages[0], "Cell").Should().BeEmpty("the header leaves room for a line of text but not for a 30-point row");
-        BaselinesOfTheWord(pages.Pages[1], "Cell").Should().HaveCount(20);
+        BaselinesOfTheWord(pages.Pages[0], "Cell").Should().ContainSingle(
+            "the header leaves room for the row's line of text, so the page starts with the row as it did before");
+        BaselinesOfTheWord(pages.Pages[0], "Cell").Single().Should().BeLessThan(BaselinesOfTheWord(pages.Pages[0], "Zulu").Single() - 8);
     }
 
     [Test]
