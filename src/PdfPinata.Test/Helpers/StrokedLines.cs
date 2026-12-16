@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Content;
@@ -110,17 +111,19 @@ internal static class StrokedLines
         // how, so they are held here and kept only if that operator strokes.
         private readonly List<Line> _path = [];
 
-        // The current point and the point the subpath began at.
+        // The current point and the point the subpath began at, on the page.
         private double _x, _y, _startX, _startY;
         private bool _inSubpath;
 
         // The graphics state a stroked segment is drawn under. A q puts a copy of it away and the
         // matching Q brings that copy back, so anything named inside the pair stops applying at
         // the end of it. Reading a page without following that reports the colour and the width of
-        // an inner scope for every segment drawn after it.
+        // an inner scope for every segment drawn after it. The transformation is part of it too,
+        // and maps the coordinates a path is written in onto the page.
         private double _width = 1;
         private string _colour = Black;
-        private readonly Stack<(double Width, string Colour)> _saved = new();
+        private XMatrix _ctm = XMatrix.Identity;
+        private readonly Stack<(double Width, string Colour, XMatrix Ctm)> _saved = new();
 
         internal List<Line> Lines { get; } = [];
 
@@ -143,13 +146,19 @@ internal static class StrokedLines
                     return true;
 
                 case OpCodeName.q:
-                    _saved.Push((_width, _colour));
+                    _saved.Push((_width, _colour, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
-                        (_width, _colour) = _saved.Pop();
+                        (_width, _colour, _ctm) = _saved.Pop();
+                    return true;
+
+                case OpCodeName.cm:
+                    if (operands.Count >= 6)
+                        _ctm.Prepend(new XMatrix(Number(operands[0]), Number(operands[1]), Number(operands[2]),
+                            Number(operands[3]), Number(operands[4]), Number(operands[5])));
                     return true;
 
                 default:
@@ -212,8 +221,8 @@ internal static class StrokedLines
             if (operands.Count < 2)
                 return;
 
-            _x = _startX = Number(operands[0]);
-            _y = _startY = Number(operands[1]);
+            (_x, _y) = OnThePage(operands);
+            (_startX, _startY) = (_x, _y);
             _inSubpath = true;
         }
 
@@ -222,9 +231,8 @@ internal static class StrokedLines
             if (!_inSubpath || operands.Count < 2)
                 return;
 
-            var toX = Number(operands[0]);
-            var toY = Number(operands[1]);
-            _path.Add(new Line(_x, _y, toX, toY, _width, _colour));
+            var (toX, toY) = OnThePage(operands);
+            _path.Add(new Line(_x, _y, toX, toY, WidthOnThePage, _colour));
             _x = toX;
             _y = toY;
         }
@@ -234,12 +242,22 @@ internal static class StrokedLines
         {
             // ReSharper disable CompareOfFloatsByEqualityOperator
             if (_inSubpath && (_x != _startX || _y != _startY))
-                _path.Add(new Line(_x, _y, _startX, _startY, _width, _colour));
+                _path.Add(new Line(_x, _y, _startX, _startY, WidthOnThePage, _colour));
             // ReSharper restore CompareOfFloatsByEqualityOperator
 
             _x = _startX;
             _y = _startY;
         }
+
+        private (double X, double Y) OnThePage(CSequence operands)
+        {
+            var point = _ctm.Transform(new XPoint(Number(operands[0]), Number(operands[1])));
+            return (point.X, point.Y);
+        }
+
+        // The width is written in the coordinates the path is, so a scaled transformation widens
+        // the line as much as it lengthens it. Exact for a uniform scale and a rotation.
+        private double WidthOnThePage => _width * Math.Sqrt(Math.Abs(_ctm.M11 * _ctm.M22 - _ctm.M12 * _ctm.M21));
 
         private void PaintPath(OpCodeName name)
         {
