@@ -59,7 +59,7 @@ internal static class CodestreamLevels
         // Null for a tile whose headers say nothing of their own, which is most of them, and there
         // may be 65,535.
         var tiles = new Dictionary<int, CodingStyles>();
-        while (at < codestream.Length)
+        while (codestream.Length - at >= 2)
         {
             var start = at;
             if (!TryReadMarker(codestream, ref at, out var marker, out var segment))

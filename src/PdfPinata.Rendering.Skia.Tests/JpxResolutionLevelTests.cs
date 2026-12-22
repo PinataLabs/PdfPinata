@@ -88,6 +88,14 @@ public class JpxResolutionLevelTests
     }
 
     [Test]
+    public void ACodestreamWithOneByteWhereItsEndMarkerShouldBeIsStillRead()
+    {
+        var codestream = Codestream(1, Coding(3), TilePart(0, Coding(1)));
+
+        WidthOf([.. codestream[..^2], 0]).Should().Be(Size >> 1);
+    }
+
+    [Test]
     public void OtherMarkersOfATilePartHeaderArePassedOver()
     {
         byte[] comment = [0xFF, 0x64, 0, 6, 0, 1, 0xFF, 0x52];
