@@ -147,9 +147,9 @@ internal sealed class ColorLattice
         for (var at = 0; at < encoded.Length; at++)
         {
             var channel = at % 3;
-            if (encoded[at] == 0 && least[channel] == 0)
+            if (encoded[at] <= 0 && least[channel] >= 0)
                 held[at / 3] |= (byte)(heldAt0 << channel);
-            else if (encoded[at] == 1 && most[channel] == 1)
+            else if (encoded[at] >= 1 && most[channel] <= 1)
                 held[at / 3] |= (byte)(heldAt1 << channel);
         }
 
@@ -252,7 +252,7 @@ internal sealed class ColorLattice
             var at = color[_componentCount == 4 ? (place + 3) % 4 : place] * _last;
             var below = Math.Min((int)at, _last - 1);
             cube = cube * _last + below;
-            isPoint &= at == below || at == _last;
+            isPoint &= at <= below || at >= _last;
         }
 
         return !isPoint && _isHeldInPart[cube];
