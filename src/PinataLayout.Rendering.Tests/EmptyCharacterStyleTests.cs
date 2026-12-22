@@ -43,6 +43,17 @@ public class EmptyCharacterStyleTests
             area.Style = style;
             area.AddParagraph("title");
         });
+        yield return () => ("chart axis title", (section, style) =>
+        {
+            var title = AddChart(section).XAxis.Title;
+            title.Caption = "title";
+            title.Style = style;
+        });
+        yield return () => ("chart tick labels", (section, style) =>
+        {
+            var chart = AddChart(section);
+            chart.YAxis.TickLabels.Style = style;
+        });
         yield return () => ("chart legend", (section, style) => AddChart(section).RightArea.AddLegend().Style = style);
     }
 

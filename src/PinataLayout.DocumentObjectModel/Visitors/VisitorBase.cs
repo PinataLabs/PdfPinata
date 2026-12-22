@@ -194,7 +194,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         var styleName = formattedText.style ?? "";
 
         var style = styles[styleName] ?? (styleName != "" ? styles["InvalidStyleName"] : null);
-        if (style?.paragraphFormat == null)
+        if (style?.paragraphFormat?.font == null)
             return;
 
         formattedText.font = AdoptOrFlattenFont(formattedText.font, style.paragraphFormat.font, formattedText);
@@ -511,7 +511,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         var document = chart.Document;
         chart.style ??= Style.DefaultParagraphName;
         var style = document.Styles[chart.style ?? ""];
-        chart.format = AdoptOrFlatten(chart.format, style.paragraphFormat, chart);
+        chart.format = AdoptOrFlatten(chart.format, ParagraphFormatFromStyle(style), chart);
 
 
         FlattenLineFormat(chart.lineFormat, null);
@@ -769,7 +769,8 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (style.Type == StyleType.Character)
         {
             var doc = style.Document;
-            var format = style.paragraphFormat.Clone();
+            // Made on first use, so a style that sets nothing has none.
+            var format = style.paragraphFormat?.Clone() ?? new ParagraphFormat();
             FlattenParagraphFormat(format, doc.Styles.Normal.ParagraphFormat);
             return format;
         }
@@ -998,7 +999,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
             if (style == null)
                 style = legend.Document.Styles["InvalidStyleName"];
 
-            parentFormat = style.paragraphFormat;
+            parentFormat = ParagraphFormatFromStyle(style);
         }
         else
         {
@@ -1023,7 +1024,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
             if (style == null)
                 style = textArea.Document.Styles["InvalidStyleName"];
 
-            parentFormat = style.paragraphFormat;
+            parentFormat = ParagraphFormatFromStyle(style);
         }
         else
         {
