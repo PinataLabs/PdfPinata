@@ -296,6 +296,8 @@ public class JpegDecodeTests
     [Arguments("cmyk-inverted-ycck")]
     [Arguments("cmyk-fourtables-nomarker")]
     [Arguments("cmyk-fourtables-ycck")]
+    [Arguments("cmyk-fourtables-progressive-nomarker")]
+    [Arguments("cmyk-fourtables-progressive-ycck")]
     public void AJpegOfFourComponentsIsAnsweredAsItsSamplesAreStored(string name)
     {
         var stored = Components(Asset(name + ".jpg"));
