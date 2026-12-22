@@ -1069,7 +1069,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         // A mask's group is composed in its own space, whatever the group it masks is.
         var space = _paint.ColorFilter;
         _paint.ColorFilter = null;
-        var inMask = _unproofed;
+        var outer = _unproofed;
         _unproofed = true;
         try
         {
@@ -1079,7 +1079,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
         finally
         {
-            _unproofed = inMask;
+            _unproofed = outer;
             _paint.ColorFilter = space;
             _canvas.RestoreToCount(saved);
         }
