@@ -620,6 +620,13 @@ internal class ParagraphRenderer : Renderer
             return currentXPosition;
         }
 
+        // Left for the leaf itself to answer, which starts the whole line again lower down.
+        if (fittingRect.Y > currentYPosition)
+        {
+            currentLeaf = savedLeaf;
+            return currentXPosition;
+        }
+
         if (IsPlainText(currentLeaf.Current))
         {
             var text = (Text)currentLeaf.Current;
@@ -686,6 +693,9 @@ internal class ParagraphRenderer : Renderer
             // read as the tab breaking the line, and stopping at one part way through left a
             // right or center aligned stop measuring only the text before it.
             var result = FormatElement(currentLeaf.Current);
+            if (result == FormatResult.NewArea && CurrentLeafMovesLineDown())
+                return false;
+
             if (result != FormatResult.Continue && result != FormatResult.Ignore)
                 break;
 
@@ -833,7 +843,7 @@ internal class ParagraphRenderer : Renderer
     /// <param name="lineInfo"></param>
     private void RenderLine(LineInfo lineInfo)
     {
-        currentLineFittingRect = lineInfo.fittingRect;
+        currentLineFittingRect = FittingRectAsDrawn(lineInfo);
         currentVerticalInfo = lineInfo.vertical;
         currentLeaf = lineInfo.startIter;
         startLeaf = lineInfo.startIter;
@@ -1954,7 +1964,7 @@ internal class ParagraphRenderer : Renderer
         var contentArea = renderInfo.LayoutInfo.ContentArea;
         currentYPosition = contentArea.Y + TopBorderOffset;
         // StL: GetFittingRect liefert manchmal null
-        var rect = lineInfo.fittingRect
+        var rect = FittingRectAsDrawn(lineInfo)
                    ?? contentArea.GetFittingRect(currentYPosition, lineInfo.vertical.height);
         if (rect != null)
             currentXPosition = rect.X;
@@ -2263,6 +2273,7 @@ internal class ParagraphRenderer : Renderer
         if (parInfo.LineCount <= 0)
             return;
 
+        parInfo.laidOutX = layoutInfo.ContentArea.X;
         SetStartingAndTrailingHeights(layoutInfo, parInfo);
     }
 
@@ -3259,6 +3270,8 @@ internal class ParagraphRenderer : Renderer
         //------------------------------------------
         currentLeaf = nextIter;
         var result = FormatElement(nextIter.Current);
+        if (result == FormatResult.NewArea && CurrentLeafMovesLineDown())
+            result = FormatResult.Continue;
 
         //--- Restore ------------------------------
         RestoreAfterProbing(iter, blankCount, wordsWidth, xPosition, lineWidth, blankWidth);
@@ -3398,7 +3411,8 @@ internal class ParagraphRenderer : Renderer
         // answers the same question just as well, and it answers it later: a table formats its
         // cells in one place and renders them in another, so a rect kept from formatting would be
         // stale by the time the cell is drawn. See LineInfo.fittingRect.
-        lineInfo.fittingRect = formattingArea is ObstructedArea ? lineFittingRect : null;
+        // A copy, because the content area may be this very rect and is moved when it is drawn.
+        lineInfo.fittingRect = formattingArea is ObstructedArea && lineFittingRect != null ? new Rectangle(lineFittingRect) : null;
         renderInfo.LayoutInfo.ContentArea = contentArea;
 
         lineInfo.startIter = startLeaf;
@@ -3809,6 +3823,30 @@ internal class ParagraphRenderer : Renderer
     {
         var rect = area.GetFittingRect(yPosition, height);
         return rect == null || rect.Y > yPosition ? null : rect;
+    }
+
+    /// <summary>
+    /// The measure the line was broken to, where the paragraph is drawn rather than where it was laid
+    /// out. Null where the line carries none.
+    /// </summary>
+    private Rectangle FittingRectAsDrawn(LineInfo lineInfo)
+    {
+        if (lineInfo.fittingRect == null)
+            return null;
+
+        var rect = new Rectangle(lineInfo.fittingRect);
+        rect.X += renderInfo.LayoutInfo.ContentArea.X - ((ParagraphFormatInfo)renderInfo.FormatInfo).laidOutX;
+        return rect;
+    }
+
+    /// <summary>
+    /// Whether the current leaf makes the line reach something that stands across the whole area
+    /// below it, so that the whole line has to move down past that.
+    /// </summary>
+    private bool CurrentLeafMovesLineDown()
+    {
+        var rect = formattingArea.GetFittingRect(currentYPosition, CalcCurrentVerticalInfo().height + BottomBorderOffset);
+        return rect != null && rect.Y > currentYPosition;
     }
 
     /// <summary>

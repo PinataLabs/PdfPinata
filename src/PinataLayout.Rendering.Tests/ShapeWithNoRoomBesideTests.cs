@@ -27,6 +27,7 @@ public class ShapeWithNoRoomBesideTests
     private const double PageHeight = 400;
     private const double Margin = 50;
     private const double BodyWidth = 300;
+    private const double BodyHeight = PageHeight - 2 * Margin;
     private const double LineHeight = 11.5;
     private const double FrameHeight = 40;
 
@@ -71,7 +72,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - roomBelow);
+            LeftWrappedFrame(section, height: BodyHeight - LineHeight - roomBelow);
             section.AddParagraph("Second");
         });
 
@@ -242,7 +243,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
+            LeftWrappedFrame(section, height: BodyHeight - LineHeight - 2.5 * LineHeight);
             section.AddParagraph("Heading").Format.KeepWithNext = true;
             section.AddParagraph(Words(60)).Format.KeepTogether = true;
         });
@@ -259,7 +260,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
+            LeftWrappedFrame(section, height: BodyHeight - LineHeight - 2.5 * LineHeight);
             section.AddParagraph(Words(60)).Format.KeepTogether = true;
         });
 
@@ -276,7 +277,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - linesOfRoom * LineHeight);
+            LeftWrappedFrame(section, height: BodyHeight - LineHeight - linesOfRoom * LineHeight);
             var paragraph = section.AddParagraph(Words(80));
             paragraph.Format.WidowControl = true;
         });
@@ -304,21 +305,104 @@ public class ShapeWithNoRoomBesideTests
     }
 
     [Test, Timeout(LayoutTimeout)]
-    public async Task TheTextOfACellMovesBelowTheShapeInTheCell()
+    [Arguments(WrapStyle.Left, FrameHeight, 0)]
+    [Arguments(WrapStyle.Right, 0, 100)]
+    public async Task TheTextOfACellStaysInItsColumnBesideAndBelowAShapeInTheCell(WrapStyle style, double moved, double indent)
     {
+        const double columnLeft = Margin + 100;
         var pages = await Laid(section =>
         {
             var table = section.AddTable();
             table.AddColumn(100);
             table.AddColumn(200);
             var cell = table.AddRow().Cells[1];
-            LeftWrappedFrame(cell.Elements.AddTextFrame());
-            cell.AddParagraph("Second");
+            var frame = cell.Elements.AddTextFrame();
+            LeftWrappedFrame(frame);
+            frame.WrapFormat.Style = style;
+            cell.AddParagraph(Words(30));
         });
 
         pages.Should().ContainSingle();
-        TopOf(pages[0], "Second").Should().BeApproximately(Margin + FrameHeight, 0.05);
-        pages[0].Single().Xs.Single().Should().BeApproximately(Margin + 100, 0.05, "the text is in the second column");
+        LineTops(pages[0]).First().Should().BeApproximately(Margin + moved, 0.05);
+        pages[0].Should().HaveCountGreaterThan(2);
+        pages[0].Take(2).Should().AllSatisfy(line => line.Xs.Min().Should().BeApproximately(columnLeft + indent, 0.05));
+        pages[0].Last().Xs.Min().Should().BeApproximately(columnLeft, 0.05);
+        CountOf(pages, "Body").Should().Be(30);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(TabAlignment.Left)]
+    [Arguments(TabAlignment.Right)]
+    [Arguments(TabAlignment.Center)]
+    [Arguments(TabAlignment.Decimal)]
+    public async Task ALineWithATabMovesWholeWhereTheTextAfterTheTabReachesTheShape(TabAlignment alignment)
+    {
+        var pages = await Laid(section =>
+        {
+            section.AddParagraph("First").Format.SpaceAfter = 15;
+            LeftWrappedFrame(section);
+            var paragraph = section.AddParagraph();
+            paragraph.Format.SpaceBefore = -15;
+            paragraph.Format.TabStops.AddTabStop(150, alignment);
+            paragraph.AddText("Small");
+            paragraph.AddTab();
+            paragraph.AddFormattedText("Tall").Size = 30;
+        });
+
+        pages.Should().ContainSingle();
+        var line = pages[0].Should().HaveCount(2).And.Subject.Last();
+        line.Baseline.Should().BeGreaterThan(Margin + LineHeight + 15 + FrameHeight);
+        line.Xs.Should().HaveCount(2);
+        line.Xs[1].Should().BeGreaterThan(Margin + 80, "the tab still sets the text at its stop");
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task AWordIsNotHyphenatedToKeepHalfOfItAboveTheShape()
+    {
+        var pages = await Laid(section =>
+        {
+            section.AddParagraph("First").Format.SpaceAfter = 20;
+            LeftWrappedFrame(section);
+            var paragraph = section.AddParagraph("Small\u00ADTall");
+            paragraph.Format.SpaceBefore = -14;
+            paragraph.Format.Borders.Bottom.Width = 1;
+            paragraph.Format.Borders.DistanceFromBottom = 5;
+        });
+
+        pages.Should().ContainSingle();
+        var line = pages[0].Should().HaveCount(2).And.Subject.Last();
+        line.Baseline.Should().BeGreaterThan(Margin + LineHeight + 20 + FrameHeight);
+        line.Runs.Should().HaveCount(2, "the word is drawn in one line, without a hyphen");
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task ThePageKeepsNoBorderForLinesTakenBackFromBelowTheShape()
+    {
+        const double shapeTop = Margin + LineHeight + 40;
+        IReadOnlyList<StrokedLines.Line> strokes = null;
+
+        var pages = await Laid(section =>
+        {
+            section.AddParagraph("First").Format.SpaceAfter = 40;
+            LeftWrappedFrame(section, height: Margin + BodyHeight - shapeTop - 1.5 * LineHeight);
+            var paragraph = section.AddParagraph();
+            for (var line = 0; line < 5; line++)
+            {
+                if (line > 0)
+                    paragraph.AddLineBreak();
+                paragraph.AddText("Body");
+            }
+
+            paragraph.Format.SpaceBefore = -40;
+            paragraph.Format.WidowControl = true;
+            paragraph.Format.Borders.Left.Width = 1;
+        }, pdf => strokes = StrokedLines.Of(pdf.Pages[0]));
+
+        pages.Should().HaveCount(2);
+        CountOf(pages[..1], "Body").Should().Be(3);
+        CountOf(pages[1..], "Body").Should().Be(2);
+        strokes.Where(line => line.IsVertical).Should().ContainSingle()
+            .Which.Bottom.Should().BeGreaterThan(PageHeight - shapeTop - 0.05, "the border ends with the last line above the shape");
     }
 
     private static Paragraph StartingAbove(Section section, string text)
