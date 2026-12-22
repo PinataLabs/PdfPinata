@@ -202,10 +202,6 @@ public class MergedCellList : List<Cell>
     borders.SetValue(side.ToString(), GetBorderAsDrawn(neighborBorders, facingSide));
   }
 
-  /// <summary>
-  /// A copy of the border on one side of <paramref name="borders"/>, with the width, colour and
-  /// style it is drawn with.
-  /// </summary>
   private static Border GetBorderAsDrawn(Borders borders, BorderType type)
   {
     var border = GetBorderFromBorders(borders, type);
@@ -278,9 +274,6 @@ public class MergedCellList : List<Cell>
     return BorderOfEverySide(borders);
   }
 
-  /// <summary>
-  /// A new border with what the given borders-object says of every side.
-  /// </summary>
   private static Border BorderOfEverySide(Borders borders) => new()
   {
     style = borders.style,
@@ -291,11 +284,11 @@ public class MergedCellList : List<Cell>
 
   /// <summary>
   /// Returns the width the border at the specified position is weighed at: the width it is drawn
-  /// at, so a side that draws nothing never removes the line its neighbour asks for.
+  /// at, unless it is hidden and has no width of its own.
   /// </summary>
   /// <remarks>
-  /// A hidden side of no width of its own is the exception. It is weighed as the sides the
-  /// collection describes are, and that is how hiding one side removes a shared line.
+  /// Such a side is weighed as the collection's own settings are, and so can win the edge and leave
+  /// it undrawn. That is how hiding one side removes a shared line.
   /// </remarks>
   private static Unit GetEffectiveBorderWidth(Borders borders, BorderType type)
   {

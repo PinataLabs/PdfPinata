@@ -96,10 +96,10 @@ So which side you hide matters when the table's `Borders` set a width:
 To remove a line by hiding the left or top cell's side, hide the neighbour's facing side as well:
 `Left` of one cell and `Right` of the cell before it, or `Top` of one cell and `Bottom` of the cell
 above. Do not give a hidden side a width of its own: a hidden side with a width counts as nothing,
-so the neighbour's side draws the line again. A cleared side (`Borders.Right.Clear()`, or
-`Right = null` in MDDDL) counts as nothing too: clear both facing sides to remove the line, or hide
-one as above. On the outer edge of the table there is no
-neighbour, so hiding or clearing any side removes it.
+so the neighbour's side draws the line again. A side that is cleared (`Borders.Right.Clear()`, or
+`Right = null` in MDDDL) and sets nothing else counts as nothing too: to remove the line, clear both
+facing sides, or hide one as above. On the outer edge of the table there is no neighbour, so hiding
+or clearing any side removes it.
 
 ## Row height and alignment inside cells
 
