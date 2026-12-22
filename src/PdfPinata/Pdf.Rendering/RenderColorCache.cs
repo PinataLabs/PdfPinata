@@ -27,7 +27,7 @@ internal sealed class RenderColorCache
     internal const int MaximumProfileBytes = 16 << 20;
 
     /// <summary>
-    /// The most the lattices of a document's conversions keep together, some seven of CMYK. An
+    /// The most the lattices of a document's conversions keep together, some six or seven of CMYK. An
     /// image that would take them past it is converted exactly, which costs time and not memory.
     /// </summary>
     internal const int MaximumLatticeBytes = 16 << 20;
@@ -41,6 +41,7 @@ internal sealed class RenderColorCache
     private readonly List<ProfileConversions> _profiles = [];
     private readonly Dictionary<object, ReadProfile> _outputIntents = new(ReferenceIdentity.Instance);
     private ReadProfile? _defaultCmyk;
+    private OutputCurves _outputCurves;
 
     /// <param name="management">What converts.</param>
     /// <param name="document">The document, or null for a page that has none, which has no output intent.</param>
@@ -71,6 +72,14 @@ internal sealed class RenderColorCache
     /// then the output is sRGB and nothing is read.
     /// </summary>
     internal ProfileConversions Srgb { get; }
+
+    /// <summary>
+    /// The curves of the colour management's output profile, measured once. Null where the output
+    /// is sRGB, by naming none or by naming a profile that is sRGB.
+    /// </summary>
+    internal OutputCurves OutputCurves => Srgb == null || Srgb.IsOutputSpace(this)
+        ? null
+        : _outputCurves ??= OutputCurves.Of(Srgb.For(PageRenderingIntent.RelativeColorimetric, this, out _));
 
     /// <summary>What the lattices of this document's conversions keep, which <see cref="MaximumLatticeBytes"/> bounds.</summary>
     internal int LatticeBytes { get; set; }
@@ -322,7 +331,8 @@ internal sealed class ProfileConversions
 /// FOGRA39's converter costs about 200 nanoseconds a colour, so a CMYK image of twelve million
 /// samples took some two and a half seconds of it. Its lattice costs about 50 milliseconds to
 /// sample, 2.3 MB to keep and some 40 nanoseconds a sample, and is within 3 levels of 255 of the
-/// converter. Fills, palettes, shadings and images of fewer samples are converted exactly.
+/// converter. Fills, palettes, shadings and images of fewer samples are converted exactly, and so
+/// is a sample at the edge of an output that is not sRGB.
 /// <c>page-rendering.md</c>, item 14, has the measurements.
 /// </remarks>
 internal sealed class ColorConversion
@@ -431,8 +441,7 @@ internal sealed class ColorConversion
         if (Failure != null || points == 0 || imageSamples <= points || Lattice() is not { } lattice)
             return TryRun(components, rgb);
 
-        lattice.Run(components, rgb);
-        return true;
+        return lattice.Run(components, rgb);
     }
 
     /// <summary>
@@ -444,9 +453,10 @@ internal sealed class ColorConversion
         if (_lattice != null || _isLatticeRefused || _cache == null)
             return _lattice;
 
-        var bytes = ColorLattice.BytesFor(ComponentCount);
+        var curves = _cache.OutputCurves;
+        var bytes = ColorLattice.BytesFor(ComponentCount, isOutputSrgb: curves == null);
         _isLatticeRefused = _cache.LatticeBytes + bytes > RenderColorCache.MaximumLatticeBytes;
-        if (!_isLatticeRefused && (_lattice = ColorLattice.Sample(this)) != null)
+        if (!_isLatticeRefused && (_lattice = ColorLattice.Sample(this, curves)) != null)
             _cache.LatticeBytes += bytes;
         return _lattice;
     }
