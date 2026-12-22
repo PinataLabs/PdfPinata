@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Numerics;
 using PdfPinata.Pdf.Rendering;
+using PinataLabs.ImagePastel;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 
@@ -10,7 +11,8 @@ namespace PdfPinata.Rendering.ImagePastel;
 /// <summary>
 /// Colour management for page rendering by PinataLabs.ImagePastel's ICC engine: ICCBased colour,
 /// DeviceCMYK and a document's output intent are converted through their profiles to sRGB, or to
-/// the RGB profile the caller names as the output.
+/// the RGB profile the caller names as the output, and by way of a press's gamut where the caller
+/// names a press to proof.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,8 +30,11 @@ namespace PdfPinata.Rendering.ImagePastel;
 public sealed class IccColorManagement : PageColorManagement
 {
     private static readonly Lazy<PageColorProfile> Fogra39 = new(ReadFogra39);
+    private static readonly Lazy<PageColorProfile> Srgb = new(() => PageColorProfile.Read(IccProfileFactory.CreateSrgb().ToByteArray()));
     private static readonly Lazy<PageColorProfile> P3 = new(() => PageColorProfile.Read(IccProfileFactory.CreateDisplayP3().ToByteArray()));
     private static readonly Lazy<PageColorProfile> Adobe = new(() => PageColorProfile.Read(IccProfileFactory.CreateAdobeRgbCompatible().ToByteArray()));
+
+    private readonly IccColorTransform _proofToOutput;
 
     /// <summary>
     /// DeviceCMYK through <see cref="Fogra39Coated"/> where the document names no CMYK output
@@ -90,22 +95,82 @@ public sealed class IccColorManagement : PageColorManagement
     /// </exception>
     public IccColorManagement(PageColorProfile defaultCmykProfile, PageColorProfile outputProfile,
         bool blackPointCompensation = true)
+        : this(defaultCmykProfile, outputProfile, null, blackPointCompensation)
+    {
+    }
+
+    /// <summary>Colour management that shows a page on a display as a press would print it: a soft proof.</summary>
+    /// <param name="defaultCmykProfile">
+    /// What DeviceCMYK means in a document whose output intent does not say, or null for no profile.
+    /// It is <paramref name="proofProfile"/> itself where such a document's inks are meant for that press.
+    /// </param>
+    /// <param name="outputProfile">
+    /// The RGB profile of the display, such as <see cref="DisplayP3"/>: the space of the pixels a
+    /// render makes. Null is sRGB.
+    /// </param>
+    /// <param name="proofProfile">
+    /// The CMYK profile of the press, such as <see cref="Fogra39Coated"/>. Every colour is
+    /// converted to that press under the intent it is painted with, and what the press prints is
+    /// converted to the output under the relative colorimetric intent, so paper is white. A
+    /// colour in this very profile is the press's already, and is only converted to the output.
+    /// Null proofs nothing.
+    /// </param>
+    /// <param name="blackPointCompensation">
+    /// Whether the darkest colour of a profile is drawn as the darkest the output has. Off, a
+    /// proof's black is the dark grey the press prints.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="defaultCmykProfile"/> is not a CMYK profile, <paramref name="outputProfile"/>
+    /// is not an RGB one, or <paramref name="proofProfile"/> is not a CMYK profile that can be
+    /// converted both to and from.
+    /// </exception>
+    public IccColorManagement(PageColorProfile defaultCmykProfile, PageColorProfile outputProfile,
+        PageColorProfile proofProfile, bool blackPointCompensation = true)
     {
         if (defaultCmykProfile is { ComponentCount: not 4 })
             throw new ArgumentException("The default CMYK profile's colours have " + defaultCmykProfile.ComponentCount + " components, not 4.", nameof(defaultCmykProfile));
         if (outputProfile is { ComponentCount: not 3 })
             throw new ArgumentException("The output profile's colours have " + outputProfile.ComponentCount + " components, not 3. A page is rendered to RGB.", nameof(outputProfile));
 
+        if (proofProfile is { ComponentCount: not 4 })
+            throw new ArgumentException("The proof profile's colours have " + proofProfile.ComponentCount + " components, not 4. A press is described by a CMYK profile.", nameof(proofProfile));
+
         DefaultCmykProfile = defaultCmykProfile;
-        OutputProfile = outputProfile;
         BlackPointCompensation = blackPointCompensation;
+        ProofProfile = proofProfile;
+
+        // Page rendering paints DeviceRGB unconverted where no output is named, and it would then
+        // not be proofed.
+        OutputProfile = outputProfile ?? (proofProfile == null ? null : Srgb.Value);
+        Unproofed = proofProfile == null ? this : new IccColorManagement(defaultCmykProfile, OutputProfile, blackPointCompensation);
+        if (proofProfile == null)
+            return;
+
+        try
+        {
+            // A profile made to be read from alone has no table to the press. Page rendering would
+            // take that as each colour's own profile not being applied, and draw it unproofed.
+            _ = Transform(Srgb.Value, proofProfile, PageRenderingIntent.RelativeColorimetric);
+            _proofToOutput = Transform(proofProfile, OutputProfile, PageRenderingIntent.RelativeColorimetric);
+        }
+        catch (Exception ex) when (ex is InvalidImageContentException or NotSupportedException)
+        {
+            throw new ArgumentException("A page cannot be proofed through these profiles: " + ex.Message, nameof(proofProfile), ex);
+        }
     }
 
     /// <inheritdoc />
     public override PageColorProfile DefaultCmykProfile { get; }
 
     /// <inheritdoc />
+    /// <remarks>Never null where <see cref="ProofProfile"/> is not: a proof with no output named is one for an sRGB display, and this is then sRGB.</remarks>
     public override PageColorProfile OutputProfile { get; }
+
+    /// <summary>The CMYK profile of the press a page is drawn as printed by, or null where it is not proofed.</summary>
+    public PageColorProfile ProofProfile { get; }
+
+    /// <inheritdoc />
+    public override PageColorManagement Unproofed { get; }
 
     /// <summary>Whether a profile's darkest colour is drawn as the darkest the output has.</summary>
     public bool BlackPointCompensation { get; }
@@ -120,7 +185,23 @@ public sealed class IccColorManagement : PageColorManagement
         if (source == null)
             throw new ArgumentNullException(nameof(source));
 
-        var options = new IccColorTransformOptions
+        if (ProofProfile == null)
+            return new Converter(Transform(source, OutputProfile, intent), null, source.ComponentCount);
+
+        return source.Data.Span.SequenceEqual(ProofProfile.Data.Span)
+            ? new Converter(_proofToOutput, null, source.ComponentCount)
+            : new Converter(Transform(source, ProofProfile, intent), _proofToOutput, source.ComponentCount);
+    }
+
+    /// <param name="source">The profile converted from.</param>
+    /// <param name="target">The profile converted to, or null for sRGB, which the engine describes itself.</param>
+    /// <param name="intent">The rendering intent.</param>
+    /// <remarks>
+    /// Each profile is parsed for each transform, which is once for a profile and an intent of a
+    /// document, so that no parsed profile is shared between threads.
+    /// </remarks>
+    private IccColorTransform Transform(PageColorProfile source, PageColorProfile target, PageRenderingIntent intent) =>
+        new(new IccProfile(source.Data.ToArray()), target == null ? null : new IccProfile(target.Data.ToArray()), new IccColorTransformOptions
         {
             RenderingIntent = intent switch
             {
@@ -130,14 +211,7 @@ public sealed class IccColorManagement : PageColorManagement
                 _ => IccRenderingIntent.MediaRelativeColorimetric
             },
             BlackPointCompensation = BlackPointCompensation
-        };
-
-        // A null target is sRGB, which the engine describes itself. The output is parsed for each
-        // converter, which is once for a profile and an intent of a document, so that no parsed
-        // profile is shared between threads.
-        var target = OutputProfile == null ? null : new IccProfile(OutputProfile.Data.ToArray());
-        return new Converter(new IccColorTransform(new IccProfile(source.Data.ToArray()), target, options), source.ComponentCount);
-    }
+        });
 
     private static PageColorProfile ReadFogra39()
     {
@@ -151,9 +225,9 @@ public sealed class IccColorManagement : PageColorManagement
     /// <summary>
     /// One transform of the engine, handed page rendering's interleaved numbers as the vectors
     /// the engine takes: red, green and blue in X, Y and Z, a grey in all three, and the four
-    /// inks in X, Y, Z and W.
+    /// inks in X, Y, Z and W. Where a press is proofed there are two, and the first answers inks.
     /// </summary>
-    private sealed class Converter(IccColorTransform transform, int componentCount) : PageColorConverter
+    private sealed class Converter(IccColorTransform transform, IccColorTransform proofToOutput, int componentCount) : PageColorConverter
     {
         private const int ChunkSize = 256;
 
@@ -176,6 +250,13 @@ public sealed class IccColorManagement : PageColorManagement
                 }
 
                 transform.Transform(colors);
+                if (proofToOutput != null)
+                {
+                    // A press prints no less than none of an ink and no more than all of it.
+                    foreach (ref var inks in colors)
+                        inks = Vector4.Clamp(inks, Vector4.Zero, Vector4.One);
+                    proofToOutput.Transform(colors);
+                }
 
                 for (var index = 0; index < colors.Length; index++)
                 {

@@ -146,6 +146,7 @@ internal sealed partial class ContentInterpreter
         }
 
         _context.GroupDepth++;
+        var outer = _context.BeginMask();
         try
         {
             var content = ContentOf("/SMask", form);
@@ -166,6 +167,7 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
+            _context.EndMask(outer);
             _context.GroupDepth--;
             _context.Forms.Leave(form);
         }
@@ -185,9 +187,9 @@ internal sealed partial class ContentInterpreter
         var components = PdfFunction.Numbers(dictionary.Elements["/BC"]);
         space ??= components?.Length switch
         {
-            1 => _color.DeviceGray,
-            3 => _color.DeviceRgb,
-            4 => _color.DeviceCmyk,
+            1 => _context.Color.DeviceGray,
+            3 => _context.Color.DeviceRgb,
+            4 => _context.Color.DeviceCmyk,
             _ => null
         };
 

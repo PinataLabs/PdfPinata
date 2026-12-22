@@ -42,6 +42,7 @@ internal sealed class RenderColorCache
     private readonly Dictionary<object, ReadProfile> _outputIntents = new(ReferenceIdentity.Instance);
     private ReadProfile? _defaultCmyk;
     private OutputCurves _outputCurves;
+    private RenderColorCache _unproofed;
 
     /// <param name="management">What converts.</param>
     /// <param name="document">The document, or null for a page that has none, which has no output intent.</param>
@@ -67,6 +68,22 @@ internal sealed class RenderColorCache
 
     internal PageColorManagement Management { get; }
 
+    /// <summary>The same for <see cref="PageColorManagement.Unproofed"/>, which is this where the colour management proofs nothing.</summary>
+    internal RenderColorCache Unproofed
+    {
+        get
+        {
+            if (_unproofed == null)
+            {
+                var unproofed = Management.Unproofed ?? Management;
+                _unproofed = ReferenceEquals(unproofed, Management) ? this : new RenderColorCache(unproofed, _document);
+                _unproofed._unproofed = _unproofed;
+            }
+
+            return _unproofed;
+        }
+    }
+
     /// <summary>
     /// sRGB as a source: what the colour page rendering works out in sRGB itself is converted
     /// through where the colour management names an output profile. Null where it names none, and
@@ -82,10 +99,11 @@ internal sealed class RenderColorCache
 
     /// <summary>
     /// The curves of the colour management's output profile, measured once. Null where the output
-    /// is sRGB, by naming none or by naming a profile that is sRGB.
+    /// is sRGB, by naming none or by naming a profile that is sRGB. A press's greys say nothing of
+    /// the output's curves, so they are measured without the press.
     /// </summary>
-    internal OutputCurves OutputCurves => Srgb == null || Srgb.IsOutputSpace(this)
-        ? null
+    internal OutputCurves OutputCurves => !ReferenceEquals(Unproofed, this) ? Unproofed.OutputCurves
+        : Srgb == null || Srgb.IsOutputSpace(this) ? null
         : _outputCurves ??= OutputCurves.Of(Srgb.For(PageRenderingIntent.RelativeColorimetric, this, out _));
 
     /// <summary>What the lattices of this document's conversions keep, which <see cref="MaximumLatticeBytes"/> bounds.</summary>

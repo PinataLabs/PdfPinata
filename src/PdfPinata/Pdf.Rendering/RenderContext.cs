@@ -37,8 +37,10 @@ internal sealed class RenderContext
     /// </summary>
     internal const long MaximumSoftMaskWork = 1L << 24;
 
-    private readonly KeptByIntent<ReadShading> _shadings = new();
-    private readonly Dictionary<object, List<(PagePaint? Tint, DefaultSpaces Defaults, PageTiling Tiling)>> _tilings = new(ReferenceIdentity.Instance);
+    private readonly RenderColorCache _colors;
+    private readonly PdfPage _page;
+    private KeptColor _kept;
+    private KeptColor _keptOfMasks;
 
     /// <param name="fonts">The fonts read so far.</param>
     /// <param name="glyphSources">The caller's glyph sources, or null.</param>
@@ -49,14 +51,30 @@ internal sealed class RenderContext
     {
         Fonts = fonts;
         GlyphSources = glyphSources;
-        Color = colors == null ? RenderColor.None : new RenderColor(colors, page, Sink);
+        _colors = colors;
+        _page = page;
+        _kept = new KeptColor(colors == null ? RenderColor.None : new RenderColor(colors, page, Sink));
         Functions = new FunctionReader(Sink, ShadingWork);
     }
 
     internal DiagnosticSink Sink { get; } = new();
 
-    /// <summary>What each device colour space is in this render.</summary>
-    internal RenderColor Color { get; }
+    /// <summary>What each device colour space is in what is being drawn: this render's content, or a soft mask's.</summary>
+    internal RenderColor Color => _kept.Color;
+
+    /// <summary>
+    /// Has colour converted by <see cref="PageColorManagement.Unproofed"/> from here on, in the group
+    /// a soft mask is drawn from, and answers what <see cref="EndMask"/> is to put back.
+    /// </summary>
+    internal KeptColor BeginMask()
+    {
+        var outer = _kept;
+        if (_colors != null && !ReferenceEquals(_colors.Unproofed, _colors))
+            _kept = _keptOfMasks ??= new KeptColor(new RenderColor(_colors.Unproofed, _page, Sink));
+        return outer;
+    }
+
+    internal void EndMask(KeptColor outer) => _kept = outer;
 
     /// <summary>Every function the render reads, each once.</summary>
     internal FunctionReader Functions { get; }
@@ -93,7 +111,7 @@ internal sealed class RenderContext
     /// Each image XObject's samples as they were decoded the first time it was drawn, or null where
     /// they could not be, with the resolution levels a JPX image lost. See <c>ContentInterpreter.ImageOf</c>.
     /// </summary>
-    internal KeptByIntent<KeptImage> Images { get; } = new();
+    internal KeptByIntent<KeptImage> Images => _kept.Images;
 
     /// <summary>
     /// How many bytes of samples <see cref="Images"/> holds of images larger than
@@ -138,7 +156,7 @@ internal sealed class RenderContext
     /// What each definition named as <c>/DefaultGray</c>, <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>
     /// resolved to, the first time it stood in for a device space.
     /// </summary>
-    internal Dictionary<object, RenderColorSpace> DefaultSpaces { get; } = new(ReferenceIdentity.Instance);
+    internal Dictionary<object, RenderColorSpace> DefaultSpaces => _kept.DefaultSpaces;
 
     /// <summary>Whether each form's content may paint in a blend mode, as far as its resources say.</summary>
     internal Dictionary<object, bool> BlendModeUse { get; } = new(ReferenceIdentity.Instance);
@@ -169,13 +187,13 @@ internal sealed class RenderContext
         PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
-        if (_shadings.TryGet(key, resources.Defaults, intent, out var read))
+        if (_kept.Shadings.TryGet(key, resources.Defaults, intent, out var read))
             return read;
 
-        var kept = _shadings.Count < MaximumShaders;
+        var kept = _kept.Shadings.Count < MaximumShaders;
         read = Shadings.Read(shading, kept, this, subject, resources, intent);
         if (kept)
-            _shadings.Keep(key, resources.Defaults, read is { IsIntentSensitive: true } ? intent : null, read);
+            _kept.Shadings.Keep(key, resources.Defaults, read is { IsIntentSensitive: true } ? intent : null, read);
         return read;
     }
 
@@ -185,7 +203,7 @@ internal sealed class RenderContext
     /// </summary>
     internal PageTiling TilingOf(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults)
     {
-        if (_tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
+        if (_kept.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
         {
             foreach (var (kept, keptDefaults, tiling) in tints)
             {
@@ -199,16 +217,30 @@ internal sealed class RenderContext
 
     /// <summary>Whether a tiling recorded now for a pattern in a colour would be kept.</summary>
     internal bool KeepsTiling(PdfDictionary pattern) =>
-        _tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints)
+        _kept.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints)
             ? tints.Count < MaximumTints
-            : _tilings.Count < MaximumShaders;
+            : _kept.Tilings.Count < MaximumShaders;
 
     internal void Keep(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults, PageTiling tiling)
     {
         var key = ReferenceIdentity.KeyOf(pattern);
-        if (!_tilings.TryGetValue(key, out var tints))
-            _tilings.Add(key, tints = []);
+        if (!_kept.Tilings.TryGetValue(key, out var tints))
+            _kept.Tilings.Add(key, tints = []);
         tints.Add((tint, defaults, tiling));
+    }
+
+    /// <summary>What a render has read that holds colour already converted, and what converted it.</summary>
+    internal sealed class KeptColor(RenderColor color)
+    {
+        internal RenderColor Color { get; } = color;
+
+        internal KeptByIntent<ReadShading> Shadings { get; } = new();
+
+        internal Dictionary<object, List<(PagePaint? Tint, DefaultSpaces Defaults, PageTiling Tiling)>> Tilings { get; } = new(ReferenceIdentity.Instance);
+
+        internal KeptByIntent<KeptImage> Images { get; } = new();
+
+        internal Dictionary<object, RenderColorSpace> DefaultSpaces { get; } = new(ReferenceIdentity.Instance);
     }
 }
 
