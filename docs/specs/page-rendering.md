@@ -651,7 +651,8 @@ outside sRGB was clipped on the way: Display P3's own green, given as Lab, came 
 - **What it does not hold is no colour.** Lab with an L\* below 35 and an a\* or b\* near the end of
   its range has an X or a Z further below 0 than that. Lab (0, -100, 0) is drawn black, where
   Ghostscript draws it (0, 40, 0) into Display P3. No colour that an output of real primaries holds
-  is among them.
+  is among them. Sending these by way of sRGB would be nearer on average, and would put a step of
+  some 16 levels where they begin, across a shading or an image that reaches them.
 - **The white point is adapted as it was**: CalGray's and CalRGB's to D50 by Bradford, and Lab's is
   not read.
 - **An engine with no conversion of that profile draws as before**, by way of sRGB, and nothing is
