@@ -63,6 +63,11 @@ public partial class Row : DocumentObject, IVisitable
     return (Row)DeepCopy();
   }
 
+  internal override void ResetCachedValues()
+  {
+    index = null;
+  }
+
   #endregion
 
   #region Properties
