@@ -108,6 +108,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Text that finds no room beside a side-wrapped shape goes on below it, on the same page, so page breaks move in existing documents.** A shape with `WrapStyle.Left` at or past the left margin, or `WrapStyle.Right` reaching the right margin, leaves no room for text beside it. The next line was sent to a new page although the page had room for it below the shape, and inside a table cell the layout threw a `NullReferenceException`. The line now moves down to the first position with room for it, and goes to a new page only where there is none, so a document that relied on the break can have fewer pages and its later breaks in other places. The borders of a paragraph whose first line moves go with it, and a paragraph that starts above the shape carries on below it. To keep the old break, set `PageBreakBefore` on the paragraph. A document in which every such shape leaves room beside it is laid out as before. (#586)
 
+#### Changed
+
+- **A long table is laid out without reading all of its cells again for every row.** Finding which rows must stay together, and where each row ends, did that, so the time grew with the square of the rows. A table of 2000 rows by 5 columns now renders in about a third less time, and one of 8000 rows in less than half. What is drawn is unchanged. (#590)
+
 #### Fixed
 
 - **A paragraph beside a side-wrapped shape in a table cell is drawn in its column.** Its lines were broken to the cell's width but drawn from the page's left edge as soon as there were two of them, because the measure each line keeps was not moved with the cell. (#586)
