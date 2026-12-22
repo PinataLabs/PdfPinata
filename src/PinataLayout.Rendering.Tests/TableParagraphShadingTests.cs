@@ -20,22 +20,21 @@ public class TableParagraphShadingTests
     [Test]
     public void AStyledCellIsShadedByItsTable()
     {
-        FilledShapesOn(Document((_, _) => { })).Should().Be(1);
+        ShadedParagraphsOn(Document((_, _) => { })).Should().Be(1);
     }
 
     [Test]
     public void AParagraphAfterTheTableInACellsStyleIsNotShaded()
     {
-        FilledShapesOn(Document((section, style) => section.AddParagraph("after", style)))
+        ShadedParagraphsOn(Document((section, style) => section.AddParagraph("after", style)))
             .Should().Be(1, "only the cell's paragraph belongs to the table");
     }
 
     [Test]
-    public void AParagraphInAStyleBasedOnACellsStyleIsNotShaded()
+    public void AParagraphInAStyleThatSetsNothingButACellsStyleAsItsBaseIsNotShaded()
     {
-        FilledShapesOn(Document((section, style) =>
+        ShadedParagraphsOn(Document((section, style) =>
         {
-            // A style added this way has no format of its own until something asks for it.
             section.Document.Styles.Add(new Style("Derived", style));
             section.AddParagraph("after", "Derived");
         })).Should().Be(1, "only the cell's paragraph belongs to the table");
@@ -44,11 +43,26 @@ public class TableParagraphShadingTests
     [Test]
     public void ALaterTableWithACellInTheSameStyleIsNotShaded()
     {
-        FilledShapesOn(Document((section, style) =>
+        ShadedParagraphsOn(Document((section, style) =>
         {
             section.AddParagraph("between");
             AddOneCellTable(section, style);
         })).Should().Be(1, "the second table sets no shading");
+    }
+
+    [Test]
+    [Arguments("Cell")]
+    [Arguments(null)]
+    public void AParagraphInTheTableThatNamesAStyleTakesItsShadingFromThatStyle(string cellStyle)
+    {
+        var document = Document((section, style) =>
+        {
+            var cell = section.LastTable[0, 0];
+            cell.Style = cellStyle;
+            cell.AddParagraph("styled").Style = style;
+        });
+
+        ShadedParagraphsOn(document).Should().Be(1, "only the paragraph that names no style takes the table's");
     }
 
     private static Document Document(Action<Section, string> addAfterTheTable)
@@ -71,8 +85,7 @@ public class TableParagraphShadingTests
         return table;
     }
 
-    /// <summary>These documents hold text and shading alone, and text is not a filled shape.</summary>
-    private static int FilledShapesOn(Document document) =>
+    private static int ShadedParagraphsOn(Document document) =>
         ContentReader.ReadContent(PageContent.Of(Rendered.FirstPageOf(document))).OfType<COperator>()
             .Count(op => op.OpCode.OpCodeName is OpCodeName.f or OpCodeName.fx);
 }
