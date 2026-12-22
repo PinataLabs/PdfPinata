@@ -6,9 +6,8 @@ name: Blazor WebAssembly smoke test
 # WebAssembly, trimmed, with its fonts and image fetched over HTTP. Its publish is also the check that
 # no PdfPinata assembly warns when trimmed.
 #
-# All of it runs twice, side by side, once on each managed backend: PdfPinata.ImageSharp4, which the
-# sample uses unless told otherwise, and PdfPinata.ImagePastel. They are separate jobs so that neither
-# publish can pick up the other's obj folder or leave its assemblies in the other's output.
+# The two backends are separate jobs because publishes that share an obj folder mix them: the second
+# succeeds with the first one's SixLabors.Fonts, a different major.
 #
 # It is a workflow of its own rather than a step in build-and-test because it needs a browser and the
 # system libraries the browser loads, which nothing else there does, and it runs only when something

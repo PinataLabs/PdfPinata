@@ -255,8 +255,8 @@ from `wwwroot/fonts`. `PdfPinata.Test` links its `SampleDocument.cs` and `Encryp
 them in `Samples/BlazorWasmSampleTests.cs`. `src/SampleBlazorWasm.SmokeTest` is **not** in the
 solution: a Playwright console app that serves the published `wwwroot` and checks the download, with
 the sample's element ids and page count written out in it — change one, change the other.
-**Publish the two backends to different `--artifacts-path` and `-o` folders**: over one another, the
-`wwwroot` holds the assemblies of both.
+**Publish the two backends to different `--artifacts-path` and `-o` folders**: a shared `obj`
+gives the second publish the first one's SixLabors.Fonts, a different major, and still succeeds.
 
 `PdfPinata.Rendering.Skia` draws a page that already exists onto an `SKCanvas`, picture, bitmap or
 encoded image: `page.Render(canvas, options)` and `ToSKPicture`, `ToSKBitmap` and `ToImage` over it.

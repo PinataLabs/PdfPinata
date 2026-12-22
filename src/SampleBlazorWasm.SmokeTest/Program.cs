@@ -41,10 +41,6 @@ namespace SampleBlazorWasm.SmokeTest;
 /// The second argument, if given, is where the download, a screenshot and the console log go;
 /// <c>artifacts/blazor-wasm-smoke</c> otherwise.
 /// </para>
-/// <para>
-/// To drive the sample on PdfPinata.ImagePastel, publish it with <c>-p:PdfBackend=ImagePastel</c>, an
-/// <c>--artifacts-path</c> of its own and another <c>-o</c>, and pass that folder's <c>wwwroot</c>.
-/// </para>
 /// </remarks>
 public static class Program
 {

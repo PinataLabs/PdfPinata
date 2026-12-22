@@ -22,12 +22,12 @@
 
   <!--
     Which backend the app is built on: PdfPinata.ImageSharp4, or PdfPinata.ImagePastel with
-    -p:PdfBackend=ImagePastel. CI publishes and drives both. It is one or the other, because the two
-    packages define the same types and cannot be referenced together. Any other value fails to
-    compile, since neither project is then referenced.
+    -p:PdfBackend=ImagePastel. It is one or the other, because the two packages define the same types
+    and cannot be referenced together.
 
-    Give each its own artifacts path and output folder. Published over one another, the wwwroot
-    holds the assemblies of both.
+    Give each its own artifacts path and output folder. With a shared obj folder the
+    second publish succeeds with the first one's SixLabors.Fonts, a different major, and with a shared
+    output folder the wwwroot holds the assemblies of both.
   -->
   <PropertyGroup>
     <PdfBackend Condition="'$(PdfBackend)' == ''">ImageSharp4</PdfBackend>
