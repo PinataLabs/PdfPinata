@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
   <!--
-    A Blazor WebAssembly app that builds a PDF in the browser, with no server: PdfPinata, the
-    ImageSharp 4 backend and InMemoryFontResolver, running on .NET for WebAssembly. Publish it and
+    A Blazor WebAssembly app that builds a PDF in the browser, with no server: PdfPinata, an
+    ImageSharp backend and InMemoryFontResolver, running on .NET for WebAssembly. Publish it and
     serve publish/wwwroot from any static file server.
 
-    Nothing native is involved - ImageSharp is managed code, where Skia and HarfBuzz would need the
-    wasm-tools workload to relink the runtime - so it builds and publishes with the plain SDK.
+    Nothing native is involved - both ImageSharp backends are managed code, where Skia and
+    HarfBuzz would need the wasm-tools workload to relink the runtime - so it builds and publishes
+    with the plain SDK.
 
     No test project references it. SampleDocument.cs and EncryptedSample.cs hold everything that
     does not need a browser, have no Blazor in them, and are linked into PdfPinata.Test as source.
@@ -20,9 +21,23 @@
   </PropertyGroup>
 
   <!--
+    Which backend the app is built on: PdfPinata.ImageSharp4, or PdfPinata.ImagePastel with
+    -p:PdfBackend=ImagePastel. CI publishes and drives both. It is one or the other, because the two
+    packages define the same types and cannot be referenced together. Any other value fails to
+    compile, since neither project is then referenced.
+
+    Give each its own artifacts path and output folder. Published over one another, the wwwroot
+    holds the assemblies of both.
+  -->
+  <PropertyGroup>
+    <PdfBackend Condition="'$(PdfBackend)' == ''">ImageSharp4</PdfBackend>
+    <DefineConstants Condition="'$(PdfBackend)' == 'ImagePastel'">$(DefineConstants);IMAGEPASTEL</DefineConstants>
+  </PropertyGroup>
+
+  <!--
     A Release publish is trimmed, and it fails if the trimmer warns about code in a PdfPinata or
     PinataLayout assembly. CI publishes this app to catch a change that makes the library
-    untrimmable before a consumer does. PdfPinata.ImageSharp4 is one of those assemblies: the check
+    untrimmable before a consumer does. Both backends are among those assemblies: the check
     picks them by the start of their names. Warnings from other assemblies are printed but fail
     nothing: ASP.NET Core has some of its own.
 
@@ -70,7 +85,8 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\PdfPinata\PdfPinata.csproj" />
-    <ProjectReference Include="..\PdfPinata.ImageSharp4\PdfPinata.ImageSharp4.csproj" />
+    <ProjectReference Include="..\PdfPinata.ImageSharp4\PdfPinata.ImageSharp4.csproj" Condition="'$(PdfBackend)' == 'ImageSharp4'" />
+    <ProjectReference Include="..\PdfPinata.ImagePastel\PdfPinata.ImagePastel.csproj" Condition="'$(PdfBackend)' == 'ImagePastel'" />
     <ProjectReference Include="..\PinataLayout.Rendering\PinataLayout.Rendering.csproj" />
   </ItemGroup>
 

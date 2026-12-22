@@ -149,6 +149,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A RenderPage demo and a "Render a page to an image" documentation page.** The demo writes a PDF, reads it back, draws its first page to a PNG with `PdfPinata.Rendering.Skia` and puts the picture on a page, so the docs gallery shows a page drawn by this library's own renderer. SampleApp now references `PdfPinata.Rendering.Skia`. (#389)
 - **A Split demo and a "Split and extract large files" documentation page** covering `PdfSplitter` and `PdfDocumentOpenMode.Lazy`: when to choose `Lazy` over `Import`, how long the source has to stay open, and why a target has to be saved before its source is disposed. "Opening documents" and "Merge, split and assemble" now say that pages can be copied out of a `Lazy` document too. (#366)
+- **The Blazor WebAssembly sample runs on `PdfPinata.ImagePastel` too, and CI tests it on both backends.** `-p:PdfBackend=ImagePastel` builds it on that package instead of `PdfPinata.ImageSharp4`, which stays its default. The smoke-test workflow publishes each one trimmed, under the same rule for trim warnings, and drives it in headless Chromium. The Blazor WebAssembly page now leads with `PdfPinata.ImagePastel`, which it used to call untested, and corrects which of the two makes the larger download: it is ImagePastel, by about 150 KB for the sample. (#515)
 
 #### Changed
 
