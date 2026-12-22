@@ -139,6 +139,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
     public void Clear()
     {
         elements.Clear();
+        OnExistingPositionsChanged();
     }
 
     /// <summary>
@@ -152,6 +153,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         var count = elements.Count;
         for (var idx = index + 1; idx < count; ++idx)
             (elements[idx] as DocumentObject)?.ResetCachedValues();
+        OnExistingPositionsChanged();
     }
 
     /// <summary>
@@ -173,6 +175,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
             SetParent(value);
             elements[index] = value;
             OnElementReplaced(value);
+            OnExistingPositionsChanged();
         }
     }
 
@@ -208,6 +211,11 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         var count = elements.Count;
         for (var idx = index; idx < count; ++idx)
             (elements[idx] as DocumentObject)?.ResetCachedValues();
+        OnExistingPositionsChanged();
+    }
+
+    private protected virtual void OnExistingPositionsChanged()
+    {
     }
 
     /// <summary>

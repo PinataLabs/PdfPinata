@@ -175,9 +175,9 @@ public partial class Cell : DocumentObject, IVisitable
             for (var index = 0; index < cells.Count; ++index)
             {
                 if (cells[index] == this)
-                    clm = Table.Columns[index];
+                    return clm = Table.Columns[index];
             }
-            return clm;
+            return null;
         }
     }
     private Column clm;
