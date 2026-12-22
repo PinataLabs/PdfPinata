@@ -1,8 +1,11 @@
 using System;
 using System.IO;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
 using PdfPinata.Rendering.ImagePastel;
 using PinataLabs.ImagePastel.ColorManagement;
+using PinataLabs.ImagePastel.ColorSpaces;
+using PinataLabs.ImagePastel.ColorSpaces.Conversion;
 
 namespace PdfPinata.Rendering.Skia.Tests.Helpers;
 
@@ -20,6 +23,26 @@ internal static class Profiles
 
     /// <summary>A gray profile with no curve, so half is far lighter than DeviceGray's.</summary>
     public static byte[] LinearGray { get; } = IccProfileFactory.CreateGray(IccToneCurve.Gamma(1)).ToByteArray();
+
+    /// <summary>An RGB profile of Display P3's primaries and white, and the curve given.</summary>
+    public static PageColorProfile WideRgb(IccToneCurve curve) => PageColorProfile.Read(IccProfileFactory.CreateRgb(
+        new RgbPrimariesChromaticityCoordinates(new CieXyChromaticityCoordinates(0.68f, 0.32f),
+            new CieXyChromaticityCoordinates(0.265f, 0.69f), new CieXyChromaticityCoordinates(0.15f, 0.06f)),
+        new CieXyChromaticityCoordinates(0.3127f, 0.329f), curve).ToByteArray());
+
+    /// <summary>
+    /// An RGB profile whose curves are tables, and whose colours are not sRGB's: the core's own
+    /// sRGB profile with the red and the green primary changed over.
+    /// </summary>
+    public static PageColorProfile TabledRgb()
+    {
+        var bytes = SrgbMicro();
+        var red = bytes.AsSpan().IndexOf("rXYZ"u8);
+        var green = bytes.AsSpan().IndexOf("gXYZ"u8);
+        bytes[red] = (byte)'g';
+        bytes[green] = (byte)'r';
+        return PageColorProfile.Read(bytes);
+    }
 
     /// <summary>The sRGB profile the core library gives a PDF/A document that names none.</summary>
     public static byte[] SrgbMicro()

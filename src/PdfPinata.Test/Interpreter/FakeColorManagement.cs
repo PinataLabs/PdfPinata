@@ -38,6 +38,11 @@ internal sealed class FakeColorManagement : PageColorManagement
 
     public Func<PageColorProfile> AskedForDefaultCmyk { get; init; }
 
+    /// <summary>The output profile it names, or null for sRGB. What its converters answer is the same either way.</summary>
+    public PageColorProfile Output { get; init; }
+
+    public override PageColorProfile OutputProfile => Output;
+
     public override PageColorProfile DefaultCmykProfile => AskedForDefaultCmyk != null ? AskedForDefaultCmyk() : DefaultCmyk;
 
     public override PageColorConverter CreateConverter(PageColorProfile source, PageRenderingIntent intent)
