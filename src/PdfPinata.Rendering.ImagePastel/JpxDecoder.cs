@@ -61,7 +61,7 @@ public sealed class JpxDecoder : PageJpxDecoder
             throw new ArgumentNullException(nameof(request));
 
         var isCodestream = data.Length >= 2 && data.Span[0] == 0xFF && data.Span[1] == 0x4F;
-        var reduction = Math.Min(request.MaximumReduction, CodestreamLevels.MainHeaderMinimum(data.Span));
+        var reduction = Math.Min(request.MaximumReduction, CodestreamLevels.Fewest(data.Span));
         Jpeg2000RawImage image;
         try
         {
@@ -69,8 +69,8 @@ public sealed class JpxDecoder : PageJpxDecoder
         }
         catch (InvalidImageContentException) when (reduction > 0)
         {
-            // A tile-part may decompose fewer levels than the main header says, and then no
-            // reduction is the one every tile has.
+            // Where the tile-part headers could not be read, a tile may have fewer levels than the
+            // main header says, and then no reduction is the one every tile has.
             image = Decode(data.Span, isCodestream, 0, request.MaximumSamples);
         }
 
