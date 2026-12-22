@@ -111,6 +111,39 @@ public class StyleReplacementTests
             .Styles["Mine"].BaseStyle.Should().Be("Heading1");
     }
 
+    [Test]
+    [Arguments("add")]
+    [Arguments("insert")]
+    [Arguments("replace")]
+    public void AStyleOfAnotherDocumentKeepsItsType(string way)
+    {
+        var source = new Document();
+        source.AddStyle("Base", "Normal");
+        source.AddStyle("Body", "Base");
+        var body = source.Styles["Body"];
+        var target = new Document();
+        target.AddStyle("Base", "Hyperlink");
+        target.AddStyle("Body", "Base");
+
+        try
+        {
+            if (way == "add")
+                target.Styles.Add(body);
+            else if (way == "insert")
+                target.Styles.InsertObject(target.Styles.Count, body);
+            else
+                ((IList)target.Styles)[target.Styles.Count - 1] = body;
+        }
+        catch (ArgumentException)
+        {
+            way.Should().NotBe("add");
+        }
+
+        body.Type.Should().Be(StyleType.Paragraph);
+        target.Styles["Body"].Type.Should().Be(StyleType.Character);
+        target.Styles.Cast<object>().Should().NotContain(body);
+    }
+
     private static void IsRefusedAsAddRefusesIt<TException>(
         string way, Action<Styles, DocumentObject> put, Func<DocumentObject> value)
         where TException : Exception

@@ -180,10 +180,16 @@ public partial class Styles : DocumentObjectCollection, IVisitable
 
         var baseLeavesWithTheReplacedStyle = baseIndex == replacedIndex && GetIndex(style.Name) != replacedIndex;
 
-        if (baseIndex != -1 && !baseLeavesWithTheReplacedStyle)
+        if (baseIndex == -1 || baseLeavesWithTheReplacedStyle)
+        {
+            if (!style.IsRootStyle)
+                throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
+        }
+        else if (style.Parent == null)
+        {
+            // A style that has a parent stays in its own collection: it is refused, or Add takes a clone.
             style.styleType = this[baseIndex].Type;
-        else if (!style.IsRootStyle)
-            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
+        }
 
         return style;
     }

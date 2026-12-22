@@ -671,10 +671,7 @@ internal class TableRenderer : Renderer
       CreateConnectedRows();
       CreateBottomBorderMap();
       if (_doHorizontalBreak)
-      {
-        CalcLastHeaderColumn();
         CreateConnectedColumns();
-      }
       _startRow = _lastHeaderRow + 1;
     }
     ((TableFormatInfo)tblRenderInfo.FormatInfo).mergedCells = _mergedCells;
@@ -894,24 +891,6 @@ internal class TableRenderer : Renderer
   }
 
 
-  private void CalcLastHeaderColumn()
-  {
-    _lastHeaderColumn = -1;
-    foreach (Column clm in _table.Columns)
-    {
-      if (clm.HeadingFormat)
-        _lastHeaderColumn = clm.Index;
-      else break;
-    }
-    if (_lastHeaderColumn >= 0)
-      _lastHeaderRow = CalcLastConnectedColumn(_lastHeaderColumn);
-
-    // Ignore heading format if all the table is heading:
-    if (_lastHeaderRow == _table.Rows.Count - 1)
-      _lastHeaderRow = -1;
-
-  }
-
   private void CalcLastHeaderRow()
   {
     _lastHeaderRow = -1;
@@ -960,13 +939,22 @@ internal class TableRenderer : Renderer
   private void CreateConnectedRows()
   {
     _connectedRowsMap = new SortedList<int, int>();
+
+    // The cells are in row order and a row is connected at least as far as the row above it, so one
+    // pass serves every row.
+    var cellIdx = 0;
+    var lastConnectedRow = -1;
     foreach (var cell in _mergedCells)
     {
-      if (_connectedRowsMap.ContainsKey(cell.Row.Index))
+      var row = cell.Row.Index;
+      if (_connectedRowsMap.ContainsKey(row))
         continue;
 
-      var lastConnectedRow = CalcLastConnectedRow(cell.Row.Index);
-      _connectedRowsMap[cell.Row.Index] = lastConnectedRow;
+      lastConnectedRow = Math.Max(lastConnectedRow, row);
+      for (; cellIdx < _mergedCells.Count && _mergedCells[cellIdx].Row.Index <= lastConnectedRow; ++cellIdx)
+        lastConnectedRow = Math.Max(lastConnectedRow, LastRowConnectedBy(_mergedCells[cellIdx]));
+
+      _connectedRowsMap[row] = lastConnectedRow;
     }
   }
 
@@ -986,9 +974,18 @@ internal class TableRenderer : Renderer
   private void CreateBottomBorderMap()
   {
     _bottomBorderMap = new SortedList<int, XUnit> { { 0, XUnit.FromPoint(0) } };
+
+    // Carried from row to row, because looking for them in the whole table reads every cell for each.
+    var cellsCoveringRow = new List<Cell>();
+    var cellIdx = 0;
     while (!_bottomBorderMap.ContainsKey(_table.Rows.Count))
     {
-      CreateNextBottomBorderPosition();
+      var row = _bottomBorderMap.Keys[_bottomBorderMap.Count - 1];
+      for (; cellIdx < _mergedCells.Count && _mergedCells[cellIdx].Row.Index <= row; ++cellIdx)
+        cellsCoveringRow.Add(_mergedCells[cellIdx]);
+      cellsCoveringRow.RemoveAll(cell => cell.MergedBottomRowIndex < row);
+
+      CreateNextBottomBorderPosition(row, cellsCoveringRow);
     }
   }
 
@@ -1021,31 +1018,24 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
-  /// Creates the next bottom border position.
+  /// Creates the next bottom border position, given the row below the last one and the cells covering it.
   /// </summary>
-  private void CreateNextBottomBorderPosition()
+  private void CreateNextBottomBorderPosition(int row, List<Cell> cellsCoveringRow)
   {
-    var lastIdx = _bottomBorderMap.Count - 1;
-    var lastBorderRow = _bottomBorderMap.Keys[lastIdx];
-    var lastPos = _bottomBorderMap.Values[lastIdx];
-    var minMergedCell = GetMinMergedCell(lastBorderRow);
+    var lastPos = _bottomBorderMap[row];
+    var minMergedCell = GetMinMergedCell(row, cellsCoveringRow);
     var minMergedFormattedCell = _formattedCells[minMergedCell];
     XUnit maxBottomBorderPosition = lastPos + minMergedFormattedCell.InnerHeight;
     maxBottomBorderPosition += CalcBottomBorderWidth(minMergedCell);
 
-    // Note: Caching the indices does speed up this function for large tables greatly.
     var mergedIndexPlusDown = minMergedCell.MergedBottomRowIndex;
-    foreach (var cell in _mergedCells)
+    foreach (var cell in cellsCoveringRow)
     {
-      var rowIndex = cell.Row.Index;
-      if (rowIndex > mergedIndexPlusDown)
-        break;
-
       if (cell.MergedBottomRowIndex != mergedIndexPlusDown)
         continue;
 
       var formattedCell = _formattedCells[cell];
-      var topBorderPos = _bottomBorderMap[rowIndex];
+      var topBorderPos = _bottomBorderMap[cell.Row.Index];
       XUnit bottomBorderPos = topBorderPos + formattedCell.InnerHeight;
       bottomBorderPos += CalcBottomBorderWidth(cell);
       if (bottomBorderPos > maxBottomBorderPosition)
@@ -1071,24 +1061,19 @@ internal class TableRenderer : Renderer
   /// <summary>
   /// Gets the first cell in the given row that is merged down minimally.
   /// </summary>
-  /// <param name="row">The row to prope.</param>
+  /// <param name="row">The row to probe.</param>
+  /// <param name="cellsCoveringRow">The cells covering that row.</param>
   /// <returns>The first cell with minimal vertical merge.</returns>
-  private Cell GetMinMergedCell(int row)
+  private Cell GetMinMergedCell(int row, List<Cell> cellsCoveringRow)
   {
     var minMerge = _table.Rows.Count;
     Cell minCell = null;
-    foreach (var cell in _mergedCells)
+    foreach (var cell in cellsCoveringRow)
     {
-      var rowIndex = cell.Row.Index; // Note: Taking index only once speeds up large tables.
-      if (rowIndex > row)
-        break;
-
       var lastRowIndex = cell.MergedBottomRowIndex;
-      if (lastRowIndex < row)
-        continue;
 
       // Perfect match: non-merged cell in the desired row.
-      if (rowIndex == row && lastRowIndex == row)
+      if (cell.Row.Index == row && lastRowIndex == row)
         return cell;
 
       if (lastRowIndex - row < minMerge)
@@ -1106,6 +1091,20 @@ internal class TableRenderer : Renderer
   /// </summary>
   /// <param name="row">The row that is probed for downward connection.</param>
   /// <returns>The last row that is connected with the given row.</returns>
+  private int CalcLastConnectedRow(int row)
+  {
+    var lastConnectedRow = row;
+    foreach (var cell in _mergedCells)
+    {
+      if (cell.Row.Index <= lastConnectedRow)
+        lastConnectedRow = Math.Max(lastConnectedRow, LastRowConnectedBy(cell));
+    }
+    return lastConnectedRow;
+  }
+
+  /// <summary>
+  /// The last row a cell connects its own row with.
+  /// </summary>
   /// <remarks>
   ///   A row can ask to be kept with more rows than follow it: a table built a row at a time
   ///   does not know, while it is being built, how many more rows there are going to be. There
@@ -1114,21 +1113,10 @@ internal class TableRenderer : Renderer
   ///   be kept with <see cref="int.MaxValue"/> more is read as asking for all of them rather than
   ///   wrapping round to none.
   /// </remarks>
-  private int CalcLastConnectedRow(int row)
+  private int LastRowConnectedBy(Cell cell)
   {
-    var lastConnectedRow = row;
-    var lastRow = _table.Rows.Count - 1;
-    foreach (var cell in _mergedCells)
-    {
-      var index = cell.Row.Index; // Note: Caching index here for speedup for large tables.
-      if (index > lastConnectedRow)
-        continue;
-
-      var downConnection = Math.Min(Math.Max(cell.Row.KeepWith, cell.MergeDown), lastRow - index);
-      if (lastConnectedRow < index + downConnection)
-        lastConnectedRow = index + downConnection;
-    }
-    return lastConnectedRow;
+    var row = cell.Row;
+    return row.Index + Math.Min(Math.Max(row.KeepWith, cell.MergeDown), _table.Rows.Count - 1 - row.Index);
   }
 
   /// <summary>
@@ -1137,7 +1125,7 @@ internal class TableRenderer : Renderer
   /// <param name="column">The column that is probed for downward connection.</param>
   /// <returns>The last column that is connected with the given column.</returns>
   /// <remarks>
-  ///   As with <see cref="CalcLastConnectedRow"/>, a column can ask to be kept with more columns
+  ///   As with <see cref="LastRowConnectedBy"/>, a column can ask to be kept with more columns
   ///   than stand to the right of it, and there is nothing beyond the last one to keep it with.
   /// </remarks>
   private int CalcLastConnectedColumn(int column)
@@ -1166,7 +1154,6 @@ internal class TableRenderer : Renderer
   private SortedList<int, int> _connectedColumnsMap;
 
   private int _lastHeaderRow;
-  private int _lastHeaderColumn;
   private int _startRow;
   private int _currRow;
   private int _endRow = -1;
