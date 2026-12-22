@@ -174,7 +174,7 @@ def segments(stream):
 
 # 32 by 32 whose main header says two decomposition levels and whose one tile-part header says one,
 # with its own COD and QCD: the tile-part is cut from a codestream encoded with one level. A decode
-# asked to discard two levels cannot, and is tried again at full size.
+# may discard that one level and no more.
 two, _ = segments(codestream(rgb32, resolutions=3))
 one_stream = codestream(rgb32, resolutions=2)
 one, sot_at = segments(one_stream)

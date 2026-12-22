@@ -205,12 +205,12 @@ public class JpxFidelityTests
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
     }
 
-    // The main header says two decomposition levels and the one tile-part header says one. Asked
-    // to discard two, ImagePastel refuses, and the decode is tried again at full size; one it can.
+    // The main header says two decomposition levels and the one tile-part header says one, so
+    // an image that could lose two is decoded at one the first time.
     [Test]
-    [Arguments("8 0 0 8 0 0 cm", 2, 32)]
+    [Arguments("8 0 0 8 0 0 cm", 2, 16)]
     [Arguments("16 0 0 16 0 0 cm", 1, 16)]
-    public void ATilePartOfFewerLevelsThanTheMainHeaderIsDecodedAgainAtFullSize(string drawn, int reduction, int width)
+    public void ATilePartOfFewerLevelsThanTheMainHeaderIsDecodedNoLargerThanItsOwnFewest(string drawn, int reduction, int width)
     {
         var decoder = new Recording();
         var page = Saved.Open(Saved.Bytes(HandWritten.Page($"q {drawn} /Im1 Do Q", 32, 32,
