@@ -61,7 +61,7 @@ public sealed class JpxDecoder : PageJpxDecoder
             throw new ArgumentNullException(nameof(request));
 
         var isCodestream = data.Length >= 2 && data.Span[0] == 0xFF && data.Span[1] == 0x4F;
-        var reduction = Math.Min(request.MaximumReduction, CodestreamLevels.Fewest(data.Span));
+        var reduction = request.MaximumReduction == 0 ? 0 : Math.Min(request.MaximumReduction, CodestreamLevels.Fewest(data.Span));
         Jpeg2000RawImage image;
         try
         {
