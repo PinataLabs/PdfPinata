@@ -1041,14 +1041,18 @@ Without it, the image is drawn by its number of components.
   rendering intents keeps one for each. A larger draw that cannot be decoded draws the smaller
   image kept, keeps it, and is not tried again at that size or larger. A tiling cell is recorded once and drawn at sizes the
   recording does not know, so an image in one is decoded at full size.
-- **The decoder clamps the reduction** to the fewest levels any component's coding style in the
-  main header gives (`CodestreamLevels`), because ImagePastel refuses a request for more. A
-  tile-part header may give fewer still; ImagePastel then throws `InvalidImageContentException`
-  ("Cannot discard 2 resolution levels. A tile-component has 1 decomposition levels."), and the
-  decode is tried once more at full size. `fewer-levels-in-tile.j2k` is such a file, and
-  `JpxFidelityTests.ATilePartOfFewerLevelsThanTheMainHeaderIsDecodedAgainAtFullSize` draws it at
-  a quarter of its size, which asks for two levels and is answered at full size, and at half,
-  which asks for the one it has.
+- **The decoder clamps the reduction** to the fewest levels any component of any tile has
+  (`CodestreamLevels`), because ImagePastel refuses a request for more. It reads the COD and COC
+  markers of the main header and of every tile-part header, and steps from one tile-part to the next
+  by its length, reading no packet. A tile's COC wins over its COD, that over the main header's COC,
+  and that over its COD (T.800 A.6). `JpxResolutionLevelTests` has the precedence, and
+  `fewer-levels-in-tile.j2k` is a file whose tile-part gives one level where the main header gives
+  two. Reading the levels of 65,025 empty tiles takes about 2 ms, of about 140 ms for the decode.
+- **Where the tile-parts cannot be read, the main header's fewest is asked for.** ImagePastel may
+  then throw `InvalidImageContentException` ("Cannot discard 2 resolution levels. A JPEG 2000
+  tile-component has 1 decomposition levels."), and the decode is tried once more at full size. A
+  JP2 file whose codestream has no EOC and is followed by another box is one ImagePastel decodes and
+  `CodestreamLevels` does not read to its end.
 - **Hostile data is reported and never ends the render.** What the decoder throws, a null answer
   and an answer that breaks the seam's own rules are each reported as `UnsupportedImage`, and the
   rest of the page is drawn. `JpxFidelityTests.ADamagedImageIsReportedAndTheRestOfThePageDrawn`
@@ -1119,9 +1123,6 @@ COD and QCD moved into the tile-part header, and OpenJPEG decodes the result to 
 - A colour box with a vendor method, or an enumerated space other than the five above, is reported,
   and the next box or the fallback by component count is used.
 - A CIELab file's illuminant is not applied, as a PDF Lab space's `/WhitePoint` is not.
-- A tile-part header with fewer levels than the main header costs a decode at full size, where one
-  at its own fewest levels would do: `CodestreamLevels` reads the main header alone. Reading every
-  tile-part header would find the true fewest, and would leave the retry with no file to test it.
 
 ## Item 7 — the Skia surface
 
