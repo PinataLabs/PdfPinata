@@ -135,6 +135,45 @@ public class MergedCellBorderTests
             "the far cell leaves the colour to the merged cell, and the cells below draw the foot as the merged cell does");
     }
 
+    [Test]
+    public void AFarCellSettlesTheEdgeWhenTheMergedCellHasNoBordersOfItsOwn()
+    {
+        var document = new Document();
+        var table = MergedWithNoBorders(document);
+        table[0, 1].Borders.Right.Width = 2;
+        table[0, 2].Borders.Left.Width = 1;
+        table[0, 2].Borders.Left.Color = Colors.Red;
+
+        var edge = StrokedLines.Of(Rendered.FirstPageOf(document)).Should().ContainSingle(
+            "the far cell's side is the wider, so the cell beyond it draws that one and not its own").Subject;
+
+        edge.Width.Should().Be(2);
+        edge.Colour.Should().Be(StrokedLines.Black);
+    }
+
+    [Test]
+    public void AMergedCellWithNoBordersLeavesAnEdgeItsFarCellSaysNothingOfToTheCellBeyondIt()
+    {
+        var document = new Document();
+        var table = MergedWithNoBorders(document);
+        table.AddRow();
+        table[0, 1].Borders.Right.Width = 2;
+        table[1, 0].Borders.Top.Color = Colors.Red;
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document)).Where(line => line.IsHorizontal);
+
+        lines.Should().ContainSingle().Which.Colour.Should().Be("1,0,0");
+    }
+
+    private static Table MergedWithNoBorders(Document document)
+    {
+        var table = document.AddSection().AddTable();
+        for (var column = 0; column < 3; column++)
+            table.AddColumn(ColumnWidth);
+        table.AddRow()[0].MergeRight = 1;
+        return table;
+    }
+
     private static Table ThreeByThree(Document document, int mergeDown)
     {
         var table = document.AddSection().AddTable();
