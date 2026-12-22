@@ -93,8 +93,11 @@ public partial class Rows : DocumentObjectCollection, IVisitable
     GiveItACellPerColumn(val as Row);
   }
 
-  private protected override void OnElementReplaced(DocumentObject replacement) =>
+  private protected override void ReplaceElement(int index, DocumentObject replacement)
+  {
+    base.ReplaceElement(index, replacement);
     GiveItACellPerColumn(replacement as Row);
+  }
 
   /// <summary>
   ///   A row of a table has as many cells as the table has columns. The cells used to be made

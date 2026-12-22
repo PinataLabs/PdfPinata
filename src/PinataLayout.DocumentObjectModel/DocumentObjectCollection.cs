@@ -172,9 +172,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         get => elements[index] as DocumentObject;
         set
         {
-            SetParent(value);
-            elements[index] = value;
-            OnElementReplaced(value);
+            ReplaceElement(index, value);
             OnExistingPositionsChanged();
         }
     }
@@ -183,8 +181,10 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
     /// A typed collection hides the indexer with one of its own, so it cannot override the setter
     /// as it can Add and InsertObject.
     /// </summary>
-    private protected virtual void OnElementReplaced(DocumentObject replacement)
+    private protected virtual void ReplaceElement(int index, DocumentObject replacement)
     {
+        SetParent(replacement);
+        elements[index] = replacement;
     }
 
     /// <summary>
