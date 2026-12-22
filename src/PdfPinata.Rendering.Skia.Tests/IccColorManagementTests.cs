@@ -427,7 +427,7 @@ public class IccColorManagementTests
         ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.DisplayP3), within, mean);
 
     // Adobe RGB's curve is a gamma with no straight foot, so its converter holds at nothing a
-    // channel that sRGB's answers below it. Interpolated across that corner these were 18, 5 and 15 levels out.
+    // channel that sRGB's answers below it.
     [Test]
     [Arguments(LargeImage.DeviceCmyk, 2, 0.115)]
     [Arguments(LargeImage.DeviceRgb, 1, 0.07)]
@@ -435,7 +435,6 @@ public class IccColorManagementTests
     public void ALargeImageDrawnToAdobeRgbIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
         ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.AdobeRgb), within, mean);
 
-    // A gamma further from sRGB's curve than Adobe RGB's. These were 13, 2 and 13 levels out.
     [Test]
     [Arguments(LargeImage.DeviceCmyk, 1, 0.1)]
     [Arguments(LargeImage.DeviceRgb, 1, 0.06)]
@@ -443,7 +442,6 @@ public class IccColorManagementTests
     public void ALargeImageDrawnToAnRgbOfGamma18IsWithinOneLevelOfTheConverter(LargeImage image, int within, double mean) =>
         ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.WideRgb(IccToneCurve.Gamma(1.8f))), within, mean);
 
-    // Made linear by sRGB's curve, which was no curve of theirs, these were 0.121, 0.119 and 0.122 out on average.
     [Test]
     [Arguments(LargeImage.DeviceCmyk, 1, 0.065)]
     [Arguments(LargeImage.DeviceRgb, 1, 0.055)]

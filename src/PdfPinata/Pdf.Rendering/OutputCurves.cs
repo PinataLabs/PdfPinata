@@ -15,7 +15,6 @@ internal sealed class OutputCurves
 {
     private const int Steps = 4096;
 
-    // The output's three numbers for each grey of sRGB, at even steps from 0 to 1. Null is sRGB's own curve.
     private readonly float[] _ramp;
 
     private OutputCurves(float[] ramp) => _ramp = ramp;

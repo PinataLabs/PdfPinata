@@ -274,8 +274,10 @@ public class ColorManagementImageTests
         PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
     }
 
-    // The colours asked of sRGB with an output named: whether it is the output, the black a page starts in, and the output's curve.
-    private const int OutputProbes = 125 + 1 + 4097;
+    private const int IsItTheOutput = 125;
+    private const int ThePagesFirstBlack = 1;
+    private const int TheOutputsCurve = 4097;
+    private const int OutputProbes = IsItTheOutput + ThePagesFirstBlack + TheOutputsCurve;
 
     private static FakeColorManagement WithAnOutput(int? throwsAfterRuns = null) => new()
     {
@@ -310,7 +312,6 @@ public class ColorManagementImageTests
         management.Runs.Sum().Should().Be(CmykLatticePoints);
     }
 
-    // Solid inks and none are points of the lattice, which it answers as the converter did.
     [Test]
     public void ASampleThatIsAPointOfTheLatticeIsNotConvertedAgain()
     {
@@ -324,8 +325,9 @@ public class ColorManagementImageTests
     [Test]
     public void ALargeImageWhoseConverterThrowsAfterTheLatticeIsSampledIsDrawnWholeWithNoColourManagement()
     {
-        // The probes are four runs, the curve's being two, and the lattice is 48.
-        var management = WithAnOutput(throwsAfterRuns: 52);
+        const int probeRuns = 1 + 1 + 2;
+        const int latticeRuns = CmykLatticePoints / 4096 + 1;
+        var management = WithAnOutput(throwsAfterRuns: probeRuns + latticeRuns);
 
         var drawn = Drawn.Saved(DrawIm1, LargeCmykImage(twoSamples: [255, 0, 0, 0, 3, 0, 0, 5]), colorManagement: management);
 

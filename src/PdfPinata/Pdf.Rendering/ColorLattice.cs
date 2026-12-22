@@ -54,11 +54,8 @@ internal sealed class ColorLattice
     // second and the first, and of four, black slowest.
     private readonly float[] _linear;
 
-    // Null where the output is sRGB.
     private readonly OutputCurves _curves;
 
-    // Which cubes of the grid a channel is held in at some corners and not at others, in the order
-    // of the points. Null where it is in none.
     private readonly bool[] _isHeldInPart;
     private readonly ColorConversion _conversion;
 
@@ -144,15 +141,16 @@ internal sealed class ColorLattice
             most[at % 3] = Math.Max(most[at % 3], encoded[at]);
         }
 
-        // A bit for each channel at each end.
+        const int heldAt0 = 1;
+        const int heldAt1 = 1 << 3;
         var held = new byte[encoded.Length / 3];
         for (var at = 0; at < encoded.Length; at++)
         {
             var channel = at % 3;
             if (encoded[at] == 0 && least[channel] == 0)
-                held[at / 3] |= (byte)(1 << channel);
+                held[at / 3] |= (byte)(heldAt0 << channel);
             else if (encoded[at] == 1 && most[channel] == 1)
-                held[at / 3] |= (byte)(8 << channel);
+                held[at / 3] |= (byte)(heldAt1 << channel);
         }
 
         var side = SideOf(componentCount);
@@ -224,7 +222,7 @@ internal sealed class ColorLattice
         for (var index = 0; index < count; index++)
         {
             var color = components.Slice(index * _componentCount, _componentCount);
-            if (IsHeldInPart(color))
+            if (IsConvertedExactly(color))
             {
                 color.CopyTo(colors.Slice(waiting * _componentCount));
                 places[waiting++] = index;
@@ -245,7 +243,7 @@ internal sealed class ColorLattice
     }
 
     // A colour that is one of the grid's own points, as white, black and a solid ink are, was not interpolated.
-    private bool IsHeldInPart(ReadOnlySpan<float> color)
+    private bool IsConvertedExactly(ReadOnlySpan<float> color)
     {
         var cube = 0;
         var isPoint = true;
