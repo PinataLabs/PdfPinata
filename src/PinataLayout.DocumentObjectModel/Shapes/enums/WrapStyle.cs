@@ -64,6 +64,9 @@ public enum WrapStyle
   /// reading is equally natural, and a caller who guesses wrong gets a page that looks deliberate
   /// and is backwards. This is the convention word processors use and it is stated here because
   /// nothing about the name gives it away.
+  /// <para>
+  /// Where the object leaves no room at all on that side, the text goes on below it.
+  /// </para>
   /// </remarks>
   Left,
 

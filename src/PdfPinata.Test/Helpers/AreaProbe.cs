@@ -51,8 +51,8 @@ internal static class AreaProbe
     }
 
     /// <summary>
-    ///   The widest clear rectangle of that height at that position, or null where the area has
-    ///   no room for one.
+    ///   The widest clear rectangle of that height at that position or the first below it, or null
+    ///   where the area has no room for one.
     /// </summary>
     internal static Area FittingRect(this Area area, double yPosition, double height)
     {

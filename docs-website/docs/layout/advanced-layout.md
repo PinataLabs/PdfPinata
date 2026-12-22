@@ -133,6 +133,9 @@ a line that would clear it by a hair moves past it instead.
   the shape in place of the previous element's `SpaceAfter` when it is larger, and is not added to it:
   with a `SpaceAfter` of 30 and a `Top` of 20 the shape lands where a `Top` of 0 puts it. A shape wrapped with
   `Left`, `Right`, `Both` or `Largest` always starts at the line, and its `Top` is ignored.
+- **A shape that leaves no room beside it moves the text below it.** A shape with `WrapStyle.Left` at the
+  left margin, for example, leaves nothing to its left. The next line starts below the shape, on the
+  same page when a line fits there and on the next page when it does not.
 - **Side wrapping is for paragraphs.** Wrapping a table beside a shape is not supported.
 - **A shape that does not fit falls back.** When a side-wrapped shape is taller than the room left on
   the page, or would cross a page break, it is laid out as `TopBottom` instead.

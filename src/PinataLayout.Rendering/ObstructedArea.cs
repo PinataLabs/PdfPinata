@@ -54,7 +54,8 @@ internal class ObstructedArea : Area
     internal IReadOnlyList<Rectangle> Obstacles => _obstacles;
 
     /// <summary>
-    /// Gets the widest clear rectangle of the given height whose top is at the given position.
+    /// Gets the widest clear rectangle of the given height at the given position, or at the first
+    /// position below it where one is clear.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -66,47 +67,53 @@ internal class ObstructedArea : Area
     /// back in the middle of a line is unreadable whatever the geometry says.
     /// </para>
     /// <para>
-    /// Null where the band runs off the bottom, as for any area, and also where the band is there
-    /// but every part of it is taken. That second case is why the null contract had to be settled
-    /// before this class existed: for a plain rectangle it never arises.
+    /// Where every part of the band is taken, the answer stands lower than it was asked for, just
+    /// past the first obstacle that clears a way. Null only where the band runs off the bottom
+    /// before it is clear, which is the one thing null says of any area.
     /// </para>
     /// </remarks>
     internal override Rectangle GetFittingRect(XUnit yPosition, XUnit height)
     {
-        // Off the bottom: the same answer a plain rectangle gives, for the same reason.
-        if (yPosition + height > _bounds.Y + _bounds.Height + Renderer.Tolerance)
-            return null;
+        while (true)
+        {
+            // Off the bottom: the same answer a plain rectangle gives, for the same reason.
+            if (yPosition + height > _bounds.Y + _bounds.Height + Renderer.Tolerance)
+                return null;
 
-        var blocked = BlockedSpansIn(yPosition, height);
+            var blocked = BlockedSpansIn(yPosition, height, out var firstClearance);
 
-        // Nothing standing in this band, so the whole of it is free. Kept ahead of the scan rather
-        // than folded into it: the scan judges a run against the tolerance and would answer null
-        // for an area no wider than that, where this answers with the area. The two differ only for
-        // an area of no width, which is exactly the sort of case a pinned layout is made of.
-        if (blocked.Count == 0)
-            return new Rectangle(_bounds.X, yPosition, _bounds.Width, height);
+            // Nothing standing in this band, so the whole of it is free. Kept ahead of the scan rather
+            // than folded into it: the scan judges a run against the tolerance and would answer null
+            // for an area no wider than that, where this answers with the area. The two differ only for
+            // an area of no width, which is exactly the sort of case a pinned layout is made of.
+            if (blocked.Count == 0)
+                return new Rectangle(_bounds.X, yPosition, _bounds.Width, height);
 
-        // Every part of the band is taken. Not an error: the paragraph moves down past whatever is
-        // standing here and carries on below it.
-        if (!LineSpans.TryWidestFree(_bounds.X, _bounds.X + _bounds.Width, blocked, Renderer.Tolerance,
-                out var widestStart, out var widestWidth))
-            return null;
+            if (LineSpans.TryWidestFree(_bounds.X, _bounds.X + _bounds.Width, blocked, Renderer.Tolerance,
+                    out var widestStart, out var widestWidth))
+                return new Rectangle(widestStart, yPosition, widestWidth, height);
 
-        return new Rectangle(widestStart, yPosition, widestWidth, height);
+            // Every part of the band is taken, and moving down only lets go of an obstacle at its
+            // foot, so the nearest foot is the next place that can be clear. It is always lower than
+            // the band's top by more than the tolerance, or it would not have stood in the band.
+            yPosition = firstClearance;
+        }
     }
 
     /// <summary>
-    /// The horizontal spans taken up by obstacles that stand in the given band.
+    /// The horizontal spans taken up by obstacles that stand in the given band, and where the first
+    /// of those obstacles ends.
     /// </summary>
     /// <remarks>
     /// Overlap is by the band's box rather than by a line within it: a line whose top is inside an
     /// obstacle's depth but whose baseline falls below it still has ascenders that would collide.
     /// </remarks>
-    private List<(double Start, double End)> BlockedSpansIn(XUnit yPosition, XUnit height)
+    private List<(double Start, double End)> BlockedSpansIn(XUnit yPosition, XUnit height, out XUnit firstClearance)
     {
         var blocked = new List<(double Start, double End)>();
         double top = yPosition;
         var bottom = yPosition + height;
+        firstClearance = double.MaxValue;
 
         foreach (var obstacle in _obstacles)
         {
@@ -117,6 +124,7 @@ internal class ObstructedArea : Area
                 continue;
 
             blocked.Add((obstacle.X, obstacle.X + obstacle.Width));
+            firstClearance = Math.Min(firstClearance, obstacleBottom);
         }
 
         return blocked;

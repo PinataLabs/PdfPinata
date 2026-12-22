@@ -102,6 +102,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### PinataLayout & DDL
 
+#### Breaking
+
+- **Text that finds no room beside a side-wrapped shape goes on below it, on the same page, so page breaks move in existing documents.** A shape with `WrapStyle.Left` at or past the left margin, or `WrapStyle.Right` reaching the right margin, leaves no room for text beside it. The next line was sent to a new page although the page had room for it below the shape, and inside a table cell the layout threw a `NullReferenceException`. The line now moves down to the first position with room for it, and goes to a new page only where there is none, so a document that relied on the break can have fewer pages and its later breaks in other places. The borders of a paragraph whose first line moves go with it, and a paragraph that starts above the shape carries on below it. To keep the old break, set `PageBreakBefore` on the paragraph. A document in which every such shape leaves room beside it is laid out as before. (#586)
+
 #### Fixed
 
 - **A cloned document draws its tables exactly as the original does.** Every row, cell and column of a cloned table kept a cached reference to the original table, because `Clone` copied the cached references along with the values. A clone therefore resolved merged cells and their borders against the original's cells. In a sample of 300 random tables with merged cells, 109 were drawn differently, for example with the bottom edge of a cell merged down stroked under the wrong column. These references now follow the clone's own parents, and a clone starts with no cached values. (#559)

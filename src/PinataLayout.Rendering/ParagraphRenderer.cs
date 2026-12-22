@@ -158,6 +158,7 @@ internal class ParagraphRenderer : Renderer
                 var lineInfo = parFormatInfo.GetLineInfo(idx);
                 isLastLine = idx == parFormatInfo.LineCount - 1;
 
+                currentYPosition += lineInfo.gapAbove;
                 lastTabPosition = 0;
                 if (lineInfo.reMeasureLine)
                     ReMeasureLine(ref lineInfo);
@@ -1400,12 +1401,8 @@ internal class ParagraphRenderer : Renderer
         currentLineWidth = 0;
         currentWordsWidth = 0;
 
-        // No room for this line here - a band off the bottom of the area, or one with something
-        // standing across the whole of it. Either way there is nothing to lay out against, so the
-        // line is left alone and the caller moves on to a new area.
-        //
-        // This used to read "if (fittingRect == null) GetType();", which is a breakpoint someone
-        // left behind rather than a decision. The decision was always the one below: skip.
+        // No room for this line in the content area, so there is nothing to lay out against and the
+        // line is left alone.
         var fittingRect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
         if (fittingRect != null)
         {
@@ -1995,17 +1992,89 @@ internal class ParagraphRenderer : Renderer
 
         startLeaf = currentLeaf;
         currentVerticalInfo = CalcCurrentVerticalInfo();
-        currentYPosition = area.Y + TopBorderOffset;
         formattingArea = area;
-        var rect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
-        if (rect == null)
+        if (!PlaceLine(area.Y, currentVerticalInfo.height))
             return false;
 
-        currentXPosition = rect.X + LeftIndent;
         if (isFirstLine)
             FormatListSymbol();
 
         return true;
+    }
+
+    /// <summary>
+    /// Stands the line being formatted at the first position, from the given one down, with room for
+    /// it and for the border above it.
+    /// </summary>
+    /// <param name="top">Where the line starts, or the border above it on a first line that has one.</param>
+    /// <param name="height">The height the line needs.</param>
+    /// <returns>False, if the area has no such position left.</returns>
+    private bool PlaceLine(XUnit top, XUnit height)
+    {
+        var borderOffset = TopBorderOffset;
+        while (true)
+        {
+            if (borderOffset > 0)
+            {
+                var border = formattingArea.GetFittingRect(top, borderOffset);
+                if (border == null)
+                    return false;
+
+                top = border.Y;
+            }
+
+            var line = formattingArea.GetFittingRect(top + borderOffset, height);
+            if (line == null)
+                return false;
+
+            if (line.Y <= top + borderOffset)
+            {
+                lineTop = top;
+                currentYPosition = line.Y;
+                currentXPosition = line.X + LeftIndent;
+                return true;
+            }
+
+            top = line.Y - borderOffset;
+        }
+    }
+
+    /// <summary>
+    /// Starts the line being formatted again further down, where the current leaf made it reach
+    /// something that stands across the whole area below it.
+    /// </summary>
+    /// <returns>False, if the line has nowhere further down to go.</returns>
+    private bool RestartLineLower()
+    {
+        var yPosition = currentYPosition;
+        if (!PlaceLine(lineTop, CalcCurrentVerticalInfo().height + BottomBorderOffset) || currentYPosition <= yPosition)
+            return false;
+
+        currentLeaf = startLeaf;
+        ResetLineMeasures();
+        reMeasureLine = false;
+        savedWordWidth = 0;
+        savedBlankWidth = 0;
+        if (isFirstLine)
+            FormatListSymbol();
+
+        return true;
+    }
+
+    /// <summary>
+    /// Clears what was measured of the line before, for a line starting at the current leaf.
+    /// </summary>
+    private void ResetLineMeasures()
+    {
+        currentVerticalInfo = new VerticalLineInfo();
+        currentVerticalInfo = CalcCurrentVerticalInfo();
+        startLeaf = currentLeaf;
+        tabOffsets = new ArrayList();
+        lastTab = null;
+        lastTabPosition = 0;
+        currentBlankCount = 0;
+        currentWordsWidth = 0;
+        currentLineWidth = 0;
     }
 
     /// <summary>
@@ -2152,6 +2221,11 @@ internal class ParagraphRenderer : Renderer
                 StoreLineInformation();
                 if (!StartNewLine())
                     result = FormatResult.NewArea;
+                break;
+
+            case FormatResult.NewArea:
+                if (RestartLineLower())
+                    result = FormatResult.Continue;
                 break;
         }
         return result;
@@ -2898,7 +2972,7 @@ internal class ParagraphRenderer : Renderer
     {
         var newVertInfo = CalcCurrentVerticalInfo();
 
-        var rect = formattingArea.GetFittingRect(currentYPosition, newVertInfo.height + BottomBorderOffset);
+        var rect = FittingRectAt(formattingArea, currentYPosition, newVertInfo.height + BottomBorderOffset);
         if (rect == null)
             return FormatResult.NewArea;
 
@@ -3142,7 +3216,7 @@ internal class ParagraphRenderer : Renderer
         savedWordWidth = 0;
         var width = MeasureString(" ");
         var newVertInfo = CalcCurrentVerticalInfo();
-        var rect = formattingArea.GetFittingRect(currentYPosition, newVertInfo.height + BottomBorderOffset);
+        var rect = FittingRectAt(formattingArea, currentYPosition, newVertInfo.height + BottomBorderOffset);
         if (rect == null)
             return FormatResult.NewArea;
 
@@ -3269,24 +3343,24 @@ internal class ParagraphRenderer : Renderer
     /// <returns>True, if the new line may fit the formatting area.</returns>
     private bool StartNewLine()
     {
-        tabOffsets = new ArrayList();
-        lastTab = null;
-        lastTabPosition = 0;
         currentYPosition += currentVerticalInfo.height;
+        lineTop = currentYPosition;
+        lineBeforeBottom = currentYPosition;
         var rect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height + BottomBorderOffset);
         if (rect == null)
             return false;
 
         isFirstLine = false;
         currentXPosition = StartXPosition; // depends on "currentVerticalInfo"
-        currentVerticalInfo = new VerticalLineInfo();
-        currentVerticalInfo = CalcCurrentVerticalInfo();
-        startLeaf = currentLeaf;
-        currentBlankCount = 0;
-        currentWordsWidth = 0;
-        currentLineWidth = 0;
-        return true;
+        ResetLineMeasures();
+
+        // The rect above is for the height of the line before. Whether this line is blocked here, and
+        // how far down it has to go, is for its own height to say.
+        var ownRect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
+        var isBlocked = rect.Y > currentYPosition || (ownRect != null && ownRect.Y > currentYPosition);
+        return !isBlocked || PlaceLine(currentYPosition, currentVerticalInfo.height);
     }
+
     /// <summary>
     /// Stores all line information.
     /// </summary>
@@ -3297,11 +3371,11 @@ internal class ParagraphRenderer : Renderer
         var topBorderOffset = TopBorderOffset;
         var contentArea = renderInfo.LayoutInfo.ContentArea;
         if (topBorderOffset > 0)//May only occure for the first line.
-            contentArea = formattingArea.GetFittingRect(formattingArea.Y, topBorderOffset);
+            contentArea = FittingRectAt(formattingArea, lineTop, topBorderOffset);
 
         // The measure this line was broken to. Kept, because uniting it into the content area below
         // loses it - see LineInfo.fittingRect.
-        var lineFittingRect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
+        var lineFittingRect = FittingRectAt(formattingArea, currentYPosition, currentVerticalInfo.height);
 
         if (contentArea == null)
         {
@@ -3312,9 +3386,14 @@ internal class ParagraphRenderer : Renderer
 
         var bottomBorderOffset = BottomBorderOffset;
         if (bottomBorderOffset > 0)
-            contentArea = contentArea.Unite(formattingArea.GetFittingRect(currentYPosition + currentVerticalInfo.height, bottomBorderOffset));
+            contentArea = contentArea.Unite(FittingRectAt(formattingArea, currentYPosition + currentVerticalInfo.height, bottomBorderOffset));
 
-        var lineInfo = new LineInfo { vertical = currentVerticalInfo };
+        var formatInfo = (ParagraphFormatInfo)renderInfo.FormatInfo;
+        var lineInfo = new LineInfo
+        {
+            vertical = currentVerticalInfo,
+            gapAbove = formatInfo.IsEmpty ? 0 : currentYPosition - lineBeforeBottom
+        };
 
         if (startLeaf != null && startLeaf == currentLeaf)
             HandleNonFittingLine();
@@ -3344,7 +3423,7 @@ internal class ParagraphRenderer : Renderer
 
         savedWordWidth = 0;
         reMeasureLine = false;
-        ((ParagraphFormatInfo)renderInfo.FormatInfo).AddLineInfo(lineInfo);
+        formatInfo.AddLineInfo(lineInfo);
     }
 
     /// <summary>
@@ -3723,8 +3802,18 @@ internal class ParagraphRenderer : Renderer
     /// </remarks>
     private static Rectangle FittingRectOrBounds(Area area, XUnit yPosition, XUnit height)
     {
-        return area.GetFittingRect(yPosition, height)
+        return FittingRectAt(area, yPosition, height)
                ?? new Rectangle(area.X, yPosition, area.Width, height);
+    }
+
+    /// <summary>
+    /// The rect a line of this height would occupy at this position and no lower, or null where it
+    /// cannot stand there.
+    /// </summary>
+    private static Rectangle FittingRectAt(Area area, XUnit yPosition, XUnit height)
+    {
+        var rect = area.GetFittingRect(yPosition, height);
+        return rect == null || rect.Y > yPosition ? null : rect;
     }
 
     /// <summary>
@@ -3740,6 +3829,13 @@ internal class ParagraphRenderer : Renderer
     private VerticalLineInfo currentVerticalInfo;
     private Area formattingArea;
     private XUnit currentYPosition;
+
+    /// <summary>While formatting, the top of the current line, or of the border above it.</summary>
+    private XUnit lineTop;
+
+    /// <summary>While formatting, the foot of the line before the current one.</summary>
+    private XUnit lineBeforeBottom;
+
     private XUnit currentXPosition;
     private ParagraphIterator currentLeaf;
     private ParagraphIterator startLeaf;

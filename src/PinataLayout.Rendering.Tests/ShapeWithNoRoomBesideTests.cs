@@ -175,8 +175,8 @@ public class ShapeWithNoRoomBesideTests
         });
 
         pages.Should().ContainSingle();
-        BaselineOf(pages[0], "1.").Should().BeApproximately(BaselineOf(pages[0], "Tall"), 0.05);
-        BaselineOf(pages[0], "2.").Should().BeApproximately(BaselineOf(pages[0], "Next"), 0.05);
+        BaselineOf(pages[0], NumberLabel('1')).Should().BeApproximately(BaselineOf(pages[0], "Tall"), 0.05);
+        BaselineOf(pages[0], NumberLabel('2')).Should().BeApproximately(BaselineOf(pages[0], "Next"), 0.05);
     }
 
     [Test, Timeout(LayoutTimeout)]
@@ -319,7 +319,7 @@ public class ShapeWithNoRoomBesideTests
 
         pages.Should().ContainSingle();
         TopOf(pages[0], "Second").Should().BeApproximately(Margin + FrameHeight, 0.05);
-        pages[0].Single().Xs.Single().Should().BeGreaterThan(Margin + 100, "the text is in the second column");
+        pages[0].Single().Xs.Single().Should().BeApproximately(Margin + 100, 0.05, "the text is in the second column");
     }
 
     private static Paragraph StartingAbove(Section section, string text)
@@ -386,11 +386,16 @@ public class ShapeWithNoRoomBesideTests
 
     private static double TopOf(List<DrawnLine> page, string word) => BaselineOf(page, word) - Ascent;
 
-    private static double BaselineOf(List<DrawnLine> page, string word)
-    {
-        var glyphs = Glyphs.For(word);
-        return page.Single(line => line.Runs.Any(run => run.SequenceEqual(glyphs))).Baseline;
-    }
+    private static double BaselineOf(List<DrawnLine> page, string word) => BaselineOf(page, Glyphs.For(word));
+
+    private static double BaselineOf(List<DrawnLine> page, IReadOnlyList<int> run) =>
+        page.Single(line => line.Runs.Any(drawn => drawn.SequenceEqual(run))).Baseline;
+
+    /// <summary>
+    ///   The label of a numbered item, which is written a byte to a character and so reads as one
+    ///   glyph of two bytes.
+    /// </summary>
+    private static int[] NumberLabel(char digit) => [(digit << 8) | '.'];
 
     private static int CountOf(IEnumerable<List<DrawnLine>> pages, string word)
     {

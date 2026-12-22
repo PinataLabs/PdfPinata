@@ -67,6 +67,13 @@ internal struct LineInfo
   internal DocumentObject lastTab;
 
   /// <summary>
+  /// The room left between the line before and this one, where something standing across the whole
+  /// area moved this one down past it. A distance rather than a position, because a table lays its
+  /// cells out in one place and draws them in another.
+  /// </summary>
+  internal XUnit gapAbove;
+
+  /// <summary>
   /// The measure this line was broken to, where the area it was broken against had something
   /// standing in it. Null otherwise, and null is the ordinary case.
   /// </summary>
