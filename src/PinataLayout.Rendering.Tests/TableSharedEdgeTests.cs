@@ -237,6 +237,20 @@ public class TableSharedEdgeTests
         edge.Colour.Should().Be("0,0,1");
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void AHiddenSideStaysHiddenBesideACellThatDrawsNothingThere(bool across)
+    {
+        var document = TwoCellsMeeting(across, firstWins: true, out var first, out _, out var second, out var hidden);
+        first.Borders.DiagonalDown.Width = 1;
+        second.Borders.Width = 1;
+        hidden.Width = 1;
+        hidden.Visible = false;
+
+        LinesBetweenTheCellsOf(document, across).Should().BeEmpty("one cell hides the edge and the other draws nothing there");
+    }
+
     /// <summary>
     ///   A table of two cells, one above the other or side by side, and the two sides that meet
     ///   between them: the one the test means to win the edge and the one it means to lose.
@@ -269,15 +283,19 @@ public class TableSharedEdgeTests
         return document;
     }
 
-    /// <summary>The one line stroked between two cells whose outer edges may be drawn as well.</summary>
-    private static StrokedLines.Line TheLineBetweenTheCellsOf(Document document, bool across)
+    private static StrokedLines.Line TheLineBetweenTheCellsOf(Document document, bool across) =>
+        LinesBetweenTheCellsOf(document, across)
+            .Should().ContainSingle("the two cells draw the edge between them with one pen").Subject;
+
+    /// <summary>The lines stroked between the two cells, leaving out those round the outside.</summary>
+    private static List<StrokedLines.Line> LinesBetweenTheCellsOf(Document document, bool across)
     {
         var page = Rendered.FirstPageOf(document);
         var between = across ? page.Height.Point - Margin.Point - CellSize.Point : Margin.Point + CellSize.Point;
 
         return StrokedLines.Of(page)
             .Where(line => line.IsHorizontal == across && Math.Abs((across ? line.Y1 : line.X1) - between) < 5)
-            .Should().ContainSingle("the two cells draw the edge between them with one pen").Subject;
+            .ToList();
     }
 
     private static void ShouldStrokeNoStretchInTwoPens(IReadOnlyList<StrokedLines.Line> lines)
