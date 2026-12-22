@@ -56,6 +56,20 @@ public abstract class PageColorManagement
     /// that is not of three components.
     /// </remarks>
     public virtual PageColorProfile OutputProfile => null;
+
+    /// <summary>
+    /// What converts a colour that is never printed. This itself, which is what this answers, unless
+    /// the converters this makes show a page as a press would print it: then it is the colour
+    /// management that converts into the same <see cref="OutputProfile"/> without that press.
+    /// </summary>
+    /// <remarks>
+    /// The group a luminosity soft mask is drawn from is converted by it, because a mask says how
+    /// much of a colour is laid down and is not one: a press's black is not black on a display, and
+    /// what the mask hides would show through it. It is read once for a document. Colour management
+    /// that proofs names an <see cref="OutputProfile"/> even where that is sRGB, because DeviceRGB is
+    /// painted unconverted where none is named.
+    /// </remarks>
+    public virtual PageColorManagement Unproofed => this;
 }
 
 /// <summary>

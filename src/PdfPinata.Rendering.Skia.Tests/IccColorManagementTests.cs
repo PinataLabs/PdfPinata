@@ -403,9 +403,9 @@ public class IccColorManagementTests
         DisplayP3
     }
 
-    private static (int Most, double Mean) DistanceIntoAnOutput(LargeImage image, PageColorProfile output)
+    private static (int Most, double Mean) DistanceIntoAnOutput(LargeImage image, PageColorProfile output, PageColorProfile press = null)
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, output);
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, output, press);
         return image switch
         {
             LargeImage.DeviceCmyk => DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512, management: management),
@@ -456,6 +456,159 @@ public class IccColorManagementTests
     [Arguments(LargeImage.DisplayP3, 1, 0.055)]
     public void ALargeImageDrawnToAnRgbOfTabledCurvesIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
         ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.TabledRgb()), within, mean);
+
+    // ----- A press proofed ----------------------------------------------------------------------
+
+    private static IccColorManagement Fogra39Proof(bool blackPointCompensation = true) =>
+        new(IccColorManagement.Fogra39Coated, null, IccColorManagement.Fogra39Coated, blackPointCompensation);
+
+    [Test]
+    public void NothingIsProofedUnlessACallerNamesAPress()
+    {
+        IccColorManagement.Default.ProofProfile.Should().BeNull();
+        IccColorManagement.Default.Unproofed.Should().BeSameAs(IccColorManagement.Default);
+        Fogra39Proof().ProofProfile.Should().BeSameAs(IccColorManagement.Fogra39Coated);
+    }
+
+    // sRGB's red, green and blue, and a black, as offset on coated paper prints them, which is what
+    // Ghostscript draws given the same press as its -sProofProfile.
+    [Test]
+    [Arguments("1 0 0 rg", 228, 28, 24)]
+    [Arguments("0 1 0 rg", 103, 179, 56)]
+    [Arguments("0 0 1 rg", 53, 61, 144)]
+    [Arguments("0 g", 4, 3, 4)]
+    [Arguments("1 g", 255, 255, 255)]
+    public void AColourIsShownOnAnSrgbDisplayAsThePressPrintsItWhereNoOutputIsNamed(string colour, int red, int green, int blue)
+    {
+        var painted = Painted(colour, Fogra39Proof());
+
+        painted.Should().Be(new SKColor((byte)red, (byte)green, (byte)blue));
+    }
+
+    [Test]
+    public void WithoutBlackPointCompensationAProofsBlackIsTheGreyThePressPrints()
+    {
+        var black = Painted("0 g", Fogra39Proof(blackPointCompensation: false));
+
+        black.Red.Should().BeInRange(20, 60);
+        Painted("1 g", Fogra39Proof(blackPointCompensation: false)).Should().Be(SKColors.White);
+    }
+
+    [Test]
+    [Arguments("1 0 0 0", false)]
+    [Arguments("0 1 1 0", false)]
+    [Arguments("0.75 0.68 0.67 0.9", false)]
+    [Arguments("1 0 0 0", true)]
+    [Arguments("0.75 0.68 0.67 0.9", true)]
+    public void InksOfThePresssOwnProfileAreShownAsTheyAreWithNoProof(string inks, bool isOutputIntent)
+    {
+        void Page(PdfDocument document, PdfPage page)
+        {
+            if (isOutputIntent)
+                Profiles.SetCmykOutputIntent(document, Profiles.Fogra39);
+        }
+
+        Painted(inks + " k", Fogra39Proof(), Page).Should().Be(Painted(inks + " k", IccColorManagement.Default, Page));
+    }
+
+    [Test]
+    public void InksOfThePresssOwnProfileAreShownTheSameUnderEveryIntent()
+    {
+        const string yellow = "0 0 1 0 k";
+
+        Painted("/AbsoluteColorimetric ri " + yellow, Fogra39Proof()).Should().Be(Painted(yellow, Fogra39Proof()));
+    }
+
+    [Test]
+    public void AProofProfileThatIsNotCmykIsRefused()
+    {
+        var act = () => new IccColorManagement(null, null, IccColorManagement.AdobeRgb);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("proofProfile").WithMessage("*3 components*");
+    }
+
+    [Test]
+    public void APressThatCanOnlyBeConvertedFromIsRefused()
+    {
+        var bytes = Profiles.Fogra39.ToArray();
+        for (var at = bytes.AsSpan().IndexOf("B2A"u8); at >= 0; at = bytes.AsSpan().IndexOf("B2A"u8))
+            bytes[at] = (byte)'x';
+
+        var act = () => new IccColorManagement(null, null, PageColorProfile.Read(bytes));
+
+        act.Should().Throw<ArgumentException>().WithParameterName("proofProfile");
+    }
+
+    [Test]
+    public void APressThatCannotBeConvertedToUnderOneIntentIsRefused()
+    {
+        var bytes = (byte[])Profiles.Fogra39.Clone();
+        "B2D0"u8.CopyTo(bytes.AsSpan(bytes.AsSpan().IndexOf("cprt"u8)));
+
+        var act = () => new IccColorManagement(null, null, PageColorProfile.Read(bytes));
+
+        act.Should().Throw<ArgumentException>().WithParameterName("proofProfile");
+    }
+
+    // Set before the intent is, a colour is painted under the one in force when it is painted.
+    [Test]
+    public void AGrayPaintedUnderAnotherIntentIsSeparatedAgain()
+    {
+        var expected = Painted("/AbsoluteColorimetric ri 0.5 g", Fogra39Proof());
+
+        expected.Should().NotBe(Painted("0.5 g", Fogra39Proof()));
+        Painted("0.5 g /AbsoluteColorimetric ri", Fogra39Proof()).Should().Be(expected);
+    }
+
+    [Test]
+    public void AProofOnADisplayWhoseProfileTheEngineCannotReadNamesTheDisplayAsAtFault()
+    {
+        var bytes = (byte[])Profiles.AdobeRgb.Clone();
+        bytes[bytes.AsSpan().IndexOf("rXYZ"u8)] = (byte)'x';
+        var broken = PageColorProfile.Read(bytes);
+
+        var act = () => new IccColorManagement(null, broken, IccColorManagement.Fogra39Coated);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("outputProfile");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void ALuminosityMaskHidesWhatItHidesWithNoProof(bool blackPointCompensation)
+    {
+        var document = HandWritten.Page("/M gs 0 0 1 rg 0 0 20 20 re f", 20, 20, (added, page) =>
+        {
+            var group = HandWritten.Stream(added, "0 g 0 0 20 20 re f", ("/Type", "/XObject"), ("/Subtype", "/Form"),
+                ("/BBox", "[0 0 20 20]"), ("/Group", "<< /S /Transparency /CS /DeviceGray >>"));
+            HandWritten.Resource(added, page, "/ExtGState", "/M", HandWritten.Object(added,
+                ("/SMask", HandWritten.Object(added, ("/S", "/Luminosity"), ("/G", group)))));
+        });
+
+        using var bitmap = Saved.Reopened(document).Pages[0]
+            .ToSKBitmap(new PageRenderOptions { ColorManagement = Fogra39Proof(blackPointCompensation) });
+
+        bitmap.GetPixel(10, 10).Should().Be(SKColors.White);
+    }
+
+    // The press's own inks are as near the converter as with no proof. A colour separated here is
+    // as near on average, and farther at the edge of what the press prints, which the lattice
+    // cannot see: 0.07% of the channels of these are more than 3 levels out.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 3, 0.135)]
+    [Arguments(LargeImage.DeviceRgb, 15, 0.145)]
+    [Arguments(LargeImage.AdobeRgb, 15, 0.145)]
+    [Arguments(LargeImage.DisplayP3, 19, 0.145)]
+    public void ALargeImageProofedOnAnSrgbDisplayIsNearTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, null, IccColorManagement.Fogra39Coated), within, mean);
+
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.115)]
+    [Arguments(LargeImage.DeviceRgb, 9, 0.115)]
+    [Arguments(LargeImage.AdobeRgb, 18, 0.135)]
+    [Arguments(LargeImage.DisplayP3, 9, 0.125)]
+    public void ALargeImageProofedInAdobeRgbIsNearTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.AdobeRgb, IccColorManagement.Fogra39Coated), within, mean);
 
     private static void ShouldBeWithin((int Most, double Mean) distance, int within, double mean)
     {

@@ -10,14 +10,15 @@ using TUnit.Core;
 namespace PdfPinata.Rendering.Skia.Tests;
 
 /// <summary>
-/// Pages rendered into an output profile that is not sRGB, compared with Ghostscript rasterizing
+/// Pages rendered into an output profile that is not sRGB, or as a press prints them, compared with Ghostscript rasterizing
 /// the same bytes with that profile as its <c>-sOutputICCProfile</c>.
 /// </summary>
 /// <remarks>
 /// Every page is of flat colour on whole pixels, or an image a sample to a pixel, so there is no
 /// anti-aliasing to allow for. Ghostscript draws DeviceRGB and DeviceGray as sRGB and DeviceCMYK
 /// through FOGRA39, as <see cref="IccColorManagement.Default"/> does, and converts each into the
-/// output profile.
+/// output profile. A page drawn as a press prints it is compared with Ghostscript given that press
+/// as its <c>-sProofProfile</c> as well.
 /// </remarks>
 [Rasterizing]
 public class OutputSpaceFidelityTests
@@ -211,6 +212,146 @@ public class OutputSpaceFidelityTests
         Fidelity.Of(ImagePage(CmykSamples(), 4, 28, _ => new PdfName("/DeviceCMYK")),
                 nameof(ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPoints), DisplayP3)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+
+    // ----- As a press prints it -----------------------------------------------------------------
+
+    public enum Display
+    {
+        Srgb,
+        DisplayP3,
+        AdobeRgb
+    }
+
+    // The same press in a file of other bytes. Handed the very profile a page's inks are in,
+    // Ghostscript 10.08 separates the first colour of the page a second time and no other.
+    private static readonly PageColorProfile Press = PageColorProfile.Read(Profiles.Fogra39ByAnotherName());
+
+    private static PageRenderOptions Proof(Display display) => Proof(display, Press);
+
+    private static PageRenderOptions Proof(Display display, PageColorProfile press) => new()
+    {
+        ColorManagement = new IccColorManagement(IccColorManagement.Fogra39Coated, display switch
+        {
+            Display.DisplayP3 => IccColorManagement.DisplayP3,
+            Display.AdobeRgb => IccColorManagement.AdobeRgb,
+            _ => null
+        }, press)
+    };
+
+    private static void ShouldProof(PdfDocument document, Display display, string name, double meanChannelDifference = 0.5) =>
+        Fidelity.Of(document, name + "On" + display, Proof(display)).ShouldBeWithin(meanChannelDifference, shareOverThreshold: 0);
+
+    // Measured 0.028, 0.000 and 0.028.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void DeviceRgbFillsAsAPressPrintsThem(Display display) =>
+        ShouldProof(Fills(Lights, "rg"), display, nameof(DeviceRgbFillsAsAPressPrintsThem));
+
+    // Measured 0.028, 0.000 and 0.028.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void DeviceGrayFillsAsAPressPrintsThem(Display display) =>
+        ShouldProof(Fills(Greys, "g"), display, nameof(DeviceGrayFillsAsAPressPrintsThem));
+
+    // Measured 0.028, 0.000 and 0.000.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void InksOfAnotherProfileAsAPressPrintsThem(Display display) =>
+        ShouldProof(Fills(Inks, "k"), display, nameof(InksOfAnotherProfileAsAPressPrintsThem));
+
+    // Measured 0.306, 0.278 and 0.333, all of it in the one fill Ghostscript separates twice. Were
+    // it to separate all of them, 3.0.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void InksOfThePresssOwnProfile(Display display) =>
+        Fidelity.Of(Fills(Inks, "k"), nameof(InksOfThePresssOwnProfile) + "On" + display, Proof(display, IccColorManagement.Fogra39Coated))
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+
+    // Measured 0.000 on each, and 0.861, 0.472 and 0.250 from Ghostscript 10.02.1, which CI has.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void LabFillsAsAPressPrintsThem(Display display) =>
+        ShouldProof(Fills([.. LabColoursPastSrgbInDisplayP3, .. LabColoursPastSrgbInAdobeRgb], new PdfLiteral(Lab)), display,
+            nameof(LabFillsAsAPressPrintsThem), 1.5);
+
+    // Measured 0.361, 0.278 and 0.306.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void CalRgbFillsAsAPressPrintsThem(Display display) =>
+        ShouldProof(Fills(CalRgbColoursPastSrgb, new PdfLiteral(CalRgbOfP3)), display, nameof(CalRgbFillsAsAPressPrintsThem), 1);
+
+    // Measured 0.000 on each but the last, which is 0.167.
+    [Test]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    [Arguments("AbsoluteColorimetric")]
+    public void AnIccBasedColourIsSeparatedUnderTheIntentInForce(string intent) =>
+        ShouldProof(HandWritten.Page($"/{intent} ri /L cs " + Squares(Lights, "sc"), 120, 40, (document, page) =>
+                HandWritten.Resource(document, page, "/ColorSpace", "/L", AdobeRgbSpace(document))), Display.Srgb,
+            nameof(AnIccBasedColourIsSeparatedUnderTheIntentInForce) + intent);
+
+    // Measured 0.028, 0.028 and 0.167. Kept to relative colorimetric, 0.917, 0.917 and 7.167.
+    [Test]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    [Arguments("AbsoluteColorimetric")]
+    public void AGrayIsSeparatedUnderTheIntentInForce(string intent) =>
+        ShouldProof(HandWritten.Page($"/{intent} ri " + Squares(Greys, "g"), 120, 40), Display.Srgb,
+            nameof(AGrayIsSeparatedUnderTheIntentInForce) + intent);
+
+    // Measured 0.083 on each, and 0.278 from Ghostscript 10.02.1. Kept to relative colorimetric,
+    // 0.889, 0.889 and 6.583.
+    [Test]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    [Arguments("AbsoluteColorimetric")]
+    public void ALabColourIsSeparatedUnderTheIntentInForce(string intent) =>
+        ShouldProof(HandWritten.Page($"/{intent} ri /L cs " + Squares(LabColoursInsideSrgb, "sc"), 120, 40, (document, page) =>
+                HandWritten.Resource(document, page, "/ColorSpace", "/L", new PdfLiteral(Lab))), Display.Srgb,
+            nameof(ALabColourIsSeparatedUnderTheIntentInForce) + intent);
+
+    // Measured 0.115, 0.085 and 0.079.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void ALargeDeviceRgbImageAsAPressPrintsIt(Display display) =>
+        ShouldProof(ImagePage(13, _ => new PdfName("/DeviceRGB")), display, nameof(ALargeDeviceRgbImageAsAPressPrintsIt));
+
+    // Measured 0.145, 0.095 and 0.083.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void ALargeIccBasedImageAsAPressPrintsIt(Display display) =>
+        ShouldProof(ImagePage(13, AdobeRgbSpace), display, nameof(ALargeIccBasedImageAsAPressPrintsIt));
+
+    // Measured 0.182, 0.132 and 0.141.
+    [Test]
+    [Arguments(Display.Srgb)]
+    [Arguments(Display.DisplayP3)]
+    [Arguments(Display.AdobeRgb)]
+    public void ALargeDeviceCmykImageAsAPressPrintsIt(Display display) =>
+        ShouldProof(ImagePage(CmykSamples(), 4, 28, _ => new PdfName("/DeviceCMYK")), display,
+            nameof(ALargeDeviceCmykImageAsAPressPrintsIt));
+
+    // What those are worth: the page drawn with no press, against Ghostscript's proof. Measured 30.750.
+    [Test]
+    public void APageThatIsNotProofedIsFarFromGhostscriptsProof() =>
+        Fidelity.Of(Fills(Lights, "rg"), nameof(APageThatIsNotProofedIsFarFromGhostscriptsProof), Srgb, ghostscriptProof: Press)
+            .MeanChannelDifference.Should().BeGreaterThan(5);
 
     // What the comparisons above are worth: each page drawn into one space and compared with
     // Ghostscript's drawing into the other. Measured 19.9, 20.0, 6.6 and 9.4.

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using AwesomeAssertions;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Rendering;
 using TUnit.Core;
@@ -502,6 +503,40 @@ public class ColorManagementImageTests
     }
 
     // ----- Soft masks ---------------------------------------------------------------------------
+
+    [Test]
+    public void ALuminosityMasksGroupIsConvertedWithoutThePressAndThePageWithIt()
+    {
+        const string Painting = "0.1 0.2 0.3 0.4 k 0 0 5 5 re f /Im1 Do";
+        var cmyk = FakeProfile.Of(FakeProfile.Cmyk);
+        var management = new FakeColorManagement
+        {
+            DefaultCmyk = cmyk,
+            WithoutPress = new FakeColorManagement { DefaultCmyk = cmyk, IsIdentity = _ => true }
+        };
+
+        var drawn = Drawn.Saved(Painting + " /GS1 gs " + Painting, (document, resources) =>
+        {
+            var image = Drawn.Stream(document, new byte[] { 51, 102, 153, 204 }, ("/Type", "/XObject"), ("/Subtype", "/Image"),
+                ("/Width", "1"), ("/Height", "1"), ("/BitsPerComponent", "8"), ("/ColorSpace", "/DeviceCMYK"));
+            Drawn.Add(document, resources, "/XObject", "/Im1", image);
+            var form = Drawn.Stream(document, Painting, ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 10 10]"),
+                ("/Group", "<< /S /Transparency /CS /DeviceCMYK >>"));
+            Drawn.Add(document, form, "/Resources", "/XObject", Drawn.Object(document, ("/Im1", image)));
+            Drawn.Add(document, resources, "/ExtGState", "/GS1", Drawn.Object(document,
+                ("/SMask", Drawn.Object(document, ("/S", "/Luminosity"), ("/BC", "[0.5 0 0 0]"), ("/G", form)))));
+        }, composes: _ => true, colorManagement: management);
+
+        var masked = drawn.Device.Groups.First().SoftMask;
+        var mask = new RecordingDevice();
+        masked.Group.Replay(mask, XMatrix.Identity);
+        mask.Fills.Single().Paint.Green.Should().BeApproximately(0.2, 1e-6);
+        mask.Images.Single().Image.Data.ToArray().Take(3).Should().Equal(51, 102, 153);
+        masked.Backdrop.Red.Should().BeApproximately(0.5, 1e-6);
+
+        drawn.Device.Fills.Select(fill => Math.Round(fill.Paint.Red, 6)).Should().Equal(0.4, 0.4);
+        drawn.Device.Images.Select(call => call.Image.Data.Span[0]).Should().Equal(204, 204);
+    }
 
     [Test]
     public void TheBackdropOfALuminosityMaskGoesThroughTheProfileOfItsGroupsSpace()

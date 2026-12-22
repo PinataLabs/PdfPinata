@@ -667,6 +667,20 @@ public class ColorManagementTests
     }
 
     [Test]
+    public void AColourManagementWhoseUnproofedAnswersInNoRgbIsRefusedBeforeAnythingIsDrawn()
+    {
+        var management = new FakeColorManagement
+        {
+            Output = FakeProfile.Of(FakeProfile.Rgb),
+            WithoutPress = new FakeColorManagement { Output = FakeProfile.Of(FakeProfile.Cmyk) }
+        };
+
+        var act = () => Drawn.Saved("0.5 g" + Fill, colorManagement: management);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("colorManagement");
+    }
+
+    [Test]
     public void AColourManagementHasNoDefaultCmykProfileUnlessItSaysSo()
     {
         new Bare().DefaultCmykProfile.Should().BeNull();

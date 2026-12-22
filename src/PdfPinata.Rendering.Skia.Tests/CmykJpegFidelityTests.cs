@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Rendering;
 using PdfPinata.Rendering.ImagePastel;
 using PdfPinata.Rendering.Skia.Tests.Helpers;
 using PdfPinata.Test.Helpers;
@@ -77,6 +78,21 @@ public class CmykJpegFidelityTests
     public void TheInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
     {
         Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)
+            .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // As a press prints them, that press being FOGRA39 in a file of other bytes. Measured 0.518 and 0.458.
+    [Test]
+    [Arguments("cmyk-inks-adobe", null)]
+    [Arguments("cmyk-inverted-ycck", Inverting)]
+    public void TheInksAreSeparatedForThePressProofed(string jpeg, string decode)
+    {
+        var proof = new PageRenderOptions
+        {
+            ColorManagement = new IccColorManagement(IccColorManagement.Fogra39Coated, null, PageColorProfile.Read(Profiles.Fogra39ByAnotherName()))
+        };
+
+        Fidelity.Of(Page(jpeg, decode), nameof(TheInksAreSeparatedForThePressProofed) + "-" + jpeg, proof)
             .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
     }
 
