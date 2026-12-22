@@ -671,10 +671,7 @@ internal class TableRenderer : Renderer
       CreateConnectedRows();
       CreateBottomBorderMap();
       if (_doHorizontalBreak)
-      {
-        CalcLastHeaderColumn();
         CreateConnectedColumns();
-      }
       _startRow = _lastHeaderRow + 1;
     }
     ((TableFormatInfo)tblRenderInfo.FormatInfo).mergedCells = _mergedCells;
@@ -893,24 +890,6 @@ internal class TableRenderer : Renderer
     return height;
   }
 
-
-  private void CalcLastHeaderColumn()
-  {
-    _lastHeaderColumn = -1;
-    foreach (Column clm in _table.Columns)
-    {
-      if (clm.HeadingFormat)
-        _lastHeaderColumn = clm.Index;
-      else break;
-    }
-    if (_lastHeaderColumn >= 0)
-      _lastHeaderRow = CalcLastConnectedColumn(_lastHeaderColumn);
-
-    // Ignore heading format if all the table is heading:
-    if (_lastHeaderRow == _table.Rows.Count - 1)
-      _lastHeaderRow = -1;
-
-  }
 
   private void CalcLastHeaderRow()
   {
@@ -1175,7 +1154,6 @@ internal class TableRenderer : Renderer
   private SortedList<int, int> _connectedColumnsMap;
 
   private int _lastHeaderRow;
-  private int _lastHeaderColumn;
   private int _startRow;
   private int _currRow;
   private int _endRow = -1;
