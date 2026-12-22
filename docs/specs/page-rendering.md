@@ -595,15 +595,19 @@ to 2.5 MB at most, so that is six of CMYK and not seven where an output is named
 
 What it costs into Adobe RGB, in milliseconds: a Release build, the two versions run in turn five times, each the
 second render of a page of one 12 MP image at 72 DPI, the median given and the range after it, on
-the same busy machine. The dark image is the worst
-found: every sample is within 12 levels of black, so nearly all are converted exactly.
+the same busy machine. In the dark and the light
+images every sample is within 12 levels of black or of white. Nearly all of them are converted
+exactly where black, or white, answers what a held channel does. Those are the worst found.
 
-| 12 MP image into Adobe RGB | before | after |
+| 12 MP image, into Adobe RGB unless it says | before | after |
 |---|---|---|
 | DeviceCMYK, a gradient | 1,026 (947 to 1,294) | 1,542 (1,344 to 1,627) |
 | DeviceRGB, a gradient | 892 (822 to 1,026) | 1,324 (1,244 to 1,611) |
 | DeviceCMYK, all dark | 1,107 (1,088 to 1,145) | 4,254 (3,569 to 4,804) |
 | DeviceRGB, all dark | 953 (943 to 1,020) | 2,050 (1,840 to 2,331) |
+| DeviceCMYK, all light | 1,043 (1,003 to 1,078) | 1,475 (1,388 to 1,837) |
+| DeviceCMYK, all light, into tabled curves | 1,054 (1,008 to 1,107) | 3,657 (3,516 to 4,024) |
+| DeviceRGB, all light, into tabled curves | 896 (828 to 1,176) | 2,254 (2,109 to 2,261) |
 | DeviceCMYK into sRGB, a gradient | 1,064 (942 to 1,216) | 1,021 (966 to 1,034) |
 
 What an output profile cost before that, measured with a Release build on a 32-thread Windows machine busy with other work,
