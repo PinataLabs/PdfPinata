@@ -120,7 +120,8 @@ adds two test classes of its own: `ArcTo`, and what a consumer is told when the 
 `PackageReference` to either SixLabors package, for the key's sake.
 
 **The Blazor sample uses `PdfPinata.ImageSharp4`**, so the trim check and the Playwright smoke test
-cover it end to end.
+cover it end to end. Both now run on `PdfPinata.ImagePastel` too, which the sample takes in its place
+when published with `-p:PdfBackend=ImagePastel` (#515).
 
 ## Deliberately not done
 

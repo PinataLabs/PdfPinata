@@ -6,6 +6,9 @@ name: Blazor WebAssembly smoke test
 # WebAssembly, trimmed, with its fonts and image fetched over HTTP. Its publish is also the check that
 # no PdfPinata assembly warns when trimmed.
 #
+# The two backends are separate jobs because publishes that share an obj folder mix them: the second
+# succeeds with the first one's SixLabors.Fonts, a different major.
+#
 # It is a workflow of its own rather than a step in build-and-test because it needs a browser and the
 # system libraries the browser loads, which nothing else there does, and it runs only when something
 # the sample is built from changes. The sample is built from the library, so that is any source.
@@ -40,6 +43,16 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: ImageSharp4
+            engine: SixLabors.ImageSharp
+            other: PinataLabs.ImagePastel
+          - backend: ImagePastel
+            engine: PinataLabs.ImagePastel
+            other: SixLabors.ImageSharp
     steps:
       # The sample references PdfPinata, which is packable, so MinVer runs when it builds and reads
       # the version from the most recent tag. A shallow clone has neither the history nor the tags.
@@ -56,22 +69,33 @@ jobs:
           dotnet-version: 10.0.x
 
       # A Release publish, which is what a user deploys and what Blazor trims. No wasm-tools workload:
-      # the sample uses PdfPinata.ImageSharp4, which is managed code, so the plain SDK publishes it.
+      # both backends are managed code, so the plain SDK publishes it.
       #
       # This is also the trim check, and the only trimmed publish CI makes. Blazor WebAssembly trims
       # every app it publishes, so a change that makes the library untrimmable breaks the apps built
       # on it. The sample's project file makes this publish fail on a trim warning from a PdfPinata
       # or PinataLayout assembly, and on an IL2026 from any assembly, because ILLink never collapses
       # that code into the IL2104 the check looks for. ASP.NET Core's other warnings are printed but
-      # pass; ImageSharp 4 gives none. An IL2104 names only the assembly, so on failure this
+      # pass, as does PinataLabs.ImagePastel's one, an IL2075 from describing an EXIF value as text;
+      # ImageSharp 4 gives none. An IL2104 names only the assembly, so on failure this
       # publishes again with the check off, which prints each warning in full, and then fails the step.
       - name: Publish the sample, trimmed
         run: |
-          if ! dotnet publish src/SampleBlazorWasm -c Release -o artifacts/blazor-wasm; then
+          if ! dotnet publish src/SampleBlazorWasm -c Release -o artifacts/blazor-wasm -p:PdfBackend=${{ matrix.backend }}; then
             echo "::group::The publish again, with every trim warning in full"
-            dotnet publish src/SampleBlazorWasm -c Release -o artifacts/blazor-wasm -p:FailOnPdfPinataTrimWarnings=false || true
+            dotnet publish src/SampleBlazorWasm -c Release -o artifacts/blazor-wasm -p:PdfBackend=${{ matrix.backend }} -p:FailOnPdfPinataTrimWarnings=false || true
             echo "::endgroup::"
-            echo "::error::The trimmed publish of src/SampleBlazorWasm failed. If it failed with IL2104, a PdfPinata or PinataLayout assembly produced trim warnings, and the group above lists them; an IL2026 names the call itself."
+            echo "::error::The trimmed publish of src/SampleBlazorWasm on PdfPinata.${{ matrix.backend }} failed. If it failed with IL2104, a PdfPinata or PinataLayout assembly produced trim warnings, and the group above lists them; an IL2026 names the call itself."
+            exit 1
+          fi
+
+      # Otherwise a property the sample no longer reads would pass here as its default backend, twice.
+      - name: Check which backend was published
+        run: |
+          cd artifacts/blazor-wasm/wwwroot/_framework
+          ls PdfPinata.${{ matrix.backend }}.*.wasm ${{ matrix.engine }}.*.wasm
+          if ls ${{ matrix.other }}.*.wasm 2>/dev/null; then
+            echo "::error::The publish on PdfPinata.${{ matrix.backend }} also holds ${{ matrix.other }}."
             exit 1
           fi
 
@@ -109,6 +133,6 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: blazor-wasm-smoke
+          name: blazor-wasm-smoke-${{ matrix.backend }}
           path: artifacts/blazor-wasm-smoke/
           if-no-files-found: warn
