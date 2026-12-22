@@ -72,6 +72,39 @@ public class EmptyCharacterStyleTests
     }
 
     [Test]
+    [Arguments("Header")]
+    [Arguments("Footer")]
+    [Arguments("Footnote")]
+    public void OneInPlaceOfABuiltInStyleIsDrawnAsNormalWhereNothingNamesIt(string name)
+    {
+        ContentWith(name, (styles, style) => styles.Add(new Style(style, Style.DefaultParagraphFontName)))
+            .Should().Be(ContentWith(name, (styles, style) => styles.Add(new Style(style, "Normal"))));
+    }
+
+    private static string ContentWith(string name, Action<Styles, string> replace)
+    {
+        var document = new Document();
+        replace(document.Styles, name);
+        var section = document.AddSection();
+        var paragraph = section.AddParagraph("body");
+        if (name == "Header")
+            section.Headers.Primary.AddParagraph("text");
+        else if (name == "Footer")
+            section.Footers.Primary.AddParagraph("text");
+        else
+            paragraph.AddFootnote("text");
+        return Encoding.Latin1.GetString(PageContent.Of(Rendered.FirstPageOf(document)));
+    }
+
+    [Test]
+    public void AChartNamingNoExistingStyleIsDrawnInTheInvalidStyle()
+    {
+        static void Add(Section section, string style) => AddChart(section).Style = style;
+
+        ContentOf(Add, "NoSuchStyle", _ => { }).Should().Be(ContentOf(Add, "InvalidStyleName", _ => { }));
+    }
+
+    [Test]
     public void FlatteningTwiceGivesTheSameAndWritesIntoNeitherStyle()
     {
         var document = DocumentWith((section, style) => section.AddParagraph("text", style), Empty, _ => { });
