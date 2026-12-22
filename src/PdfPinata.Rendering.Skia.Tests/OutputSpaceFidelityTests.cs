@@ -48,12 +48,29 @@ public class OutputSpaceFidelityTests
 
     private static readonly string[] Greys = ["0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.95", "1"];
 
-    // Inside sRGB, so that clipping to it on the way, which calibrated colour still is, is not measured.
+    // Inside sRGB.
     private static readonly string[] LabColours =
     [
         "50 20 -30", "70 -20 40", "30 10 10", "90 0 5", "60 40 20", "40 -10 -30",
         "80 -30 10", "20 5 -15", "55 0 0", "65 25 -10", "45 -25 25", "75 10 30"
     ];
+
+    // Outside sRGB. The first six are inside Display P3 and the last six inside Adobe RGB, some in both.
+    private static readonly string[] WideLabColours =
+    [
+        "56 88 78", "86 -72 70", "68 35 78", "50 78 45", "32 70 -100", "60 60 60",
+        "80 -100 60", "78 -58 -14", "58 -62 42", "70 -75 25", "40 -45 25", "90 -40 80"
+    ];
+
+    // A CalRGB space of Display P3's primaries, so that each of its colours is inside that output.
+    private const string CalRgbOfP3 =
+        "[/CalRGB << /WhitePoint [0.95046 1 1.08906] /Gamma [2.2 2.2 2.2] /Matrix [0.48657 0.22897 0 0.26567 0.69174 0.04511 0.19822 0.07929 1.04394] >>]";
+
+    private const string Lab = "[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]";
+
+    private static PdfDocument Fills(string[] colours, PdfItem space) =>
+        HandWritten.Page("/L cs " + Squares(colours, "sc"), 120, 40, (document, page) =>
+            HandWritten.Resource(document, page, "/ColorSpace", "/L", space));
 
     private static string Squares(string[] colours, string setColour) => string.Join(" ", colours.Select((colour, index) =>
         $"{colour} {setColour} {index % 6 * 20} {index / 6 * 20} 20 20 re f"));
@@ -115,7 +132,7 @@ public class OutputSpaceFidelityTests
         Fidelity.Of(Fills(Inks, "k"), nameof(DeviceCmykFillsThroughTheDefaultCmykProfile), DisplayP3)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
 
-    // Measured 0.056, and 0.
+    // Measured 0.000, and 0.
     [Test]
     public void LabFills() =>
         Fidelity.Of(HandWritten.Page("/L cs " + Squares(LabColours, "sc"), 120, 40, (document, page) =>
@@ -123,6 +140,32 @@ public class OutputSpaceFidelityTests
                     new PdfLiteral("[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-100 100 -100 100] >>]"))),
                 nameof(LabFills), DisplayP3)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+
+    // Measured 0.000, and 0. Held to sRGB on the way, as it once was, 1.472.
+    [Test]
+    public void LabFillsOutsideSrgb() =>
+        Fidelity.Of(Fills(WideLabColours[..6], new PdfLiteral(Lab)), nameof(LabFillsOutsideSrgb), DisplayP3)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+
+    // Measured 0.000, and 0. Held to sRGB on the way, 3.833.
+    [Test]
+    public void LabFillsOutsideSrgbIntoAdobeRgb() =>
+        Fidelity.Of(Fills(WideLabColours[6..], new PdfLiteral(Lab)), nameof(LabFillsOutsideSrgbIntoAdobeRgb), AdobeRgb)
+            .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
+
+    // Measured 1.417, and 0. Held to sRGB on the way, 17.722. What is left is Ghostscript's: it draws this
+    // space's green, which is Display P3's own, with 21 levels of red, and CieColourOutsideSrgbTests
+    // pins it with none.
+    [Test]
+    public void CalRgbFillsOutsideSrgb() =>
+        Fidelity.Of(Fills(Lights, new PdfLiteral(CalRgbOfP3)), nameof(CalRgbFillsOutsideSrgb), DisplayP3)
+            .ShouldBeWithin(meanChannelDifference: 2, shareOverThreshold: 0);
+
+    // Measured 1.379, and 0. Held to sRGB on the way, 9.279.
+    [Test]
+    public void ACalRgbImageOutsideSrgbOfMoreSamplesThanTheLatticeHasPoints() =>
+        Fidelity.Of(ImagePage(13, _ => new PdfLiteral(CalRgbOfP3)), nameof(ACalRgbImageOutsideSrgbOfMoreSamplesThanTheLatticeHasPoints), DisplayP3)
+            .ShouldBeWithin(meanChannelDifference: 2, shareOverThreshold: 0);
 
     // Measured 0.027, and 0.
     [Test]

@@ -104,8 +104,15 @@ internal sealed class RenderColor
         };
     }
 
-    internal RenderColorSpace FromSrgb(RenderColorSpace computed) =>
-        ConvertsSrgb ? new SrgbChainColorSpace(computed, _cache.Srgb, this) : computed;
+    /// <summary>A CalGray, CalRGB or Lab space as this render's output draws it.</summary>
+    internal RenderColorSpace FromCie(CieColorSpace space) =>
+        ConvertsSrgb ? new CieToOutputColorSpace(space, new SrgbChainColorSpace(space, _cache.Srgb, this), this) : space;
+
+    /// <summary>
+    /// The conversion of <see cref="WideRgb"/> into the output, or null where the colour management
+    /// has none, which is not reported.
+    /// </summary>
+    internal ColorConversion WideRgbConversion => _cache.WideRgb.For(PageRenderingIntent.RelativeColorimetric, _cache, out _);
 
     private bool ConvertsSrgb => _cache?.Srgb is { } srgb && !srgb.IsOutputSpace(_cache);
 

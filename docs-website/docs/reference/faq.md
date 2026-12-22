@@ -178,7 +178,6 @@ as the file says:
 - JPEG 2000 (JPX) images, unless a JPX decoder is given (see below). With one, a
   vendor-specific colour box is not read, and the next box in the file is used.
 - A transparency group or a page that asks to be blended in CMYK is blended in RGB.
-- A CalGray, CalRGB or Lab colour outside sRGB is held to sRGB, even when the output profile is wider.
 - A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
   Ghostscript, MuPDF and PDFium read it. A CMYK JPEG's samples are read to within one level, so a
   colour key whose edge is a sample's own value can fall either side of it.

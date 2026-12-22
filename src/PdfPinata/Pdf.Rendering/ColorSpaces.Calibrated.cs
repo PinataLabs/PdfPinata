@@ -10,19 +10,19 @@ internal static partial class ColorSpaces
     {
         var count = family == "/CalGray" ? 1 : 3;
         var dictionary = array.Elements.Count > 1 ? PdfReference.Dereference(array.Elements[1]) as PdfDictionary : null;
-        RenderColorSpace space = null;
+        CieColorSpace space = null;
         var problem = dictionary == null
             ? "A calibrated space is [" + family + " dictionary]. This one has no dictionary."
             : ReadCalibration(dictionary, count, out space);
 
         if (problem == null)
-            return context.Color.FromSrgb(space);
+            return context.Color.FromCie(space);
 
         Invalid(context, family, problem + " It is drawn as the device space.");
         return context.Color.Unmanaged(count);
     }
 
-    private static string ReadCalibration(PdfDictionary dictionary, int count, out RenderColorSpace space)
+    private static string ReadCalibration(PdfDictionary dictionary, int count, out CieColorSpace space)
     {
         space = null;
         var white = PdfFunction.Numbers(dictionary.Elements["/WhitePoint"]);

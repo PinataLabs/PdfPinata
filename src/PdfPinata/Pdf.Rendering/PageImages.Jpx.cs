@@ -282,7 +282,7 @@ internal static partial class PageImages
                 if (lab != null)
                 {
                     var decode = lab.Decode(plan.Colours.Select(colour => JpxChannelReader.DepthOf(decoded, colour)).ToArray());
-                    plan = plan with { Space = context.Color.FromSrgb(new LabColorSpace(decode[2], decode[3], decode[4], decode[5])), Decode = decode };
+                    plan = plan with { Space = context.Color.FromCie(new LabColorSpace(decode[2], decode[3], decode[4], decode[5])), Decode = decode };
                 }
 
                 return true;
