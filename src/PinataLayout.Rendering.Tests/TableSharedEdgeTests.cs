@@ -251,6 +251,46 @@ public class TableSharedEdgeTests
         LinesBetweenTheCellsOf(document, across).Should().BeEmpty("one cell hides the edge and the other draws nothing there");
     }
 
+    [Test, MatrixDataSource]
+    public void ASideThatSetsOnlyAColourIsDrawnBesideACellThatDrawsNothingThere(bool across, bool firstWins)
+    {
+        var document = TwoCellsMeeting(across, firstWins, out _, out var winning, out _, out var losing);
+        winning.Color = Colors.Red;
+        losing.Width = 0;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(0.5);
+        edge.Colour.Should().Be("1,0,0");
+    }
+
+    [Test, MatrixDataSource]
+    public void ASideThatSetsOnlyAStyleIsWeighedAtTheWidthItIsDrawnAt(bool across, bool firstWins)
+    {
+        var document = TwoCellsMeeting(across, firstWins, out _, out var winning, out _, out var losing);
+        winning.Style = BorderStyle.Dot;
+        losing.Width = 0.25;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(0.5);
+        edge.IsDashed.Should().BeTrue("the dotted side is the wider");
+    }
+
+    [Test, MatrixDataSource]
+    public void ASideThatSetsOnlyAColourIsDrawnThoughItsCellHidesItsBorders(bool across, bool firstWins)
+    {
+        var document = TwoCellsMeeting(across, firstWins, out var winner, out var winning, out _, out var losing);
+        winner.Borders.Visible = false;
+        winning.Color = Colors.Red;
+        losing.Width = 0.25;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(0.5);
+        edge.Colour.Should().Be("1,0,0");
+    }
+
     /// <summary>
     ///   A table of two cells, one above the other or side by side, and the two sides that meet
     ///   between them: the one the test means to win the edge and the one it means to lose.

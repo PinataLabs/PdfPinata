@@ -66,6 +66,12 @@ public partial class Border : DocumentObject
   /// Clears the Border object. Additionally 'Border = null'
   /// is written to the DDL stream when serialized.
   /// </summary>
+  /// <remarks>
+  /// A side of a table cell that is cleared and sets nothing else draws nothing, and does not remove
+  /// the line it shares with its neighbour, which the neighbour's side still draws. To remove that
+  /// line, clear both facing sides or hide one as <see cref="Visible"/> describes. Where the row,
+  /// column or table sets the same side, the cleared side still takes those settings and is drawn.
+  /// </remarks>
   public void Clear()
   {
     fClear = true;

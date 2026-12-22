@@ -199,9 +199,14 @@ public class MergedCellList : List<Cell>
     if (!isHeavier)
       return;
 
-    var taken = GetBorderFromBorders(neighborBorders, facingSide);
-    FillAsDrawnIn(taken, neighborBorders);
-    borders.SetValue(side.ToString(), taken);
+    borders.SetValue(side.ToString(), GetBorderAsDrawn(neighborBorders, facingSide));
+  }
+
+  private static Border GetBorderAsDrawn(Borders borders, BorderType type)
+  {
+    var border = GetBorderFromBorders(borders, type);
+    FillAsDrawnIn(border, borders);
+    return border;
   }
 
   /// <summary>
@@ -266,44 +271,35 @@ public class MergedCellList : List<Cell>
     if (returnBorder != null)
       return returnBorder.Clone();
 
-    returnBorder = new Border
-    {
-      style = borders.style,
-      width = borders.width,
-      color = borders.color,
-      visible = borders.visible
-    };
-    return returnBorder;
+    return BorderOfEverySide(borders);
   }
 
+  private static Border BorderOfEverySide(Borders borders) => new()
+  {
+    style = borders.style,
+    width = borders.width,
+    color = borders.color,
+    visible = borders.visible
+  };
+
   /// <summary>
-  /// Returns the width of the border at the specified position.
+  /// Returns the width the border at the specified position is weighed at: the width it is drawn
+  /// at, unless it is hidden and has no width of its own.
   /// </summary>
+  /// <remarks>
+  /// Such a side is weighed as the collection's own settings are, and so can win the edge and leave
+  /// it undrawn. That is how hiding one side removes a shared line.
+  /// </remarks>
   private static Unit GetEffectiveBorderWidth(Borders borders, BorderType type)
   {
-    if (borders == null)
-      return 0;
+    var border = GetBorderAsDrawn(borders, type);
+    if (border.visible == false && border.width.IsNull)
+    {
+      border = BorderOfEverySide(borders);
+      FillAsDrawnIn(border, borders);
+    }
 
-    var border = borders.GetValue(type.ToString(), GV.GetNull) as Border;
-
-    DocumentObject relevantDocObj = border;
-    if (relevantDocObj == null || relevantDocObj.IsNull("Width"))
-      relevantDocObj = borders;
-
-    var visible = relevantDocObj.GetValue("visible", GV.GetNull);
-    var style = relevantDocObj.GetValue("style", GV.GetNull);
-    var width = relevantDocObj.GetValue("width", GV.GetNull);
-    var color = relevantDocObj.GetValue("color", GV.GetNull);
-
-    if (visible == null && style == null && width == null && color == null)
-      return 0;
-
-    if (visible != null && !(bool)visible)
-      return 0;
-    if (width != null)
-      return (Unit)width;
-
-    return 0.5;
+    return border.visible == false ? 0 : border.width;
   }
 
   /// <summary>
