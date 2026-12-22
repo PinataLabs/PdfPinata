@@ -601,7 +601,8 @@ that overlap replace one another as two glyphs do, which is what Ghostscript dra
 that begins with `d0` and for one that begins with `d1`. A form that is a group is one object,
 and so is a text object inside a glyph. A glyph is recorded whole or not at all: one that draws
 more than the picture has room for is taken back out of it, the glyphs before it are drawn, and
-it and those after it are drawn as they come.
+it and those after it are drawn as they come. A glyph that sets an alpha or a mode of its own, in
+text that is opaque and Normal, is not recorded, and Ghostscript does not knock it out either.
 
 Recording begins at the first such glyph, so the
 glyphs the text object painted before it are already on the page and cannot be replaced: while
@@ -734,7 +735,7 @@ it, has none.
 | Groups the Skia device composes from their content, one inside another | 2 | The group is declined, composed plainer and reported with the subject `/K` or `/Group`. An object of a knockout group that is itself a group is not counted, only a group begun inside one. |
 | Draws the Skia device makes inside groups composed from their content | 2^22 a render | As above, for every such group from there on. |
 | Groups that are not isolated, composed apart as objects of one knockout group that is not isolated | 8 | The ninth is composed on nothing, as if isolated, and reported with the subject `/Group`. |
-| Glyphs of one text object kept to knock one another out | 32,768, and 262,144 calls, which Type 3 glyphs may reach first | `LimitReached`, subject `/TK`: the glyphs kept are drawn as a group, and the rest of the text object as they come. |
+| Glyphs of one text object kept to knock one another out | 32,768, or for Type 3 glyphs as many as draw 262,144 calls | `LimitReached`, subject `/TK`: the glyphs kept are drawn as a group, and the rest of the text object as they come. |
 | Glyph bounds of one text object compared | 1,024 | A text object of more glyphs is taken to overlap, and is drawn as a knockout group. |
 
 A device draws each group on a layer the size of the clip, or of the group's bounds, so the
@@ -751,7 +752,8 @@ bound.
   painted before it, the group ought to blend with what is under the knockout group and leave
   part of the earlier object. It blends with the two mixed, and some of what is under both shows
   through: blue multiplied at a half over green, on red, is (63, 63, 0) and ought to be
-  (0, 127, 0). Reported as `UnsupportedFeature`, subject `/Group`. Exact, it takes what is under
+  (0, 127, 0). Every such group is reported as `UnsupportedFeature`, subject `/Group`, also one
+  that lies over nothing, which is exact. To compose the others exactly, it takes what is under
   the knockout group once more after its other objects are drawn over it, and no layer still has
   that. Ghostscript 10.08 draws (127, 0, 0) whatever `/AIS` says.
 - **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first

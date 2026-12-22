@@ -120,6 +120,7 @@ internal sealed partial class ContentInterpreter
     {
         var recorder = text.Group.Recorder;
         var before = recorder.Position;
+        var entered = _context.Forms.Entered;
         _context.GroupDepth++;
         try
         {
@@ -134,6 +135,7 @@ internal sealed partial class ContentInterpreter
             return true;
 
         recorder.ReturnTo(before);
+        _context.Forms.RewindTo(entered);
         EndFullTextGroup(text);
         return false;
     }

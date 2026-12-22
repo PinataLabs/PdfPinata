@@ -177,7 +177,8 @@ public class ShapeAndOpacityTests
                 ("/ExtGState", "<< /M << /BM /Multiply >> /Full << /ca 1 >> >>"),
                 ("/Font", Drawn.Object(document, ("/F1", helvetica))),
                 ("/XObject", Drawn.Object(document, ("/Two", Form(document, "0 0 60 100 re f 40 0 60 100 re f",
-                    ("/Group", "<< /S /Transparency >>"), ("/Resources", "<< >>"))))));
+                    ("/Group", "<< /S /Transparency >>"), ("/Resources", "<< >>"))),
+                    ("/Hundred", Form(document, string.Concat(Enumerable.Repeat("0 0 100 100 re f ", 100)), ("/Resources", "<< >>"))))));
             Drawn.Add(document, resources, "/Font", "/T3", Drawn.Object(document,
                 ("/Type", "/Font"), ("/Subtype", "/Type3"), ("/FontBBox", "[0 0 100 100]"), ("/FontMatrix", "[0.01 0 0 0.01 0 0]"),
                 ("/CharProcs", Drawn.Object(document, glyphs.Select(glyph => (glyph.Name, (object)Drawn.Stream(document, glyph.Glyph))).ToArray())),
@@ -270,6 +271,19 @@ public class ShapeAndOpacityTests
         var kept = Painted(drawn.Device.Wholes.Single().Content).Length;
         kept.Should().BeInRange(200_000, 262_144).And.Match(count => count % 1000 == 0, "a glyph is kept whole or not at all");
         (kept + drawn.Device.Fills.Count()).Should().Be(270_000);
+        drawn.Problems.Should().Equal("LimitReached /TK");
+    }
+
+    // The page draws 4,080 of the 4,096 forms it may, thirty of them in the glyph that is run
+    // twice. Counted twice, the last of them would be refused.
+    [Test]
+    public void TheFormsOfAType3GlyphRunAgainAreCountedOnce()
+    {
+        var glyph = "50 0 d0 " + string.Concat(Enumerable.Repeat("/Hundred Do ", 30));
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td (" + new string('a', 136) + ") Tj ET", ("/a", glyph));
+
+        var kept = Painted(drawn.Device.Wholes.Single().Content).Length;
+        (kept + drawn.Device.Fills.Count()).Should().Be(136 * 30 * 100);
         drawn.Problems.Should().Equal("LimitReached /TK");
     }
 
