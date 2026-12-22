@@ -147,27 +147,7 @@ public partial class Styles : DocumentObjectCollection, IVisitable
     /// </summary>
     public override void Add(DocumentObject value)
     {
-        ArgumentNullException.ThrowIfNull(value);
-
-        if (value is not Style style)
-            throw new InvalidOperationException(AppResources.StyleExpected);
-
-        var isRootStyle = style.IsRootStyle;
-
-        if (style.BaseStyle == "" && !isRootStyle)
-            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
-
-        Style baseStyle = null;
-        var styleIndex = GetIndex(style.BaseStyle);
-
-        if (styleIndex != -1)
-            baseStyle = this[styleIndex];
-        else if (!isRootStyle)
-            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
-
-        if (baseStyle != null)
-            style.styleType = baseStyle.Type;
-
+        var style = CheckedStyle(value);
         var index = GetIndex(style.Name);
 
         if (index >= 0)
@@ -178,6 +158,40 @@ public partial class Styles : DocumentObjectCollection, IVisitable
         {
             base.Add(value);
         }
+    }
+
+    /// <summary>
+    /// Inserts a style into the styles collection.
+    /// </summary>
+    public override void InsertObject(int index, DocumentObject val) =>
+        base.InsertObject(index, CheckedStyle(val));
+
+    private protected override void ReplaceElement(int index, DocumentObject replacement) =>
+        base.ReplaceElement(index, CheckedStyle(replacement, index));
+
+    private Style CheckedStyle(DocumentObject value, int? replacedIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        if (value is not Style style)
+            throw new InvalidOperationException(AppResources.StyleExpected);
+
+        var baseIndex = GetIndex(style.BaseStyle);
+
+        var baseLeavesWithTheReplacedStyle = baseIndex == replacedIndex && GetIndex(style.Name) != replacedIndex;
+
+        if (baseIndex == -1 || baseLeavesWithTheReplacedStyle)
+        {
+            if (!style.IsRootStyle)
+                throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
+        }
+        else if (style.Parent == null)
+        {
+            // A style that has a parent stays in its own collection: it is refused, or Add takes a clone.
+            style.styleType = this[baseIndex].Type;
+        }
+
+        return style;
     }
     #endregion
 

@@ -61,9 +61,10 @@ public class CmykJpegFidelityTests
     // nothing over the threshold. Drawn from the device's RGB, the two with an Adobe marker and
     // no /Decode measured 106.3 and 106.2 with every pixel over it, because a codec inverts them,
     // and the other two 19.6, the formula in place of the profile. The two files whose four
-    // components each have a quantisation table of their own measured 0.363 and 0.309. When the
-    // copies the samples are read from needed an identifier the file left free, the one with no
-    // marker was not drawn, 112.1, and the YCCK one was drawn from its RGB in inverse inks, 128.9.
+    // components each have a quantisation table of their own measured 0.363 and 0.309, and so did
+    // the same two in progressive scans. When the copies the samples are read from needed an
+    // identifier the file left free, those with no marker were not drawn, 112.1, and the YCCK ones
+    // were drawn from their RGB in inverse inks, 128.9.
     [Test]
     [Arguments("cmyk-inks-adobe", null)]
     [Arguments("cmyk-inks-ycck", null)]
@@ -71,6 +72,8 @@ public class CmykJpegFidelityTests
     [Arguments("cmyk-inverted-ycck", Inverting)]
     [Arguments("cmyk-fourtables-nomarker", null)]
     [Arguments("cmyk-fourtables-ycck", null)]
+    [Arguments("cmyk-fourtables-progressive-nomarker", null)]
+    [Arguments("cmyk-fourtables-progressive-ycck", null)]
     public void TheInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
     {
         Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)
