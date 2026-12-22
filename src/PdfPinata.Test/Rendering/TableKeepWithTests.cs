@@ -70,8 +70,7 @@ public class TableKeepWithTests
     [Arguments(true)]
     public void RowsConnectedOneToTheNextAreHeldTogetherToTheLastOfThem(bool byMerging)
     {
-        // Four rows, three of which fit on a page. The second is connected to the third and the
-        // third to the fourth, so no break may fall between any of them.
+        // Three of the four rows fit on a page.
         var pages = Render(table =>
         {
             for (var index = 0; index < 4; index++)

@@ -962,7 +962,7 @@ internal class TableRenderer : Renderer
     _connectedRowsMap = new SortedList<int, int>();
 
     // The cells are in row order and a row is connected at least as far as the row above it, so one
-    // pass serves every row. Asking CalcLastConnectedRow for each would walk the table once a row.
+    // pass serves every row.
     var cellIdx = 0;
     var lastConnectedRow = -1;
     foreach (var cell in _mergedCells)
@@ -996,18 +996,17 @@ internal class TableRenderer : Renderer
   {
     _bottomBorderMap = new SortedList<int, XUnit> { { 0, XUnit.FromPoint(0) } };
 
-    // The cells that cover the row below the position found last. Looking for them in the whole
-    // table instead would walk it once a row.
-    var openCells = new List<Cell>();
+    // Carried from row to row, because looking for them in the whole table reads every cell for each.
+    var cellsCoveringRow = new List<Cell>();
     var cellIdx = 0;
     while (!_bottomBorderMap.ContainsKey(_table.Rows.Count))
     {
       var row = _bottomBorderMap.Keys[_bottomBorderMap.Count - 1];
-      openCells.RemoveAll(cell => cell.MergedBottomRowIndex < row);
       for (; cellIdx < _mergedCells.Count && _mergedCells[cellIdx].Row.Index <= row; ++cellIdx)
-        openCells.Add(_mergedCells[cellIdx]);
+        cellsCoveringRow.Add(_mergedCells[cellIdx]);
+      cellsCoveringRow.RemoveAll(cell => cell.MergedBottomRowIndex < row);
 
-      CreateNextBottomBorderPosition(row, openCells);
+      CreateNextBottomBorderPosition(row, cellsCoveringRow);
     }
   }
 
@@ -1040,20 +1039,18 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
-  /// Creates the next bottom border position.
+  /// Creates the next bottom border position, given the row below the last one and the cells covering it.
   /// </summary>
-  /// <param name="lastBorderRow">The row below the position created last.</param>
-  /// <param name="openCells">The cells that cover that row.</param>
-  private void CreateNextBottomBorderPosition(int lastBorderRow, List<Cell> openCells)
+  private void CreateNextBottomBorderPosition(int row, List<Cell> cellsCoveringRow)
   {
-    var lastPos = _bottomBorderMap[lastBorderRow];
-    var minMergedCell = GetMinMergedCell(lastBorderRow, openCells);
+    var lastPos = _bottomBorderMap[row];
+    var minMergedCell = GetMinMergedCell(row, cellsCoveringRow);
     var minMergedFormattedCell = _formattedCells[minMergedCell];
     XUnit maxBottomBorderPosition = lastPos + minMergedFormattedCell.InnerHeight;
     maxBottomBorderPosition += CalcBottomBorderWidth(minMergedCell);
 
     var mergedIndexPlusDown = minMergedCell.MergedBottomRowIndex;
-    foreach (var cell in openCells)
+    foreach (var cell in cellsCoveringRow)
     {
       if (cell.MergedBottomRowIndex != mergedIndexPlusDown)
         continue;
@@ -1086,17 +1083,15 @@ internal class TableRenderer : Renderer
   /// Gets the first cell in the given row that is merged down minimally.
   /// </summary>
   /// <param name="row">The row to probe.</param>
-  /// <param name="openCells">The cells that cover the row.</param>
+  /// <param name="cellsCoveringRow">The cells covering that row.</param>
   /// <returns>The first cell with minimal vertical merge.</returns>
-  private Cell GetMinMergedCell(int row, List<Cell> openCells)
+  private Cell GetMinMergedCell(int row, List<Cell> cellsCoveringRow)
   {
     var minMerge = _table.Rows.Count;
     Cell minCell = null;
-    foreach (var cell in openCells)
+    foreach (var cell in cellsCoveringRow)
     {
       var lastRowIndex = cell.MergedBottomRowIndex;
-      if (lastRowIndex < row)
-        continue;
 
       // Perfect match: non-merged cell in the desired row.
       if (cell.Row.Index == row && lastRowIndex == row)
@@ -1129,8 +1124,7 @@ internal class TableRenderer : Renderer
   }
 
   /// <summary>
-  /// The last row a cell connects its own row with, by reaching down to it or by its row asking to
-  /// be kept with it.
+  /// The last row a cell connects its own row with.
   /// </summary>
   /// <remarks>
   ///   A row can ask to be kept with more rows than follow it: a table built a row at a time
