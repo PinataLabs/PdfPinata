@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
@@ -24,7 +25,7 @@ internal static class StrokedLines
 
     internal readonly struct Line
     {
-        internal Line(double x1, double y1, double x2, double y2, double width, string colour)
+        internal Line(double x1, double y1, double x2, double y2, double width, string colour, string dash)
         {
             X1 = x1;
             Y1 = y1;
@@ -32,6 +33,7 @@ internal static class StrokedLines
             Y2 = y2;
             Width = width;
             Colour = colour;
+            Dash = dash;
         }
 
         internal double X1 { get; }
@@ -49,6 +51,14 @@ internal static class StrokedLines
         /// </summary>
         internal string Colour { get; }
 
+        /// <summary>
+        ///   The lengths of the dashes and gaps in force when the segment was drawn, as the
+        ///   <c>d</c> operator wrote them, separated by spaces. Empty for a solid line.
+        /// </summary>
+        internal string Dash { get; }
+
+        internal bool IsDashed => Dash.Length > 0;
+
         internal bool IsVertical => Math.Abs(X1 - X2) < 0.001;
         internal bool IsHorizontal => Math.Abs(Y1 - Y2) < 0.001;
 
@@ -61,7 +71,7 @@ internal static class StrokedLines
         public override string ToString()
         {
             var kind = IsVertical ? "V" : IsHorizontal ? "H" : "?";
-            return $"{kind} ({X1:F2},{Y1:F2})-({X2:F2},{Y2:F2}) w={Width:F2} rgb={Colour}";
+            return $"{kind} ({X1:F2},{Y1:F2})-({X2:F2},{Y2:F2}) w={Width:F2} rgb={Colour} dash=[{Dash}]";
         }
     }
 
@@ -122,8 +132,9 @@ internal static class StrokedLines
         // an inner scope for every segment drawn after it.
         private double _width = 1;
         private string _colour = Black;
+        private string _dash = "";
         private XMatrix _ctm = XMatrix.Identity;
-        private readonly Stack<(double Width, string Colour, XMatrix Ctm)> _saved = new();
+        private readonly Stack<(double Width, string Colour, string Dash, XMatrix Ctm)> _saved = new();
 
         internal List<Line> Lines { get; } = [];
 
@@ -145,14 +156,19 @@ internal static class StrokedLines
                         _width = Number(operands[0]);
                     return true;
 
+                case OpCodeName.d:
+                    if (operands.Count >= 1 && operands[0] is CSequence lengths)
+                        _dash = string.Join(" ", lengths.Select(length => Number(length).ToString(Invariant)));
+                    return true;
+
                 case OpCodeName.q:
-                    _saved.Push((_width, _colour, _ctm));
+                    _saved.Push((_width, _colour, _dash, _ctm));
                     return true;
 
                 case OpCodeName.Q:
                     // A Q with nothing put away is malformed content; read on rather than throw.
                     if (_saved.Count > 0)
-                        (_width, _colour, _ctm) = _saved.Pop();
+                        (_width, _colour, _dash, _ctm) = _saved.Pop();
                     return true;
 
                 case OpCodeName.cm:
@@ -231,7 +247,7 @@ internal static class StrokedLines
                 return;
 
             var (toX, toY) = OnThePage(operands);
-            _path.Add(new Line(_x, _y, toX, toY, _width, _colour));
+            _path.Add(new Line(_x, _y, toX, toY, _width, _colour, _dash));
             _x = toX;
             _y = toY;
         }
@@ -241,7 +257,7 @@ internal static class StrokedLines
         {
             // ReSharper disable CompareOfFloatsByEqualityOperator
             if (_inSubpath && (_x != _startX || _y != _startY))
-                _path.Add(new Line(_x, _y, _startX, _startY, _width, _colour));
+                _path.Add(new Line(_x, _y, _startX, _startY, _width, _colour, _dash));
             // ReSharper restore CompareOfFloatsByEqualityOperator
 
             _x = _startX;

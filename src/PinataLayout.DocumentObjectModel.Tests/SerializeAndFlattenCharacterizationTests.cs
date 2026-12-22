@@ -745,7 +745,7 @@ public class SerializeAndFlattenCharacterizationTests
         "0,1: T1.5 L1.5 B- R3.5 W?|" +
         "0,3: T0.5 L3.5 B0.5 Rh? W?|" +
         "1,0: T1.5 L0.5 B4 R2 W?|" +
-        "1,1: T? L2 B0.5 R2.5 W?|" +
+        "1,1: T0 L2 B0.5 R2.5 W?|" +
         "1,2: T0.5 L2.5 B2.5 R3 W?|" +
         "2,1: T0.5 L2 B1.5 R2.5 W?|" +
         "3,0: T4 L0.5 B3 R1.5 W?|" +
