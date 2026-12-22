@@ -8,10 +8,6 @@ using TUnit.Core;
 
 namespace PinataLayout.DocumentObjectModel.Tests;
 
-/// <summary>
-///   A style put in the place of another, or inserted between two, is held to what
-///   <see cref="Styles.Add"/> holds an added one to.
-/// </summary>
 public class StyleReplacementTests
 {
     public static IEnumerable<Func<(string way, Action<Styles, DocumentObject> put)>> WaysIn()

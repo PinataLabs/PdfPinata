@@ -169,11 +169,7 @@ public partial class Styles : DocumentObjectCollection, IVisitable
     private protected override void ReplaceElement(int index, DocumentObject replacement) =>
         base.ReplaceElement(index, CheckedStyle(replacement, index));
 
-    /// <summary>
-    /// Refuses anything but a style whose base style is defined, and gives the style the type of
-    /// its base.
-    /// </summary>
-    private Style CheckedStyle(DocumentObject value, int replacedIndex = -1)
+    private Style CheckedStyle(DocumentObject value, int? replacedIndex = null)
     {
         ArgumentNullException.ThrowIfNull(value);
 
@@ -182,11 +178,9 @@ public partial class Styles : DocumentObjectCollection, IVisitable
 
         var baseIndex = GetIndex(style.BaseStyle);
 
-        // The style being replaced takes its name with it, unless its replacement has the same one.
-        if (baseIndex == replacedIndex && GetIndex(style.Name) != replacedIndex)
-            baseIndex = -1;
+        var baseLeavesWithTheReplacedStyle = baseIndex == replacedIndex && GetIndex(style.Name) != replacedIndex;
 
-        if (baseIndex != -1)
+        if (baseIndex != -1 && !baseLeavesWithTheReplacedStyle)
             style.styleType = this[baseIndex].Type;
         else if (!style.IsRootStyle)
             throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
