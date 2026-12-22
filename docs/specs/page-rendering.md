@@ -377,7 +377,7 @@ base class does, the image is drawn from `DecodeImage`'s RGB with the reports it
   Ghostscript and PDFium to draw it differently once the file has a YCCK marker. Applying it
   would make the page differ from every renderer this library is measured against and from
   Chrome's. Acrobat could not be run.
-- **ImagePastel 3.0.0 cannot answer the samples, and the release after it can (#495).** 3.0.0's
+- **ImagePastel 3.0.0 cannot answer the samples, and its main branch since can (#495).** 3.0.0's
   JPEG decoder decodes into pixel types alone and turns CMYK and YCCK to RGB itself.
   `JpegRawDecoder`, which answers the components after the transform out of YCbCr or YCCK and
   before any to RGB, was merged there the day after 3.0.0 was published, and no published version
@@ -1640,9 +1640,9 @@ have since been done, some of them in part. What is left is tracked by an issue 
   Transparency, has what it would take and what it was measured to buy.
 - **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
   quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
-  `SKCodec` cannot give and a published ImagePastel with `JpegRawDecoder` would bring nearer, and `/ColorTransform 1` on a file of four components with no marker,
-  left unapplied as Ghostscript, MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG"
-  and "What was left out").
+  `SKCodec` cannot give and a published ImagePastel with `JpegRawDecoder` would bring nearer, and
+  `/ColorTransform 1` on a file of four components with no marker, left unapplied as Ghostscript,
+  MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG" and "What was left out").
 - **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
