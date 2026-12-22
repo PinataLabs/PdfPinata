@@ -130,13 +130,13 @@ public class OutputSpaceFidelityTests
         Fidelity.Of(ImagePage(1, AdobeRgbSpace), nameof(AnIccBasedImageInAdobeRgb), DisplayP3)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
 
-    // Measured 0.079, through the lattice, and 0.
+    // Measured 0.081, through the lattice, and 0.
     [Test]
     public void AnIccBasedImageInAdobeRgbOfMoreSamplesThanTheLatticeHasPoints() =>
         Fidelity.Of(ImagePage(13, AdobeRgbSpace), nameof(AnIccBasedImageInAdobeRgbOfMoreSamplesThanTheLatticeHasPoints), DisplayP3)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
 
-    // Measured 0.049, through the lattice, and 0.
+    // Measured 0.052, through the lattice, and 0.
     [Test]
     public void ADeviceRgbImageOfMoreSamplesThanTheLatticeHasPoints() =>
         Fidelity.Of(ImagePage(13, _ => new PdfName("/DeviceRGB")), nameof(ADeviceRgbImageOfMoreSamplesThanTheLatticeHasPoints), DisplayP3)
@@ -154,7 +154,7 @@ public class OutputSpaceFidelityTests
         Fidelity.Of(Fills(Inks, "k"), nameof(DeviceCmykFillsIntoAdobeRgb), AdobeRgb)
             .ShouldBeWithin(meanChannelDifference: 0.5, shareOverThreshold: 0);
 
-    // Measured 0.096, through the lattice, whose worst colour against the converter is 18 levels, and 0.
+    // Measured 0.126, through the lattice, and 0. Converted exactly it measured 0.105.
     [Test]
     public void ADeviceCmykImageOfMoreSamplesThanTheLatticeHasPointsIntoAdobeRgb() =>
         Fidelity.Of(ImagePage(CmykSamples(), 4, 28, _ => new PdfName("/DeviceCMYK")),

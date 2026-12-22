@@ -7,6 +7,7 @@ using PdfPinata.Pdf.Rendering;
 using PdfPinata.Rendering.ImagePastel;
 using PdfPinata.Rendering.Skia.Tests.Helpers;
 using PdfPinata.Test.Helpers;
+using PinataLabs.ImagePastel.ColorManagement;
 using SkiaSharp;
 using TUnit.Core;
 
@@ -355,44 +356,110 @@ public class IccColorManagementTests
         rgb[2].Should().BeApproximately(0.139f, 1f / 255);
     }
 
-    // The lattice is made linear by sRGB's curve, which is Display P3's too. Measured 2 and 0.129.
-    [Test]
-    public void ALargeDeviceCmykImageDrawnToDisplayP3IsWithinTwoLevelsOfTheConverter()
+    /// <summary>What a DeviceCMYK image of 512 by 512 samples is drawn as, its colours the ones given over and over.</summary>
+    private static byte[] LargeImageDrawn(IccColorManagement management, byte[] samples)
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3);
+        const int side = 512;
+        var data = new byte[side * side * 4];
+        for (var at = 0; at < data.Length; at++)
+            data[at] = samples[at % samples.Length];
 
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
-            management: management);
-
-        most.Should().BeLessThanOrEqualTo(2);
-        mean.Should().BeLessThanOrEqualTo(0.135);
+        var document = HandWritten.Page($"q {side} 0 0 {side} 0 0 cm /Im1 Do Q", side, side, (added, page) =>
+            HandWritten.Image(added, page, "/Im1", data, image =>
+            {
+                image.Elements.SetInteger("/Width", side);
+                image.Elements.SetInteger("/Height", side);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements.SetName("/ColorSpace", "/DeviceCMYK");
+            }));
+        using var bitmap = new SKBitmap(new SKImageInfo(side, side, SKColorType.Rgba8888));
+        using var canvas = new SKCanvas(bitmap);
+        Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = management })
+            .IsComplete.Should().BeTrue();
+        return bitmap.GetPixelSpan().ToArray();
     }
 
-    // Adobe RGB's curve is a gamma of 2.2 with no straight foot, so its converter holds a colour
-    // outside it at nothing where sRGB's goes below, and the lattice follows that corner less
-    // closely. Measured 18 and 0.155.
+    // Colours the lattice is a level out in, at 0.25 of a level or less from a whole one, so that
+    // a change to how sRGB is interpolated shows and rounding does not. The converter's answers
+    // are (63, 50, 58), (19, 22, 18), (56, 56, 41) and (21, 25, 14).
     [Test]
-    public void ALargeDeviceCmykImageDrawnToAdobeRgbIsWithinEighteenLevelsOfTheConverter()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ALargeImageDrawnToSrgbIsInterpolatedAsItWasBeforeAnOutputCouldBeNamed(bool isNamed)
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
+        var output = isNamed ? PageColorProfile.Read(Profiles.Srgb) : null;
+        var pixels = LargeImageDrawn(new IccColorManagement(IccColorManagement.Fogra39Coated, output),
+            [38, 97, 9, 226, 122, 90, 115, 249, 70, 52, 124, 225, 85, 49, 127, 250]);
 
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
-            management: management);
-
-        most.Should().BeLessThanOrEqualTo(18);
-        mean.Should().BeLessThanOrEqualTo(0.16);
+        pixels.Take(16).Should().Equal(62, 49, 57, 255, 20, 23, 19, 255, 55, 55, 40, 255, 22, 26, 15, 255);
     }
 
-    // DeviceRGB with no profile behind it is sRGB, converted as an image in any other profile is. Measured 5 and 0.085.
-    [Test]
-    public void ALargeDeviceRgbImageDrawnToAdobeRgbIsWithinFiveLevelsOfTheConverter()
+    /// <summary>The colour spaces a large image of these tests is in: DeviceCMYK through FOGRA39, or an RGB.</summary>
+    public enum LargeImage
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
+        DeviceCmyk,
+        DeviceRgb,
+        AdobeRgb,
+        DisplayP3
+    }
 
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceRGB"), PageColorProfile.Read(Profiles.SrgbMicro()), 512,
-            management: management);
+    private static (int Most, double Mean) DistanceIntoAnOutput(LargeImage image, PageColorProfile output)
+    {
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, output);
+        return image switch
+        {
+            LargeImage.DeviceCmyk => DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512, management: management),
+            LargeImage.DeviceRgb => DistanceFromTheConverter(new PdfName("/DeviceRGB"), PageColorProfile.Read(Profiles.SrgbMicro()), 512, management: management),
+            LargeImage.AdobeRgb => IccBased(Profiles.AdobeRgb),
+            _ => IccBased(IccColorManagement.DisplayP3.Data.ToArray())
+        };
 
-        most.Should().BeLessThanOrEqualTo(5);
-        mean.Should().BeLessThanOrEqualTo(0.09);
+        (int, double) IccBased(byte[] profile) => DistanceFromTheConverter(null, PageColorProfile.Read(profile), 512,
+            document => Profiles.IccBased(document, profile, 3), management);
+    }
+
+    // Display P3's converter answers below nothing for a colour outside it, as sRGB's does.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.135)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.065)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.07)]
+    public void ALargeImageDrawnToDisplayP3IsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.DisplayP3), within, mean);
+
+    // Adobe RGB's curve is a gamma with no straight foot, so its converter holds at nothing a
+    // channel that sRGB's answers below it.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.115)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.07)]
+    [Arguments(LargeImage.DisplayP3, 1, 0.06)]
+    public void ALargeImageDrawnToAdobeRgbIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.AdobeRgb), within, mean);
+
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 1, 0.1)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.06)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.06)]
+    public void ALargeImageDrawnToAnRgbOfGamma18IsWithinOneLevelOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.WideRgb(IccToneCurve.Gamma(1.8f))), within, mean);
+
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 1, 0.065)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.055)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.055)]
+    public void ALargeImageDrawnToALinearRgbIsWithinOneLevelOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.WideRgb(IccToneCurve.Linear)), within, mean);
+
+    // A profile whose curve is a table is held at both ends, at nothing and at one.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.125)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.08)]
+    [Arguments(LargeImage.DisplayP3, 1, 0.055)]
+    public void ALargeImageDrawnToAnRgbOfTabledCurvesIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.TabledRgb()), within, mean);
+
+    private static void ShouldBeWithin((int Most, double Mean) distance, int within, double mean)
+    {
+        distance.Most.Should().BeLessThanOrEqualTo(within);
+        distance.Mean.Should().BeLessThanOrEqualTo(mean);
     }
 }
