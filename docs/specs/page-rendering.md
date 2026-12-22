@@ -685,6 +685,104 @@ to one level of it, a shading to three. Ghostscript agrees to 0.000 for Lab. It 
 a little off that arithmetic, at most 21 levels in the twelve measured: that much red in Display
 P3's green.
 
+### A soft proof (#506)
+
+`new IccColorManagement(defaultCmykProfile, outputProfile, proofProfile)` draws a page as a press
+would print it, shown on a display: each colour is converted to `proofProfile`, a CMYK profile, and
+from there to the output.
+
+- **The colour's own intent governs the first step, and relative colorimetric the second.** So paper
+  is white, and black point compensation applies to both steps where it is on. Off, the press's black
+  is the dark grey that it prints. Ghostscript's `-sProofProfile` divides the intents the same way.
+- **Every number is held between the steps** to no ink and full ink. CalGray, CalRGB and Lab arrive in
+  `WideRgb`, far outside any press, and the press's own table brings them in.
+- **A colour already in the press's profile is not separated again.** It is told by its bytes, whether
+  an output intent, an ICCBased space or the default CMYK profile named it. It is shown the same
+  under every intent, because the inks are the same.
+- **With no output named, a proof names sRGB as its output.** The core paints DeviceRGB unconverted
+  where no output is named, and it would not have been proofed. `IsOutputSpace` then asks the
+  converter, which no longer answers sRGB's colours as themselves, so DeviceRGB is converted. The
+  bitmap is tagged sRGB.
+- **A press that cannot be converted to is refused** with `ArgumentException` when the object is made.
+  The core reports a profile that has no converter against the source and draws the colour as it is,
+  which would be a page with no proof.
+
+**The core gained one member, `PageColorManagement.Unproofed`**: the colour management that converts
+into the same output without the press. It answers itself unless it is overridden, and two things the
+converters alone could not get right need it.
+
+- **A soft mask's group is no colour that is printed.** The press's black is not 0 on the display, so
+  what a luminosity mask hid showed through it: blue under a mask that is black everywhere tinted
+  white paper to (235, 236, 244) with no black point compensation, and to (253, 253, 254) with it. Of
+  the 17 press profiles measured, one for newsprint has a black of 25 levels with it. The group and
+  its `/BC` are now converted by `Unproofed`, and what a render keeps of converted colour, images,
+  shadings, tilings and default spaces, is kept apart for the two.
+- **The press's greys are not the output's curves.** `OutputCurves` converts greys of sRGB, which a
+  proof turns into the press's. Where they rose from end to end, the lattice was made linear by them.
+  A CMYK image in the press's own profile was then 19 levels out through FOGRA39, and 36 through
+  another profile, FOGRA28. It is 3 with no proof. The curves are now measured through `Unproofed`.
+
+What `OutputSpaceFidelityTests` measured, at 72 DPI, against Ghostscript 10.08 given FOGRA39 as
+`-sProofProfile` and the display as `-sOutputICCProfile`. No pixel was over the threshold.
+
+| page | on sRGB | on Display P3 | on Adobe RGB |
+|---|---|---|---|
+| twelve DeviceRGB fills | 0.028 | 0.000 | 0.028 |
+| twelve DeviceGray fills | 0.028 | 0.000 | 0.028 |
+| twelve DeviceCMYK fills in another profile | 0.028 | 0.000 | 0.000 |
+| twelve DeviceCMYK fills in the press's own | 0.306 | 0.278 | 0.333 |
+| twelve Lab fills outside sRGB | 0.000 | 0.000 | 0.000 |
+| six CalRGB fills outside sRGB | 0.361 | 0.278 | 0.306 |
+| an ICCBased Adobe RGB page, absolute colorimetric | 0.167 | | |
+| the same, perceptual or saturation | 0.000 | | |
+| a DeviceRGB image, through the lattice | 0.115 | 0.085 | 0.079 |
+| an ICCBased Adobe RGB image, through the lattice | 0.145 | 0.095 | 0.083 |
+| a DeviceCMYK image in another profile, through the lattice | 0.182 | 0.132 | 0.141 |
+
+The DeviceRGB fills drawn with no proof are 30.75 from Ghostscript's proof. Ghostscript 10.02.1, which
+CI has, gave the same numbers for every page but the Lab fills: 0.861, 0.472 and 0.250. "Another
+profile" is FOGRA39 with one letter of its description changed.
+
+Ghostscript differs in three ways, and was not followed.
+
+- Given the press's own profile, it separates the first colour of a page twice and no other. The
+  0.306 is that one fill, and it moves when the fills are given in the opposite order.
+- It draws a colour in the press's own profile under the absolute colorimetric intent on the tint of
+  the paper, 8 to 10 levels from this. Given the same press in another file it agrees with this.
+- It does not proof a page that has transparency. 10.08 drew a blue under a soft mask as the display's
+  own blue.
+
+**A proofed image in the press's profile is as near its converter as one with no proof. An image that
+is separated here is as near on average and farther at worst.** Interpolation cannot follow the edge
+of what the press prints, and the lattice does not know where it is. Against the converter, over
+512 by 512 colours picked at random, most and mean:
+
+| image | on sRGB, no proof | on sRGB, proof | on Adobe RGB, no proof | on Adobe RGB, proof |
+|---|---|---|---|---|
+| DeviceCMYK, the press's profile | 3, 0.133 | 3, 0.133 | 2, 0.110 | 2, 0.110 |
+| DeviceCMYK, another profile | 3, 0.133 | 10, 0.234 | 2, 0.110 | 10, 0.200 |
+| DeviceRGB | 0 | 15, 0.141 | 1, 0.060 | 9, 0.112 |
+| ICCBased Adobe RGB | 2, 0.078 | 15, 0.143 | 0 | 18, 0.130 |
+| ICCBased Display P3 | 1, 0.056 | 19, 0.144 | 1, 0.052 | 9, 0.122 |
+
+At most 0.07% of the channels of the RGB images are more than 3 levels out, and 0.17% of the CMYK
+image in another profile. Fills, shadings and images of fewer samples than the lattice has points are
+converted exactly.
+
+What it costs, for one 12 MP image drawn on 400 by 300 points at 72 DPI: a Release build on a busy
+machine, the median of nine renders and the range.
+
+| image | sRGB, no proof | sRGB, proof | Display P3, no proof | Display P3, proof |
+|---|---|---|---|---|
+| DeviceRGB | 280 ms (252 to 330) | 844 ms (826 to 890) | 1,118 ms (1,097 to 1,160) | 956 ms (942 to 967) |
+| DeviceCMYK, the press's profile | 1,129 ms (1,088 to 1,416) | 1,107 ms (1,081 to 1,135) | 1,244 ms (1,192 to 1,698) | 1,601 ms (1,263 to 2,422) |
+
+A proof on sRGB costs a DeviceRGB image what an output that is not sRGB costs it. Making the colour
+management took 7 ms, because it reads the press's profile to refuse one it cannot use.
+
+A gray transparency group is composed in colour in a proof, as it is into any output that is not
+sRGB (#622).
+
 ### What was left out
 
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
@@ -703,9 +801,12 @@ P3's green.
 - **A large image into an output of tables whose greys do not rise all the way**, a printer's RGB
   profile. It is interpolated by sRGB's curve, and measured 14 levels out.
 - **An output profile that is not RGB**, and a bitmap of more than 8 bits a channel.
-- **Soft proofing**: drawing content as a press would print it and showing that on a display. It
-  is source to press to display inside a converter, which a colour management of its own can do
-  through `CreateConverter` with no change to the core, and `IccColorManagement` does not (#506).
+- **Blending as a press blends.** A soft proof converts each colour as it is painted, so a blend
+  mode and an alpha mix what the display shows. Two colours multiplied can come out past what the
+  press prints.
+- **A soft proof on paper that is not white.** The press is shown under the relative colorimetric
+  intent, so its paper is the display's white.
+- **A soft proof for an RGB printer.** The proof profile is a CMYK one, and any other is refused.
 - **A CMYK blending colour space.** A group that asks for DeviceCMYK is still composed in RGB
   and reported with the subject `/CS`, as item 13 says. Colour management changes what colours
   go into the group, not what space they are blended in. A gray group is composed in gray (#494).

@@ -198,6 +198,13 @@ renders into Display P3, and `IccColorManagement.AdobeRgb` into Adobe RGB. `ToSK
 `ToImage` tag the bitmap with that profile, so a PNG or JPEG carries it. `Render(canvas)` paints
 the profile's numbers and tags nothing, so draw onto a canvas that has no colour space of its own.
 
+To see on a display what a press would print, name the press as the third profile:
+`new IccColorManagement(IccColorManagement.Fogra39Coated, null, IccColorManagement.Fogra39Coated)`
+draws the page as offset printing on coated paper shows it, on an sRGB display. For another press,
+pass its CMYK profile, read with `PageColorProfile.Read`. Name the display in place of `null` where it
+is not sRGB. The first profile still says what DeviceCMYK means in a document that does not say. Paper
+is drawn white, and colours that blend are blended as the display shows them, not as inks.
+
 JPEG 2000 (JPX) images are opt-in in the same way, because the decoder is not part of the core
 package. The same `PdfPinata.Rendering.ImagePastel` package supplies one:
 `page.ToSKBitmap(new PageRenderOptions { JpxDecoder = JpxDecoder.Default })`. It is a separate
