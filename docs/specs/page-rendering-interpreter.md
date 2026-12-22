@@ -522,7 +522,9 @@ which is reported with the subject `/CS`. A group that was only its space is the
 
 **A space is told by its family, not by how many components it has.** Gray is DeviceGray,
 CalGray or an ICCBased space of one component, and RGB is DeviceRGB, CalRGB or an ICCBased space
-of three, which is the device's own. An Indexed space has one component and is no gray.
+of three, which is the device's own. An Indexed space has one component and is no gray. In an
+output that is not sRGB, a space is resolved to one that converts it into the output, and
+`RenderColorSpace.Named` answers the space inside (#622).
 
 **Any other space is not composed in.** An isolated group that names DeviceCMYK, an ICCBased
 space of four components, or a space no group may be composed in (Indexed, Separation, DeviceN,
@@ -705,7 +707,9 @@ open, each fill, stroke, image and shader is painted through a filter that turns
 gray before it is blended, so the blend modes inside the group work on grays, as they do in a
 gray space. The gray is what Ghostscript makes of a colour painted into such a group, measured
 by pixel: the luminance of the linear sRGB colour under D50, 0.2225 of red, 0.7169 of green and
-0.0606 of blue, put back through the sRGB curve. Pure red is 130, green 220 and blue 70. The
+0.0606 of blue, put back through the sRGB curve. Pure red is 130, green 220 and blue 70. In
+another output the weights and the curve are that profile's own, and in a soft proof the gray then
+goes through the press (#622), which is why `SkiaPageDevice` can be given the colour management. The
 filter stays in force for everything inside, a group nested in the gray one included, and is
 taken off while a soft mask's own group is replayed. A group that is only its space begins no
 layer.

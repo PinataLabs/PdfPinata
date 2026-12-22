@@ -26,6 +26,8 @@ internal sealed class SrgbChainColorSpace(RenderColorSpace inner, ProfileConvers
 {
     internal override int ComponentCount => inner.ComponentCount;
 
+    internal override RenderColorSpace Named => inner;
+
     internal override double[] InitialComponents => inner.InitialComponents;
 
     internal override bool PaintsNothing => inner.PaintsNothing;

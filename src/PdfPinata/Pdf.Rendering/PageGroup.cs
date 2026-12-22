@@ -133,7 +133,9 @@ public enum PageBlendingSpace
 
     /// <summary>
     /// Gray. Every colour painted into the group is turned to the gray of its luminance before it
-    /// is blended, so the group is gray whatever is painted into it.
+    /// is blended, so the group is gray whatever is painted into it. In a render that proofs a
+    /// press, the colours are those of <see cref="PageColorManagement.Unproofed"/>, and the gray
+    /// painted is what the press prints of theirs.
     /// </summary>
     Gray
 }

@@ -200,7 +200,7 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal void RunPage(PdfPage page, bool includeAnnotations)
     {
-        var pageGroup = false;
+        RenderContext.ColorScope pageGroup = null;
         try
         {
             BeginPage();
