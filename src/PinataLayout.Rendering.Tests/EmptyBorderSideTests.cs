@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.DocumentObjectModel.IO;
@@ -74,6 +75,145 @@ public class EmptyBorderSideTests
         var read = LinesOf(BorderedParagraph(borders => _ = SideOf(borders, side)));
 
         read.Should().Equal(untouched);
+    }
+
+    [Test]
+    [Arguments(BorderType.Left)]
+    [Arguments(BorderType.Right)]
+    [Arguments(BorderType.Top)]
+    [Arguments(BorderType.Bottom)]
+    public void ReadingASideOfTheTablesBordersLeavesACellAbleToClearIt(BorderType side)
+    {
+        var uncleared = ContentOf(Table(_ => { }));
+        var cleared = ContentOf(Table(table => SideOf(CellOnTheEdge(table, side).Borders, side).Clear()));
+
+        var read = ContentOf(Table(table =>
+        {
+            _ = SideOf(table.Borders, side);
+            SideOf(CellOnTheEdge(table, side).Borders, side).Clear();
+        }));
+
+        read.Should().Be(cleared).And.NotBe(uncleared);
+    }
+
+    [Test]
+    [Arguments(BorderType.Right)]
+    [Arguments(BorderType.Bottom)]
+    public void ReadingASideOfTheTablesBordersLeavesACellAbleToHideIt(BorderType side)
+    {
+        var unhidden = ContentOf(Table(_ => { }));
+        var hidden = ContentOf(Table(table => SideOf(table[1, 1].Borders, side).Visible = false));
+
+        var read = ContentOf(Table(table =>
+        {
+            _ = SideOf(table.Borders, side);
+            SideOf(table[1, 1].Borders, side).Visible = false;
+        }));
+
+        read.Should().Be(hidden).And.NotBe(unhidden);
+    }
+
+    [Test]
+    public void ReadingASideOfARowOrAColumnLeavesACellAbleToClearIt()
+    {
+        var cleared = ContentOf(Table(Arrange));
+
+        var rowRead = ContentOf(Table(table =>
+        {
+            Arrange(table);
+            _ = table.Rows[1].Borders.Left;
+        }));
+        var columnRead = ContentOf(Table(table =>
+        {
+            Arrange(table);
+            _ = table.Columns[0].Borders.Left;
+        }));
+
+        rowRead.Should().Be(cleared);
+        columnRead.Should().Be(cleared);
+
+        static void Arrange(Table table)
+        {
+            table.Rows[1].Borders.Width = 2;
+            table.Columns[0].Borders.Width = 2;
+            table[1, 0].Borders.Left.Clear();
+        }
+    }
+
+    [Test]
+    [Arguments(BorderType.Left)]
+    [Arguments(BorderType.Right)]
+    [Arguments(BorderType.Top)]
+    [Arguments(BorderType.Bottom)]
+    [Arguments(BorderType.DiagonalUp)]
+    [Arguments(BorderType.DiagonalDown)]
+    public void ReadingASideOfACellsBordersLeavesItTheTablesDiagonals(BorderType side)
+    {
+        var untouched = ContentOf(Table(Arrange));
+
+        var read = ContentOf(Table(table =>
+        {
+            Arrange(table);
+            _ = SideOf(table[1, 1].Borders, side);
+        }));
+
+        read.Should().Be(untouched).And.NotBe(ContentOf(Table(_ => { })));
+
+        static void Arrange(Table table)
+        {
+            table.Borders.DiagonalUp.Width = 1;
+            table.Borders.DiagonalDown.Color = Colors.Red;
+        }
+    }
+
+    [Test]
+    public void ReadingASideOfAParagraphsBordersLeavesItTheSidesItsStyleDraws()
+    {
+        var untouched = ContentOf(StyledParagraph(_ => { }));
+
+        var read = ContentOf(StyledParagraph(paragraph => _ = paragraph.Format.Borders.Top));
+
+        read.Should().Be(untouched);
+    }
+
+    [Test]
+    public void ReadingASideOfAStylesBordersLeavesAParagraphAbleToClearIt()
+    {
+        var cleared = ContentOf(StyledParagraph(Arrange));
+
+        var read = ContentOf(StyledParagraph(paragraph =>
+        {
+            Arrange(paragraph);
+            _ = paragraph.Document.Styles["Boxed"].ParagraphFormat.Borders.Right;
+        }));
+
+        read.Should().Be(cleared);
+
+        static void Arrange(Paragraph paragraph)
+        {
+            paragraph.Format.Borders.Visible = true;
+            paragraph.Format.Borders.Right.Clear();
+        }
+    }
+
+    [Test]
+    public void ClearingTheBottomOfACellMergedDownDrawsWhatClearingItOnAnUnmergedCellDraws()
+    {
+        var unmerged = LowestLineSpansOf(Table(table => Arrange(table, table[2, 2])));
+
+        var merged = LowestLineSpansOf(Table(table =>
+        {
+            table[1, 2].MergeDown = 1;
+            Arrange(table, table[1, 2]);
+        }));
+
+        merged.Should().Equal(unmerged);
+
+        static void Arrange(Table table, Cell cell)
+        {
+            table.Borders.Bottom.Clear();
+            cell.Borders.Bottom.Clear();
+        }
     }
 
     [Test]
@@ -229,15 +369,53 @@ public class EmptyBorderSideTests
         return document;
     }
 
+    private static Document StyledParagraph(Action<Paragraph> arrange)
+    {
+        var document = new Document();
+        var style = document.Styles.AddStyle("Boxed", "Normal");
+        style.ParagraphFormat.Borders.Visible = false;
+        style.ParagraphFormat.Borders.Width = 1;
+        style.ParagraphFormat.Borders.Left.Width = 1;
+        var paragraph = document.AddSection().AddParagraph("bordered", "Boxed");
+        arrange(paragraph);
+        return document;
+    }
+
+    /// <summary>A cell whose <paramref name="side"/> lies on the outside of the table.</summary>
+    private static Cell CellOnTheEdge(Table table, BorderType side) => side switch
+    {
+        BorderType.Left => table[1, 0],
+        BorderType.Right => table[1, 2],
+        BorderType.Top => table[0, 1],
+        BorderType.Bottom => table[2, 1],
+        _ => throw new ArgumentOutOfRangeException(nameof(side))
+    };
+
     private static Border SideOf(Borders borders, BorderType side) => side switch
     {
         BorderType.Left => borders.Left,
         BorderType.Right => borders.Right,
         BorderType.Top => borders.Top,
         BorderType.Bottom => borders.Bottom,
+        BorderType.DiagonalUp => borders.DiagonalUp,
+        BorderType.DiagonalDown => borders.DiagonalDown,
         _ => throw new ArgumentOutOfRangeException(nameof(side))
     };
 
     private static List<string> LinesOf(Document document) =>
         StrokedLines.Of(Rendered.FirstPageOf(document)).Select(line => line.ToString()).ToList();
+
+    /// <summary>
+    ///   Where the horizontal lines nearest the foot of the page start and end. Not how high they
+    ///   are, because merging rows leaves out the line between them and moves the foot of the table.
+    /// </summary>
+    private static List<(double From, double To)> LowestLineSpansOf(Document document)
+    {
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document)).Where(line => !line.IsVertical).ToList();
+        var lowest = lines.Min(line => line.Y1);
+        return lines.Where(line => Math.Abs(line.Y1 - lowest) < 0.01).Select(line => (Math.Round(line.X1, 2), Math.Round(line.X2, 2))).ToList();
+    }
+
+    private static string ContentOf(Document document) =>
+        Encoding.Latin1.GetString(Rendered.FirstPageOf(document).Contents.CreateSingleContent().Stream.UnfilteredValue);
 }
