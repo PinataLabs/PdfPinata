@@ -26,6 +26,10 @@ public class TableSharedEdgeTests
 {
     private const int Columns = 3;
 
+    private static readonly Unit Margin = Unit.FromCentimeter(2);
+
+    private static readonly Unit CellSize = Unit.FromCentimeter(3);
+
     [Test]
     public void EveryEdgeOfARuledGridIsStrokedOnce()
     {
@@ -185,6 +189,95 @@ public class TableSharedEdgeTests
         heavy.Should().ContainSingle("only the first column's foot is heavier");
         Math.Abs(heavy[0].X2 - heavy[0].X1).Should().BeLessThan(Columns * 0.5 * Unit.FromCentimeter(3).Point,
             "the heavier foot stops where the merged cell above it does");
+    }
+
+    [Test, MatrixDataSource]
+    public void TheEdgeBetweenTwoCellsIsStrokedOnceWhenTheHeavierSideLeavesItsPenToItsCell(bool across, bool firstWins)
+    {
+        var document = TwoCellsMeeting(across, firstWins, out var winner, out var winning, out _, out _);
+        winner.Borders.Color = Colors.Blue;
+        winner.Borders.Style = BorderStyle.DashDot;
+        winning.Width = 2;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(2);
+        edge.Colour.Should().Be("0,0,1");
+        edge.IsDashed.Should().BeTrue("the cell whose side wins draws its borders dash-dot");
+    }
+
+    [Test, MatrixDataSource]
+    public void TheEdgeBetweenTwoCellsTakesNoPenFromTheCellWhoseSideLoses(bool across, bool firstWins)
+    {
+        var document = TwoCellsMeeting(across, firstWins, out _, out var winning, out var loser, out _);
+        loser.Borders.Color = Colors.Red;
+        loser.Borders.Style = BorderStyle.Dot;
+        winning.Width = 2;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(2);
+        edge.Colour.Should().Be(StrokedLines.Black, "neither the winning side nor its cell names a colour");
+        edge.IsDashed.Should().BeFalse("neither the winning side nor its cell names a style");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void ASideThatWinsATieIsNotDrawnAsWideAsTheOtherCellsBorders(bool across)
+    {
+        var document = TwoCellsMeeting(across, firstWins: true, out _, out var winning, out var loser, out var losing);
+        winning.Color = Colors.Blue;
+        loser.Borders.Width = 3;
+        losing.Width = 0;
+
+        var edge = TheLineBetweenTheCellsOf(document, across);
+
+        edge.Width.Should().Be(0.5, "neither the winning side nor its cell says how wide it is");
+        edge.Colour.Should().Be("0,0,1");
+    }
+
+    /// <summary>
+    ///   A table of two cells, one above the other or side by side, and the two sides that meet
+    ///   between them: the one the test means to win the edge and the one it means to lose.
+    /// </summary>
+    private static Document TwoCellsMeeting(bool across, bool firstWins,
+        out Cell winner, out Border winning, out Cell loser, out Border losing)
+    {
+        var document = new Document();
+        var section = document.AddSection();
+        section.PageSetup.TopMargin = Margin;
+        section.PageSetup.LeftMargin = Margin;
+        var table = section.AddTable();
+        table.LeftPadding = 0;
+        table.Rows.Height = CellSize;
+        table.Rows.HeightRule = RowHeightRule.Exactly;
+        table.AddColumn(CellSize);
+        if (!across)
+            table.AddColumn(CellSize);
+        table.AddRow();
+        if (across)
+            table.AddRow();
+
+        var first = table[0, 0];
+        var second = across ? table[1, 0] : table[0, 1];
+        var firstSide = across ? first.Borders.Bottom : first.Borders.Right;
+        var secondSide = across ? second.Borders.Top : second.Borders.Left;
+        (winner, winning, loser, losing) = firstWins
+            ? (first, firstSide, second, secondSide)
+            : (second, secondSide, first, firstSide);
+        return document;
+    }
+
+    /// <summary>The one line stroked between two cells whose outer edges may be drawn as well.</summary>
+    private static StrokedLines.Line TheLineBetweenTheCellsOf(Document document, bool across)
+    {
+        var page = Rendered.FirstPageOf(document);
+        var between = across ? page.Height.Point - Margin.Point - CellSize.Point : Margin.Point + CellSize.Point;
+
+        return StrokedLines.Of(page)
+            .Where(line => line.IsHorizontal == across && Math.Abs((across ? line.Y1 : line.X1) - between) < 5)
+            .Should().ContainSingle("the two cells draw the edge between them with one pen").Subject;
     }
 
     private static void ShouldStrokeNoStretchInTwoPens(IReadOnlyList<StrokedLines.Line> lines)
