@@ -179,16 +179,15 @@ public class MergedCellList : List<Cell>
 
   /// <summary>
   /// Replaces the border on one side of <paramref name="borders"/> with the facing border of
-  /// <paramref name="neighbor"/>, when the neighbour has borders and its facing one is the heavier -
-  /// or as heavy, where <paramref name="neighborWinsTie"/> says so. The border taken is drawn as the
-  /// neighbour draws it.
+  /// <paramref name="neighbor"/>, drawn as the neighbour draws it, when that one is the heavier -
+  /// or as heavy, where <paramref name="neighborWinsTie"/> says so. A neighbour with no borders has
+  /// none to take, unless it is merged and its far cell sets the facing one.
   /// </summary>
   private static void TakeNeighborBorderIfHeavier(Borders borders, BorderType side, Cell neighbor, BorderType facingSide, bool neighborWinsTie)
   {
     if (neighbor == null)
       return;
 
-    // A far cell can settle the edge of a merged cell that has no borders of its own.
     var isMerged = neighbor.mergeRight > 0 || neighbor.mergeDown > 0;
     var neighborBorders = isMerged ? BordersToItsFarEdges(neighbor) : neighbor.borders;
     if (neighbor.borders == null && (!isMerged || !neighborBorders.HasBorder(facingSide)))
