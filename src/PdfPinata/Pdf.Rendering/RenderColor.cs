@@ -109,10 +109,20 @@ internal sealed class RenderColor
         ConvertsSrgb ? new CieToOutputColorSpace(space, new SrgbChainColorSpace(space, _cache.Srgb, this), this) : space;
 
     /// <summary>
+    /// Whether a press is between a colour and the output, whose gamut each intent maps in its own
+    /// way. An output alone is a matrix, and draws the same under each.
+    /// </summary>
+    internal bool IsProofed => !ReferenceEquals(_cache.Unproofed, _cache);
+
+    /// <summary>The intent a colour page rendering works out itself is converted to the output under.</summary>
+    internal PageRenderingIntent IntentToOutput(PageRenderingIntent painted) =>
+        IsProofed ? painted : PageRenderingIntent.RelativeColorimetric;
+
+    /// <summary>
     /// The conversion of <see cref="WideRgb"/> into the output, or null where the colour management
     /// has none, which is not reported.
     /// </summary>
-    internal ColorConversion WideRgbConversion => _cache.WideRgb.For(PageRenderingIntent.RelativeColorimetric, _cache, out _);
+    internal ColorConversion WideRgbConversion(PageRenderingIntent painted) => _cache.WideRgb.For(IntentToOutput(painted), _cache, out _);
 
     private bool ConvertsSrgb => _cache?.Srgb is { } srgb && !srgb.IsOutputSpace(_cache);
 

@@ -540,6 +540,27 @@ public class IccColorManagementTests
     }
 
     [Test]
+    public void APressThatCannotBeConvertedToUnderOneIntentIsRefused()
+    {
+        var bytes = (byte[])Profiles.Fogra39.Clone();
+        "B2D0"u8.CopyTo(bytes.AsSpan(bytes.AsSpan().IndexOf("cprt"u8)));
+
+        var act = () => new IccColorManagement(null, null, PageColorProfile.Read(bytes));
+
+        act.Should().Throw<ArgumentException>().WithParameterName("proofProfile");
+    }
+
+    // Set before the intent is, a colour is painted under the one in force when it is painted.
+    [Test]
+    public void AGrayPaintedUnderAnotherIntentIsSeparatedAgain()
+    {
+        var expected = Painted("/AbsoluteColorimetric ri 0.5 g", Fogra39Proof());
+
+        expected.Should().NotBe(Painted("0.5 g", Fogra39Proof()));
+        Painted("0.5 g /AbsoluteColorimetric ri", Fogra39Proof()).Should().Be(expected);
+    }
+
+    [Test]
     public void AProofOnADisplayWhoseProfileTheEngineCannotReadNamesTheDisplayAsAtFault()
     {
         var bytes = (byte[])Profiles.AdobeRgb.Clone();

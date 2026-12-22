@@ -302,6 +302,26 @@ public class OutputSpaceFidelityTests
                 HandWritten.Resource(document, page, "/ColorSpace", "/L", AdobeRgbSpace(document))), Display.Srgb,
             nameof(AnIccBasedColourIsSeparatedUnderTheIntentInForce) + intent);
 
+    // Measured 0.028, 0.028 and 0.167. Kept to relative colorimetric, 0.917, 0.917 and 7.167.
+    [Test]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    [Arguments("AbsoluteColorimetric")]
+    public void AGrayIsSeparatedUnderTheIntentInForce(string intent) =>
+        ShouldProof(HandWritten.Page($"/{intent} ri " + Squares(Greys, "g"), 120, 40), Display.Srgb,
+            nameof(AGrayIsSeparatedUnderTheIntentInForce) + intent);
+
+    // Measured 0.083 on each, and 0.278 from Ghostscript 10.02.1. Kept to relative colorimetric,
+    // 0.889, 0.889 and 6.583.
+    [Test]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    [Arguments("AbsoluteColorimetric")]
+    public void ALabColourIsSeparatedUnderTheIntentInForce(string intent) =>
+        ShouldProof(HandWritten.Page($"/{intent} ri /L cs " + Squares(LabColoursInsideSrgb, "sc"), 120, 40, (document, page) =>
+                HandWritten.Resource(document, page, "/ColorSpace", "/L", new PdfLiteral(Lab))), Display.Srgb,
+            nameof(ALabColourIsSeparatedUnderTheIntentInForce) + intent);
+
     // Measured 0.115, 0.085 and 0.079.
     [Test]
     [Arguments(Display.Srgb)]

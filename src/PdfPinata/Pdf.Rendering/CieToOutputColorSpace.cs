@@ -8,10 +8,10 @@ namespace PdfPinata.Pdf.Rendering;
 /// sRGB's is what holds it.
 /// </summary>
 /// <remarks>
-/// The conversion is made under the relative colorimetric intent whatever intent the colour is
-/// painted under, so the space is not intent sensitive. Colour management that has no conversion
-/// of the profile is not reported: the colour goes by way of sRGB, which is right for every colour
-/// sRGB can hold.
+/// The conversion is made under <see cref="RenderColor.IntentToOutput"/>: relative colorimetric
+/// whatever intent the colour is painted under, except where a press is proofed. Colour management
+/// that has no conversion of the profile is not reported: the colour goes by way of sRGB, which is
+/// right for every colour sRGB can hold.
 /// </remarks>
 /// <param name="inner">The space that answers XYZ.</param>
 /// <param name="bySrgb">The same space by way of sRGB.</param>
@@ -21,13 +21,15 @@ internal sealed class CieToOutputColorSpace(CieColorSpace inner, RenderColorSpac
 {
     internal override int ComponentCount => inner.ComponentCount;
 
+    internal override bool IsIntentSensitive => color.IsProofed;
+
     internal override bool IsColourOfItsDecodedJpeg => false;
 
     internal override (double Low, double High) RangeOf(int component) => inner.RangeOf(component);
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
-        if (color.WideRgbConversion is { } conversion)
+        if (color.WideRgbConversion(intent) is { } conversion)
         {
             var (x, y, z) = inner.ToXyz(components);
             Span<double> rgb = stackalloc double[3];

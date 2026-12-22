@@ -694,6 +694,11 @@ from there to the output.
 - **The colour's own intent governs the first step, and relative colorimetric the second.** So paper
   is white, and black point compensation applies to both steps where it is on. Off, the press's black
   is the dark grey that it prints. Ghostscript's `-sProofProfile` divides the intents the same way.
+- **That holds for DeviceGray, CalGray, CalRGB and Lab too, in a proof alone.** With no press they
+  are converted under relative colorimetric whatever `ri` says, as above, because an output of curves
+  and a matrix draws the same under each intent. A press has a table for each. Kept to relative
+  colorimetric, twelve grays under `/AbsoluteColorimetric ri` were 7.167 from Ghostscript's proof, and
+  twelve Lab fills 6.583. `IsIntentSensitive` answers true for them where there is a press.
 - **Every number is held between the steps** to no ink and full ink. CalGray, CalRGB and Lab arrive in
   `WideRgb`, far outside any press, and the press's own table brings them in.
 - **A colour already in the press's profile is not separated again.** It is told by its bytes, whether
@@ -703,7 +708,8 @@ from there to the output.
   where no output is named, and it would not have been proofed. `IsOutputSpace` then asks the
   converter, which no longer answers sRGB's colours as themselves, so DeviceRGB is converted. The
   bitmap is tagged sRGB.
-- **A press that cannot be converted to and from is refused** with `ArgumentException` when the object is made.
+- **A press that cannot be converted to under every intent, and from, is refused** with
+  `ArgumentException` when the object is made.
   The core reports a profile that has no converter against the source and draws the colour as it is,
   which would be a page with no proof.
 
@@ -714,7 +720,7 @@ converters alone could not get right need it.
 - **A soft mask's group is no colour that is printed.** The press's black is not 0 on the display, so
   what a luminosity mask hid showed through it: blue under a mask that is black everywhere tinted
   white paper to (235, 236, 244) with no black point compensation, and to (253, 253, 254) with it. Of
-  the 17 press profiles measured, one for newsprint has a black of 25 levels with it. The group and
+  the 19 press profiles measured, one for newsprint has a black of 25 levels with it. The group and
   its `/BC` are now converted by `Unproofed`, and what a render keeps of converted colour, images,
   shadings, tilings and default spaces, is kept apart for the two. So are the lattices, 16 MB at most
   for the page and as much again for its masks.
@@ -736,13 +742,17 @@ What `OutputSpaceFidelityTests` measured, at 72 DPI, against Ghostscript 10.08 g
 | six CalRGB fills outside sRGB | 0.361 | 0.278 | 0.306 |
 | an ICCBased Adobe RGB page, absolute colorimetric | 0.167 | | |
 | the same, perceptual or saturation | 0.000 | | |
+| DeviceGray fills, absolute colorimetric | 0.167 | | |
+| the same, perceptual or saturation | 0.028 | | |
+| Lab fills inside sRGB, under each of the three | 0.083 | | |
 | a DeviceRGB image, through the lattice | 0.115 | 0.085 | 0.079 |
 | an ICCBased Adobe RGB image, through the lattice | 0.145 | 0.095 | 0.083 |
 | a DeviceCMYK image in another profile, through the lattice | 0.182 | 0.132 | 0.141 |
 | two CMYK JPEGs in another profile | 0.518, 0.458 | | |
 
 The DeviceRGB fills drawn with no proof are 30.75 from Ghostscript's proof. Ghostscript 10.02.1, which
-CI has, gave the same numbers for every page but the Lab fills: 0.861, 0.472 and 0.250. "Another
+CI has, gave the same numbers for every page but the Lab fills: 0.861, 0.472 and 0.250 outside sRGB, and
+0.278 inside it. "Another
 profile" is FOGRA39 with its name changed in its description.
 
 Ghostscript differs in three ways, and was not followed.

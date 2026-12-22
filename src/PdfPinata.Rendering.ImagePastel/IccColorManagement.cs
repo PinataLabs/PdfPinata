@@ -148,16 +148,22 @@ public sealed class IccColorManagement : PageColorManagement
             return;
 
         // A profile made to be read from alone has no table to the press.
-        _ = TransformOrRefuse(Srgb.Value, proofProfile, nameof(proofProfile));
-        _ = TransformOrRefuse(proofProfile, Srgb.Value, nameof(proofProfile));
-        _proofToOutput = TransformOrRefuse(proofProfile, OutputProfile, nameof(outputProfile));
+        ReadOnlySpan<PageRenderingIntent> intents =
+        [
+            PageRenderingIntent.RelativeColorimetric, PageRenderingIntent.AbsoluteColorimetric,
+            PageRenderingIntent.Perceptual, PageRenderingIntent.Saturation
+        ];
+        foreach (var intent in intents)
+            _ = TransformOrRefuse(Srgb.Value, proofProfile, intent, nameof(proofProfile));
+        _ = TransformOrRefuse(proofProfile, Srgb.Value, PageRenderingIntent.RelativeColorimetric, nameof(proofProfile));
+        _proofToOutput = TransformOrRefuse(proofProfile, OutputProfile, PageRenderingIntent.RelativeColorimetric, nameof(outputProfile));
     }
 
-    private IccColorTransform TransformOrRefuse(PageColorProfile source, PageColorProfile target, string parameter)
+    private IccColorTransform TransformOrRefuse(PageColorProfile source, PageColorProfile target, PageRenderingIntent intent, string parameter)
     {
         try
         {
-            return Transform(source, target, PageRenderingIntent.RelativeColorimetric);
+            return Transform(source, target, intent);
         }
         catch (Exception ex) when (ex is InvalidImageContentException or NotSupportedException)
         {
