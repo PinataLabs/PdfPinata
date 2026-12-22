@@ -58,6 +58,24 @@ hand.
 - **THEN** every word of the text appears exactly once
 - **AND** the words displaced by the narrowing appear on later lines
 
+### Requirement: A shape that leaves no room beside it moves the text below it
+
+Where a side-wrapped shape, or several together, leave no room beside them for a line, the line SHALL
+move down to the first position with room for it. It SHALL go to the next page only where the page has
+no such position left. A paragraph that starts above the shape goes on below it, and a first line that
+moves takes its paragraph's borders and shading with it.
+
+#### Scenario: The shape stands at the edge the text was asked to run beside
+
+- **WHEN** a shape at the measure's left edge asks for the text on its left, and the page has room for a
+  line below it
+- **THEN** the next paragraph starts directly below the shape, on the same page
+
+#### Scenario: There is no room below the shape either
+
+- **WHEN** the room below such a shape is less than the height of a line
+- **THEN** the paragraph starts at the top of the next page
+
 ### Requirement: The document chooses which side the text runs down
 
 A shape SHALL be able to ask for the text on its left, on its right, on whichever side has the more

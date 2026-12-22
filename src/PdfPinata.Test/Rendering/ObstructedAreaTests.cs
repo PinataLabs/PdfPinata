@@ -59,20 +59,49 @@ public class ObstructedAreaTests
     }
 
     [Test]
-    public void AnObstacleSpanningTheFullWidthLeavesNowhereToPutTheLine()
+    public void AnObstacleSpanningTheFullWidthMovesTheLineToItsFoot()
     {
         var area = AreaProbe.Obstructed(Bounds, AreaProbe.Rectangle(0, 0, 100, 40));
 
-        // Not an error. The paragraph moves down past whatever is standing here.
-        area.FittingRect(0, 10).Should().BeNull();
+        area.FittingRect(0, 10).Bounds().Should().Be((0, 40, 100, 10));
     }
 
     [Test]
-    public void AnObstacleWiderThanTheAreaAlsoLeavesNowhere()
+    public void AnObstacleWiderThanTheAreaMovesTheLineToItsFootToo()
     {
         var area = AreaProbe.Obstructed(Bounds, AreaProbe.Rectangle(-20, 0, 200, 40));
 
+        area.FittingRect(0, 10).Bounds().Should().Be((0, 40, 100, 10));
+    }
+
+    [Test]
+    public void AnObstacleWithTooLittleRoomBelowItLeavesNowhereToPutTheLine()
+    {
+        var area = AreaProbe.Obstructed(Bounds, AreaProbe.Rectangle(0, 0, 100, 95));
+
         area.FittingRect(0, 10).Should().BeNull();
+        area.FittingRect(0, 5).Bounds().Should().Be((0, 95, 100, 5));
+    }
+
+    [Test]
+    public void ALineThatClearsOneObstacleAndRunsIntoTheNextMovesPastBoth()
+    {
+        var area = AreaProbe.Obstructed(Bounds,
+            AreaProbe.Rectangle(0, 45, 100, 25),
+            AreaProbe.Rectangle(0, 0, 100, 40));
+
+        area.FittingRect(0, 5).Bounds().Should().Be((0, 40, 100, 5), "it fits between the two");
+        area.FittingRect(0, 10).Bounds().Should().Be((0, 70, 100, 10), "it does not");
+    }
+
+    [Test]
+    public void ALineMovesOnlyUntilOneOfTheObstaclesBlockingItEnds()
+    {
+        var area = AreaProbe.Obstructed(Bounds,
+            AreaProbe.Rectangle(0, 0, 60, 80),
+            AreaProbe.Rectangle(60, 0, 40, 30));
+
+        area.FittingRect(0, 10).Bounds().Should().Be((60, 30, 40, 10));
     }
 
     // ----- obstacles the band does not reach ------------------------------------------------------

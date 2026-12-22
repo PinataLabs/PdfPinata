@@ -253,6 +253,13 @@ internal class TopDownFormatter
         layoutInfo.Floating != Floating.None; //Added KlPo 12.07.07
 
     /// <summary>
+    /// How much of the area an element placed in the flow takes: its own height, and above that the
+    /// room it was moved down by to clear a shape that leaves none beside it.
+    /// </summary>
+    private static XUnit HeightTakenOf(Area area, LayoutInfo layoutInfo) =>
+        layoutInfo.ContentArea.Y - area.Y + layoutInfo.ContentArea.Height;
+
+    /// <summary>
     /// Deals with an element whose ending fits on this area: shortens the previous element to make
     /// room for it, moves it whole to the next area to keep it with what follows, or places it.
     /// </summary>
@@ -312,7 +319,7 @@ internal class TopDownFormatter
             else
             {
                 state.PrevBottomMargin = renderInfo.LayoutInfo.MarginBottom;
-                state.Area = state.Area.Lower(renderInfo.LayoutInfo.ContentArea.Height);
+                state.Area = state.Area.Lower(HeightTakenOf(state.Area, renderInfo.LayoutInfo));
             }
         }
 
@@ -582,7 +589,7 @@ internal class TopDownFormatter
         if (!layoutInfo.KeepTogether || !layoutInfo.KeepWithNext)
             return false;
 
-        var area = remainingArea.Lower(layoutInfo.ContentArea.Height);
+        var area = remainingArea.Lower(HeightTakenOf(remainingArea, layoutInfo));
         return NextElementsDontFit(idx, area, layoutInfo, startsItsChain);
     }
 
@@ -716,7 +723,7 @@ internal class TopDownFormatter
                 return verdict.Value;
 
             var currLayoutInfo = currRenderer.RenderInfo.LayoutInfo;
-            area = area.Lower(currLayoutInfo.ContentArea.Height);
+            area = area.Lower(HeightTakenOf(area, currLayoutInfo));
             if (area.Height <= 0)
                 return true;
 
@@ -778,7 +785,7 @@ internal class TopDownFormatter
         if (!layoutInfo.KeepWithNext)
             return false;
 
-        var remainingArea = state.Area.Lower(layoutInfo.ContentArea.Height);
+        var remainingArea = state.Area.Lower(HeightTakenOf(state.Area, layoutInfo));
         return NextElementsDontFit(state.Index, remainingArea, layoutInfo, !FollowsAnElementKeptWithIt(state));
     }
 
