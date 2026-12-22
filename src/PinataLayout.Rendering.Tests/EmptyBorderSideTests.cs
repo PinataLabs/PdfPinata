@@ -133,6 +133,44 @@ public class EmptyBorderSideTests
             hidden.Should().Equal(untouched);
     }
 
+    [Test]
+    [Arguments(BorderType.Left)]
+    [Arguments(BorderType.Right)]
+    [Arguments(BorderType.Top)]
+    [Arguments(BorderType.Bottom)]
+    public void ClearingASideLeavesTheLineToTheCellBesideIt(BorderType side)
+    {
+        var untouched = LinesOf(Table(_ => { })).Distinct().Order().ToList();
+
+        var cleared = LinesOf(Table(table => SideOf(table[1, 1].Borders, side).Clear())).Distinct().Order().ToList();
+
+        cleared.Should().Equal(untouched);
+    }
+
+    [Test]
+    public void ClearingBothFacingSidesRemovesTheLine()
+    {
+        var untouched = LinesOf(Table(_ => { })).Distinct().ToList();
+
+        var cleared = LinesOf(Table(table =>
+        {
+            table[1, 1].Borders.Right.Clear();
+            table[1, 2].Borders.Left.Clear();
+        })).Distinct().ToList();
+
+        cleared.Should().HaveCountLessThan(untouched.Count);
+    }
+
+    [Test]
+    public void ClearingASideOnTheOuterEdgeRemovesTheLine()
+    {
+        var untouched = LinesOf(Table(_ => { })).Distinct().ToList();
+
+        var cleared = LinesOf(Table(table => table[1, 0].Borders.Left.Clear())).Distinct().ToList();
+
+        cleared.Should().HaveCountLessThan(untouched.Count);
+    }
+
     private static void Hide(Table table, Hiding hiding)
     {
         switch (hiding)
