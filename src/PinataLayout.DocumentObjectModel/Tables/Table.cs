@@ -288,6 +288,7 @@ public partial class Table : DocumentObject, IVisitable
         {
             SetParent(value);
             columns = value;
+            ResetCellColumns();
         }
     }
 
@@ -476,6 +477,24 @@ public partial class Table : DocumentObject, IVisitable
     #endregion
 
     #region Internal
+
+    /// <summary>
+    /// Makes every cell look its column up again.
+    /// </summary>
+    internal void ResetCellColumns()
+    {
+        if (rows == null)
+            return;
+
+        foreach (Row row in rows)
+        {
+            if (row?.cells == null)
+                continue;
+
+            foreach (Cell cell in row.cells)
+                cell?.ResetCachedValues();
+        }
+    }
 
     /// <summary>
     /// Converts Table into DDL.

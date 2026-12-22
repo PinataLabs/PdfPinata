@@ -62,6 +62,14 @@ public partial class Column : DocumentObject
     return (Column)DeepCopy();
   }
 
+  /// <summary>
+  /// Resets the cached values.
+  /// </summary>
+  internal override void ResetCachedValues()
+  {
+    index = null;
+  }
+
   #endregion
 
   #region Properties
@@ -95,7 +103,7 @@ public partial class Column : DocumentObject
   /// <summary>
   /// Gets a cell by its row index. The first cell has index 0.
   /// </summary>
-  public Cell this[int rowIndex] => Table.Rows[rowIndex][index ?? 0];
+  public Cell this[int rowIndex] => Table.Rows[rowIndex][Index];
 
   /// <summary>
   /// Sets or gets the default style name for all cells of the column.
