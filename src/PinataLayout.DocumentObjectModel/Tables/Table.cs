@@ -66,6 +66,18 @@ public partial class Table : DocumentObject, IVisitable
     }
 
     /// <summary>
+    /// Sets the value of the given name.
+    /// </summary>
+    /// <remarks>
+    /// This writes the member itself and passes the setter of <see cref="Columns"/> by.
+    /// </remarks>
+    public override void SetValue(string name, object val)
+    {
+        base.SetValue(name, val);
+        ResetCellColumns();
+    }
+
+    /// <summary>
     /// Adds a new column to the table. Allowed only before any row was added.
     /// </summary>
     public Column AddColumn()

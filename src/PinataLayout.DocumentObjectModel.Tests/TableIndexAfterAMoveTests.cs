@@ -150,6 +150,16 @@ public class TableIndexAfterAMoveTests
     }
 
     [Test]
+    public void SettingTheColumnsOfATableByNamePutsItsCellsInThem()
+    {
+        var table = AThreeByThreeTableWithEveryPositionRead();
+
+        table.SetValue("Columns", new Columns(Unit.FromCentimeter(4), Unit.FromCentimeter(5), Unit.FromCentimeter(6)));
+
+        ShouldAnswerWhereEverythingStands(table);
+    }
+
+    [Test]
     public void AMergedCellReachesFromWhereItStandsAfterRowsAndColumnsAreInserted()
     {
         var table = AThreeByThreeTableWithEveryPositionRead();
