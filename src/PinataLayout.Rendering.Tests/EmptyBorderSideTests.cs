@@ -217,6 +217,29 @@ public class EmptyBorderSideTests
     }
 
     [Test]
+    public void ClearingTheBottomOfACellMergedDownLeavesItTheSideItsRowSets()
+    {
+        var unmerged = LowestLineSpansOf(Table(table => Arrange(table, table[2, 2])));
+
+        var merged = LowestLineSpansOf(Table(table =>
+        {
+            table[1, 2].MergeDown = 1;
+            Arrange(table, table[1, 2]);
+        }));
+
+        merged.Should().Equal(unmerged);
+
+        static void Arrange(Table table, Cell cell)
+        {
+            table.Borders.Visible = false;
+            cell.Row.Borders.Bottom.Width = 2;
+            table[cell.Row.Index, 0].Borders.Bottom.Visible = false;
+            table[cell.Row.Index, 1].Borders.Bottom.Visible = false;
+            cell.Borders.Bottom.Clear();
+        }
+    }
+
+    [Test]
     public void ATableWithAnEmptySideDrawsTheSameAfterARoundTripThroughDdl()
     {
         var document = Table(table => _ = table.Borders.Right);
@@ -381,7 +404,6 @@ public class EmptyBorderSideTests
         return document;
     }
 
-    /// <summary>A cell whose <paramref name="side"/> lies on the outside of the table.</summary>
     private static Cell CellOnTheEdge(Table table, BorderType side) => side switch
     {
         BorderType.Left => table[1, 0],
@@ -405,10 +427,7 @@ public class EmptyBorderSideTests
     private static List<string> LinesOf(Document document) =>
         StrokedLines.Of(Rendered.FirstPageOf(document)).Select(line => line.ToString()).ToList();
 
-    /// <summary>
-    ///   Where the horizontal lines nearest the foot of the page start and end. Not how high they
-    ///   are, because merging rows leaves out the line between them and moves the foot of the table.
-    /// </summary>
+    /// <summary>Spans without heights, because merging two rows makes this table a point shorter.</summary>
     private static List<(double From, double To)> LowestLineSpansOf(Document document)
     {
         var lines = StrokedLines.Of(Rendered.FirstPageOf(document)).Where(line => !line.IsVertical).ToList();
