@@ -6,14 +6,9 @@ using TUnit.Core;
 
 namespace PinataLayout.DocumentObjectModel.Tests;
 
-/// <summary>
-///   A row, a column and a cell each remember where they stand in their table. Whatever moves one
-///   of them has to make it forget.
-/// </summary>
 public class TableIndexAfterAMoveTests
 {
-    /// <summary>A three by three table in which every position has been read once.</summary>
-    private static Table AReadTable()
+    private static Table AThreeByThreeTableWithEveryPositionRead()
     {
         var table = new Table();
         for (var column = 0; column < 3; column++)
@@ -44,7 +39,7 @@ public class TableIndexAfterAMoveTests
     [Arguments(3)]
     public void InsertingARowMovesTheOnesAfterIt(int index)
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Rows.InsertObject(index, new Row());
 
@@ -54,7 +49,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void InsertingACopyOfARowPlacesTheCopyWhereItWasInserted()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Rows.InsertObject(0, table.Rows[2].Clone());
 
@@ -64,7 +59,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void ReplacingARowPlacesTheNewOneWhereTheOldOneStood()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         ((IList)table.Rows)[2] = table.Rows[0].Clone();
 
@@ -77,7 +72,7 @@ public class TableIndexAfterAMoveTests
     [Arguments(2)]
     public void RemovingARowMovesTheOnesAfterIt(int index)
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Rows.RemoveObjectAt(index);
 
@@ -87,7 +82,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void RowsAddedAfterAClearAreCountedFromTheFirst()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Rows.Clear();
         table.AddRow();
@@ -102,7 +97,7 @@ public class TableIndexAfterAMoveTests
     [Arguments(3)]
     public void InsertingAColumnMovesTheOnesAfterItAndTheCellsAnswerTheColumnTheyAreIn(int index)
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Columns.InsertObject(index, new Column());
 
@@ -115,7 +110,7 @@ public class TableIndexAfterAMoveTests
     [Arguments(2)]
     public void RemovingAColumnMovesTheOnesAfterItAndTheCellsAnswerTheColumnTheyAreIn(int index)
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Columns.RemoveObjectAt(index);
 
@@ -125,7 +120,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void ReplacingAColumnPutsItsCellsInTheNewOne()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         ((IList)table.Columns)[1] = new Column();
 
@@ -135,7 +130,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void ColumnsAddedAfterAClearTakeTheCellsThatWereThere()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Columns.Clear();
         table.Columns.Add(new Column());
@@ -147,7 +142,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void GivingATableOtherColumnsPutsItsCellsInThem()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Columns = new Columns(Unit.FromCentimeter(4), Unit.FromCentimeter(5), Unit.FromCentimeter(6));
 
@@ -157,7 +152,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void AMergedCellReachesFromWhereItStandsAfterRowsAndColumnsAreInserted()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
         table[0, 0].MergeDown = 1;
         table[0, 1].MergeRight = 1;
         table.Rows.InsertObject(0, new Row());
@@ -181,7 +176,7 @@ public class TableIndexAfterAMoveTests
     [Test]
     public void AColumnThatMovedAnswersTheCellsWhereItStandsNow()
     {
-        var table = AReadTable();
+        var table = AThreeByThreeTableWithEveryPositionRead();
 
         table.Columns.InsertObject(0, new Column());
 

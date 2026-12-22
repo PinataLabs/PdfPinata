@@ -139,7 +139,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
     public void Clear()
     {
         elements.Clear();
-        OnElementsChanged();
+        OnExistingPositionsChanged();
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         var count = elements.Count;
         for (var idx = index + 1; idx < count; ++idx)
             (elements[idx] as DocumentObject)?.ResetCachedValues();
-        OnElementsChanged();
+        OnExistingPositionsChanged();
     }
 
     /// <summary>
@@ -174,7 +174,7 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         {
             SetParent(value);
             elements[index] = value;
-            OnElementsChanged();
+            OnExistingPositionsChanged();
         }
     }
 
@@ -202,14 +202,10 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         var count = elements.Count;
         for (var idx = index; idx < count; ++idx)
             (elements[idx] as DocumentObject)?.ResetCachedValues();
-        OnElementsChanged();
+        OnExistingPositionsChanged();
     }
 
-    /// <summary>
-    /// Called when a position that held an element may hold another one or none. Adding an element
-    /// at the end does not call it.
-    /// </summary>
-    private protected virtual void OnElementsChanged()
+    private protected virtual void OnExistingPositionsChanged()
     {
     }
 

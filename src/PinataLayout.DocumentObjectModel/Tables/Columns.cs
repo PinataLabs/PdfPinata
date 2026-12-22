@@ -91,7 +91,7 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   /// <summary>
   /// The cells hang from the rows, so nothing else tells them that their column has changed.
   /// </summary>
-  private protected override void OnElementsChanged()
+  private protected override void OnExistingPositionsChanged()
   {
     Table?.ResetCellColumns();
   }

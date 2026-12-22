@@ -63,9 +63,6 @@ public partial class Row : DocumentObject, IVisitable
     return (Row)DeepCopy();
   }
 
-  /// <summary>
-  /// Resets the cached values.
-  /// </summary>
   internal override void ResetCachedValues()
   {
     index = null;

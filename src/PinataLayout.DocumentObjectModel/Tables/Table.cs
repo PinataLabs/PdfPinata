@@ -478,9 +478,6 @@ public partial class Table : DocumentObject, IVisitable
 
     #region Internal
 
-    /// <summary>
-    /// Makes every cell look its column up again.
-    /// </summary>
     internal void ResetCellColumns()
     {
         if (rows == null)

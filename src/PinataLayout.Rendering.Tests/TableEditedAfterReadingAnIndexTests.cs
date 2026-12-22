@@ -9,9 +9,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   A table edited after a position in it was read draws as the same table built in order does.
-/// </summary>
 public class TableEditedAfterReadingAnIndexTests
 {
     private static string ContentOf(Action<Table> build)
