@@ -146,7 +146,7 @@ internal sealed partial class ContentInterpreter
         }
 
         _context.GroupDepth++;
-        var outer = _context.BeginMask();
+        var outer = _context.UseUnproofed();
         try
         {
             var content = ContentOf("/SMask", form);
@@ -167,7 +167,7 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
-            _context.EndMask(outer);
+            _context.Restore(outer);
             _context.GroupDepth--;
             _context.Forms.Leave(form);
         }

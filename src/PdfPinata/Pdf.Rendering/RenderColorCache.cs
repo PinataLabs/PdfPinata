@@ -68,7 +68,7 @@ internal sealed class RenderColorCache
 
     internal PageColorManagement Management { get; }
 
-    /// <summary>The same for <see cref="PageColorManagement.Unproofed"/>, which is this where the colour management proofs nothing.</summary>
+    /// <summary>The cache of <see cref="PageColorManagement.Unproofed"/>, which is this one where that is the same colour management.</summary>
     internal RenderColorCache Unproofed
     {
         get
@@ -99,8 +99,8 @@ internal sealed class RenderColorCache
 
     /// <summary>
     /// The curves of the colour management's output profile, measured once. Null where the output
-    /// is sRGB, by naming none or by naming a profile that is sRGB. A press's greys say nothing of
-    /// the output's curves, so they are measured without the press.
+    /// is sRGB, by naming none or by naming a profile that is sRGB. Measured with no press between,
+    /// whose greys are not the output's.
     /// </summary>
     internal OutputCurves OutputCurves => !ReferenceEquals(Unproofed, this) ? Unproofed.OutputCurves
         : Srgb == null || Srgb.IsOutputSpace(this) ? null

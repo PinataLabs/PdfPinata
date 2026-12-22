@@ -39,8 +39,8 @@ internal sealed class RenderContext
 
     private readonly RenderColorCache _colors;
     private readonly PdfPage _page;
-    private KeptColor _kept;
-    private KeptColor _keptOfMasks;
+    private ColorScope _scope;
+    private ColorScope _unproofed;
 
     /// <param name="fonts">The fonts read so far.</param>
     /// <param name="glyphSources">The caller's glyph sources, or null.</param>
@@ -53,28 +53,28 @@ internal sealed class RenderContext
         GlyphSources = glyphSources;
         _colors = colors;
         _page = page;
-        _kept = new KeptColor(colors == null ? RenderColor.None : new RenderColor(colors, page, Sink));
+        _scope = new ColorScope(colors == null ? RenderColor.None : new RenderColor(colors, page, Sink));
         Functions = new FunctionReader(Sink, ShadingWork);
     }
 
     internal DiagnosticSink Sink { get; } = new();
 
-    /// <summary>What each device colour space is in what is being drawn: this render's content, or a soft mask's.</summary>
-    internal RenderColor Color => _kept.Color;
+    /// <summary>What each device colour space is where the render is: on the page, or in a soft mask's group.</summary>
+    internal RenderColor Color => _scope.Color;
 
     /// <summary>
-    /// Has colour converted by <see cref="PageColorManagement.Unproofed"/> from here on, in the group
-    /// a soft mask is drawn from, and answers what <see cref="EndMask"/> is to put back.
+    /// Has colour converted by <see cref="PageColorManagement.Unproofed"/> from here on, and answers
+    /// what <see cref="Restore"/> puts back.
     /// </summary>
-    internal KeptColor BeginMask()
+    internal ColorScope UseUnproofed()
     {
-        var outer = _kept;
+        var outer = _scope;
         if (_colors != null && !ReferenceEquals(_colors.Unproofed, _colors))
-            _kept = _keptOfMasks ??= new KeptColor(new RenderColor(_colors.Unproofed, _page, Sink));
+            _scope = _unproofed ??= new ColorScope(new RenderColor(_colors.Unproofed, _page, Sink));
         return outer;
     }
 
-    internal void EndMask(KeptColor outer) => _kept = outer;
+    internal void Restore(ColorScope outer) => _scope = outer;
 
     /// <summary>Every function the render reads, each once.</summary>
     internal FunctionReader Functions { get; }
@@ -111,7 +111,7 @@ internal sealed class RenderContext
     /// Each image XObject's samples as they were decoded the first time it was drawn, or null where
     /// they could not be, with the resolution levels a JPX image lost. See <c>ContentInterpreter.ImageOf</c>.
     /// </summary>
-    internal KeptByIntent<KeptImage> Images => _kept.Images;
+    internal KeptByIntent<KeptImage> Images => _scope.Images;
 
     /// <summary>
     /// How many bytes of samples <see cref="Images"/> holds of images larger than
@@ -156,7 +156,7 @@ internal sealed class RenderContext
     /// What each definition named as <c>/DefaultGray</c>, <c>/DefaultRGB</c> or <c>/DefaultCMYK</c>
     /// resolved to, the first time it stood in for a device space.
     /// </summary>
-    internal Dictionary<object, RenderColorSpace> DefaultSpaces => _kept.DefaultSpaces;
+    internal Dictionary<object, RenderColorSpace> DefaultSpaces => _scope.DefaultSpaces;
 
     /// <summary>Whether each form's content may paint in a blend mode, as far as its resources say.</summary>
     internal Dictionary<object, bool> BlendModeUse { get; } = new(ReferenceIdentity.Instance);
@@ -187,13 +187,13 @@ internal sealed class RenderContext
         PageRenderingIntent intent)
     {
         var key = ReferenceIdentity.KeyOf(shading);
-        if (_kept.Shadings.TryGet(key, resources.Defaults, intent, out var read))
+        if (_scope.Shadings.TryGet(key, resources.Defaults, intent, out var read))
             return read;
 
-        var kept = _kept.Shadings.Count < MaximumShaders;
+        var kept = _scope.Shadings.Count < MaximumShaders;
         read = Shadings.Read(shading, kept, this, subject, resources, intent);
         if (kept)
-            _kept.Shadings.Keep(key, resources.Defaults, read is { IsIntentSensitive: true } ? intent : null, read);
+            _scope.Shadings.Keep(key, resources.Defaults, read is { IsIntentSensitive: true } ? intent : null, read);
         return read;
     }
 
@@ -203,7 +203,7 @@ internal sealed class RenderContext
     /// </summary>
     internal PageTiling TilingOf(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults)
     {
-        if (_kept.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
+        if (_scope.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
         {
             foreach (var (kept, keptDefaults, tiling) in tints)
             {
@@ -217,20 +217,20 @@ internal sealed class RenderContext
 
     /// <summary>Whether a tiling recorded now for a pattern in a colour would be kept.</summary>
     internal bool KeepsTiling(PdfDictionary pattern) =>
-        _kept.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints)
+        _scope.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints)
             ? tints.Count < MaximumTints
-            : _kept.Tilings.Count < MaximumShaders;
+            : _scope.Tilings.Count < MaximumShaders;
 
     internal void Keep(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults, PageTiling tiling)
     {
         var key = ReferenceIdentity.KeyOf(pattern);
-        if (!_kept.Tilings.TryGetValue(key, out var tints))
-            _kept.Tilings.Add(key, tints = []);
+        if (!_scope.Tilings.TryGetValue(key, out var tints))
+            _scope.Tilings.Add(key, tints = []);
         tints.Add((tint, defaults, tiling));
     }
 
-    /// <summary>What a render has read that holds colour already converted, and what converted it.</summary>
-    internal sealed class KeptColor(RenderColor color)
+    /// <summary>What converts colour, and all the render has kept that holds colour it converted.</summary>
+    internal sealed class ColorScope(RenderColor color)
     {
         internal RenderColor Color { get; } = color;
 

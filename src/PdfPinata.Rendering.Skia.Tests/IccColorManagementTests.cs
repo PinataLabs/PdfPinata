@@ -494,7 +494,6 @@ public class IccColorManagementTests
         Painted("1 g", Fogra39Proof(blackPointCompensation: false)).Should().Be(SKColors.White);
     }
 
-    // The press's own inks are not separated again: they are what the press prints already.
     [Test]
     [Arguments("1 0 0 0", false)]
     [Arguments("0 1 1 0", false)]
@@ -512,7 +511,6 @@ public class IccColorManagementTests
         Painted(inks + " k", Fogra39Proof(), Page).Should().Be(Painted(inks + " k", IccColorManagement.Default, Page));
     }
 
-    // Paper is white whatever intent the inks are painted under: the press is shown one way.
     [Test]
     public void InksOfThePresssOwnProfileAreShownTheSameUnderEveryIntent()
     {
@@ -541,8 +539,6 @@ public class IccColorManagementTests
         act.Should().Throw<ArgumentException>().WithParameterName("proofProfile");
     }
 
-    // Under the black of the mask nothing is laid down, so the paper there stays white, though the
-    // press's own black is not black on the display.
     [Test]
     [Arguments(true)]
     [Arguments(false)]

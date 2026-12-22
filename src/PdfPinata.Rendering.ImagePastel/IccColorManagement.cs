@@ -148,8 +148,7 @@ public sealed class IccColorManagement : PageColorManagement
 
         try
         {
-            // A profile made to be read from alone has no table to the press. Page rendering would
-            // take that as each colour's own profile not being applied, and draw it unproofed.
+            // A profile made to be read from alone has no table to the press.
             _ = Transform(Srgb.Value, proofProfile, PageRenderingIntent.RelativeColorimetric);
             _proofToOutput = Transform(proofProfile, OutputProfile, PageRenderingIntent.RelativeColorimetric);
         }
@@ -225,7 +224,7 @@ public sealed class IccColorManagement : PageColorManagement
     /// <summary>
     /// One transform of the engine, handed page rendering's interleaved numbers as the vectors
     /// the engine takes: red, green and blue in X, Y and Z, a grey in all three, and the four
-    /// inks in X, Y, Z and W. Where a press is proofed there are two, and the first answers inks.
+    /// inks in X, Y, Z and W.
     /// </summary>
     private sealed class Converter(IccColorTransform transform, IccColorTransform proofToOutput, int componentCount) : PageColorConverter
     {
@@ -252,7 +251,7 @@ public sealed class IccColorManagement : PageColorManagement
                 transform.Transform(colors);
                 if (proofToOutput != null)
                 {
-                    // A press prints no less than none of an ink and no more than all of it.
+                    // The engine clamps nothing, and a press prints no more than full ink.
                     foreach (ref var inks in colors)
                         inks = Vector4.Clamp(inks, Vector4.Zero, Vector4.One);
                     proofToOutput.Transform(colors);

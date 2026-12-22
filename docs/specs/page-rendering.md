@@ -741,7 +741,7 @@ What `OutputSpaceFidelityTests` measured, at 72 DPI, against Ghostscript 10.08 g
 
 The DeviceRGB fills drawn with no proof are 30.75 from Ghostscript's proof. Ghostscript 10.02.1, which
 CI has, gave the same numbers for every page but the Lab fills: 0.861, 0.472 and 0.250. "Another
-profile" is FOGRA39 with one letter of its description changed.
+profile" is FOGRA39 with its name changed in its description.
 
 Ghostscript differs in three ways, and was not followed.
 

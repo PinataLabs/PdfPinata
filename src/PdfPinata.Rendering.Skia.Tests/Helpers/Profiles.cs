@@ -15,11 +15,11 @@ internal static class Profiles
     /// <summary>The CMYK profile the engine package carries.</summary>
     public static byte[] Fogra39 { get; } = IccColorManagement.Fogra39Coated.Data.ToArray();
 
-    /// <summary>FOGRA39's press under another description: the same inks, in a profile that is not the same bytes.</summary>
+    /// <summary>FOGRA39's press in a profile that is not the same bytes: its description names another.</summary>
     public static byte[] Fogra39ByAnotherName()
     {
         var bytes = (byte[])Fogra39.Clone();
-        bytes[bytes.AsSpan().IndexOf("FOGRA39"u8) + 6] = (byte)'8';
+        "FOGRA00"u8.CopyTo(bytes.AsSpan(bytes.AsSpan().IndexOf("FOGRA39"u8)));
         return bytes;
     }
 

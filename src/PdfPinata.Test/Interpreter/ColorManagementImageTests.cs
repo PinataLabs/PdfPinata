@@ -504,8 +504,6 @@ public class ColorManagementImageTests
 
     // ----- Soft masks ---------------------------------------------------------------------------
 
-    // The same fill and image on the page and in the mask, so that what is kept for one is not drawn
-    // in the other. The mask's colours come back as they went in.
     [Test]
     public void ALuminosityMasksGroupIsConvertedWithoutThePressAndThePageWithIt()
     {

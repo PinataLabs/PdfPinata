@@ -275,8 +275,7 @@ public class OutputSpaceFidelityTests
         Fidelity.Of(Fills(Inks, "k"), nameof(InksOfThePresssOwnProfile) + "On" + display, Proof(display, IccColorManagement.Fogra39Coated))
             .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
 
-    // Every colour of these is outside sRGB, and most outside the press. Measured 0.000 on each, and
-    // 0.861, 0.472 and 0.250 from Ghostscript 10.02.1, which CI has.
+    // Measured 0.000 on each, and 0.861, 0.472 and 0.250 from Ghostscript 10.02.1, which CI has.
     [Test]
     [Arguments(Display.Srgb)]
     [Arguments(Display.DisplayP3)]
@@ -293,8 +292,7 @@ public class OutputSpaceFidelityTests
     public void CalRgbFillsAsAPressPrintsThem(Display display) =>
         ShouldProof(Fills(CalRgbColoursPastSrgb, new PdfLiteral(CalRgbOfP3)), display, nameof(CalRgbFillsAsAPressPrintsThem), 1);
 
-    // The intent is the one a colour is separated under, and the press is shown under the relative
-    // colorimetric one. Measured 0.000 on each but the last, which is 0.167.
+    // Measured 0.000 on each but the last, which is 0.167.
     [Test]
     [Arguments("Perceptual")]
     [Arguments("Saturation")]
@@ -304,7 +302,7 @@ public class OutputSpaceFidelityTests
                 HandWritten.Resource(document, page, "/ColorSpace", "/L", AdobeRgbSpace(document))), Display.Srgb,
             nameof(AnIccBasedColourIsSeparatedUnderTheIntentInForce) + intent);
 
-    // Of more samples than the lattice has points. Measured 0.115, 0.085 and 0.079.
+    // Measured 0.115, 0.085 and 0.079.
     [Test]
     [Arguments(Display.Srgb)]
     [Arguments(Display.DisplayP3)]
