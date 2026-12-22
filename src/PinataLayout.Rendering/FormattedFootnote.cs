@@ -78,7 +78,15 @@ internal class FormattedFootnote : IAreaProvider
                         Footnote.Style.Length > 0 ? Footnote.Style : StyleNames.Footnote]
                     ?? document.Styles[StyleNames.Normal];
 
-        return FontHandler.FontToXFont(style.Font, _documentRenderer.PrivateFonts, gfx.MUH);
+        var font = style.Font;
+        if (style.Type == StyleType.Character)
+        {
+            // A character style holds only what it sets.
+            font = document.Styles[StyleNames.Normal].Font.Clone();
+            font.ApplyFont(style.Font);
+        }
+
+        return FontHandler.FontToXFont(font, _documentRenderer.PrivateFonts, gfx.MUH);
     }
 
     /// <summary>How far the mark sits from the text it belongs to.</summary>
