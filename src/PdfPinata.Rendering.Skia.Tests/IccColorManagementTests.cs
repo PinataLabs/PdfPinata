@@ -356,6 +356,44 @@ public class IccColorManagementTests
         rgb[2].Should().BeApproximately(0.139f, 1f / 255);
     }
 
+    /// <summary>What a DeviceCMYK image of 512 by 512 samples is drawn as, its colours the ones given over and over.</summary>
+    private static byte[] LargeImageDrawn(IccColorManagement management, byte[] samples)
+    {
+        const int side = 512;
+        var data = new byte[side * side * 4];
+        for (var at = 0; at < data.Length; at++)
+            data[at] = samples[at % samples.Length];
+
+        var document = HandWritten.Page($"q {side} 0 0 {side} 0 0 cm /Im1 Do Q", side, side, (added, page) =>
+            HandWritten.Image(added, page, "/Im1", data, image =>
+            {
+                image.Elements.SetInteger("/Width", side);
+                image.Elements.SetInteger("/Height", side);
+                image.Elements.SetInteger("/BitsPerComponent", 8);
+                image.Elements.SetName("/ColorSpace", "/DeviceCMYK");
+            }));
+        using var bitmap = new SKBitmap(new SKImageInfo(side, side, SKColorType.Rgba8888));
+        using var canvas = new SKCanvas(bitmap);
+        Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = management })
+            .IsComplete.Should().BeTrue();
+        return bitmap.GetPixelSpan().ToArray();
+    }
+
+    // Colours the lattice is a level out in, at 0.25 of a level or less from a whole one, so that
+    // a change to how sRGB is interpolated shows and rounding does not. The converter's answers
+    // are (63, 50, 58), (19, 22, 18), (56, 56, 41) and (21, 25, 14).
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ALargeImageDrawnToSrgbIsInterpolatedAsItWasBeforeAnOutputCouldBeNamed(bool isNamed)
+    {
+        var output = isNamed ? PageColorProfile.Read(Profiles.Srgb) : null;
+        var pixels = LargeImageDrawn(new IccColorManagement(IccColorManagement.Fogra39Coated, output),
+            [38, 97, 9, 226, 122, 90, 115, 249, 70, 52, 124, 225, 85, 49, 127, 250]);
+
+        pixels.Take(16).Should().Equal(62, 49, 57, 255, 20, 23, 19, 255, 55, 55, 40, 255, 22, 26, 15, 255);
+    }
+
     /// <summary>The colour spaces a large image of these tests is in: DeviceCMYK through FOGRA39, or an RGB.</summary>
     public enum LargeImage
     {
