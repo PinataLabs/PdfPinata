@@ -206,10 +206,11 @@ public class ColorManagementImageTests
     private const int CmykLatticePoints = 21 * 21 * 21 * 21;
 
     // 450 by 450 samples, past the 21 to the fourth a CMYK lattice has: cyan and black by turns.
-    private static Action<PdfDocument, PdfDictionary> LargeCmykImage(string name = "/Im1", Func<PdfDocument, PdfItem> space = null) =>
+    private static Action<PdfDocument, PdfDictionary> LargeCmykImage(string name = "/Im1", Func<PdfDocument, PdfItem> space = null,
+        byte[] twoSamples = null) =>
         (document, resources) =>
         {
-            var image = Drawn.Stream(document, Repeated([255, 0, 0, 0, 0, 0, 0, 255], 450 * 450 / 2),
+            var image = Drawn.Stream(document, Repeated(twoSamples ?? [255, 0, 0, 0, 0, 0, 0, 255], 450 * 450 / 2),
                 ("/Subtype", "/Image"), ("/Width", "450"), ("/Height", "450"), ("/BitsPerComponent", "8"));
             image.Elements["/ColorSpace"] = (space ?? Named("/DeviceCMYK"))(document);
             Drawn.Add(document, resources, "/XObject", name, image);
@@ -271,6 +272,69 @@ public class ColorManagementImageTests
         // The probe that says whether the profile is the output space, and then the lattice.
         management.Runs.Sum().Should().Be(125 + 33 * 33 * 33);
         PixelsOf(drawn).Take(8).Should().Equal(0, 255, DefaultBlue, 255, 255, 0, DefaultBlue, 255);
+    }
+
+    private const int IsItTheOutput = 125;
+    private const int ThePagesFirstBlack = 1;
+    private const int TheOutputsCurve = 4097;
+    private const int OutputProbes = IsItTheOutput + ThePagesFirstBlack + TheOutputsCurve;
+
+    private static FakeColorManagement WithAnOutput(int? throwsAfterRuns = null) => new()
+    {
+        DefaultCmyk = FakeProfile.Of(FakeProfile.Cmyk, 9),
+        Output = FakeProfile.Of(FakeProfile.Rgb, 7),
+        ThrowsAfterRuns = throwsAfterRuns
+    };
+
+    // The fake answers no channel below 0, so 0 is where it may be holding one. The first of the
+    // two samples is between a point that answers 0 and one that does not, and the second is not.
+    private static readonly byte[] AtTheEdgeAndInside = [3, 0, 0, 5, 128, 0, 0, 128];
+
+    [Test]
+    public void ASampleBesideAChannelHeldAtTheEdgeOfTheOutputIsConvertedExactly()
+    {
+        var management = WithAnOutput();
+
+        var drawn = Drawn.Saved(DrawIm1, LargeCmykImage(twoSamples: AtTheEdgeAndInside), colorManagement: management);
+
+        management.Runs.Sum().Should().Be(OutputProbes + CmykLatticePoints + 450 * 450 / 2);
+        PixelsOf(drawn).Take(8).Should().Equal(5, 3, DefaultBlue, 255, 128, 128, DefaultBlue, 255);
+        drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    [Test]
+    public void TheSameSampleIsInterpolatedWhereTheOutputIsSrgb()
+    {
+        var management = WithDefaultCmyk();
+
+        Drawn.Saved(DrawIm1, LargeCmykImage(twoSamples: AtTheEdgeAndInside), colorManagement: management);
+
+        management.Runs.Sum().Should().Be(CmykLatticePoints);
+    }
+
+    [Test]
+    public void ASampleThatIsAPointOfTheLatticeIsNotConvertedAgain()
+    {
+        var management = WithAnOutput();
+
+        Drawn.Saved(DrawIm1, LargeCmykImage(), colorManagement: management);
+
+        management.Runs.Sum().Should().Be(OutputProbes + CmykLatticePoints);
+    }
+
+    [Test]
+    public void ALargeImageWhoseConverterThrowsAfterTheLatticeIsSampledIsDrawnWholeWithNoColourManagement()
+    {
+        const int probeRuns = 1 + 1 + 2;
+        const int latticeRuns = CmykLatticePoints / 4096 + 1;
+        var management = WithAnOutput(throwsAfterRuns: probeRuns + latticeRuns);
+
+        var drawn = Drawn.Saved(DrawIm1, LargeCmykImage(twoSamples: [255, 0, 0, 0, 3, 0, 0, 5]), colorManagement: management);
+
+        management.Runs.Sum().Should().Be(OutputProbes + CmykLatticePoints);
+        drawn.Problems.Should().Contain("UnsupportedColorProfile DefaultCmyk");
+        var pixels = PixelsOf(drawn);
+        pixels.Take(4).Should().Equal(pixels.Skip(pixels.Length - 8).Take(4));
     }
 
     [Test]

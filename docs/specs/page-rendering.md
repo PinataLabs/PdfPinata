@@ -533,23 +533,84 @@ threshold in any of them.
 | twelve DeviceCMYK fills, default profile | 0.028 | 0.056 |
 | twelve Lab fills inside sRGB | 0.056 | |
 | an ICCBased Adobe RGB image | 0.027 | |
-| the same in 208 by 208 samples, through the lattice | 0.079 | |
-| a DeviceRGB image of 208 by 208 samples, through the lattice | 0.049 | |
-| a DeviceCMYK image of 448 by 448 samples, through the lattice | 0.113 | 0.096 |
+| the same in 208 by 208 samples, through the lattice | 0.081 | |
+| a DeviceRGB image of 208 by 208 samples, through the lattice | 0.052 | |
+| a DeviceCMYK image of 448 by 448 samples, through the lattice | 0.113 | 0.126 |
 
 Drawn into one space and compared with Ghostscript's drawing into the other, the DeviceRGB fills
 measured 19.9 (Display P3 against sRGB), 20.0 (sRGB against Display P3) and 9.4 (Adobe RGB against
 Display P3), and the DeviceCMYK fills 6.6 (Display P3 against sRGB).
 
-**The lattice is linearised by sRGB's curve whatever the output.** Against the converter, over
-512 by 512 colours picked at random, it is at most 1 level of 255 and 0.059 on average from sRGB to
-Display P3, 2 and 0.129 from FOGRA39 to Display P3, 5 and 0.085 from sRGB to Adobe RGB, and 18 and
-0.155 from FOGRA39 to Adobe RGB. ImagePastel answers 0 for a channel of Adobe RGB a colour falls
-below, where it answers a negative number into sRGB or Display P3, and interpolating across that
-crease is the likely cause of the 18, though that was not measured. Against Ghostscript the image
-through it measured 0.096.
+**The lattice of an output that is not sRGB differs in two ways (#512).** It was made linear by
+sRGB's curve whatever the output, and FOGRA39 into Adobe RGB was up to 18 levels of 255 from the
+converter. The cause was measured in a copy of the lattice, over 512 by 512 colours picked at random:
 
-What it costs, measured with a Release build on a 32-thread Windows machine busy with other work,
+| FOGRA39 into Adobe RGB | most | mean |
+|---|---|---|
+| made linear by sRGB's curve, as it was | 18 | 0.155 |
+| interpolated in the output's own encoding | 15 | 0.163 |
+| made linear by the output's curve | 22 | 0.185 |
+| the output's curve, from a converter that answers below 0 | 6 | 0.125 |
+| sRGB's curve, the colours beside a held channel converted exactly | 3 | 0.106 |
+| the output's curve, the same colours converted exactly | 2 | 0.109 |
+
+- **The converter's clip was the error, and neither curve removes it.** Every colour more than 3
+  levels out was in a tetrahedron with a channel at 0 at one corner and above it at another, 5.8% of
+  the colours. Elsewhere the most was 3 by sRGB's curve and 2 by the output's.
+- **ImagePastel's 0 is a clip and not a bug.** The inverse of a pure gamma has no value below 0, and
+  Little CMS answers 0 there too (`DefaultEvalParametricFn`, case -1, in `cmsgamma.c`). A curve that
+  is a table is held at 1 as well as at 0. sRGB's and Display P3's have a straight foot, which goes
+  on below 0, so the converter does too.
+- **A colour beside a held channel is converted exactly.** The lattice marks each cube of the grid
+  in which a channel is held at some corners and not at others. It takes a channel to be held at 0
+  where a point answers exactly 0 and no point answers less, and at 1 likewise. A true 0, such as
+  black's, cannot be told from a held one, and costs time and not accuracy. A colour that is a point
+  of the grid is not converted again.
+- **The output's curves are measured.** `OutputCurves` converts 4,097 greys of sRGB through the
+  converter every output already needs, and reads each channel's curve off the answers. Nothing
+  parses the profile, `PageColorManagement` gains nothing, and a caller's own engine gets it too.
+  Where the answers do not rise all the way, as for a printer's RGB profile of tables, sRGB's
+  curve is used. One such profile, for an Epson photo paper, stayed 14 out.
+
+Against the converter, before and after, most and mean:
+
+| image | into Display P3 | into Adobe RGB | P3's primaries, gamma 1.8 | P3's primaries, linear | tabled curves |
+|---|---|---|---|---|---|
+| DeviceCMYK, FOGRA39 | 2, 0.129 → 2, 0.131 | 18, 0.155 → 2, 0.110 | 13, 0.150 → 1, 0.097 | 2, 0.121 → 1, 0.058 | 22, 0.174 → 2, 0.116 |
+| DeviceRGB | 1, 0.059 → 1, 0.059 | 5, 0.085 → 1, 0.060 | 2, 0.072 → 1, 0.055 | 1, 0.119 → 1, 0.046 | 0 → 0 |
+| ICCBased Adobe RGB | 1, 0.066 → 1, 0.066 | 0 → 0 | 13, 0.092 → 1, 0.055 | 1, 0.121 → 1, 0.042 | 26, 0.154 → 1, 0.070 |
+| ICCBased Display P3 | 0 → 0 | 15, 0.104 → 1, 0.052 | 2, 0.125 → 1, 0.050 | 1, 0.113 → 1, 0.029 | 20, 0.133 → 1, 0.043 |
+| ICCBased gray | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+
+The tabled output is sRGB's own profile with its red and green primaries changed over. Gray goes
+through no lattice. `IccColorManagementTests` pins these bounds. Into sRGB, whether no output is
+named or one that is sRGB, every one of those images is byte for byte what it was.
+
+Against Ghostscript the CMYK image into Adobe RGB went from 0.096 to 0.126. Converted exactly, with
+no lattice, it measures 0.105, so the 0.096 was not nearer the truth. That image holds 256
+colours, and says little of a lattice's worst.
+
+A document's lattices still keep 16 MB at most. The marked cubes take a lattice of CMYK from 2.3 MB
+to 2.5 MB at most, so that is six of CMYK and not seven where an output is named.
+
+What it costs into Adobe RGB, in milliseconds: a Release build, the two versions run in turn five times, each the
+second render of a page of one 12 MP image at 72 DPI, the median given and the range after it, on
+the same busy machine. In the dark and the light
+images every sample is within 12 levels of black or of white. Nearly all of them are converted
+exactly where black, or white, answers what a held channel does. Those are the worst found.
+
+| 12 MP image, into Adobe RGB unless it says | before | after |
+|---|---|---|
+| DeviceCMYK, a gradient | 1,026 (947 to 1,294) | 1,542 (1,344 to 1,627) |
+| DeviceRGB, a gradient | 892 (822 to 1,026) | 1,324 (1,244 to 1,611) |
+| DeviceCMYK, all dark | 1,107 (1,088 to 1,145) | 4,254 (3,569 to 4,804) |
+| DeviceRGB, all dark | 953 (943 to 1,020) | 2,050 (1,840 to 2,331) |
+| DeviceCMYK, all light | 1,043 (1,003 to 1,078) | 1,475 (1,388 to 1,837) |
+| DeviceCMYK, all light, into tabled curves | 1,054 (1,008 to 1,107) | 3,657 (3,516 to 4,024) |
+| DeviceRGB, all light, into tabled curves | 896 (828 to 1,176) | 2,254 (2,109 to 2,261) |
+| DeviceCMYK into sRGB, a gradient | 1,064 (942 to 1,216) | 1,021 (966 to 1,034) |
+
+What an output profile cost before that, measured with a Release build on a 32-thread Windows machine busy with other work,
 the three ways run in turn five times, each the median of five renders after a first, the median of
 the five given and the range after it. The page is one image drawn on 400 by 300 points at 72 DPI,
 its samples a gradient with noise, or 20,000 small fills of random DeviceRGB colours.
@@ -578,6 +639,11 @@ goes through a lattice either way. The fills measured no difference.
 - **A CalGray, CalRGB or Lab colour outside sRGB, drawn into a wider output.** The core works these
   out in sRGB and holds each channel to it before converting into the output, so the output's
   wider gamut does not keep them. Working them out in XYZ and converting that would (#505).
+- **A large image drawn to a named output that is sRGB with curves of tables.** It is still
+  interpolated across the converter's clip, and is up to 26 levels out, because #512 keeps output
+  drawn to sRGB as it was byte for byte. Naming no output is 3 out at most (#603).
+- **A large image into an output of tables whose greys do not rise all the way**, a printer's RGB
+  profile. It is interpolated by sRGB's curve, and measured 14 levels out.
 - **An output profile that is not RGB**, and a bitmap of more than 8 bits a channel.
 - **Soft proofing**: drawing content as a press would print it and showing that on a display. It
   is source to press to display inside a converter, which a colour management of its own can do
