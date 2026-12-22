@@ -7,6 +7,7 @@ using PdfPinata.Pdf.Rendering;
 using PdfPinata.Rendering.ImagePastel;
 using PdfPinata.Rendering.Skia.Tests.Helpers;
 using PdfPinata.Test.Helpers;
+using PinataLabs.ImagePastel.ColorManagement;
 using SkiaSharp;
 using TUnit.Core;
 
@@ -355,44 +356,74 @@ public class IccColorManagementTests
         rgb[2].Should().BeApproximately(0.139f, 1f / 255);
     }
 
-    // The lattice is made linear by sRGB's curve, which is Display P3's too. Measured 2 and 0.129.
-    [Test]
-    public void ALargeDeviceCmykImageDrawnToDisplayP3IsWithinTwoLevelsOfTheConverter()
+    /// <summary>The colour spaces a large image of these tests is in: DeviceCMYK through FOGRA39, or an RGB.</summary>
+    public enum LargeImage
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.DisplayP3);
-
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
-            management: management);
-
-        most.Should().BeLessThanOrEqualTo(2);
-        mean.Should().BeLessThanOrEqualTo(0.135);
+        DeviceCmyk,
+        DeviceRgb,
+        AdobeRgb,
+        DisplayP3
     }
 
-    // Adobe RGB's curve is a gamma of 2.2 with no straight foot, so its converter holds a colour
-    // outside it at nothing where sRGB's goes below, and the lattice follows that corner less
-    // closely. Measured 18 and 0.155.
-    [Test]
-    public void ALargeDeviceCmykImageDrawnToAdobeRgbIsWithinEighteenLevelsOfTheConverter()
+    private static (int Most, double Mean) DistanceIntoAnOutput(LargeImage image, PageColorProfile output)
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
+        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, output);
+        return image switch
+        {
+            LargeImage.DeviceCmyk => DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512, management: management),
+            LargeImage.DeviceRgb => DistanceFromTheConverter(new PdfName("/DeviceRGB"), PageColorProfile.Read(Profiles.SrgbMicro()), 512, management: management),
+            LargeImage.AdobeRgb => IccBased(Profiles.AdobeRgb),
+            _ => IccBased(IccColorManagement.DisplayP3.Data.ToArray())
+        };
 
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceCMYK"), IccColorManagement.Fogra39Coated, 512,
-            management: management);
-
-        most.Should().BeLessThanOrEqualTo(18);
-        mean.Should().BeLessThanOrEqualTo(0.16);
+        (int, double) IccBased(byte[] profile) => DistanceFromTheConverter(null, PageColorProfile.Read(profile), 512,
+            document => Profiles.IccBased(document, profile, 3), management);
     }
 
-    // DeviceRGB with no profile behind it is sRGB, converted as an image in any other profile is. Measured 5 and 0.085.
+    // Display P3's converter answers below nothing for a colour outside it, as sRGB's does.
     [Test]
-    public void ALargeDeviceRgbImageDrawnToAdobeRgbIsWithinFiveLevelsOfTheConverter()
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.135)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.065)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.07)]
+    public void ALargeImageDrawnToDisplayP3IsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.DisplayP3), within, mean);
+
+    // Adobe RGB's curve is a gamma with no straight foot, so its converter holds at nothing a
+    // channel that sRGB's answers below it. Interpolated across that corner these were 18, 5 and 15 levels out.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.115)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.07)]
+    [Arguments(LargeImage.DisplayP3, 1, 0.06)]
+    public void ALargeImageDrawnToAdobeRgbIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, IccColorManagement.AdobeRgb), within, mean);
+
+    // A gamma further from sRGB's curve than Adobe RGB's. These were 13, 2 and 13 levels out.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 1, 0.1)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.06)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.06)]
+    public void ALargeImageDrawnToAnRgbOfGamma18IsWithinOneLevelOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.WideRgb(IccToneCurve.Gamma(1.8f))), within, mean);
+
+    // Made linear by sRGB's curve, which was no curve of theirs, these were 0.121, 0.119 and 0.122 out on average.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 1, 0.065)]
+    [Arguments(LargeImage.DeviceRgb, 1, 0.055)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.055)]
+    public void ALargeImageDrawnToALinearRgbIsWithinOneLevelOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.WideRgb(IccToneCurve.Linear)), within, mean);
+
+    // A profile whose curve is a table is held at both ends, at nothing and at one.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.125)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.08)]
+    [Arguments(LargeImage.DisplayP3, 1, 0.055)]
+    public void ALargeImageDrawnToAnRgbOfTabledCurvesIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.TabledRgb()), within, mean);
+
+    private static void ShouldBeWithin((int Most, double Mean) distance, int within, double mean)
     {
-        var management = new IccColorManagement(IccColorManagement.Fogra39Coated, IccColorManagement.AdobeRgb);
-
-        var (most, mean) = DistanceFromTheConverter(new PdfName("/DeviceRGB"), PageColorProfile.Read(Profiles.SrgbMicro()), 512,
-            management: management);
-
-        most.Should().BeLessThanOrEqualTo(5);
-        mean.Should().BeLessThanOrEqualTo(0.09);
+        distance.Most.Should().BeLessThanOrEqualTo(within);
+        distance.Mean.Should().BeLessThanOrEqualTo(mean);
     }
 }
