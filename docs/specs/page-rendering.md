@@ -643,8 +643,9 @@ goes through a lattice either way. The fills measured no difference.
   managed space the render reports `UnsupportedFeature`.
 - **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
   a sample's own value can fall either side of it. `SKCodec` cannot be made to give the colours
-  exactly ("The inks of a CMYK JPEG" says why). ImagePastel's `JpegRawDecoder` would be nearer,
-  and waits for a published version that has it.
+  exactly ("The inks of a CMYK JPEG" says why). ImagePastel's `JpegRawDecoder` would be exact
+  far more often, though further out at worst in a YCCK file, and waits for a published version
+  that has it.
 - **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
   as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
 - **A CalGray, CalRGB or Lab colour outside sRGB, drawn into a wider output.** The core works these
@@ -1640,7 +1641,7 @@ have since been done, some of them in part. What is left is tracked by an issue 
   Transparency, has what it would take and what it was measured to buy.
 - **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
   quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
-  `SKCodec` cannot give and a published ImagePastel with `JpegRawDecoder` would bring nearer, and
+  `SKCodec` cannot give and a published ImagePastel with `JpegRawDecoder` would give far more often, and
   `/ColorTransform 1` on a file of four components with no marker, left unapplied as Ghostscript,
   MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG" and "What was left out").
 - **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device

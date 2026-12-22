@@ -1,6 +1,7 @@
 """Writes the JPEGs of four components the fidelity tests draw, and the samples each one stores.
 
-Run with Python 3, the numpy package, and Ghostscript on the path as gswin64c or gs:
+Run with Python 3, the numpy package, Ghostscript on the path as gswin64c or gs, and
+libjpeg-turbo's jpegtran:
 
     python generate.py
 
@@ -13,6 +14,9 @@ of YCCK, with nothing inverted. Run it again and the files come out the same.
 Ghostscript writes at most two quantisation tables, so the files whose four components each have
 a table of their own are made from two of its files here: each component is pointed at a table of
 its own, every one a different multiple of the file's, and Ghostscript reads the result back.
+
+It writes no progressive file either, so jpegtran rearranges the coefficients of those two into
+progressive scans. That loses nothing, so each stores the samples of the file it is made from.
 """
 
 import shutil
@@ -98,7 +102,7 @@ write("cmyk-inverted-ycck", 255 - inks, "/ColorTransform 1")
 with_four_tables("cmyk-fourtables-nomarker", "cmyk-inks-nomarker")
 with_four_tables("cmyk-fourtables-ycck", "cmyk-inks-ycck")
 
-# The same two in progressive scans, whose first is of all four components and whose others are
-# of one each.
+# The same two in progressive scans: the two of DC coefficients are of all four components, and
+# the others are of one each.
 progressive("cmyk-fourtables-progressive-nomarker", "cmyk-fourtables-nomarker", keep_marker=False)
 progressive("cmyk-fourtables-progressive-ycck", "cmyk-fourtables-ycck", keep_marker=True)
