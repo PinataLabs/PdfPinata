@@ -43,6 +43,11 @@ internal sealed class FakeColorManagement : PageColorManagement
 
     public override PageColorProfile OutputProfile => Output;
 
+    /// <summary>What it answers as <see cref="PageColorManagement.Unproofed"/>, or null for itself.</summary>
+    public PageColorManagement WithoutPress { get; init; }
+
+    public override PageColorManagement Unproofed => WithoutPress ?? this;
+
     public override PageColorProfile DefaultCmykProfile => AskedForDefaultCmyk != null ? AskedForDefaultCmyk() : DefaultCmyk;
 
     public override PageColorConverter CreateConverter(PageColorProfile source, PageRenderingIntent intent)

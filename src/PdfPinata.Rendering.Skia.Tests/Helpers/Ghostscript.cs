@@ -65,6 +65,16 @@ internal static class Ghostscript
         SetOptions(Option("-sDefaultCMYKProfile=", _fogra39));
     }
 
+    private static string ProfileOption(string name, byte[] profile)
+    {
+        if (profile == null)
+            return "";
+
+        var path = Path.Combine(AppContext.BaseDirectory, "profile-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(profile))[..16] + ".icc");
+        File.WriteAllBytes(path, profile);
+        return " " + Option(name, path);
+    }
+
     private static string Option(string name, string path)
     {
         var option = name + path;
@@ -95,17 +105,16 @@ internal static class Ghostscript
     /// <remarks>
     /// The colour space is asked for. Left to itself, ImageMagick rasterizes a page that paints in
     /// CMYK with Ghostscript's CMYK device, and its inks would then be read here as red, green and
-    /// blue. A test that names an output profile changes what every rasterization running beside
+    /// blue. A test that names an output or a proof profile changes what every rasterization running beside
     /// it draws, which <see cref="RasterizingAttribute"/> rules out.
     /// </remarks>
-    public static Raster Rasterize(byte[] pdf, double dpi, byte[] outputProfile = null)
+    public static Raster Rasterize(byte[] pdf, double dpi, byte[] outputProfile = null, byte[] proofProfile = null)
     {
-        if (outputProfile == null)
+        if (outputProfile == null && proofProfile == null)
             return Rasterize(pdf, dpi);
 
-        var path = Path.Combine(AppContext.BaseDirectory, "output-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(outputProfile))[..16] + ".icc");
-        File.WriteAllBytes(path, outputProfile);
-        SetOptions(Option("-sDefaultCMYKProfile=", _fogra39) + " " + Option("-sOutputICCProfile=", path));
+        SetOptions(Option("-sDefaultCMYKProfile=", _fogra39)
+                   + ProfileOption("-sOutputICCProfile=", outputProfile) + ProfileOption("-sProofProfile=", proofProfile));
         try
         {
             return Rasterize(pdf, dpi);

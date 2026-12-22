@@ -15,6 +15,14 @@ internal static class Profiles
     /// <summary>The CMYK profile the engine package carries.</summary>
     public static byte[] Fogra39 { get; } = IccColorManagement.Fogra39Coated.Data.ToArray();
 
+    /// <summary>FOGRA39's press under another description: the same inks, in a profile that is not the same bytes.</summary>
+    public static byte[] Fogra39ByAnotherName()
+    {
+        var bytes = (byte[])Fogra39.Clone();
+        bytes[bytes.AsSpan().IndexOf("FOGRA39"u8) + 6] = (byte)'8';
+        return bytes;
+    }
+
     /// <summary>An RGB profile whose colours are plainly not sRGB's: a wider gamut and a gamma of 2.2.</summary>
     public static byte[] AdobeRgb { get; } = IccProfileFactory.CreateAdobeRgbCompatible().ToByteArray();
 
