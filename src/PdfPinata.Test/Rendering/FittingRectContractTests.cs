@@ -11,17 +11,16 @@ namespace PdfPinata.Test.Rendering;
 ///   What <c>Area.GetFittingRect</c> answering null means, and that the renderer honours it.
 /// </summary>
 /// <remarks>
-///   Null means "there is nowhere here to put a line of that height". A plain rectangle says it in
-///   one situation only — the band runs off the bottom — which is why it has been rare enough to
+///   Null means "there is no room left on this area for a line of that height", and an area says it
+///   in one situation only — the band runs off the bottom — which is why it has been rare enough to
 ///   leave half-handled: the code carried a standing <c>// BUG: Code removed because null is not
 ///   handled in caller</c>, four call sites dereferenced the result without looking, and a fifth
 ///   contained <c>if (fittingRect == null) GetType();</c>, which is a breakpoint rather than a
 ///   decision.
 ///   <para>
-///     An area with something standing in it will answer null for a second reason, and far more
-///     often: the band is there and every part of it is taken. These tests establish the contract
-///     against the rectangle that exists today, so that a later failure in a new kind of area is
-///     attributable to the new kind of area.
+///     An area with something standing across the whole of a band answers with the first clear band
+///     below it instead; <c>ObstructedAreaTests</c> covers that. These tests establish the contract
+///     against a plain rectangle, so that a failure in another kind of area is attributable to it.
 ///   </para>
 /// </remarks>
 public class FittingRectContractTests

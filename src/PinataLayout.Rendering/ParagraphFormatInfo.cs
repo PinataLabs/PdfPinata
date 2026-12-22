@@ -67,6 +67,13 @@ internal struct LineInfo
   internal DocumentObject lastTab;
 
   /// <summary>
+  /// The room left between the line before and this one, where something standing across the whole
+  /// area moved this one down past it. A distance rather than a position, because a table lays its
+  /// cells out in one place and draws them in another.
+  /// </summary>
+  internal XUnit gapAbove;
+
+  /// <summary>
   /// The measure this line was broken to, where the area it was broken against had something
   /// standing in it. Null otherwise, and null is the ordinary case.
   /// </summary>
@@ -178,14 +185,29 @@ internal class ParagraphFormatInfo : FormatInfo
 
   internal bool IsAllEnding => LineCount <= EndingLineCount;
 
-  internal void RemoveEnding()
+  /// <summary>
+  /// Takes back the lines the paragraph ends with, and answers the sum of the gaps above them.
+  /// </summary>
+  internal XUnit RemoveEnding()
   {
+    XUnit gaps = 0;
     if (IsEmpty)
-      return;
+      return gaps;
+
+    for (var idx = LineCount - EndingLineCount; idx < LineCount; ++idx)
+      gaps += GetLineInfo(idx).gapAbove;
 
     lineInfos.RemoveRange(LineCount - EndingLineCount, EndingLineCount);
     isEnding = false;
+    return gaps;
   }
+
+  /// <summary>
+  /// The left edge of the paragraph's content area as it was laid out, which is what each
+  /// <see cref="LineInfo.fittingRect"/> is measured against. The content area moves after that when
+  /// the paragraph is in a table cell, which is laid out in one place and drawn in another.
+  /// </summary>
+  internal XUnit laidOutX;
 
   internal string listSymbol;
   internal XFont listFont;

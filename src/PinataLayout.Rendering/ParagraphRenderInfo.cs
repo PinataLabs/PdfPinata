@@ -47,8 +47,8 @@ internal class ParagraphRenderInfo : RenderInfo
   internal override void RemoveEnding()
   {
     var pfInfo = (ParagraphFormatInfo)FormatInfo;
-    pfInfo.RemoveEnding();
+    var gaps = pfInfo.RemoveEnding();
     var contentArea = LayoutInfo.ContentArea;
-    contentArea.Height -= LayoutInfo.TrailingHeight;
+    contentArea.Height -= LayoutInfo.TrailingHeight + gaps;
   }
 }
