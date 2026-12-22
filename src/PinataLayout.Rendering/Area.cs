@@ -60,14 +60,14 @@ public abstract class Area
     /// <param name="yPosition">Top bound of the searched rectangle.</param>
     /// <param name="height">Height of the searched rectangle.</param>
     /// <returns>
-    /// The largest clear rectangle of that height whose top is at that position, or <c>null</c>
-    /// where the area has no room for one.
+    /// The largest clear rectangle of that height whose top is at that position. Where something
+    /// stands across the whole width there, the first clear one below it, whose <see cref="Y"/> is
+    /// then greater than the position asked about. <c>null</c> where the area has no room for one at
+    /// that position or below it.
     /// </returns>
     /// <remarks>
-    /// <b>Null means "there is nowhere here to put a line of that height".</b> For a
-    /// <see cref="Rectangle"/> that happens in one way only - the band runs off the bottom - which is
-    /// why it has been rare enough to leave half-handled. An area with something standing in it can
-    /// answer null for a second reason: the band is there, and every part of it is taken.
+    /// <b>Null means "there is no room left on this area for a line of that height"</b>, and nothing
+    /// else. A caller laying out a line has to move it to the <see cref="Y"/> of the answer.
     /// <para>
     /// A caller that receives null must move on rather than fail. In the formatting phase that means
     /// asking for a new area; in the rendering phase, where the line has already been placed, it
