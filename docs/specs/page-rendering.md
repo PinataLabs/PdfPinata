@@ -799,6 +799,11 @@ prints its gray at 220, and pure red at 118 and not 130. A colour set before a g
 it is selected again as the group begins, and so is the black that a page starts in. Ghostscript is no
 reference here, because it does not proof such a page.
 
+The gray goes through the press under the rendering intent in force where the group is painted, and a
+page's own group under the default one, whatever `ri` its content sets (ISO 32000-1 11.7.5.3).
+`PageGroup.Intent` carries it to the device. Of gray groups one inside another, the outermost one's
+counts.
+
 The device proofs the grays, and `PageDevice.ProofsGrays` says whether it can. A device that answers
 false, as the base class does, is handed colours that are proofed already, and makes those gray. So a
 proof is less exact there and is never missing. `SkiaPageDevice` answers false where it was not told of

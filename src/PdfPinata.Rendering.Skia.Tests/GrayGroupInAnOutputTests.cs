@@ -222,6 +222,49 @@ public class GrayGroupInAnOutputTests
         pixel.Red.Should().BeGreaterThan(20);
     }
 
+    // ISO 32000-1 11.7.5.3: a group is converted under the intent in force where it is painted.
+    [Test]
+    [Arguments("RelativeColorimetric")]
+    [Arguments("AbsoluteColorimetric")]
+    [Arguments("Perceptual")]
+    [Arguments("Saturation")]
+    public void AProofPrintsAGrayGroupUnderTheIntentItIsPaintedUnder(string intent)
+    {
+        foreach (var level in new[] { "0", "0.25", "0.5", "0.75", "1" })
+        {
+            var fill = level + " g 0 0 20 20 re f";
+            var printed = Rendered(HandWritten.Page($"/{intent} ri {fill}", 20, 20), Output.ProofWithThePressesBlack).Middle;
+
+            foreach (var inside in new[] { fill, "/RelativeColorimetric ri " + fill, "/Perceptual ri /Fm0 Do" })
+            {
+                var pixel = Rendered(HandWritten.Page($"/{intent} ri /Fm0 Do", 20, 20, (document, page) =>
+                {
+                    var form = Gray(document, inside);
+                    if (inside.EndsWith("Do", StringComparison.Ordinal))
+                        form.Elements["/Resources"] = HandWritten.Object(document, ("/XObject", HandWritten.Object(document, ("/Fm0", Gray(document, fill)))));
+                    HandWritten.Resource(document, page, "/XObject", "/Fm0", form);
+                }), Output.ProofWithThePressesBlack).Middle;
+
+                Console.WriteLine($"{intent}, {inside}: {pixel}, printed {printed}");
+                ((int)pixel.Red).Should().BeCloseTo(printed.Red, 1, inside);
+                ((int)pixel.Green).Should().BeCloseTo(printed.Green, 1, inside);
+                ((int)pixel.Blue).Should().BeCloseTo(printed.Blue, 1, inside);
+            }
+        }
+
+        static PdfDictionary Gray(PdfDocument document, string content) => HandWritten.Stream(document, content,
+            ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray)));
+    }
+
+    // The page's own group is converted under the default intent, whatever its content sets.
+    [Test]
+    public void AProofPrintsAGrayPageUnderTheDefaultIntent()
+    {
+        var printed = Rendered(HandWritten.Page("1 g 0 0 20 20 re f", 20, 20), Output.ProofOnSrgb).Middle;
+
+        Rendered(Page("/AbsoluteColorimetric ri 1 g 0 0 20 20 re f", DeviceGray, true), Output.ProofOnSrgb).Middle.Should().Be(printed);
+    }
+
     [Test]
     public void WhatFollowsTheGroupIsProofedAsBeforeIt()
     {

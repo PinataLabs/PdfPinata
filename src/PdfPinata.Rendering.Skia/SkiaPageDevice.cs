@@ -340,7 +340,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var passed = _passes.Count > 0;
         if (passed)
             _passes.Push(default);
-        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group.BlendingSpace)));
+        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group)));
         return true;
     }
 
@@ -349,18 +349,19 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// True of a device told of colour management that proofs a press and converts its own
     /// <see cref="PageColorManagement.OutputProfile"/>.
     /// </remarks>
-    public override bool ProofsGrays => !ReferenceEquals(_grays.Value.Painted, _grays.Value.Unproofed);
+    public override bool ProofsGrays => _grays.Value.IsProofed;
 
     private static bool ComposesIn(PageBlendingSpace space) => space is PageBlendingSpace.Inherited or PageBlendingSpace.Gray;
 
     // Turns every colour painted from here on to the gray of its luminance, for a group that is
     // composed in gray, and answers what was in force for Leave. A group that inherits its
-    // space leaves the filter as it is, so a group inside a gray one is gray.
-    private SKColorFilter Enter(PageBlendingSpace space)
+    // space leaves the filter as it is, so a group inside a gray one is gray. So does a gray group
+    // inside a gray one, whose grays go through the press where the outer one is laid down.
+    private SKColorFilter Enter(PageGroup group)
     {
         var outer = _paint.ColorFilter;
-        if (space == PageBlendingSpace.Gray)
-            _paint.ColorFilter = _unproofed ? _grays.Value.Unproofed : _grays.Value.Painted;
+        if (group.BlendingSpace == PageBlendingSpace.Gray && outer == null)
+            _paint.ColorFilter = _unproofed ? _grays.Value.Unproofed : _grays.Value.Painted(group.Intent);
         return outer;
     }
 
@@ -386,22 +387,37 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         return SKColorFilter.CreateCompose(curved, inner);
     });
 
-    /// <param name="Painted">What a colour painted into a gray group becomes: its gray, as a press prints it where one is proofed.</param>
-    /// <param name="Unproofed">Its gray in the output.</param>
-    internal sealed record GrayFilters(SKColorFilter Painted, SKColorFilter Unproofed);
-
-    // Made when the first gray group is. Not disposed with a device, because a picture the device
-    // recorded may be drawn after it.
-    internal static Lazy<GrayFilters> GraysOf(PageColorManagement colorManagement) => new(() =>
+    // What a colour painted into a gray group becomes. Not disposed with a device, because a
+    // picture the device recorded may be drawn after it.
+    internal sealed class GrayFilters(PageColorManagement colorManagement)
     {
-        var gray = GrayOf(colorManagement?.OutputProfile);
-        using var printed = PrintedGrays(colorManagement);
-        return new GrayFilters(printed == null ? gray : SKColorFilter.CreateCompose(printed, gray), gray);
-    });
+        private readonly SKColorFilter[] _printed = new SKColorFilter[4];
+
+        // Its gray in the output.
+        internal SKColorFilter Unproofed { get; } = GrayOf(colorManagement?.OutputProfile);
+
+        internal bool IsProofed => !ReferenceEquals(Painted(PageRenderingIntent.RelativeColorimetric), Unproofed);
+
+        // Its gray as a press prints it under an intent, where one is proofed. An intent the colour
+        // management has no conversion under is taken for relative colorimetric.
+        internal SKColorFilter Painted(PageRenderingIntent intent)
+        {
+            if (_printed[(int)intent] is { } made)
+                return made;
+
+            using var printed = PrintedGrays(colorManagement, intent);
+            return _printed[(int)intent] = printed != null ? SKColorFilter.CreateCompose(printed, Unproofed)
+                : intent == PageRenderingIntent.RelativeColorimetric ? Unproofed
+                : Painted(PageRenderingIntent.RelativeColorimetric);
+        }
+    }
+
+    // Made when the first gray group is.
+    internal static Lazy<GrayFilters> GraysOf(PageColorManagement colorManagement) => new(() => new GrayFilters(colorManagement));
 
     // What a press prints of each gray of the output. Null where there is no press, and where the
     // colour management does not convert the output's own profile.
-    private static SKColorFilter PrintedGrays(PageColorManagement colorManagement)
+    private static SKColorFilter PrintedGrays(PageColorManagement colorManagement, PageRenderingIntent intent)
     {
         if (colorManagement?.OutputProfile is not { ComponentCount: 3 } output
             || ReferenceEquals(colorManagement.Unproofed ?? colorManagement, colorManagement))
@@ -410,7 +426,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var rgb = new float[3 * 256];
         try
         {
-            if (colorManagement.CreateConverter(output, PageRenderingIntent.RelativeColorimetric) is not { } converter)
+            if (colorManagement.CreateConverter(output, intent) is not { } converter)
                 return null;
 
             converter.Convert([.. Enumerable.Range(0, rgb.Length).Select(index => index / 3 / 255f)], rgb);
@@ -549,7 +565,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         if (!ComposesIn(group.BlendingSpace))
             return false;
 
-        var outer = Enter(group.BlendingSpace);
+        var outer = Enter(group);
         try
         {
             return TryDrawGroupInItsSpace(group, content, transform);

@@ -313,7 +313,7 @@ internal sealed partial class ContentInterpreter
         var shaped = state.AlphaIsShape && _device.InKnockout && (state.FillAlpha < 1 || state.SoftMask != null);
         return new FormGroup(
             new PageGroup(state.BlendMode, state.FillAlpha, !straight && (isolated || !blends), knocksOut, state.SoftMask,
-                bounds, shaped, space),
+                bounds, shaped, space, state.Intent),
             named == NamedSpace.Other);
     }
 
