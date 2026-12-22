@@ -102,10 +102,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         // Copied rather than shared, as the font and the shading above are: a format is flattened
         // more than once, and the second pass would otherwise write what it inherits back into the
         // format it inherited the borders from.
-        if (format.borders == null)
-            format.borders = InheritedBorders(refFormat.borders, format);
-        else if (refFormat.borders != null)
-            FlattenBorders(format.borders, refFormat.borders);
+        format.borders = MergedBorders(NullIfEmpty(format.borders), refFormat.borders, format);
 
         if (refFormat.tabStops != null)
             FlattenTabStops(format.TabStops, refFormat.tabStops);
@@ -277,30 +274,41 @@ public abstract class VisitorBase : DocumentObjectVisitor
     }
 #pragma warning restore CA1822
 
+    /// <summary>
+    /// The borders, or null where they set nothing, as when they were only read. Filling in empty
+    /// borders is not the same as copying the inherited ones, which alone brings the diagonals.
+    /// </summary>
+    private static Borders NullIfEmpty(Borders borders) => borders?.IsNull() == true ? null : borders;
+
+    /// <summary>
+    /// Reading a side creates an empty <see cref="Border"/>, which counts as no border at all.
+    /// </summary>
+    private static bool IsSetOrCleared(Border border) => border?.IsNull() == false;
+
     /// <summary>Fills in every border value left unset from <paramref name="refBorders"/>.</summary>
     protected void FlattenBorders(Borders borders, Borders refBorders)
     {
         FlattenSimpleValues(borders, refBorders);
 
-        if (refBorders.left != null)
+        if (IsSetOrCleared(refBorders.left))
         {
             FlattenBorder(borders.Left, refBorders.left);
             FlattenedBorderFromBorders(borders.left, borders);
         }
 
-        if (refBorders.right != null)
+        if (IsSetOrCleared(refBorders.right))
         {
             FlattenBorder(borders.Right, refBorders.right);
             FlattenedBorderFromBorders(borders.right, borders);
         }
 
-        if (refBorders.top != null)
+        if (IsSetOrCleared(refBorders.top))
         {
             FlattenBorder(borders.Top, refBorders.top);
             FlattenedBorderFromBorders(borders.top, borders);
         }
 
-        if (refBorders.bottom == null)
+        if (!IsSetOrCleared(refBorders.bottom))
             return;
 
         FlattenBorder(borders.Bottom, refBorders.bottom);
@@ -785,6 +793,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
         table.format = OwnFormat(table.format, format, table, null);
 
+        DropEmptyBorders(table);
         GiveFarCellsTheMergedCellsBorders(table);
 
         var columns = table.Columns.Count;
@@ -794,6 +803,24 @@ public abstract class VisitorBase : DocumentObjectVisitor
         var rows = table.Rows.Count;
         for (var idxrow = 0; idxrow < rows; idxrow++)
             FlattenRow(table, table.Rows[idxrow]);
+    }
+
+    /// <summary>Takes away the borders of each column, row and cell that set nothing.</summary>
+    /// <remarks>
+    /// This goes before the far cells are given anything. The far cell of a merged cell whose side is
+    /// only cleared is given empty borders, and those are to be filled in.
+    /// </remarks>
+    private static void DropEmptyBorders(Table table)
+    {
+        foreach (Column column in table.Columns)
+            column.borders = NullIfEmpty(column.borders);
+
+        foreach (Row row in table.Rows)
+        {
+            row.borders = NullIfEmpty(row.borders);
+            foreach (Cell cell in row.Cells)
+                cell.borders = NullIfEmpty(cell.borders);
+        }
     }
 
     /// <summary>
