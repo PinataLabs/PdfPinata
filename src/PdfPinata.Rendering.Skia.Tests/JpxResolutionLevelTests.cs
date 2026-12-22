@@ -13,21 +13,16 @@ namespace PdfPinata.Rendering.Skia.Tests;
 
 /// <summary>
 /// How far <see cref="JpxDecoder"/> reduces an image whose tiles and components decompose a
-/// different number of levels: by the fewest any of them has, whichever header says so.
+/// different number of levels. The codestreams written here hold no packets, so each decodes to
+/// flat grey, and one still 32 wide was decoded at full size.
 /// </summary>
-/// <remarks>
-/// All but one of the codestreams are written here, 32 by 32 samples whose tile-parts hold no packets, so each
-/// decodes to flat grey and only its size says what was asked of the decoder. A reduction the
-/// decoder refuses is tried again with none, so an image 32 wide was decoded at full size.
-/// </remarks>
 public class JpxResolutionLevelTests
 {
     private const int Size = 32;
     private const int Deepest = 5;
 
     // ITU-T T.800 A.6.1 and A.6.2: a tile-part's COC, then its COD, then the main header's COC,
-    // then its COD. Null leaves the marker out. Each pair of neighbours is told apart both ways,
-    // since taking the lowest of them all would be right only half the time.
+    // then its COD.
     [Test]
     [Arguments(3, null, null, null, 3)]
     [Arguments(3, 1, null, null, 1)]
@@ -89,7 +84,7 @@ public class JpxResolutionLevelTests
     [Test]
     public void ATilePartOfNoStatedLengthRunsToTheEndOfTheCodestream()
     {
-        WidthOf(Codestream(1, Coding(3), TilePart(0, []), TilePart(1, Coding(1), length: 0))).Should().Be(Size >> 1);
+        WidthOf(Codestream(1, Coding(3), TilePart(0, []), TilePart(1, Coding(1), psot: 0))).Should().Be(Size >> 1);
     }
 
     [Test]
@@ -101,9 +96,8 @@ public class JpxResolutionLevelTests
         WidthOf(Codestream(1, Coding(3), TilePart(0, [.. comment, .. alone, .. Coding(1)]))).Should().Be(Size >> 1);
     }
 
-    // T.800 ends a codestream with an EOC. In this JP2 file it is missing and another box follows, so
-    // the tile-parts do not end as they should and what they say is not relied on. The main header's
-    // two levels are asked for and refused, and the image is decoded again at full size.
+    // The EOC that T.800 ends a codestream with is cut off and another box follows, which ImagePastel
+    // decodes and JpxDecoder's own reading of the tile-parts gives up on.
     [Test]
     public void WhereTheTilePartsCannotBeReadARefusedReductionIsDecodedAgainAtFullSize()
     {
@@ -124,12 +118,10 @@ public class JpxResolutionLevelTests
         image.Components[0].Samples.Span[1].Should().Be(8, "red rises by 8 a column");
     }
 
-    // Every byte of the headers set to each of these, and the data cut at every length: a length of
-    // zero, one that runs backwards and one past the end are all among them.
     [Test, Timeout(60_000)]
     public async Task ADamagedHeaderIsReadToAnEndAndRefusedOnlyByTheDecoder()
     {
-        byte[] whole = Codestream(3, Coding(3, (1, 2)), TilePart(0, Coding(2, (0, 1))), TilePart(1, []), TilePart(2, Coding(1), length: 0));
+        byte[] whole = Codestream(3, Coding(3, (1, 2)), TilePart(0, Coding(2, (0, 1))), TilePart(1, []), TilePart(2, Coding(1), psot: 0));
 
         var failures = await Interruptibly.Run(() => Damaged(whole).Select(Failure).Where(failure => failure != null).Distinct().ToList());
 
@@ -153,7 +145,6 @@ public class JpxResolutionLevelTests
         }
     }
 
-    /// <summary>What a decode threw that the decoder does not say it throws, or null.</summary>
     private static string Failure(byte[] data)
     {
         try
@@ -181,7 +172,6 @@ public class JpxResolutionLevelTests
     // SOC, then SIZ of three components.
     private const int SizeSegmentEnd = 2 + 2 + 38 + 3 * 3;
 
-    /// <summary>A codestream of 32 by 32 samples in tiles of 16 by 16, each component of 8 bits.</summary>
     private static byte[] Codestream(int components, byte[] mainCoding, params byte[][] tileParts)
     {
         List<byte> codestream =
@@ -201,7 +191,6 @@ public class JpxResolutionLevelTests
         return [.. codestream];
     }
 
-    /// <summary>A COD and a COC for each component named, each left out where it has no levels.</summary>
     private static byte[] Coding(int? all, params (int Component, int? Levels)[] components)
     {
         List<byte> segments = [];
@@ -216,10 +205,9 @@ public class JpxResolutionLevelTests
         return [.. segments];
     }
 
-    /// <summary>A tile-part of a header and no packets, whose Psot is its true length unless another is given.</summary>
-    private static byte[] TilePart(int tile, byte[] header, int? length = null) =>
+    private static byte[] TilePart(int tile, byte[] header, int? psot = null) =>
     [
-        0xFF, 0x90, 0, 10, .. Two(tile), .. Four(length ?? 14 + header.Length), 0, 0, .. header, 0xFF, 0x93
+        0xFF, 0x90, 0, 10, .. Two(tile), .. Four(psot ?? 14 + header.Length), 0, 0, .. header, 0xFF, 0x93
     ];
 
     private static byte[] Box(string kind, byte[] content) =>

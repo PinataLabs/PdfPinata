@@ -49,18 +49,15 @@ internal static class CodestreamLevels
         if (components == 0 || main.Default == null)
             return 0;
 
-        var ascending = Enumerable.Range(0, components).OrderBy(component => main.Of(component)).ToArray();
-        return FewestOfTiles(codestream, tileParts, main, ascending) ?? main.Of(ascending[0]).Value;
+        var byMainLevels = Enumerable.Range(0, components).OrderBy(component => main.Of(component)).ToArray();
+        return FewestOfTiles(codestream, tileParts, main, byMainLevels) ?? main.Of(byMainLevels[0]).Value;
     }
 
-    /// <summary>The fewest levels of the tiles the codestream holds, or null where it holds none or a tile-part is malformed.</summary>
-    /// <param name="codestream">The codestream.</param>
-    /// <param name="at">Where its first tile-part starts.</param>
-    /// <param name="main">What the main header says.</param>
-    /// <param name="ascending">The components, the ones of the fewest levels in the main header first.</param>
-    private static int? FewestOfTiles(ReadOnlySpan<byte> codestream, int at, CodingStyles main, int[] ascending)
+    /// <summary>The fewest levels of the tiles, or null where there is no tile-part or a malformed one.</summary>
+    private static int? FewestOfTiles(ReadOnlySpan<byte> codestream, int at, CodingStyles main, int[] byMainLevels)
     {
-        // Null for a tile whose headers say nothing of their own.
+        // Null for a tile whose headers say nothing of their own, which is most of them, and there
+        // may be 65,535.
         var tiles = new Dictionary<int, CodingStyles>();
         while (at < codestream.Length)
         {
@@ -81,7 +78,7 @@ internal static class CodestreamLevels
                     return null;
                 if (marker == Sod)
                     break;
-                if (marker is Cod or Coc && !(own ??= new CodingStyles()).TryRead(marker, segment, ascending.Length))
+                if (marker is Cod or Coc && !(own ??= new CodingStyles()).TryRead(marker, segment, byMainLevels.Length))
                     return null;
             }
 
@@ -94,19 +91,18 @@ internal static class CodestreamLevels
             at = (int)Math.Min(end, codestream.Length);
         }
 
-        return tiles.Count == 0 ? null : tiles.Values.Min(own => FewestOfTile(own, main, ascending));
+        return tiles.Count == 0 ? null : tiles.Values.Min(own => FewestOfTile(own, main, byMainLevels));
     }
 
-    private static int FewestOfTile(CodingStyles own, CodingStyles main, int[] ascending)
+    private static int FewestOfTile(CodingStyles own, CodingStyles main, int[] byMainLevels)
     {
         if (own == null)
-            return main.Of(ascending[0]).Value;
+            return main.Of(byMainLevels[0]).Value;
 
-        // A tile's COC comes before its COD, and that before anything the main header says. Of the
-        // components with no COC in the tile, the first has the fewest levels, so the rest are not
-        // looked at: a file may have thousands of tiles and of components.
+        // A tile's COC comes before its COD, and that before anything the main header says. The first
+        // component with no COC in the tile has the fewest levels of those, so the rest are not looked at.
         var fewest = own.OfComponent.Count == 0 ? int.MaxValue : own.OfComponent.Values.Min();
-        foreach (var component in ascending)
+        foreach (var component in byMainLevels)
         {
             if (!own.OfComponent.ContainsKey(component))
                 return Math.Min(fewest, (own.Default ?? main.Of(component)).Value);
@@ -115,7 +111,6 @@ internal static class CodestreamLevels
         return fewest;
     }
 
-    /// <summary>Reads the marker at a position and its segment, if it has one, and moves past them. False where the data is not that.</summary>
     private static bool TryReadMarker(ReadOnlySpan<byte> codestream, ref int at, out int marker, out ReadOnlySpan<byte> segment)
     {
         marker = 0;
@@ -146,18 +141,15 @@ internal static class CodestreamLevels
         return true;
     }
 
-    /// <summary>The levels one header gives, or the headers of one tile's tile-parts together.</summary>
     private sealed class CodingStyles
     {
         /// <summary>The COD's levels, for every component with no COC, or null where there is no COD.</summary>
         public int? Default { get; private set; }
 
-        /// <summary>Each COC's levels by its component.</summary>
         public Dictionary<int, int> OfComponent { get; } = [];
 
         public int? Of(int component) => OfComponent.TryGetValue(component, out var levels) ? levels : Default;
 
-        /// <summary>Reads a COD or a COC and passes over any other marker. False where it is malformed.</summary>
         public bool TryRead(int marker, ReadOnlySpan<byte> segment, int components)
         {
             switch (marker)
