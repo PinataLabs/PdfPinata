@@ -1272,7 +1272,9 @@ except where this says otherwise.
   or unreadable `/WhitePoint` (X, Y and Z, with Y 1), a `/Gamma` that is not above zero or is not
   one number for CalGray and three for CalRGB, or a `/Matrix` that is not nine numbers is reported
   as `InvalidValue` with the family, and the space is the plain device space. Neither space is
-  intent-sensitive and neither goes through a profile. An image in one is coloured as a Lab
+  intent-sensitive and neither goes through a profile of the document's. Drawn into an output
+  profile wider than sRGB, they and Lab are held to that and not to sRGB (`page-rendering.md`, item
+  14, "CalGray, CalRGB and Lab in a wider output"). An image in one is coloured as a Lab
   image is: a one-component 8-bit image has a table of 256 colours, and a JPEG of one or three
   components is taken back from the device's RGB to its components first.
 - **Where Lab bytes are spread** is the one place this follows the standard and not Ghostscript.

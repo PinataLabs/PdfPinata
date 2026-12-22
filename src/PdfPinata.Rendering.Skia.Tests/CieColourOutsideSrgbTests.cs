@@ -108,7 +108,6 @@ public class CieColourOutsideSrgbTests
             .BeLessThanOrEqualTo(levels, "{0} was drawn where {1} was expected", Text(held), Text(expected));
     }
 
-    // Each is a colour of the output, given as the Lab it is, and most are outside sRGB.
     [Test]
     [Arguments(Output.DisplayP3, 255, 0, 0)]
     [Arguments(Output.DisplayP3, 0, 255, 0)]
@@ -136,8 +135,6 @@ public class CieColourOutsideSrgbTests
     public void ACalRgbSpaceOfTheOutputsPrimariesReachesTheOutputsCorners(string colour, int red, int green, int blue) =>
         ShouldBeWithin(1, HeldByAFill(Output.DisplayP3, P3Primaries, colour), red, green, blue);
 
-    // Outside the output too, so each channel is held to the output and not to sRGB. The corners of
-    // Lab are the farthest from white a colour can be given.
     [Test]
     [Arguments(Output.DisplayP3, 100, 0, -128)]
     [Arguments(Output.DisplayP3, 100, 127, -128)]
@@ -185,7 +182,8 @@ public class CieColourOutsideSrgbTests
         }
     }
 
-    // Of 4096 samples, and of 40,000, which is more than the colour lattice of a profile has points.
+    // 200 a side is more samples than a colour lattice has points, past which an image in a
+    // profile's space is interpolated. This one is not.
     [Test]
     [Arguments(Output.DisplayP3, 64)]
     [Arguments(Output.DisplayP3, 200)]

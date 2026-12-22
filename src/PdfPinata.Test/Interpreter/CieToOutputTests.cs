@@ -83,18 +83,12 @@ public class CieToOutputTests
         drawn.Result.IsComplete.Should().BeTrue();
     }
 
-    // The colour management converts sRGB and nothing else, as one written before this may.
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void WhereTheColourManagementHasNoConversionTheColourGoesByWayOfSrgbAndIsNotReported(bool throws)
     {
-        var asked = 0;
-        var management = new FakeColorManagement
-        {
-            Output = FakeProfile.Of(FakeProfile.Rgb),
-            Create = _ => asked++ == 0 ? new Turned() : throws ? throw new NotSupportedException() : null
-        };
+        var management = ConvertsSrgbAlone(() => throws ? throw new NotSupportedException() : null);
         var srgb = LevelsOf(Page(Lab, "60 20 30"));
 
         var drawn = Page(Lab, "60 20 30", management);
@@ -106,18 +100,24 @@ public class CieToOutputTests
     [Test]
     public void AConverterThatThrowsForTheColourLeavesItToGoByWayOfSrgb()
     {
-        var asked = 0;
-        var management = new FakeColorManagement
-        {
-            Output = FakeProfile.Of(FakeProfile.Rgb),
-            Create = _ => asked++ == 0 ? new Turned() : new Throws()
-        };
+        var management = ConvertsSrgbAlone(() => new Throws());
         var srgb = LevelsOf(Page(CalRgb, "0.2 0.4 0.6"));
 
         var drawn = Page(CalRgb, "0.2 0.4 0.6", management);
 
         LevelsOf(drawn).Should().Equal(srgb[2], srgb[1], srgb[0]);
         drawn.Result.IsComplete.Should().BeTrue();
+    }
+
+    // sRGB is always asked for first, to find out whether it is the output.
+    private static FakeColorManagement ConvertsSrgbAlone(Func<PageColorConverter> anyOther)
+    {
+        var asked = 0;
+        return new FakeColorManagement
+        {
+            Output = FakeProfile.Of(FakeProfile.Rgb),
+            Create = _ => asked++ == 0 ? new Turned() : anyOther()
+        };
     }
 
     private sealed class Turned : PageColorConverter

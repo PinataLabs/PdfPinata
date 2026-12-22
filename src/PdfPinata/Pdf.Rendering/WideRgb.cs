@@ -14,7 +14,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// sum of the three shares. Adding S lets a share be below 0, which the red of Display P3 is in Z:
 /// held to 0, it would have 4 levels of 255 of blue in it. The 16 leaves room above white, because
 /// how far out a colour is decides what the output holds of its other channels, and Lab with a*
-/// and b* from -128 to 127 reaches 11.8. What this cannot hold is Lab of an L* below 32 whose a*
+/// and b* from -128 to 127 reaches 11.8. What this cannot hold is Lab of an L* below 35 whose a*
 /// and b* are farther out than any real colour's, which no output holds either.
 /// </remarks>
 internal static class WideRgb
@@ -41,7 +41,7 @@ internal static class WideRgb
     }
 
     // A version 2 display profile of a matrix and three curves with no entries, which are straight
-    // lines (ICC.1:2001-04 6.3.1.2 and 6.5.3).
+    // lines (ICC.1:2001-04 6.3.2.2 and 6.5.3).
     private static byte[] ProfileBytes()
     {
         var text = Encoding.ASCII.GetBytes("Wide linear RGB\0");

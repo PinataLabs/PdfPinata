@@ -534,7 +534,7 @@ threshold in any of them.
 | twelve DeviceCMYK fills, default profile | 0.028 | 0.056 |
 | twelve Lab fills inside sRGB | 0.000 | |
 | six Lab fills inside the output and outside sRGB | 0.000 | 0.000 |
-| twelve CalRGB fills of Display P3's primaries | 1.417 | |
+| six CalRGB fills of Display P3's primaries, outside sRGB | 0.722 | |
 | a CIELab JPX image, much of it outside sRGB | 0.001 | |
 | an ICCBased Adobe RGB image | 0.027 | |
 | the same in 208 by 208 samples, through the lattice | 0.081 | |
@@ -648,7 +648,7 @@ outside sRGB was clipped on the way: Display P3's own green, given as Lab, came 
   number it would have been given red it does not have, because a colour outside the output still
   says what its other channels are. ImagePastel multiplies the two matrices together and clips
   nothing between them, so none of this is lost in the profile connection space.
-- **What it does not hold is no colour.** Lab with an L\* below 32 and an a\* or b\* near the end of
+- **What it does not hold is no colour.** Lab with an L\* below 35 and an a\* or b\* near the end of
   its range has an X or a Z further below 0 than that. Lab (0, -100, 0) is drawn black, where
   Ghostscript draws it (0, 40, 0) into Display P3. No colour that an output of real primaries holds
   is among them.
@@ -670,7 +670,8 @@ outside sRGB was clipped on the way: Display P3's own green, given as Lab, came 
 `CieColourOutsideSrgbTests` works each expected colour out from the CIE's formula and the published
 primaries and curves of Display P3 and Adobe RGB, and holds fills, spot colours, shadings and images
 to one level of it, a shading to three. Ghostscript agrees to 0.000 for Lab. It draws a CalRGB colour
-a little off that arithmetic, 21 levels at the most, in the red of Display P3's green.
+a little off that arithmetic, at most 21 levels in the twelve measured: that much red in Display
+P3's green.
 
 ### What was left out
 

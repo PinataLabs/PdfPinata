@@ -14,9 +14,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// numbers are drawn, and the render says so once.
 /// </para>
 /// <para>
-/// A colour the inner space holds to sRGB is held before it reaches the output. A CalRGB or a Lab
-/// colour outside sRGB is therefore drawn by <see cref="CieToOutputColorSpace"/>, and by this only
-/// where the colour management cannot convert for that.
+/// A colour the inner space holds to sRGB is held before it reaches the output, so CalGray, CalRGB
+/// and Lab are drawn by this only where <see cref="CieToOutputColorSpace"/> has no conversion.
 /// </para>
 /// </remarks>
 /// <param name="inner">The space that answers sRGB.</param>
