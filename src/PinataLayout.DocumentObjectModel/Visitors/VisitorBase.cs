@@ -893,10 +893,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         if (TryStyledFormat(table.Document, cell.style, out var cellFormat))
         {
-            if (cell.format == null)
-                cell.format = cellFormat;
-            else
-                FlattenParagraphFormat(cell.format, cellFormat);
+            cell.format = AdoptOrFlatten(cell.format, cellFormat, cell);
         }
         else
         {
