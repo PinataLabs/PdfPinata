@@ -70,8 +70,10 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live)
     /// </summary>
     internal const int MaximumObjects = PictureRecorder.MaximumGroupCalls / 8;
 
-    // More calls than one glyph that has an outline makes: a fill and a stroke, five calls each.
-    private const int CallsOfAGlyph = 16;
+    private const int CallsOfAnObject = 5;
+
+    // A glyph is filled, stroked where its bold is simulated, and stroked by its render mode.
+    private const int ObjectsOfAGlyph = 3;
 
     private readonly List<XRect> _drawn = [];
     private DeviceArea _area = new();
@@ -94,7 +96,7 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live)
     internal TextGroup WasFollowed { get; init; }
 
     /// <summary>Whether another glyph may be more than is kept.</summary>
-    internal bool IsFull => Count >= MaximumObjects || Recorder.Room < CallsOfAGlyph;
+    internal bool IsFull => Count >= MaximumObjects || Recorder.Room < ObjectsOfAGlyph * CallsOfAnObject;
 
     /// <summary>How many objects were painted.</summary>
     internal int Count { get; private set; }

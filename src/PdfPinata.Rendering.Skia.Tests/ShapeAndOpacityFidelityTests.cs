@@ -285,9 +285,9 @@ public class ShapeAndOpacityFidelityTests
         ShouldBeWithinAndTellApart(Type3Text(state), Type3Text(state + "Apart"),
             nameof(Type3GlyphsKnockOneAnotherOut) + state, 1, 4, 0.002);
 
-    // Ghostscript passes over /AIS, so what is compared is that the group is painted at its alpha
+    // Ghostscript draws the same whatever /AIS says, so what is compared is that the group is painted at its alpha
     // and not at less. Where it lies over nothing the knockout group painted, as here, the
-    // standard asks for the same page. The render says that the alpha is taken for opacity.
+    // standard asks for the same page.
     [Test]
     public void AGroupComposedApartWhoseAlphaIsShapeIsPaintedAtThatAlpha()
     {

@@ -753,7 +753,7 @@ bound.
   through: blue multiplied at a half over green, on red, is (63, 63, 0) and ought to be
   (0, 127, 0). Reported as `UnsupportedFeature`, subject `/Group`. Exact, it takes what is under
   the knockout group once more after its other objects are drawn over it, and no layer still has
-  that. Ghostscript 10.08 passes over `/AIS` and draws (127, 0, 0).
+  that. Ghostscript 10.08 draws (127, 0, 0) whatever `/AIS` says.
 - **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first
   translucent one in the same text object is drawn as it comes and is not replaced by a later
   glyph over it. ISO 32000-1 9.3.8 has it replaced. Reported, as above, and declined (#511),

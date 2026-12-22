@@ -750,7 +750,6 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
     }
 
-    // Everywhere one object that is a group may be drawn: all that the clip lets through.
     private void DrawExtent(PageGroup group)
     {
         var saved = _canvas.SaveCount;

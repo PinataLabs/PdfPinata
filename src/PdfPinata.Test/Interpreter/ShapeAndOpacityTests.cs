@@ -168,7 +168,7 @@ public class ShapeAndOpacityTests
     }
 
     // A Type 3 font at 40 points whose glyphs are 40 wide and advance by 20, so each lies over
-    // half of the one before. Its resources hold what the glyphs of a test name.
+    // half of the one before.
     private static Drawn Type3Page(string content, params (string Name, string Glyph)[] glyphs) =>
         Page(content, Whole(), (document, resources) =>
         {
@@ -250,7 +250,6 @@ public class ShapeAndOpacityTests
         Painted(drawn.Device.Wholes.Single().Content).Should().Equal("group", "fill", "fill", "end", "group", "fill", "fill", "end");
     }
 
-    // The letter is a text object of its own inside the glyph, and ends before the next glyph.
     [Test]
     public void AType3GlyphThatShowsTextKnocksOutWithTheGlyphsRoundIt()
     {
