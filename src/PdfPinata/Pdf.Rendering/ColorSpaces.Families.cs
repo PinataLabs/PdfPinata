@@ -44,7 +44,7 @@ internal static partial class ColorSpaces
             range = [-100, 100, -100, 100];
         }
 
-        return context.Color.FromSrgb(new LabColorSpace(range[0], range[1], range[2], range[3]));
+        return context.Color.FromCie(new LabColorSpace(range[0], range[1], range[2], range[3]));
     }
 
     /// <summary>

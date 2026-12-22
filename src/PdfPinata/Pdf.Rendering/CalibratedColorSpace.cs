@@ -12,7 +12,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// drawn white, as an ICC profile and Ghostscript draw it. The <c>/BlackPoint</c> is not read:
 /// Ghostscript ignores it, and a calibrated colour is not rescaled by it here either.
 /// </remarks>
-internal sealed class CalibratedColorSpace : RenderColorSpace
+internal sealed class CalibratedColorSpace : CieColorSpace
 {
     private static readonly double[] Bradford =
     [
@@ -25,6 +25,8 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
 
     private readonly double[] _gamma;
 
+    // What the raised components are multiplied by: into XYZ under D50, and on into sRGB's light.
+    private readonly double[] _toXyz;
     private readonly double[] _linear;
 
     // An image asks for a colour per pixel, and each would cost six powers. A space asked this
@@ -59,12 +61,11 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
             }
         }
 
-        _linear = Multiply(XyzToSrgb.Matrix, Multiply(AdaptationTo(whitePoint), xyz));
+        _toXyz = Multiply(AdaptationTo(whitePoint), xyz);
+        _linear = Multiply(XyzToSrgb.Matrix, _toXyz);
     }
 
     internal override int ComponentCount { get; }
-
-    internal override bool IsColourOfItsDecodedJpeg => false;
 
     /// <summary>
     /// Whether a white point can be adapted to D50: the Bradford response of each of its cones is
@@ -78,19 +79,31 @@ internal sealed class CalibratedColorSpace : RenderColorSpace
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
-        var tables = _tables;
-        if (tables == null && _canTabulate && ++_uses > UsesBeforeTables)
-            _tables = tables = BuildTables();
-
-        var a = Raised(components[0], 0, tables);
-        var b = ComponentCount == 3 ? Raised(components[1], 1, tables) : 0;
-        var c = ComponentCount == 3 ? Raised(components[2], 2, tables) : 0;
-        var encode = tables == null ? XyzToSrgb.Encode : (Func<double, double>)XyzToSrgb.EncodeFromTable;
+        var (a, b, c) = Raised(components);
+        var encode = _tables == null ? XyzToSrgb.Encode : (Func<double, double>)XyzToSrgb.EncodeFromTable;
 
         return new PagePaint(
             encode(_linear[0] * a + _linear[1] * b + _linear[2] * c),
             encode(_linear[3] * a + _linear[4] * b + _linear[5] * c),
             encode(_linear[6] * a + _linear[7] * b + _linear[8] * c));
+    }
+
+    internal override (double X, double Y, double Z) ToXyz(ReadOnlySpan<double> components)
+    {
+        var (a, b, c) = Raised(components);
+        return (_toXyz[0] * a + _toXyz[1] * b + _toXyz[2] * c,
+            _toXyz[3] * a + _toXyz[4] * b + _toXyz[5] * c,
+            _toXyz[6] * a + _toXyz[7] * b + _toXyz[8] * c);
+    }
+
+    private (double A, double B, double C) Raised(ReadOnlySpan<double> components)
+    {
+        if (_tables == null && _canTabulate && ++_uses > UsesBeforeTables)
+            _tables = BuildTables();
+
+        return (Raised(components[0], 0, _tables),
+            ComponentCount == 3 ? Raised(components[1], 1, _tables) : 0,
+            ComponentCount == 3 ? Raised(components[2], 2, _tables) : 0);
     }
 
     private double Raised(double component, int index, double[][] tables)

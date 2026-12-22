@@ -14,11 +14,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// and b* to the <c>/Range</c>, which is also what an image's samples and an Indexed table's
 /// bytes are spread over.
 /// </remarks>
-internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, double bHigh) : RenderColorSpace
+internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, double bHigh) : CieColorSpace
 {
     internal override int ComponentCount => 3;
-
-    internal override bool IsColourOfItsDecodedJpeg => false;
 
     internal override (double Low, double High) RangeOf(int component) => component switch
     {
@@ -29,13 +27,17 @@ internal sealed class LabColorSpace(double aLow, double aHigh, double bLow, doub
 
     internal override PagePaint ToRgb(ReadOnlySpan<double> components, PageRenderingIntent intent)
     {
+        var (x, y, z) = ToXyz(components);
+        return XyzToSrgb.ToPaint(x, y, z);
+    }
+
+    internal override (double X, double Y, double Z) ToXyz(ReadOnlySpan<double> components)
+    {
         var l = Clip(components[0], 0, 100);
         var fy = (l + 16) / 116;
-        var x = XyzToSrgb.WhiteX * InverseOfCieF(fy + Clip(components[1], aLow, aHigh) / 500);
-        var y = InverseOfCieF(fy);
-        var z = XyzToSrgb.WhiteZ * InverseOfCieF(fy - Clip(components[2], bLow, bHigh) / 200);
-
-        return XyzToSrgb.ToPaint(x, y, z);
+        return (XyzToSrgb.WhiteX * InverseOfCieF(fy + Clip(components[1], aLow, aHigh) / 500),
+            InverseOfCieF(fy),
+            XyzToSrgb.WhiteZ * InverseOfCieF(fy - Clip(components[2], bLow, bHigh) / 200));
     }
 
     private static double InverseOfCieF(double t) => t > 6.0 / 29 ? t * t * t : 3 * (6.0 / 29) * (6.0 / 29) * (t - 4.0 / 29);

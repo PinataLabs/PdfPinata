@@ -61,6 +61,7 @@ internal sealed class RenderColorCache
             }
 
             Srgb = new ProfileConversions(PageColorProfile.Read(PdfOutputIntents.SrgbProfile), "sRGB");
+            WideRgb = new ProfileConversions(Rendering.WideRgb.Profile, "wide RGB");
         }
     }
 
@@ -72,6 +73,12 @@ internal sealed class RenderColorCache
     /// then the output is sRGB and nothing is read.
     /// </summary>
     internal ProfileConversions Srgb { get; }
+
+    /// <summary>
+    /// <see cref="Rendering.WideRgb"/> as a source: what CalGray, CalRGB and Lab colour is converted
+    /// through where the colour management names an output profile. Null where it names none.
+    /// </summary>
+    internal ProfileConversions WideRgb { get; }
 
     /// <summary>
     /// The curves of the colour management's output profile, measured once. Null where the output

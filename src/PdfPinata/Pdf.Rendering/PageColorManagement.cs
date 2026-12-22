@@ -47,9 +47,11 @@ public abstract class PageColorManagement
     /// </summary>
     /// <remarks>
     /// With a profile here, page rendering asks this to convert the colour it works out in sRGB
-    /// itself as well: DeviceRGB and DeviceGray that no output intent stands behind, DeviceCMYK by
-    /// complement and multiply, CalGray, CalRGB and Lab. A CalGray, CalRGB or Lab colour outside
-    /// sRGB is held to sRGB first. It is read once for a document, and
+    /// itself as well: DeviceRGB and DeviceGray that no output intent stands behind, and DeviceCMYK
+    /// by complement and multiply. CalGray, CalRGB and Lab colour is handed over in an RGB profile
+    /// of page rendering's own, a matrix with no curves that is wide enough to hold it. Where
+    /// <see cref="CreateConverter"/> has no conversion of that profile, nothing is reported and the
+    /// colour is held to sRGB and converted from there. This is read once for a document, and
     /// <see cref="PageRendering.Render"/> throws <see cref="ArgumentException"/> for a profile
     /// that is not of three components.
     /// </remarks>

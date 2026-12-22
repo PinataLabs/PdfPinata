@@ -505,8 +505,9 @@ nothing in this item changes: no profile is read for it and no converter is made
 - **sRGB becomes a source like any other.** The core works colour out in sRGB itself in five
   places: DeviceRGB and DeviceGray with no profile behind them, DeviceCMYK by complement and
   multiply, CalGray, CalRGB and Lab, and the device space a JPX image's enumerated colour names.
-  With an output profile, each is converted from sRGB through the colour management's converter of
-  the core's own `sRGB-v2-micro.icc`, so no number reaches the device as sRGB. DeviceRGB is a
+  With an output profile, each but CalGray, CalRGB and Lab is converted from sRGB through the colour
+  management's converter of the core's own `sRGB-v2-micro.icc`, so no number reaches the device as
+  sRGB. Those three go by XYZ, as "CalGray, CalRGB and Lab in a wider output" says. DeviceRGB is a
   `ManagedColorSpace` over that profile, so an image in it is converted in runs and through the
   lattice, under the intent in force as any profile is. The others are an `SrgbChainColorSpace`:
   the space's sRGB, then the converter, always under the relative colorimetric intent, so that a
@@ -542,7 +543,10 @@ threshold in any of them.
 | twelve DeviceRGB fills | 0.028 | 0.056 |
 | twelve DeviceGray fills | 0.194 | |
 | twelve DeviceCMYK fills, default profile | 0.028 | 0.056 |
-| twelve Lab fills inside sRGB | 0.056 | |
+| twelve Lab fills inside sRGB | 0.000 | |
+| six Lab fills inside the output and outside sRGB | 0.000 | 0.000 |
+| six CalRGB fills of Display P3's primaries, outside sRGB | 0.722 | |
+| a CIELab JPX image, much of it outside sRGB | 0.001 | |
 | an ICCBased Adobe RGB image | 0.027 | |
 | the same in 208 by 208 samples, through the lattice | 0.081 | |
 | a DeviceRGB image of 208 by 208 samples, through the lattice | 0.052 | |
@@ -636,6 +640,51 @@ A DeviceRGB image into Display P3 costs what a CMYK image costs into sRGB, and f
 reason: every sample goes through the lattice. A CMYK image costs the same into either, because it
 goes through a lattice either way. The fills measured no difference.
 
+### CalGray, CalRGB and Lab in a wider output (#505)
+
+Page rendering works these out as XYZ under D50, and used to turn that into sRGB, hold each channel
+to 0..1 and convert the sRGB into the output. A Lab colour inside Display P3 or Adobe RGB and
+outside sRGB was clipped on the way: Display P3's own green, given as Lab, came out as
+(117, 251, 76).
+
+- **The XYZ is converted, by the same engine.** A converter takes the colours of a Gray, an RGB or a
+  CMYK profile, each component from 0 to 1, so the XYZ is handed over in `WideRgb`: a linear RGB
+  space and a matrix profile of it, which the core writes. `PageColorManagement` gains no member.
+  The engine alone knows what the output holds, and `CieToOutputColorSpace` holds each channel to it.
+- **The primaries are wider than X, Y and Z.** With X, Y and Z themselves, scaled, a colour whose Z
+  is below 0 is lost, and the red primary of Display P3 is one, at -0.00105. It would have had 4
+  levels of blue. A component is (u + S) / 16 instead, where u is a share of the white's X, Y or Z
+  and S the sum of the three shares.
+- **There is room above white.** Lab (100, 0, -128) has 4.4 times the white's Z. Held at a smaller
+  number it would have been given red it does not have, because a colour outside the output still
+  says what its other channels are. ImagePastel multiplies the two matrices together and clips
+  nothing between them, so none of this is lost in the profile connection space.
+- **What it does not hold is no colour.** Lab with an L\* below 35 and an a\* or b\* near the end of
+  its range has an X or a Z further below 0 than that. Lab (0, -100, 0) is drawn black, where
+  Ghostscript draws it (0, 40, 0) into Display P3. No colour that an output of real primaries holds
+  is among them. Sending these by way of sRGB would be nearer on average, and would put a step of
+  some 16 levels where they begin, across a shading or an image that reaches them.
+- **The white point is adapted as it was**: CalGray's and CalRGB's to D50 by Bradford, and Lab's is
+  not read.
+- **An engine with no conversion of that profile draws as before**, by way of sRGB, and nothing is
+  reported, because an engine that converts only the profiles it knows met no such profile until
+  now.
+- **An image in one of these spaces does not go through the lattice**, and did not before. Each
+  sample is converted exactly, so what #512 fixed cannot happen to it. A page of a 4 MP Lab image and
+  2,500 fills into Display P3 took 1,380 ms before and 1,064 ms after, and one of CalRGB 1,318 ms and
+  1,154 ms: the medians of three runs taken in turn, each the median of three renders after a first,
+  of a Release build on a busy machine.
+- **Into sRGB nothing changes.** Nine pages of 2,500 fills and an image each, in Lab, CalRGB, CalGray,
+  a Separation over Lab and the device spaces, are byte for byte what they were with no colour
+  management, with one that names no output and with one that names sRGB. Into the two wider outputs
+  every colour that is inside sRGB is within one level of what it was.
+
+`CieColourOutsideSrgbTests` works each expected colour out from the CIE's formula and the published
+primaries and curves of Display P3 and Adobe RGB, and holds fills, spot colours, shadings and images
+to one level of it, a shading to three. Ghostscript agrees to 0.000 for Lab. It draws a CalRGB colour
+a little off that arithmetic, at most 21 levels in the twelve measured: that much red in Display
+P3's green.
+
 ### What was left out
 
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
@@ -648,9 +697,6 @@ goes through a lattice either way. The fills measured no difference.
   that has it.
 - **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
   as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
-- **A CalGray, CalRGB or Lab colour outside sRGB, drawn into a wider output.** The core works these
-  out in sRGB and holds each channel to it before converting into the output, so the output's
-  wider gamut does not keep them. Working them out in XYZ and converting that would (#505).
 - **A large image drawn to a named output that is sRGB with curves of tables.** It is still
   interpolated across the converter's clip, and is up to 26 levels out, because #512 keeps output
   drawn to sRGB as it was byte for byte. Naming no output is 3 out at most (#603).
