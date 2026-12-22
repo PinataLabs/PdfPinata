@@ -74,7 +74,8 @@ public enum WrapStyle
   /// The text flows down the <b>right</b> of the object, which therefore sits to the left of it.
   /// </summary>
   /// <remarks>
-  /// As with <see cref="Left"/>, the name is the side the <i>text</i> occupies.
+  /// As with <see cref="Left"/>, the name is the side the <i>text</i> occupies, and the text goes on
+  /// below an object that leaves no room there.
   /// </remarks>
   Right,
 

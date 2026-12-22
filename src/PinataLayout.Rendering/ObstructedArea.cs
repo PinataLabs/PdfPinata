@@ -67,9 +67,8 @@ internal class ObstructedArea : Area
     /// back in the middle of a line is unreadable whatever the geometry says.
     /// </para>
     /// <para>
-    /// Where every part of the band is taken, the answer stands lower than it was asked for, just
-    /// past the first obstacle that clears a way. Null only where the band runs off the bottom
-    /// before it is clear, which is the one thing null says of any area.
+    /// Where every part of the band is taken, the answer stands at the foot of the first obstacle
+    /// that clears a way.
     /// </para>
     /// </remarks>
     internal override Rectangle GetFittingRect(XUnit yPosition, XUnit height)
@@ -93,9 +92,8 @@ internal class ObstructedArea : Area
                     out var widestStart, out var widestWidth))
                 return new Rectangle(widestStart, yPosition, widestWidth, height);
 
-            // Every part of the band is taken, and moving down only lets go of an obstacle at its
-            // foot, so the nearest foot is the next place that can be clear. It is always lower than
-            // the band's top by more than the tolerance, or it would not have stood in the band.
+            // The next place that can be clear. It is lower than the band's top by more than the
+            // tolerance, or the obstacle would not have stood in the band, so this ends.
             yPosition = firstClearance;
         }
     }

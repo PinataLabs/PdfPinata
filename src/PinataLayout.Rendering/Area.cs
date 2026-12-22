@@ -67,8 +67,7 @@ public abstract class Area
     /// </returns>
     /// <remarks>
     /// <b>Null means "there is no room left on this area for a line of that height"</b>, and nothing
-    /// else. A band something stands across is not that: there may be room below, so the answer is
-    /// where, and a caller laying out a line has to move the line there.
+    /// else. A caller laying out a line has to move it to the <see cref="Y"/> of the answer.
     /// <para>
     /// A caller that receives null must move on rather than fail. In the formatting phase that means
     /// asking for a new area; in the rendering phase, where the line has already been placed, it

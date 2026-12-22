@@ -18,9 +18,8 @@ namespace PinataLayout.Rendering.Tests;
 ///   where the page has room there and on the next where it has not.
 /// </summary>
 /// <remarks>
-///   The page is 400 points high with margins of 50, and every line is 11.5 points high. A baseline
-///   is read as its distance below the top of the page. Each document is laid out under a timeout,
-///   because a line that never finds its place would hang the host.
+///   A baseline is read as its distance below the top of the page. Each document is laid out under
+///   a timeout, because a line that never finds its place would hang the host.
 /// </remarks>
 public class ShapeWithNoRoomBesideTests
 {
@@ -42,7 +41,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, left: left);
+            LeftWrappedFrame(section, left: left);
             section.AddParagraph("Second");
         });
 
@@ -56,7 +55,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, left: 200);
+            LeftWrappedFrame(section, left: 200);
             section.AddParagraph("Second");
         });
 
@@ -72,7 +71,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, height: PageHeight - 2 * Margin - LineHeight - roomBelow);
+            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - roomBelow);
             section.AddParagraph("Second");
         });
 
@@ -86,9 +85,9 @@ public class ShapeWithNoRoomBesideTests
     {
         var pages = await Laid(section =>
         {
-            Blocking(section, height: 40);
-            Blocking(section, height: 95);
-            Blocking(section, height: 60);
+            LeftWrappedFrame(section, height: 40);
+            LeftWrappedFrame(section, height: 95);
+            LeftWrappedFrame(section, height: 60);
             section.AddParagraph("Second");
         });
 
@@ -101,8 +100,8 @@ public class ShapeWithNoRoomBesideTests
     {
         var pages = await Laid(section =>
         {
-            Blocking(section, height: 40);
-            Blocking(section, height: 100, left: 200);
+            LeftWrappedFrame(section, height: 40);
+            LeftWrappedFrame(section, height: 100, left: 200);
             section.AddParagraph("Second");
         });
 
@@ -120,7 +119,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First").Format.SpaceAfter = 30;
-            Blocking(section);
+            LeftWrappedFrame(section);
             StartingAbove(section, Words(40)).Format.Alignment = alignment;
         });
 
@@ -145,7 +144,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First").Format.SpaceAfter = 15;
-            Blocking(section);
+            LeftWrappedFrame(section);
             var paragraph = section.AddParagraph();
             paragraph.Format.SpaceBefore = -15;
             paragraph.AddText("Small ");
@@ -164,7 +163,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First").Format.SpaceAfter = 15;
-            Blocking(section);
+            LeftWrappedFrame(section);
             var item = section.AddParagraph();
             item.Format.ListInfo.ListType = ListType.NumberList1;
             item.Format.SpaceBefore = -15;
@@ -184,7 +183,7 @@ public class ShapeWithNoRoomBesideTests
     {
         var pages = await Laid(section =>
         {
-            Blocking(section);
+            LeftWrappedFrame(section);
             section.AddParagraph("Second").Format.SpaceBefore = 25;
         });
 
@@ -205,7 +204,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First").Format.SpaceAfter = 20;
-            Blocking(section);
+            LeftWrappedFrame(section);
             var paragraph = section.AddParagraph("Second");
             paragraph.Format.SpaceBefore = spaceBefore;
             paragraph.Format.Borders.Width = 1;
@@ -228,7 +227,7 @@ public class ShapeWithNoRoomBesideTests
     {
         var pages = await Laid(section =>
         {
-            Blocking(section);
+            LeftWrappedFrame(section);
             section.AddParagraph("Second").Format.SpaceAfter = 10;
             section.AddParagraph("Third");
         });
@@ -243,7 +242,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
+            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
             section.AddParagraph("Heading").Format.KeepWithNext = true;
             section.AddParagraph(Words(60)).Format.KeepTogether = true;
         });
@@ -260,7 +259,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
+            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - 2.5 * LineHeight);
             section.AddParagraph(Words(60)).Format.KeepTogether = true;
         });
 
@@ -277,7 +276,7 @@ public class ShapeWithNoRoomBesideTests
         var pages = await Laid(section =>
         {
             section.AddParagraph("First");
-            Blocking(section, height: PageHeight - 2 * Margin - LineHeight - linesOfRoom * LineHeight);
+            LeftWrappedFrame(section, height: PageHeight - 2 * Margin - LineHeight - linesOfRoom * LineHeight);
             var paragraph = section.AddParagraph(Words(80));
             paragraph.Format.WidowControl = true;
         });
@@ -294,7 +293,7 @@ public class ShapeWithNoRoomBesideTests
         var beside = await Laid(section => RightToLeft(section, hebrew));
         var below = await Laid(section =>
         {
-            Blocking(section);
+            LeftWrappedFrame(section);
             RightToLeft(section, hebrew);
         });
 
@@ -313,7 +312,7 @@ public class ShapeWithNoRoomBesideTests
             table.AddColumn(100);
             table.AddColumn(200);
             var cell = table.AddRow().Cells[1];
-            Blocking(cell.Elements.AddTextFrame());
+            LeftWrappedFrame(cell.Elements.AddTextFrame());
             cell.AddParagraph("Second");
         });
 
@@ -336,11 +335,14 @@ public class ShapeWithNoRoomBesideTests
         paragraph.Format.Alignment = ParagraphAlignment.Right;
     }
 
-    /// <summary>A frame whose text runs down its left, standing where that leaves none.</summary>
-    private static void Blocking(Section section, double height = FrameHeight, double left = 0) =>
-        Blocking(section.AddTextFrame(), height, left);
+    /// <summary>
+    ///   A frame the text is to run down the left of, which at the default <paramref name="left"/>
+    ///   is at the margin and leaves it no room there.
+    /// </summary>
+    private static void LeftWrappedFrame(Section section, double height = FrameHeight, double left = 0) =>
+        LeftWrappedFrame(section.AddTextFrame(), height, left);
 
-    private static void Blocking(TextFrame frame, double height = FrameHeight, double left = 0)
+    private static void LeftWrappedFrame(TextFrame frame, double height = FrameHeight, double left = 0)
     {
         frame.Width = 100;
         frame.Height = height;

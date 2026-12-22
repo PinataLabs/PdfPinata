@@ -1401,8 +1401,6 @@ internal class ParagraphRenderer : Renderer
         currentLineWidth = 0;
         currentWordsWidth = 0;
 
-        // No room for this line in the content area, so there is nothing to lay out against and the
-        // line is left alone.
         var fittingRect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
         if (fittingRect != null)
         {
@@ -2007,7 +2005,6 @@ internal class ParagraphRenderer : Renderer
     /// it and for the border above it.
     /// </summary>
     /// <param name="top">Where the line starts, or the border above it on a first line that has one.</param>
-    /// <param name="height">The height the line needs.</param>
     /// <returns>False, if the area has no such position left.</returns>
     private bool PlaceLine(XUnit top, XUnit height)
     {
@@ -2062,7 +2059,7 @@ internal class ParagraphRenderer : Renderer
     }
 
     /// <summary>
-    /// Clears what was measured of the line before, for a line starting at the current leaf.
+    /// Clears the measurements, for a line starting at the current leaf.
     /// </summary>
     private void ResetLineMeasures()
     {
@@ -3346,18 +3343,16 @@ internal class ParagraphRenderer : Renderer
         currentYPosition += currentVerticalInfo.height;
         lineTop = currentYPosition;
         lineBeforeBottom = currentYPosition;
-        var rect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height + BottomBorderOffset);
-        if (rect == null)
+        var rectForPreviousHeight = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height + BottomBorderOffset);
+        if (rectForPreviousHeight == null)
             return false;
 
         isFirstLine = false;
         currentXPosition = StartXPosition; // depends on "currentVerticalInfo"
         ResetLineMeasures();
 
-        // The rect above is for the height of the line before. Whether this line is blocked here, and
-        // how far down it has to go, is for its own height to say.
-        var ownRect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
-        var isBlocked = rect.Y > currentYPosition || (ownRect != null && ownRect.Y > currentYPosition);
+        var rect = formattingArea.GetFittingRect(currentYPosition, currentVerticalInfo.height);
+        var isBlocked = rectForPreviousHeight.Y > currentYPosition || (rect != null && rect.Y > currentYPosition);
         return !isBlocked || PlaceLine(currentYPosition, currentVerticalInfo.height);
     }
 
