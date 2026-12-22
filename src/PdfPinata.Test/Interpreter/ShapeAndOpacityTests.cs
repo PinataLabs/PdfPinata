@@ -167,6 +167,113 @@ public class ShapeAndOpacityTests
         drawn.Device.Fills.Count().Should().Be(2);
     }
 
+    // A Type 3 font at 40 points whose glyphs are 40 wide and advance by 20, so each lies over
+    // half of the one before. Its resources hold what the glyphs of a test name.
+    private static Drawn Type3Page(string content, params (string Name, string Glyph)[] glyphs) =>
+        Page(content, Whole(), (document, resources) =>
+        {
+            var helvetica = Drawn.Object(document, ("/Type", "/Font"), ("/Subtype", "/Type1"), ("/BaseFont", "/Helvetica"));
+            var own = Drawn.Object(document,
+                ("/ExtGState", "<< /M << /BM /Multiply >> /Full << /ca 1 >> >>"),
+                ("/Font", Drawn.Object(document, ("/F1", helvetica))),
+                ("/XObject", Drawn.Object(document, ("/Two", Form(document, "0 0 60 100 re f 40 0 60 100 re f",
+                    ("/Group", "<< /S /Transparency >>"), ("/Resources", "<< >>"))))));
+            Drawn.Add(document, resources, "/Font", "/T3", Drawn.Object(document,
+                ("/Type", "/Font"), ("/Subtype", "/Type3"), ("/FontBBox", "[0 0 100 100]"), ("/FontMatrix", "[0.01 0 0 0.01 0 0]"),
+                ("/CharProcs", Drawn.Object(document, glyphs.Select(glyph => (glyph.Name, (object)Drawn.Stream(document, glyph.Glyph))).ToArray())),
+                ("/Encoding", "<< /Differences [97 /a /b] >>"), ("/FirstChar", "97"), ("/LastChar", "98"),
+                ("/Widths", "[50 50]"), ("/Resources", own)));
+        });
+
+    private const string Square = "50 0 0 0 100 100 d1 0 0 100 100 re f";
+
+    private static string[] Painted(PagePicture content) =>
+        Replayed(content).Where(kind => kind is not ("save" or "restore" or "clip")).ToArray();
+
+    // Ghostscript replaces each thing a Type 3 glyph paints by whatever the text object paints
+    // over it later, in the same glyph or in another, so each is an object of the group.
+    [Test]
+    [Arguments("(aa)", 2)]
+    [Arguments("(b)", 2)]
+    [Arguments("(ab)", 3)]
+    public void WhatType3GlyphsPaintAtAnAlphaIsOfferedWholeAsAKnockoutGroup(string shown, int objects)
+    {
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td " + shown + " Tj ET", ("/a", Square),
+            ("/b", "50 0 d0 1 0 0 rg 0 0 60 100 re f 0 0 1 rg 40 0 60 100 re f"));
+
+        var whole = drawn.Device.Wholes.Single();
+        whole.ToString().Should().Be("whole Normal isolated knockout");
+        Painted(whole.Content).Should().Equal(Enumerable.Repeat("fill", objects));
+        drawn.Device.Fills.Should().BeEmpty("the glyphs are in the group");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    [Arguments("/Half gs BT /T3 40 Tf 20 Tc 10 40 Td (aa) Tj ET", 2, "glyphs that lie apart")]
+    [Arguments("/Apart gs BT /T3 40 Tf 10 40 Td (aa) Tj ET", 2, "text knockout switched off")]
+    [Arguments("BT /T3 40 Tf 10 40 Td (aa) Tj ET", 2, "opaque glyphs")]
+    [Arguments("/Half gs BT 3 Tr /T3 40 Tf 10 40 Td (aa) Tj ET", 0, "invisible text")]
+    public void Type3GlyphsAreDrawnAsTheyComeWhereKnockingOutWouldNotShow(string content, int fills, string because)
+    {
+        var drawn = Type3Page(content, ("/a", Square));
+
+        drawn.Device.Wholes.Should().BeEmpty(because);
+        drawn.Device.Fills.Count().Should().Be(fills);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void GlyphsOfAType3FontAndOfAnotherKnockOneAnotherOut()
+    {
+        var drawn = Type3Page("/Half gs BT /F1 40 Tf 10 40 Td (H) Tj /T3 40 Tf -10 0 Td (a) Tj /F1 40 Tf (H) Tj ET", ("/a", Square));
+
+        Painted(drawn.Device.Wholes.Single().Content).Should().Equal("fill", "fill", "fill");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // The mode is the glyph's own and not the text's, and blends with what is under the text.
+    [Test]
+    public void AType3GlyphThatBlendsMakesAGroupThatIsNotIsolated()
+    {
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td (aa) Tj ET", ("/a", "50 0 d0 /M gs 0 0 100 100 re f"));
+
+        drawn.Device.Wholes.Single().ToString().Should().Be("whole Normal knockout");
+    }
+
+    // The form is a group, whose two rectangles are one object of the text. Drawn straight, as
+    // one laid down opaque is elsewhere, each would replace the other.
+    [Test]
+    public void AGroupAType3GlyphDrawsIsOneObjectOfTheText()
+    {
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td (aa) Tj ET", ("/a", "50 0 d0 /Full gs /Two Do"));
+
+        Painted(drawn.Device.Wholes.Single().Content).Should().Equal("group", "fill", "fill", "end", "group", "fill", "fill", "end");
+    }
+
+    // The letter is a text object of its own inside the glyph, and ends before the next glyph.
+    [Test]
+    public void AType3GlyphThatShowsTextKnocksOutWithTheGlyphsRoundIt()
+    {
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td (ba) Tj ET", ("/a", Square),
+            ("/b", "50 0 d0 BT /F1 100 Tf 40 0 Td (H) Tj ET"));
+
+        Painted(drawn.Device.Wholes.Single().Content).Should().Equal("fill", "fill");
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    // Each glyph is a thousand rectangles, so 262 of them fill what one picture holds.
+    [Test]
+    public void Type3GlyphsThatDrawMoreThanIsKeptAreAllDrawn()
+    {
+        var glyph = "50 0 d0 " + string.Concat(Enumerable.Repeat("0 0 100 100 re f ", 1000));
+        var drawn = Type3Page("/Half gs BT /T3 40 Tf 10 40 Td (" + new string('a', 270) + ") Tj ET", ("/a", glyph));
+
+        var kept = Painted(drawn.Device.Wholes.Single().Content).Length;
+        kept.Should().BeInRange(200_000, 262_144).And.Match(count => count % 1000 == 0, "a glyph is kept whole or not at all");
+        (kept + drawn.Device.Fills.Count()).Should().Be(270_000);
+        drawn.Problems.Should().Equal("LimitReached /TK");
+    }
+
     // The interpreter keeps 32,768 glyphs of one text object, an eighth of what a picture holds.
     private const int Kept = 32768;
 
