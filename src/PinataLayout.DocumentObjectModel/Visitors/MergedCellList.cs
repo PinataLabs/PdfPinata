@@ -209,16 +209,22 @@ public class MergedCellList : List<Cell>
   /// <paramref name="borders"/>, wherever it leaves them to that collection.
   /// </summary>
   /// <remarks>
-  /// A setting the collection leaves out too is written as the default it is drawn with. Left
-  /// unset, it would be read from the borders of the cell that takes this one, and the two cells
-  /// would draw different lines along the same edge.
+  /// A setting the collection leaves out too is written as the default it is drawn with, and a
+  /// border that is not drawn at all as one of no width. Left unset, either would be read from the
+  /// borders of the cell that takes this one, and the two cells would draw the same edge differently.
   /// </remarks>
   private static void FillAsDrawnIn(Border border, Borders borders)
   {
     var hidden = border.visible == false;
     var asksToBeDrawn = !border.width.IsNull || !border.color.IsEmpty || border.style != null || border.visible == true;
-    if (hidden || !asksToBeDrawn)
+    if (hidden)
       return;
+
+    if (!asksToBeDrawn)
+    {
+      border.width = 0;
+      return;
+    }
 
     if (border.width.IsNull)
       border.width = borders.width.IsNull ? 0.5 : borders.width;
