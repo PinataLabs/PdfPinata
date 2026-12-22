@@ -185,11 +185,14 @@ public class MergedCellList : List<Cell>
   /// </summary>
   private static void TakeNeighborBorderIfHeavier(Borders borders, BorderType side, Cell neighbor, BorderType facingSide, bool neighborWinsTie)
   {
-    if (neighbor?.GetValue("Borders", GV.ReadOnly) is not Borders neighborBorders)
+    if (neighbor == null)
       return;
 
-    if (neighbor.mergeRight > 0 || neighbor.mergeDown > 0)
-      neighborBorders = BordersToItsFarEdges(neighbor);
+    // A far cell can settle the edge of a merged cell that has no borders of its own.
+    var isMerged = neighbor.mergeRight > 0 || neighbor.mergeDown > 0;
+    var neighborBorders = isMerged ? BordersToItsFarEdges(neighbor) : neighbor.borders;
+    if (neighbor.borders == null && (!isMerged || !neighborBorders.HasBorder(facingSide)))
+      return;
 
     var neighborWidth = GetEffectiveBorderWidth(neighborBorders, facingSide);
     var ownWidth = GetEffectiveBorderWidth(borders, side);
