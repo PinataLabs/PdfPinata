@@ -195,6 +195,77 @@ public class DocumentObjectCollectionTests
     }
 
     [Test]
+    public void ARowThatReplacesAnotherThroughTheUntypedListGetsACellForEveryColumn()
+    {
+        var table = ATableOf(columns: 3, rows: 2);
+        var row = new Row();
+
+        ((IList)table.Rows)[0] = row;
+
+        row.Cells.Count.Should().Be(3);
+        table.Rows[0].Should().BeSameAs(row);
+        table.Rows.Count.Should().Be(2);
+    }
+
+    [Test]
+    public void ARowThatReplacesAnotherThroughTheBaseCollectionGetsACellForEveryColumn()
+    {
+        var table = ATableOf(columns: 3, rows: 2);
+        DocumentObjectCollection rows = table.Rows;
+        var row = new Row();
+
+        rows[1] = row;
+
+        row.Cells.Count.Should().Be(3);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    [Arguments(5)]
+    public void ARowThatReplacesAnotherKeepsTheCellsItCameWithAsAnAddedRowDoes(int cells)
+    {
+        var added = ARowOf(cells);
+        ATableOf(columns: 3, rows: 0).Rows.Add(added);
+        var replacement = ARowOf(cells);
+        var first = replacement.Cells.First;
+
+        ((IList)ATableOf(columns: 3, rows: 1).Rows)[0] = replacement;
+
+        replacement.Cells.Count.Should().Be(added.Cells.Count);
+        replacement.Cells.First.Should().BeSameAs(first);
+    }
+
+    [Test]
+    public void ANullCanReplaceARow()
+    {
+        var table = ATableOf(columns: 3, rows: 2);
+
+        ((IList)table.Rows)[0] = null;
+
+        table.Rows[0].Should().BeNull();
+        table.Rows.Count.Should().Be(2);
+    }
+
+    private static Table ATableOf(int columns, int rows)
+    {
+        var table = new Document().AddSection().AddTable();
+        for (var column = 0; column < columns; column++)
+            table.AddColumn("2cm");
+        for (var row = 0; row < rows; row++)
+            table.AddRow();
+        return table;
+    }
+
+    private static Row ARowOf(int cells)
+    {
+        var row = new Row();
+        for (var cell = 0; cell < cells; cell++)
+            row.Cells.Add(new Cell());
+        return row;
+    }
+
+    [Test]
     public void AnObjectAlreadyOwnedElsewhereIsNotTakenOverThroughTheUntypedListEither()
     {
         var paragraph = new Document().AddSection().AddParagraph("x");
