@@ -264,8 +264,15 @@ public sealed partial class Style : DocumentObject, IVisitable
     /// <summary>
     /// Determines whether the style is the style Normal or DefaultParagraphFont.
     /// </summary>
-    internal bool IsRootStyle => string.Compare(Name, DefaultParagraphFontName, StringComparison.OrdinalIgnoreCase) == 0 ||
-                                 string.Compare(Name, DefaultParagraphName, StringComparison.OrdinalIgnoreCase) == 0;
+    internal bool IsRootStyle => RootStyleType != null;
+
+    /// <summary>
+    /// The type a root style has by its name, having no base to take one from; null for any other style.
+    /// </summary>
+    internal StyleType? RootStyleType =>
+        string.Equals(Name, DefaultParagraphName, StringComparison.OrdinalIgnoreCase) ? StyleType.Paragraph :
+        string.Equals(Name, DefaultParagraphFontName, StringComparison.OrdinalIgnoreCase) ? StyleType.Character :
+        null;
 
     /// <summary>
     /// Get the BaseStyle of the current style.
