@@ -52,12 +52,14 @@ installs Ghostscript, then runs `dotnet test --coverlet` for OpenCover coverage,
 and, with the Debug build it ran against, to SonarCloud (`PinataLabs_PdfPinata`). It also publishes
 `src/PinataLayout.AotSmokeTest` native and runs it: the DOM's value model by name, a document
 rendered with `InMemoryFontResolver` as its only fonts, and `SkiaFontResolver` called directly,
-because the global resolver is set once a process. `blazor-wasm-smoke.yml` makes the one trimmed
-Release publish of `src/SampleBlazorWasm`, which **fails with IL2104 on a trim warning from a PdfPinata
-or PinataLayout assembly** (`-p:FailOnPdfPinataTrimWarnings=false` prints them in full), and with
+because the global resolver is set once a process. `blazor-wasm-smoke.yml` publishes
+`src/SampleBlazorWasm` trimmed in two jobs, one on `PdfPinata.ImageSharp4` and one, with
+`-p:PdfBackend=ImagePastel`, on `PdfPinata.ImagePastel`.
+Each publish **fails with IL2104 on a trim warning from a PdfPinata or PinataLayout assembly** (`-p:FailOnPdfPinataTrimWarnings=false` prints them in full), and with
 IL2026 from any assembly, because ILLink never collapses IL2026 into IL2104 for a trimmable assembly,
-so a call to a `[RequiresUnreferencedCode]` member would otherwise pass. It then drives
-it in headless Chromium through `src/SampleBlazorWasm.SmokeTest`. The release workflows build the
+so a call to a `[RequiresUnreferencedCode]` member would otherwise pass. The job then checks that the
+published assemblies are its own backend's and drives the app in headless Chromium through
+`src/SampleBlazorWasm.SmokeTest`. The release workflows build the
 twelve packaged projects alone, so a sample cannot hold up a release, and
 `.github/scripts/verify-packages.sh` fails a release or pre-release unless it produced exactly one
 package per `PACKAGES` entry, all at one version, with no `sixlabors.lic` in any. The vulnerable-package check
@@ -246,12 +248,15 @@ is a dependency the library forces on a consumer, and both are written out in th
 that what those two demos cost is visible.
 
 `src/SampleBlazorWasm` is the Blazor WebAssembly sample (net10.0, in the solution):
-`PdfPinata.ImageSharp4`, by `ProjectReference` for the licence-key reason above, and
-`InMemoryFontResolver`, registered in `Program.cs` before `RunAsync`, with Liberation Sans fetched
+`PdfPinata.ImageSharp4`, by `ProjectReference` for the licence-key reason above, or
+`PdfPinata.ImagePastel` with `-p:PdfBackend=ImagePastel`, and `InMemoryFontResolver`,
+registered in `Program.cs` before `RunAsync`, with Liberation Sans fetched
 from `wwwroot/fonts`. `PdfPinata.Test` links its `SampleDocument.cs` and `EncryptedSample.cs` and runs
 them in `Samples/BlazorWasmSampleTests.cs`. `src/SampleBlazorWasm.SmokeTest` is **not** in the
 solution: a Playwright console app that serves the published `wwwroot` and checks the download, with
 the sample's element ids and page count written out in it — change one, change the other.
+**Publish the two backends to different `--artifacts-path` and `-o` folders**: a shared `obj`
+gives the second publish the first one's SixLabors.Fonts, a different major, and still succeeds.
 
 `PdfPinata.Rendering.Skia` draws a page that already exists onto an `SKCanvas`, picture, bitmap or
 encoded image: `page.Render(canvas, options)` and `ToSKPicture`, `ToSKBitmap` and `ToImage` over it.

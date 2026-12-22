@@ -4,7 +4,11 @@ using System.Threading.Tasks;
 using PdfPinata.Fonts;
 using PdfPinata.Utils;
 using PinataLayout.DocumentObjectModel.Shapes;
+#if IMAGEPASTEL
+using PinataLabs.ImagePastel.PixelFormats;
+#else
 using SixLabors.ImageSharp.PixelFormats;
+#endif
 
 namespace SampleBlazorWasm;
 
@@ -13,10 +17,11 @@ namespace SampleBlazorWasm;
 /// </summary>
 /// <remarks>
 /// A browser has no font directory to scan, so the fonts are fetched from <c>wwwroot/fonts</c> and
-/// handed to an <see cref="InMemoryFontResolver"/> as bytes. The images go through ImageSharp 4, from
-/// <c>PdfPinata.ImageSharp4</c>, which is managed code: Skia would need its native library relinked
-/// into the WebAssembly runtime. <c>PdfPinata.ImagePastel</c>, on PinataLabs.ImagePastel, has the same backend types, so only the
-/// project reference and the namespace of the pixel format say which of the two this is.
+/// handed to an <see cref="InMemoryFontResolver"/> as bytes. The images go through
+/// <c>PdfPinata.ImageSharp4</c> or, published with <c>-p:PdfBackend=ImagePastel</c>,
+/// <c>PdfPinata.ImagePastel</c>. Both are managed code, where Skia would need its native library
+/// relinked into the WebAssembly runtime. They have the same backend types, so only the project
+/// reference and the namespace of the pixel format say which of the two this is.
 /// <para>
 /// <c>ImageSource</c> lives in the PdfPinata assembly but in the
 /// <c>PinataLayout.DocumentObjectModel.Shapes</c> namespace, hence that <c>using</c>.

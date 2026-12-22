@@ -21,27 +21,30 @@ same as for any Linux host: in a container with no fonts, the first font fails. 
 
 ## Choose a backend
 
-**Use `PdfPinata.ImageSharp4`, the one the sample is built and tested with.** It is managed code only, it is trimmable, and it needs nothing
-added to the build. A Blazor WebAssembly project publishes with it as it is. The publish prints a
-notice that recommends the `wasm-tools` workload. You need that workload only for
-[AOT compilation](#performance) or for the native libraries below.
+**Use `PdfPinata.ImagePastel`, or `PdfPinata.ImageSharp4` if you want the ImageSharp line that Six
+Labors supports.** The repository's CI publishes the [sample app](#see-it-in-action) with each of
+them, trimmed, and runs it in a headless Chromium browser. Both are managed code only and trimmable,
+and they need nothing added to the build. The publish prints a notice that recommends the
+`wasm-tools` workload. You need that workload only for [AOT compilation](#performance) or for the
+native libraries below.
 
 ```sh
-dotnet add package PdfPinata.ImageSharp4
+dotnet add package PdfPinata.ImagePastel
 dotnet add package PinataLayout.Rendering
 ```
+
+`PdfPinata.ImagePastel` is built on PinataLabs.ImagePastel, Pinata Labs' fork of ImageSharp 2.1 with
+its security advisories fixed, under the Apache-2.0 licence.
 
 `PdfPinata.ImageSharp4` is built on ImageSharp 4 and Fonts 3, which use the Six Labors Split
 License. Your application needs no Six Labors licence key for them. In Six Labors' words: "If you
 use a third party package that depends on our libraries, you do not need a license." If your
 application also references ImageSharp directly, the licence applies to that use.
 
-**`PdfPinata.ImagePastel` is the Apache-2.0 alternative.** It is built on PinataLabs.ImagePastel,
-Pinata Labs' fork of ImageSharp 2.1 with its security advisories fixed. It is managed code, and it
-should work in the browser in the same way, but the sample app and the CI smoke test do not run it.
 The two packages have the same backend types, so to change from one to the other, you change the
 package reference and the namespace of the pixel format (`PinataLabs.ImagePastel.PixelFormats` or
-`SixLabors.ImageSharp.PixelFormats`). ImageSharp 4 adds about 120 KB to the compressed download.
+`SixLabors.ImageSharp.PixelFormats`). For the sample, the download compressed with Brotli is about
+5.0 MB with `PdfPinata.ImagePastel` and about 150 KB less with `PdfPinata.ImageSharp4`.
 [Choose an ImageSharp package](../installation.md#choose-an-imagesharp-package) and
 [Licensing](./licensing.md#the-two-imagesharp-packages) explain the choice.
 
@@ -79,7 +82,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using PdfPinata.Fonts;
 using PdfPinata.Utils;
 using PinataLayout.DocumentObjectModel.Shapes;
-using SixLabors.ImageSharp.PixelFormats;
+using PinataLabs.ImagePastel.PixelFormats; // PdfPinata.ImageSharp4: SixLabors.ImageSharp.PixelFormats
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -387,11 +390,13 @@ can use are marked trimmable: `PdfPinata`, `PdfPinata.ImageSharp4`, `PdfPinata.I
 A Blazor publish hides trim warnings by default. To see them for your own application, publish with
 `-p:SuppressTrimAnalysisWarnings=false`.
 
-The repository's CI publishes the sample app trimmed, with `PdfPinata.ImageSharp4`, and fails if
-the trimmer warns about code in a PdfPinata or PinataLayout assembly. The trimmer analyses only the
-code an app can reach, so this covers what the sample uses: text, tables, images, charts, saving,
-and opening a document. You will still see warnings from ASP.NET Core itself. ImageSharp 4 gives
-none for the sample. The sample is not published with `PdfPinata.ImagePastel`, so its trim warnings, if any, are not known.
+The repository's CI publishes the sample app trimmed, once with `PdfPinata.ImagePastel` and once with
+`PdfPinata.ImageSharp4`, and fails if the trimmer warns about code in a PdfPinata or PinataLayout
+assembly. The trimmer analyses only the code an app can reach, so this covers what the sample uses:
+text, tables, images, charts, saving, and opening a document. You will still see warnings from
+ASP.NET Core itself. ImageSharp 4 gives none for the sample. PinataLabs.ImagePastel gives one,
+`IL2075` in `ExifTagDescriptionAttribute.GetDescription`. That method describes an EXIF value as
+text, and PdfPinata does not use it.
 
 ## Things to know
 
@@ -407,5 +412,6 @@ none for the sample. The sample is not published with `PdfPinata.ImagePastel`, s
 ## See it in action
 
 The repository's [Blazor WebAssembly sample](https://github.com/PinataLabs/PdfPinata/tree/main/src/SampleBlazorWasm)
-does everything on this page: it registers `PdfPinata.ImageSharp4` and Liberation Sans from `wwwroot`, builds a
-document with text, a table, an image and a chart, and downloads it.
+does everything on this page: it registers a backend and Liberation Sans from `wwwroot`, builds a document
+with text, a table, an image and a chart, and downloads it. It uses `PdfPinata.ImageSharp4` by
+default. To build it with `PdfPinata.ImagePastel`, publish it with `-p:PdfBackend=ImagePastel`.

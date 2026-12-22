@@ -66,6 +66,18 @@ public partial class Table : DocumentObject, IVisitable
     }
 
     /// <summary>
+    /// Sets the value of the given name.
+    /// </summary>
+    /// <remarks>
+    /// This writes the member itself and passes the setter of <see cref="Columns"/> by.
+    /// </remarks>
+    public override void SetValue(string name, object val)
+    {
+        base.SetValue(name, val);
+        ResetCellColumns();
+    }
+
+    /// <summary>
     /// Adds a new column to the table. Allowed only before any row was added.
     /// </summary>
     public Column AddColumn()
@@ -288,6 +300,7 @@ public partial class Table : DocumentObject, IVisitable
         {
             SetParent(value);
             columns = value;
+            ResetCellColumns();
         }
     }
 
@@ -476,6 +489,21 @@ public partial class Table : DocumentObject, IVisitable
     #endregion
 
     #region Internal
+
+    internal void ResetCellColumns()
+    {
+        if (rows == null)
+            return;
+
+        foreach (Row row in rows)
+        {
+            if (row?.cells == null)
+                continue;
+
+            foreach (Cell cell in row.cells)
+                cell?.ResetCachedValues();
+        }
+    }
 
     /// <summary>
     /// Converts Table into DDL.
