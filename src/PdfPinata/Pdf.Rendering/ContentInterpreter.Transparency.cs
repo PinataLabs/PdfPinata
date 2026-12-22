@@ -382,9 +382,66 @@ internal sealed partial class ContentInterpreter
     }
 
     // In a proof, what a press prints of a gray group is its grays and not the colours they were
-    // made of, so those are not proofed. The device proofs the grays.
-    private RenderContext.ColorScope UseGroupColor(PageGroup group) =>
-        group.BlendingSpace == PageBlendingSpace.Gray ? _context.UseUnproofed() : null;
+    // made of, so those are not proofed where the device proofs the grays. Null where colour is
+    // converted as it was.
+    private RenderContext.ColorScope UseGroupColor(PageGroup group)
+    {
+        if (group.BlendingSpace != PageBlendingSpace.Gray || !_device.Device.ProofsGrays)
+            return null;
+
+        var before = _context.Color;
+        var outer = _context.UseUnproofed();
+        if (ReferenceEquals(before, _context.Color))
+            return null;
+
+        SelectColorsAgain();
+        return outer;
+    }
+
+    /// <summary>
+    /// Selects the colours in force again, converted as colour is from here on: a group starts with
+    /// the colours set before it. A colour the content is locked to is not its own to convert.
+    /// </summary>
+    private void SelectColorsAgain()
+    {
+        if (_colorsLocked)
+            return;
+
+        SelectColorAgain(false, State.FillSpace, State.FillSelection, State.FillComponents);
+        SelectColorAgain(true, State.StrokeSpace, State.StrokeSelection, State.StrokeComponents);
+    }
+
+    private void SelectColorAgain(bool stroking, RenderColorSpace space, ColorSelection selection, double[] components)
+    {
+        // Neither has colours to convert, and one that cannot be read has been reported.
+        if (space.PaintsNothing || space is UnsupportedColorSpace)
+            return;
+
+        space = ColorSpaces.ResolveName(selection.Space, selection.Resources, _context);
+        if (space is not PatternColorSpace patternSpace)
+        {
+            if (components != null)
+                SetColor(stroking, space, components);
+            return;
+        }
+
+        if (selection.Pattern is not { } pattern)
+        {
+            SetColor(stroking, space, RenderPaint.Nothing);
+            return;
+        }
+
+        var outer = (_resources, _streamSpace);
+        (_resources, _streamSpace) = (pattern.Resources, pattern.StreamSpace);
+        try
+        {
+            SetPatternColor(pattern.Operator, stroking, patternSpace);
+        }
+        finally
+        {
+            (_resources, _streamSpace) = outer;
+        }
+    }
 
     private void ReportForeignSpace() =>
         _sink.Report(PageRenderProblem.UnsupportedFeature, "/CS",
@@ -449,48 +506,53 @@ internal sealed partial class ContentInterpreter
     /// It is read outside any operator, so what cannot be read is reported here and the page is
     /// drawn as though it named no space.
     /// </remarks>
-    /// <returns>What <see cref="EndPageGroup"/> puts back, or null where no group was begun on the device.</returns>
-    private RenderContext.ColorScope BeginPageGroup(PdfPage page)
+    /// <param name="page">The page.</param>
+    /// <param name="outerColor">What <see cref="UseGroupColor"/> answered.</param>
+    /// <returns>Whether a group was begun on the device, which <see cref="EndPageGroup"/> ends.</returns>
+    private bool BeginPageGroup(PdfPage page, out RenderContext.ColorScope outerColor)
     {
+        outerColor = null;
         if (_observer != null)
-            return null;
+            return false;
 
         PdfDictionary attributes;
         try
         {
             attributes = page.Elements.GetDictionary("/Group");
             if (attributes == null || attributes.Elements.GetNameOrEmpty("/S") != "/Transparency")
-                return null;
+                return false;
         }
         catch (Exception ex) when (!Unrecoverable.Is(ex) && ex is not UnsetSeamException)
         {
             _sink.Report(PageRenderProblem.InvalidValue, "/Group",
                 "The page's transparency group cannot be read. The page is composed in the device's colour space. " + ex.Message);
-            return null;
+            return false;
         }
 
         var named = BlendingSpaceOf(attributes);
         _device.HasForeignSpace = named == NamedSpace.Other;
         if (named != NamedSpace.Gray)
-            return null;
+            return false;
 
         var asked = new PageGroup(PageBlendMode.Normal, 1, isIsolated: false, isKnockout: false, null, null,
             blendingSpace: PageBlendingSpace.Gray);
         if (_device.Device.TryBeginGroup(asked))
-            return UseGroupColor(asked);
+        {
+            outerColor = UseGroupColor(asked);
+            return true;
+        }
 
         ReportForeignSpace();
-        return null;
+        return false;
     }
 
-    private void EndPageGroup(RenderContext.ColorScope outerColor)
+    private void EndPageGroup(bool begun, RenderContext.ColorScope outerColor)
     {
         _device.HasForeignSpace = false;
-        if (outerColor == null)
-            return;
-
-        _context.Restore(outerColor);
-        _device.Device.EndGroup();
+        if (outerColor != null)
+            _context.Restore(outerColor);
+        if (begun)
+            _device.Device.EndGroup();
     }
 
     private void EndFormGroup(BegunGroup begun)

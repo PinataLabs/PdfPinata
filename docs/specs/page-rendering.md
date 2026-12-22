@@ -796,7 +796,15 @@ management took some 7 ms, because it reads the press's profile to refuse one it
 that is composed in gray are converted by `Unproofed`, and the gray that each becomes is what goes
 through the press. Proofed first and turned to gray after, pure green came out at 161 where the press
 prints its gray at 220, and pure red at 118 and not 130. A colour set before a gray group and used in
-it is still proofed first. Ghostscript is no reference here, because it does not proof such a page.
+it is selected again as the group begins, and so is the black that a page starts in. Ghostscript is no
+reference here, because it does not proof such a page.
+
+The device proofs the grays, and `PageDevice.ProofsGrays` says whether it can. A device that answers
+false, as the base class does, is handed colours that are proofed already, and makes those gray. So a
+proof is less exact there and is never missing. `SkiaPageDevice` answers false where it was not told of
+the colour management, or where that does not convert its own `OutputProfile`. One case is still
+proofed first and again as a gray: the one colour of an uncoloured pattern's cell, or of a Type 3 glyph
+that is a shape, where the cell or the glyph holds a gray group of its own.
 
 ### What was left out
 

@@ -64,6 +64,8 @@ internal sealed partial class ContentInterpreter
 
         var paint = PatternNamed(name, op, space, out var selection);
         SetColor(stroking, space, paint, pattern: selection);
+        var selected = stroking ? State.StrokeSelection : State.FillSelection;
+        Selected(stroking, selected with { Pattern = new PatternSelection(op, _resources, _streamSpace) });
     }
 
     /// <summary>

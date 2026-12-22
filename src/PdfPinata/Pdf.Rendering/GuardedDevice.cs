@@ -241,6 +241,22 @@ internal sealed class GuardedDevice : PageDevice
         }
     }
 
+    public override bool ProofsGrays
+    {
+        get
+        {
+            try
+            {
+                return _device.ProofsGrays;
+            }
+            catch (Exception ex) when (!Unrecoverable.Is(ex))
+            {
+                Report(ex);
+                return false;
+            }
+        }
+    }
+
     public override void EndGroup()
     {
         var incomplete = _device.IncompleteReplays;

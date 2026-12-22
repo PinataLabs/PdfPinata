@@ -26,7 +26,8 @@ public class GrayGroupInAnOutputTests
         DisplayP3,
         AdobeRgb,
         ProofOnSrgb,
-        ProofOnDisplayP3
+        ProofOnDisplayP3,
+        ProofWithThePressesBlack
     }
 
     private const string DeviceGray = "/DeviceGray";
@@ -51,6 +52,7 @@ public class GrayGroupInAnOutputTests
                 Output.DisplayP3 => new IccColorManagement(fogra, IccColorManagement.DisplayP3),
                 Output.AdobeRgb => new IccColorManagement(fogra, IccColorManagement.AdobeRgb),
                 Output.ProofOnSrgb => new IccColorManagement(fogra, null, fogra),
+                Output.ProofWithThePressesBlack => new IccColorManagement(fogra, null, fogra, blackPointCompensation: false),
                 _ => new IccColorManagement(fogra, IccColorManagement.DisplayP3, fogra)
             }
         };
@@ -153,6 +155,131 @@ public class GrayGroupInAnOutputTests
             ((int)pixel.Green).Should().BeCloseTo(printed.Green, 1, light);
             ((int)pixel.Blue).Should().BeCloseTo(printed.Blue, 1, light);
         }
+    }
+
+    private const string Cell = "0 0.8 0.2 rg 0 0 5 5 re f";
+
+    private static readonly (string What, string Before, string Inside)[] SetBeforeTheGroup =
+    [
+        ("nothing", "", "0 0 20 20 re f"),
+        ("a device colour", "0 0.8 0.2 rg", "0 0 20 20 re f"),
+        ("a stroking colour", "0 0.8 0.2 RG 20 w", "0 10 m 20 10 l S"),
+        ("a space, and a colour of it inside", "/Cal cs", "0 0.8 0.2 sc 0 0 20 20 re f"),
+        ("a coloured pattern", "/Pattern cs /Coloured scn", "0 0 20 20 re f"),
+        ("an uncoloured pattern", "/Over cs 0 0.8 0.2 /Uncoloured scn", "0 0 20 20 re f"),
+        ("a shading pattern", "/Pattern cs /Shaded scn", "0 0 20 20 re f")
+    ];
+
+    /// <summary>A gray form drawn after <paramref name="before"/>, with what the resources need for it.</summary>
+    private static PdfDocument AfterSetting(string before, string inside) =>
+        HandWritten.Page(before + " /Fm0 Do", 20, 20, (document, page) =>
+        {
+            const string cal = "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] >>]";
+            HandWritten.Resource(document, page, "/ColorSpace", "/Cal", new PdfLiteral(cal));
+            HandWritten.Resource(document, page, "/ColorSpace", "/Over", new PdfLiteral("[/Pattern /DeviceRGB]"));
+            HandWritten.Resource(document, page, "/Pattern", "/Coloured", Tiling(document, Cell, 1));
+            HandWritten.Resource(document, page, "/Pattern", "/Uncoloured", Tiling(document, "0 0 5 5 re f", 2));
+            HandWritten.Resource(document, page, "/Pattern", "/Shaded", HandWritten.Object(document, ("/PatternType", "2"),
+                ("/Shading", "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 20 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0.8 0.2] /C1 [0 0.8 0.2] >> >>")));
+            HandWritten.Resource(document, page, "/XObject", "/Fm0", HandWritten.Stream(document, inside,
+                ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray))));
+        });
+
+    private static PdfDictionary Tiling(PdfDocument document, string cell, int paintType, params (string, object)[] more) =>
+        HandWritten.Stream(document, cell,
+            [("/PatternType", "1"), ("/PaintType", paintType.ToString(CultureInfo.InvariantCulture)), ("/TilingType", "1"),
+                ("/BBox", "[0 0 5 5]"), ("/XStep", "5"), ("/YStep", "5"), .. more]);
+
+    private static void ShouldPrintTheGrayOf(SKColor pixel, SKColor gray, string what, Output proof = Output.ProofOnSrgb)
+    {
+        var level = (gray.Red / 255.0).ToString("0.00000", CultureInfo.InvariantCulture);
+        var printed = Rendered(HandWritten.Page(level + " g 0 0 20 20 re f", 20, 20), proof).Middle;
+
+        Console.WriteLine($"{what}: {pixel}, and the gray {gray} printed {printed}");
+        ((int)pixel.Red).Should().BeCloseTo(printed.Red, 1, what);
+        ((int)pixel.Green).Should().BeCloseTo(printed.Green, 1, what);
+        ((int)pixel.Blue).Should().BeCloseTo(printed.Blue, 1, what);
+    }
+
+    [Test]
+    public void AProofPrintsTheGrayOfAColourSetBeforeTheGroup()
+    {
+        foreach (var (what, before, inside) in SetBeforeTheGroup)
+        {
+            var document = AfterSetting(before, inside);
+            var gray = Rendered(document, Output.None).Middle;
+
+            ShouldPrintTheGrayOf(Rendered(AfterSetting(before, inside), Output.ProofOnSrgb).Middle, gray, what);
+        }
+    }
+
+    [Test]
+    public void AProofPrintsTheBlackAGrayPageStartsIn()
+    {
+        var pixel = Rendered(Page("0 0 20 20 re f", DeviceGray, true), Output.ProofWithThePressesBlack).Middle;
+
+        ShouldPrintTheGrayOf(pixel, SKColors.Black, "a page", Output.ProofWithThePressesBlack);
+        pixel.Red.Should().BeGreaterThan(20);
+    }
+
+    [Test]
+    public void WhatFollowsTheGroupIsProofedAsBeforeIt()
+    {
+        static PdfDocument Document(string between) => HandWritten.Page("0 0.8 0.2 rg " + between + " 0 0 20 20 re f", 20, 20,
+            (document, page) => HandWritten.Resource(document, page, "/XObject", "/Fm0", HandWritten.Stream(document, "1 0 0 rg 0 0 5 5 re f",
+                ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray)))));
+
+        Rendered(Document("/Fm0 Do"), Output.ProofOnSrgb).Middle.Should().Be(Rendered(Document(""), Output.ProofOnSrgb).Middle);
+    }
+
+    [Test]
+    public void AGrayGroupInACellPaintedInAGrayGroupIsProofedOnce()
+    {
+        static PdfDocument Document() => Page("/Pattern cs /P scn 0 0 20 20 re f", DeviceGray, true);
+        static PdfDocument WithPattern()
+        {
+            var document = Document();
+            var page = document.Pages[0];
+            var inner = HandWritten.Stream(document, "0 g 0 0 5 5 re f", ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 5 5]"),
+                ("/Group", GroupOf(document, DeviceGray)));
+            HandWritten.Resource(document, page, "/Pattern", "/P", Tiling(document, "/In Do", 1,
+                ("/Resources", HandWritten.Object(document, ("/XObject", HandWritten.Object(document, ("/In", inner)))))));
+            return document;
+        }
+
+        ShouldPrintTheGrayOf(Rendered(WithPattern(), Output.ProofWithThePressesBlack).Middle, SKColors.Black, "a cell",
+            Output.ProofWithThePressesBlack);
+    }
+
+    // A device that cannot proof the grays leaves the colours to be proofed before it makes them gray.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void ADeviceThatCannotProofTheGraysStillShowsAProof(bool toldOfTheManagement)
+    {
+        var proof = new WithoutItsOwnProfile(OptionsOf(Output.ProofOnSrgb).ColorManagement);
+        var page = Saved.Open(Saved.Bytes(Page("0 1 0 rg 0 0 20 20 re f", DeviceGray, true))).Pages[0];
+        using var bitmap = new SKBitmap(20, 20);
+        using var canvas = new SKCanvas(bitmap);
+        using var device = toldOfTheManagement ? new SkiaPageDevice(canvas, proof) : new SkiaPageDevice(canvas);
+
+        PageRendering.Render(page, device, colorManagement: toldOfTheManagement ? proof : OptionsOf(Output.ProofOnSrgb).ColorManagement);
+
+        device.ProofsGrays.Should().BeFalse();
+        ((int)bitmap.GetPixel(10, 10).Green).Should().BeCloseTo(161, 1, "the gray of the light itself is 220");
+    }
+
+    /// <summary>A proof that has no conversion of its output's own profile.</summary>
+    private sealed class WithoutItsOwnProfile(PageColorManagement proof) : PageColorManagement
+    {
+        public override PageColorProfile DefaultCmykProfile => proof.DefaultCmykProfile;
+
+        public override PageColorProfile OutputProfile => proof.OutputProfile;
+
+        public override PageColorManagement Unproofed => proof.Unproofed;
+
+        public override PageColorConverter CreateConverter(PageColorProfile source, PageRenderingIntent intent) =>
+            ReferenceEquals(source, OutputProfile) ? null : proof.CreateConverter(source, intent);
     }
 
     // A mask is not printed, so a press whose black is a dark gray does not let what it hides show.

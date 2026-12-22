@@ -169,6 +169,7 @@ internal sealed partial class ContentInterpreter
     {
         var state = State;
         state.StrokeSpace = state.FillSpace;
+        state.StrokeSelection = state.FillSelection;
         state.StrokeColor = state.FillColor;
         state.StrokeAlpha = state.FillAlpha;
         _colorsLocked = true;

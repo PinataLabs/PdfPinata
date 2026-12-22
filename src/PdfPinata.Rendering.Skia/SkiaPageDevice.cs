@@ -65,9 +65,10 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private readonly SKMatrix _base;
     private readonly bool _antiAlias;
 
-    // What turns a colour to gray in a group composed in gray. In a soft mask no press is proofed.
+    // What turns a colour to gray in a group composed in gray. The grays of a soft mask are not
+    // proofed, and those of a pattern's cell painted in such a group are where the cell is painted.
     private readonly Lazy<GrayFilters> _grays;
-    private bool _inMask;
+    private bool _unproofed;
     private readonly SKPaint _paint;
     private readonly Dictionary<PagePath, SKPath> _sharedPaths = [];
 
@@ -343,6 +344,13 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         return true;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// True of a device told of colour management that proofs a press and converts its own
+    /// <see cref="PageColorManagement.OutputProfile"/>.
+    /// </remarks>
+    public override bool ProofsGrays => !ReferenceEquals(_grays.Value.Painted, _grays.Value.Unproofed);
+
     private static bool ComposesIn(PageBlendingSpace space) => space is PageBlendingSpace.Inherited or PageBlendingSpace.Gray;
 
     // Turns every colour painted from here on to the gray of its luminance, for a group that is
@@ -352,7 +360,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     {
         var outer = _paint.ColorFilter;
         if (space == PageBlendingSpace.Gray)
-            _paint.ColorFilter = _inMask ? _grays.Value.Unproofed : _grays.Value.Painted;
+            _paint.ColorFilter = _unproofed ? _grays.Value.Unproofed : _grays.Value.Painted;
         return outer;
     }
 
@@ -1061,8 +1069,8 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         // A mask's group is composed in its own space, whatever the group it masks is.
         var space = _paint.ColorFilter;
         _paint.ColorFilter = null;
-        var inMask = _inMask;
-        _inMask = true;
+        var inMask = _unproofed;
+        _unproofed = true;
         try
         {
             if (mask.Kind == PageSoftMaskKind.Luminosity)
@@ -1071,7 +1079,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
         finally
         {
-            _inMask = inMask;
+            _unproofed = inMask;
             _paint.ColorFilter = space;
             _canvas.RestoreToCount(saved);
         }
@@ -1504,7 +1512,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var tile = Rect(tiling.Tile);
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(tile);
-        using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true, _grays) { _inMask = _inMask })
+        using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true, _grays) { _unproofed = _unproofed || _paint.ColorFilter != null })
         {
             if (shape)
                 cell._passes.Push(new Pass(PassKind.Shape, null, false));

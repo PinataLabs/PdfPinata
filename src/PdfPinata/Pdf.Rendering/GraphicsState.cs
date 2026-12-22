@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PdfPinata.Drawing;
+using PdfPinata.Pdf.Content.Objects;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -61,6 +62,14 @@ internal sealed class GraphicsState
     internal TilingSelection FillPattern;
 
     internal TilingSelection StrokePattern;
+
+    /// <summary>
+    /// What <see cref="FillSpace"/> and <see cref="FillColor"/> were selected by, so that they can
+    /// be selected again where colour is converted another way.
+    /// </summary>
+    internal ColorSelection FillSelection = ColorSelection.Initial;
+
+    internal ColorSelection StrokeSelection = ColorSelection.Initial;
 
     /// <summary>The rendering intent, which <c>ri</c> and a graphics state dictionary's <c>/RI</c> set.</summary>
     internal PageRenderingIntent Intent;
@@ -134,6 +143,21 @@ internal sealed class GraphicsState
 
     internal GraphicsState Copy() => (GraphicsState)MemberwiseClone();
 }
+
+/// <summary>What a colour space, and a pattern in it, were named by.</summary>
+/// <param name="Space">The space's name.</param>
+/// <param name="Resources">The resources the space was named under, or null where it is a device space that none stand in for.</param>
+/// <param name="Pattern">The pattern selected in the space, or null for none.</param>
+internal sealed record ColorSelection(string Space, ResourceScope Resources, PatternSelection Pattern = null)
+{
+    internal static readonly ColorSelection Initial = new("/DeviceGray", null);
+}
+
+/// <summary>The <c>scn</c> or <c>SCN</c> that selected a pattern.</summary>
+/// <param name="Operator">The operator.</param>
+/// <param name="Resources">The resources it was run under.</param>
+/// <param name="StreamSpace">The space the stream it is in began in.</param>
+internal sealed record PatternSelection(COperator Operator, ResourceScope Resources, XMatrix StreamSpace);
 
 /// <summary>
 /// The stack <c>q</c> and <c>Q</c> work on, and the device's own, as one thing: every push saves
