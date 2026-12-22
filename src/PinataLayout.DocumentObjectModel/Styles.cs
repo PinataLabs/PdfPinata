@@ -147,27 +147,7 @@ public partial class Styles : DocumentObjectCollection, IVisitable
     /// </summary>
     public override void Add(DocumentObject value)
     {
-        ArgumentNullException.ThrowIfNull(value);
-
-        if (value is not Style style)
-            throw new InvalidOperationException(AppResources.StyleExpected);
-
-        var isRootStyle = style.IsRootStyle;
-
-        if (style.BaseStyle == "" && !isRootStyle)
-            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
-
-        Style baseStyle = null;
-        var styleIndex = GetIndex(style.BaseStyle);
-
-        if (styleIndex != -1)
-            baseStyle = this[styleIndex];
-        else if (!isRootStyle)
-            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
-
-        if (baseStyle != null)
-            style.styleType = baseStyle.Type;
-
+        var style = CheckedStyle(value);
         var index = GetIndex(style.Name);
 
         if (index >= 0)
@@ -178,6 +158,40 @@ public partial class Styles : DocumentObjectCollection, IVisitable
         {
             base.Add(value);
         }
+    }
+
+    /// <summary>
+    /// Inserts a style into the styles collection.
+    /// </summary>
+    public override void InsertObject(int index, DocumentObject val) =>
+        base.InsertObject(index, CheckedStyle(val));
+
+    private protected override void ReplaceElement(int index, DocumentObject replacement) =>
+        base.ReplaceElement(index, CheckedStyle(replacement, index));
+
+    /// <summary>
+    /// Refuses anything but a style whose base style is defined, and gives the style the type of
+    /// its base.
+    /// </summary>
+    private Style CheckedStyle(DocumentObject value, int replacedIndex = -1)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        if (value is not Style style)
+            throw new InvalidOperationException(AppResources.StyleExpected);
+
+        var baseIndex = GetIndex(style.BaseStyle);
+
+        // The style being replaced takes its name with it, unless its replacement has the same one.
+        if (baseIndex == replacedIndex && GetIndex(style.Name) != replacedIndex)
+            baseIndex = -1;
+
+        if (baseIndex != -1)
+            style.styleType = this[baseIndex].Type;
+        else if (!style.IsRootStyle)
+            throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
+
+        return style;
     }
     #endregion
 
