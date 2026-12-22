@@ -180,15 +180,15 @@ public class MergedCellList : List<Cell>
   /// <summary>
   /// Replaces the border on one side of <paramref name="borders"/> with the facing border of
   /// <paramref name="neighbor"/>, when the neighbour has borders and its facing one is the heavier -
-  /// or as heavy, where <paramref name="neighborWinsTie"/> says so.
+  /// or as heavy, where <paramref name="neighborWinsTie"/> says so. The border taken is drawn as the
+  /// neighbour draws it.
   /// </summary>
   private static void TakeNeighborBorderIfHeavier(Borders borders, BorderType side, Cell neighbor, BorderType facingSide, bool neighborWinsTie)
   {
     if (neighbor?.GetValue("Borders", GV.ReadOnly) is not Borders neighborBorders)
       return;
 
-    var isMerged = neighbor.mergeRight > 0 || neighbor.mergeDown > 0;
-    if (isMerged)
+    if (neighbor.mergeRight > 0 || neighbor.mergeDown > 0)
       neighborBorders = BordersToItsFarEdges(neighbor);
 
     var neighborWidth = GetEffectiveBorderWidth(neighborBorders, facingSide);
@@ -198,8 +198,7 @@ public class MergedCellList : List<Cell>
       return;
 
     var taken = GetBorderFromBorders(neighborBorders, facingSide);
-    if (isMerged)
-      FillAsDrawnIn(taken, neighborBorders);
+    FillAsDrawnIn(taken, neighborBorders);
     borders.SetValue(side.ToString(), taken);
   }
 
@@ -208,23 +207,22 @@ public class MergedCellList : List<Cell>
   /// <paramref name="borders"/>, wherever it leaves them to that collection.
   /// </summary>
   /// <remarks>
-  /// A merged cell draws its far edges with the far cells' borders, and what those leave unset
-  /// comes from the merged cell's collection. The cell beyond the edge would fill them from its
-  /// own, and draw a different line along the same edge.
+  /// A setting the collection leaves out too is written as the default it is drawn with. Left
+  /// unset, it would be read from the borders of the cell that takes this one, and the two cells
+  /// would draw different lines along the same edge.
   /// </remarks>
   private static void FillAsDrawnIn(Border border, Borders borders)
   {
-    var hidden = !border.IsNull("Visible") && !border.Visible;
-    var asksToBeDrawn = !border.IsNull("Width") || !border.IsNull("Color") || !border.IsNull("Style") || border.Visible;
+    var hidden = border.visible == false;
+    var asksToBeDrawn = !border.width.IsNull || !border.color.IsEmpty || border.style != null || border.visible == true;
     if (hidden || !asksToBeDrawn)
       return;
 
-    if (border.IsNull("Width"))
-      border.Width = borders.IsNull("Width") ? 0.5 : borders.Width;
-    if (border.Color.IsEmpty && !borders.Color.IsEmpty)
-      border.Color = borders.Color;
-    if (border.IsNull("Style") && !borders.IsNull("Style"))
-      border.Style = borders.Style;
+    if (border.width.IsNull)
+      border.width = borders.width.IsNull ? 0.5 : borders.width;
+    if (border.color.IsEmpty)
+      border.color = borders.color.IsEmpty ? Colors.Black : borders.color;
+    border.style ??= borders.style ?? BorderStyle.Single;
   }
 
   /// <summary>
