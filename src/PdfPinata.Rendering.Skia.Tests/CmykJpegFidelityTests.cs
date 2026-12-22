@@ -71,6 +71,8 @@ public class CmykJpegFidelityTests
     [Arguments("cmyk-inverted-ycck", Inverting)]
     [Arguments("cmyk-fourtables-nomarker", null)]
     [Arguments("cmyk-fourtables-ycck", null)]
+    [Arguments("cmyk-fourtables-progressive-nomarker", null)]
+    [Arguments("cmyk-fourtables-progressive-ycck", null)]
     public void TheInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
     {
         Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)

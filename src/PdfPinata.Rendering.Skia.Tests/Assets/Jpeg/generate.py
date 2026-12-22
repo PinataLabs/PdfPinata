@@ -75,6 +75,16 @@ def with_four_tables(name, source):
     read(name)
 
 
+def progressive(name, source, keep_marker):
+    """Writes source in progressive scans, without the Adobe marker jpegtran adds unless it is kept."""
+    subprocess.run(["jpegtran", "-progressive", "-copy", "none", "-outfile", name + ".jpg", source + ".jpg"], check=True)
+    jpeg = open(name + ".jpg", "rb").read()
+    marker = jpeg.index(b"\xff\xee\x00\x0eAdobe")
+    if not keep_marker:
+        open(name + ".jpg", "wb").write(jpeg[:marker] + jpeg[marker + 16:])
+    read(name)
+
+
 # The inks as they are, under each of the three ways a JPEG may say what its components are.
 write("cmyk-inks-adobe", inks, "/ColorTransform 0")
 write("cmyk-inks-ycck", inks, "/ColorTransform 1")
@@ -87,3 +97,8 @@ write("cmyk-inverted-ycck", 255 - inks, "/ColorTransform 1")
 # are all taken: with no marker, and in YCCK.
 with_four_tables("cmyk-fourtables-nomarker", "cmyk-inks-nomarker")
 with_four_tables("cmyk-fourtables-ycck", "cmyk-inks-ycck")
+
+# The same two in progressive scans, whose first is of all four components and whose others are
+# of one each.
+progressive("cmyk-fourtables-progressive-nomarker", "cmyk-fourtables-nomarker", keep_marker=False)
+progressive("cmyk-fourtables-progressive-ycck", "cmyk-fourtables-ycck", keep_marker=True)
