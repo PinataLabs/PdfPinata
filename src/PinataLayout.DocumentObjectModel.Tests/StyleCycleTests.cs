@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel.IO;
 using PinataLayout.DocumentObjectModel.Visitors;
+using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
 namespace PinataLayout.DocumentObjectModel.Tests;
@@ -59,6 +61,23 @@ public class StyleCycleTests
         styles.Invoking(all => all.AddStyle("A", "B")).Should().ThrowExactly<ArgumentException>()
             .WithMessage("*circular dependency*");
         styles["A"].Should().BeNull();
+    }
+
+    [Test, Timeout(30_000)]
+    [Arguments("Normal")]
+    [Arguments("DefaultParagraphFont")]
+    public async Task ARootStyleThatWasRemovedIsNotAddedOnItself(string name)
+    {
+        await Interruptibly.Run(() =>
+        {
+            var styles = new Document().Styles;
+            styles.RemoveObjectAt(styles.GetIndex(name));
+
+            styles.Invoking(all => all.Add(new Style(name, name))).Should().ThrowExactly<ArgumentException>()
+                .WithMessage("*circular dependency*");
+            styles.Add(new Style(name, ""));
+            styles.AddStyle("X", name).BaseStyle.Should().Be(name);
+        });
     }
 
     [Test]
