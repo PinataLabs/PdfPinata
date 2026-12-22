@@ -9,9 +9,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   A row that replaces another is drawn as the same row added in order is.
-/// </summary>
 public class ReplacedRowTests
 {
     [Test]

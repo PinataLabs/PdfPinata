@@ -93,7 +93,8 @@ public partial class Rows : DocumentObjectCollection, IVisitable
     GiveItACellPerColumn(val as Row);
   }
 
-  private protected override void OnReplacedBy(DocumentObject value) => GiveItACellPerColumn(value as Row);
+  private protected override void OnElementReplaced(DocumentObject replacement) =>
+    GiveItACellPerColumn(replacement as Row);
 
   /// <summary>
   ///   A row of a table has as many cells as the table has columns. The cells used to be made
@@ -102,7 +103,7 @@ public partial class Rows : DocumentObjectCollection, IVisitable
   ///   every cell of every row quietly passed some of them by.
   /// </summary>
   /// <remarks>
-  ///   Done as the row is added, which is the first moment it knows its table. Columns cannot
+  ///   Done as the row joins the table, which is the first moment it knows its table. Columns cannot
   ///   be added to a table that already has rows, so the count cannot change afterwards.
   ///   Asking for the last cell makes the ones before it.
   /// </remarks>
