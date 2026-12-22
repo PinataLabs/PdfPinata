@@ -10,9 +10,6 @@ using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
 
-/// <summary>
-///   Marking a column with <c>HeadingFormat</c> leaves the heading rows as the rows themselves say.
-/// </summary>
 public class HeadingColumnTests
 {
     [Test]
