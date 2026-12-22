@@ -42,15 +42,20 @@ internal sealed class RenderColorCache
     private readonly Dictionary<object, ReadProfile> _outputIntents = new(ReferenceIdentity.Instance);
     private ReadProfile? _defaultCmyk;
     private OutputCurves _outputCurves;
-    private RenderColorCache _unproofed;
 
     /// <param name="management">What converts.</param>
     /// <param name="document">The document, or null for a page that has none, which has no output intent.</param>
     /// <exception cref="ArgumentException">The colour management's output profile is not of three components.</exception>
     internal RenderColorCache(PageColorManagement management, PdfDocument document)
+        : this(management, document, management.Unproofed ?? management)
+    {
+    }
+
+    private RenderColorCache(PageColorManagement management, PdfDocument document, PageColorManagement unproofed)
     {
         Management = management;
         _document = document;
+        Unproofed = ReferenceEquals(unproofed, management) ? this : new RenderColorCache(unproofed, document, unproofed);
 
         if (management.OutputProfile is { } output)
         {
@@ -69,20 +74,7 @@ internal sealed class RenderColorCache
     internal PageColorManagement Management { get; }
 
     /// <summary>The cache of <see cref="PageColorManagement.Unproofed"/>, which is this one where that is the same colour management.</summary>
-    internal RenderColorCache Unproofed
-    {
-        get
-        {
-            if (_unproofed == null)
-            {
-                var unproofed = Management.Unproofed ?? Management;
-                _unproofed = ReferenceEquals(unproofed, Management) ? this : new RenderColorCache(unproofed, _document);
-                _unproofed._unproofed = _unproofed;
-            }
-
-            return _unproofed;
-        }
-    }
+    internal RenderColorCache Unproofed { get; }
 
     /// <summary>
     /// sRGB as a source: what the colour page rendering works out in sRGB itself is converted

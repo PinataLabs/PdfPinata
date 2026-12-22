@@ -540,6 +540,18 @@ public class IccColorManagementTests
     }
 
     [Test]
+    public void AProofOnADisplayWhoseProfileTheEngineCannotReadNamesTheDisplayAsAtFault()
+    {
+        var bytes = (byte[])Profiles.AdobeRgb.Clone();
+        bytes[bytes.AsSpan().IndexOf("rXYZ"u8)] = (byte)'x';
+        var broken = PageColorProfile.Read(bytes);
+
+        var act = () => new IccColorManagement(null, broken, IccColorManagement.Fogra39Coated);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("outputProfile");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public void ALuminosityMaskHidesWhatItHidesWithNoProof(bool blackPointCompensation)

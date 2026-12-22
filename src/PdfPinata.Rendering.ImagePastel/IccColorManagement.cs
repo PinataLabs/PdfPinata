@@ -122,7 +122,8 @@ public sealed class IccColorManagement : PageColorManagement
     /// <exception cref="ArgumentException">
     /// <paramref name="defaultCmykProfile"/> is not a CMYK profile, <paramref name="outputProfile"/>
     /// is not an RGB one, or <paramref name="proofProfile"/> is not a CMYK profile that can be
-    /// converted both to and from.
+    /// converted both to and from. A page is not proofed through an output profile the engine cannot
+    /// read either.
     /// </exception>
     public IccColorManagement(PageColorProfile defaultCmykProfile, PageColorProfile outputProfile,
         PageColorProfile proofProfile, bool blackPointCompensation = true)
@@ -146,15 +147,21 @@ public sealed class IccColorManagement : PageColorManagement
         if (proofProfile == null)
             return;
 
+        // A profile made to be read from alone has no table to the press.
+        _ = TransformOrRefuse(Srgb.Value, proofProfile, nameof(proofProfile));
+        _ = TransformOrRefuse(proofProfile, Srgb.Value, nameof(proofProfile));
+        _proofToOutput = TransformOrRefuse(proofProfile, OutputProfile, nameof(outputProfile));
+    }
+
+    private IccColorTransform TransformOrRefuse(PageColorProfile source, PageColorProfile target, string parameter)
+    {
         try
         {
-            // A profile made to be read from alone has no table to the press.
-            _ = Transform(Srgb.Value, proofProfile, PageRenderingIntent.RelativeColorimetric);
-            _proofToOutput = Transform(proofProfile, OutputProfile, PageRenderingIntent.RelativeColorimetric);
+            return Transform(source, target, PageRenderingIntent.RelativeColorimetric);
         }
         catch (Exception ex) when (ex is InvalidImageContentException or NotSupportedException)
         {
-            throw new ArgumentException("A page cannot be proofed through these profiles: " + ex.Message, nameof(proofProfile), ex);
+            throw new ArgumentException("A page cannot be proofed through this profile: " + ex.Message, parameter, ex);
         }
     }
 

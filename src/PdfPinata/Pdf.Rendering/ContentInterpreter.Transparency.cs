@@ -146,7 +146,7 @@ internal sealed partial class ContentInterpreter
         }
 
         _context.GroupDepth++;
-        var outer = _context.UseUnproofed();
+        var outer = kind == "/Luminosity" ? _context.UseUnproofed() : null;
         try
         {
             var content = ContentOf("/SMask", form);
@@ -167,7 +167,8 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
-            _context.Restore(outer);
+            if (outer != null)
+                _context.Restore(outer);
             _context.GroupDepth--;
             _context.Forms.Leave(form);
         }

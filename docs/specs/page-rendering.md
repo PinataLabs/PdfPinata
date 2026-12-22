@@ -703,7 +703,7 @@ from there to the output.
   where no output is named, and it would not have been proofed. `IsOutputSpace` then asks the
   converter, which no longer answers sRGB's colours as themselves, so DeviceRGB is converted. The
   bitmap is tagged sRGB.
-- **A press that cannot be converted to is refused** with `ArgumentException` when the object is made.
+- **A press that cannot be converted to and from is refused** with `ArgumentException` when the object is made.
   The core reports a profile that has no converter against the source and draws the colour as it is,
   which would be a page with no proof.
 
@@ -716,7 +716,8 @@ converters alone could not get right need it.
   white paper to (235, 236, 244) with no black point compensation, and to (253, 253, 254) with it. Of
   the 17 press profiles measured, one for newsprint has a black of 25 levels with it. The group and
   its `/BC` are now converted by `Unproofed`, and what a render keeps of converted colour, images,
-  shadings, tilings and default spaces, is kept apart for the two.
+  shadings, tilings and default spaces, is kept apart for the two. So are the lattices, 16 MB at most
+  for the page and as much again for its masks.
 - **The press's greys are not the output's curves.** `OutputCurves` converts greys of sRGB, which a
   proof turns into the press's. Where they rose from end to end, the lattice was made linear by them.
   A CMYK image in the press's own profile was then 19 levels out through FOGRA39, and 36 through
@@ -738,6 +739,7 @@ What `OutputSpaceFidelityTests` measured, at 72 DPI, against Ghostscript 10.08 g
 | a DeviceRGB image, through the lattice | 0.115 | 0.085 | 0.079 |
 | an ICCBased Adobe RGB image, through the lattice | 0.145 | 0.095 | 0.083 |
 | a DeviceCMYK image in another profile, through the lattice | 0.182 | 0.132 | 0.141 |
+| two CMYK JPEGs in another profile | 0.518, 0.458 | | |
 
 The DeviceRGB fills drawn with no proof are 30.75 from Ghostscript's proof. Ghostscript 10.02.1, which
 CI has, gave the same numbers for every page but the Lab fills: 0.861, 0.472 and 0.250. "Another
@@ -778,7 +780,7 @@ machine, the median of nine renders and the range.
 | DeviceCMYK, the press's profile | 1,129 ms (1,088 to 1,416) | 1,107 ms (1,081 to 1,135) | 1,244 ms (1,192 to 1,698) | 1,601 ms (1,263 to 2,422) |
 
 A proof on sRGB costs a DeviceRGB image what an output that is not sRGB costs it. Making the colour
-management took 7 ms, because it reads the press's profile to refuse one it cannot use.
+management took some 7 ms, because it reads the press's profile to refuse one it cannot use.
 
 A gray transparency group is composed in colour in a proof, as it is into any output that is not
 sRGB (#622).
