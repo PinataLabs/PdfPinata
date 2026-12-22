@@ -304,6 +304,26 @@ internal sealed class PictureRecorder : PageDevice
     /// <summary>Whether content was left out because the picture was full.</summary>
     internal bool Overflowed { get; private set; }
 
+    /// <summary>How many more calls are kept.</summary>
+    internal long Room => _capacity - _count;
+
+    /// <summary>
+    /// Where the picture has got to, for <see cref="ReturnTo"/>. Taken where every group begun has
+    /// been ended.
+    /// </summary>
+    internal (int Calls, long Count) Position => (_calls.Count, _count);
+
+    /// <summary>
+    /// Drops every call kept since <paramref name="position"/> was taken, each save and group
+    /// among which has been ended.
+    /// </summary>
+    internal void ReturnTo((int Calls, long Count) position)
+    {
+        _calls.RemoveRange(position.Calls, _calls.Count - position.Calls);
+        _count = position.Count;
+        Overflowed = false;
+    }
+
     /// <summary>The picture. Every group begun has been ended.</summary>
     internal PagePicture ToPicture() => new(_calls.ToArray());
 

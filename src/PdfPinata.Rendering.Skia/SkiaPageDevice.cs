@@ -400,17 +400,18 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// <para>
     /// <b>A group that is not isolated, in a knockout group that is not isolated either,</b>
     /// blends with what is under the knockout group and with nothing the knockout group has
-    /// painted. It is composed apart over a copy of that backdrop and kept where it has shape.
+    /// painted. It is composed apart over a copy of that backdrop.
     /// A knockout group composes <see cref="MaximumGroupsApart"/> of its objects that way. One
     /// past that is composed isolated, which is counted in <see cref="PageDevice.IncompleteReplays"/>,
-    /// as is one in a knockout group nested deeper than <see cref="MaximumComposingDepth"/>.
+    /// as is one in a knockout group nested deeper than <see cref="MaximumComposingDepth"/>. One
+    /// composed apart whose alpha is shape is counted too: where it lies over what the knockout
+    /// group painted before it, some of what is under both shows through.
     /// </para>
     /// <para>
     /// What stays approximate, none of it reported: where two objects of a knockout group in
     /// different blend modes share an anti-aliased edge, the second blends with the first there;
-    /// an anti-aliased clip in force round a group that is not isolated and is laid down in a
-    /// blend mode leaves that mode's mark along its edge; and an alpha that is shape on a group
-    /// composed apart is taken for opacity.
+    /// and an anti-aliased clip in force round a group that is not isolated and is laid down in a
+    /// blend mode leaves that mode's mark along its edge.
     /// </para>
     /// <para>
     /// False for a group <see cref="TryBeginGroup"/> composes, for one nested in more than
@@ -450,8 +451,12 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
                 return true;
 
             case PassKind.Shape:
-                if (pass.Only < 0 || pass.Only == index)
-                    DrawShape(group, content, transform);
+                DrawShape(group, content, transform);
+                return true;
+
+            case PassKind.Extent:
+                if (index == pass.Only)
+                    DrawExtent(group);
                 return true;
 
             case PassKind.Knockout:
@@ -597,17 +602,23 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var saved = _canvas.SaveCount;
         try
         {
+            // An alpha that is shape leaves some of the objects under it. What it blends with
+            // then holds them as well as what is under the knockout group, which no layer still has.
+            if (inner.AlphaIsShape)
+                NoteIncompleteReplay();
+
             _canvas.SetMatrix(_base);
             using (var paint = LaidDown(inner.BlendMode, inner.Alpha))
                 SaveLayerOverBackdrop(paint);
             Replay(content, transform, new Pass(PassKind.Knockout, null, true, index));
 
             // The layer is still the copy wherever the clips the object is drawn under kept it
-            // from being drawn, so only what lies in its shape is kept.
+            // from being drawn, so only what lies inside them is kept. Not only what lies in the
+            // object's shape: the layer already holds that in its alpha, and would take it twice.
             _canvas.SetMatrix(_base);
             using (var keep = new SKPaint { BlendMode = SKBlendMode.DstIn })
                 _canvas.SaveLayer(keep);
-            Replay(content, transform, new Pass(PassKind.Shape, null, false, index));
+            Replay(content, transform, new Pass(PassKind.Extent, null, false, index));
         }
         finally
         {
@@ -739,6 +750,16 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
     }
 
+    // Everywhere one object that is a group may be drawn: all that the clip lets through.
+    private void DrawExtent(PageGroup group)
+    {
+        var saved = _canvas.SaveCount;
+        _canvas.Save();
+        ClipToPixels(group.Bounds);
+        _canvas.DrawColor(SKColors.White, SKBlendMode.Src);
+        _canvas.RestoreToCount(saved);
+    }
+
     private static SKRect? BoundsOf(PageGroup group) =>
         group.Bounds is { } known ? SKRect.Inflate(Rect(known), AntiAliasingMargin, AntiAliasingMargin) : null;
 
@@ -771,7 +792,10 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         Shape,
 
         /// <summary>Not at all: the blend mode of each object is noted.</summary>
-        Survey
+        Survey,
+
+        /// <summary>Everywhere the clip lets one object be drawn, and none of the others.</summary>
+        Extent
     }
 
     /// <param name="Kind">How the calls are drawn.</param>
@@ -783,8 +807,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// <param name="Only">
     /// The one object the pass is for, counted from 0, or -1 where it is for all of them. A
     /// <see cref="PassKind.Knockout"/> pass then composes that object over the layer in force,
-    /// passes over those before it and has those after it only erase, and a
-    /// <see cref="PassKind.Shape"/> pass draws the shape of that object alone.
+    /// passes over those before it and has those after it only erase.
     /// </param>
     private readonly record struct Pass(PassKind Kind, PageBlendMode? Mode, bool OverBackdrop, int Only = -1)
     {
@@ -835,7 +858,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var steps = pass.Kind switch
         {
             PassKind.Survey => Surveyed(),
-            PassKind.Shape when pass.Only >= 0 => default,
+            PassKind.Extent => default,
             PassKind.Shape => new Steps(1, new Step(SKBlendMode.SrcOver, 1, IsShape: true), default),
             PassKind.Knockout when pass.Only >= 0 => index > pass.Only ? new Steps(1, Erasing, default) : default,
             PassKind.Knockout when pass.Mode is { } only && only != PageBlendMode.Normal => new Steps(1, Erasing, default),

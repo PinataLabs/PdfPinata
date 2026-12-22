@@ -79,8 +79,6 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
-        var depth = _states.Depth;
-        var colorsLocked = _colorsLocked;
         try
         {
             var content = ContentOf(streamName, charProc);
@@ -103,17 +101,59 @@ internal sealed partial class ContentInterpreter
             }
 
             _context.GlyphContentBytesLeft -= cost;
+            var resources = _resources.ForForm(font.Type3.Font);
+            if (text.Group == null || !TryKeepType3Glyph(text, content, resources, streamName, glyphToDevice))
+                RunType3Glyph(content, resources, streamName, glyphToDevice);
+        }
+        finally
+        {
+            _context.Forms.Leave(charProc);
+        }
+    }
+
+    /// <summary>
+    /// Runs a glyph into the group its text object keeps. False where it draws more than there is
+    /// room for: nothing of it is kept then, those kept before it are drawn, and the caller runs
+    /// it again onto the device.
+    /// </summary>
+    private bool TryKeepType3Glyph(TextObject text, ParsedContent content, ResourceScope resources, string streamName, XMatrix glyphToDevice)
+    {
+        var recorder = text.Group.Recorder;
+        var before = recorder.Position;
+        _context.GroupDepth++;
+        try
+        {
+            RunType3Glyph(content, resources, streamName, glyphToDevice);
+        }
+        finally
+        {
+            _context.GroupDepth--;
+        }
+
+        if (!recorder.Overflowed)
+            return true;
+
+        recorder.ReturnTo(before);
+        EndFullTextGroup(text);
+        return false;
+    }
+
+    private void RunType3Glyph(ParsedContent content, ResourceScope resources, string streamName, XMatrix glyphToDevice)
+    {
+        var depth = _states.Depth;
+        var colorsLocked = _colorsLocked;
+        try
+        {
             _states.Push();
             State.Ctm = glyphToDevice;
             if (BeginsWithD1(content.Sequence))
                 PaintInTheFillColour();
-            RunStream(content, _resources.ForForm(font.Type3.Font), streamName, glyphToDevice);
+            RunStream(content, resources, streamName, glyphToDevice);
         }
         finally
         {
             _colorsLocked = colorsLocked;
             _states.PopTo(depth);
-            _context.Forms.Leave(charProc);
         }
     }
 

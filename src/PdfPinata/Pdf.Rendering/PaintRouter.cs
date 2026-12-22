@@ -210,9 +210,9 @@ internal sealed class PaintRouter
     /// </param>
     private bool BeginObject(XRect? bounds, ref RenderPaint paint)
     {
-        Followed?.Add(bounds);
-
         var state = _states.Current;
+        Followed?.Add(bounds, state.BlendMode != PageBlendMode.Normal);
+
         var alpha = paint.Color.Alpha;
         var shaped = InKnockout && state.AlphaIsShape && (alpha < 1 || state.SoftMask != null);
         if (!IsComposed && !shaped)
