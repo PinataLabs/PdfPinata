@@ -93,6 +93,8 @@ public partial class Rows : DocumentObjectCollection, IVisitable
     GiveItACellPerColumn(val as Row);
   }
 
+  private protected override void OnReplacedBy(DocumentObject value) => GiveItACellPerColumn(value as Row);
+
   /// <summary>
   ///   A row of a table has as many cells as the table has columns. The cells used to be made
   ///   only as they were asked for by index, so a row reported however many of them something
