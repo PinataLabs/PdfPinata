@@ -66,6 +66,40 @@ public class TableKeepWithTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void RowsConnectedOneToTheNextAreHeldTogetherToTheLastOfThem(bool byMerging)
+    {
+        // Four rows, three of which fit on a page. The second is connected to the third and the
+        // third to the fourth, so no break may fall between any of them.
+        var pages = Render(table =>
+        {
+            for (var index = 0; index < 4; index++)
+            {
+                var row = table.AddRow();
+                row.Height = Unit.FromCentimeter(7);
+                row.HeightRule = RowHeightRule.Exactly;
+                row[0].AddParagraph($"Row {row.Index}");
+            }
+
+            if (byMerging)
+            {
+                table[1, 0].MergeDown = 1;
+                table[2, 1].MergeDown = 1;
+            }
+            else
+            {
+                table.Rows[1].KeepWith = 1;
+                table.Rows[2].KeepWith = 1;
+            }
+        });
+
+        pages.Should().HaveCount(2);
+        RowsOn(pages[0]).Should().Be(1);
+        RowsOn(pages[1]).Should().Be(3);
+    }
+
+    [Test]
     [Arguments(4)]
     [Arguments(int.MaxValue)]
     public void ARowKeptWithMoreRowsThanFollowItStillHoldsOnToTheOnesThatDo(int keepWith)
