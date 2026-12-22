@@ -592,15 +592,23 @@ before it. At `ET`, or at the first operator that saves, restores or paints anyt
 picture is drawn. Where no two bounds overlapped it is replayed as it is, which is what the
 glyphs would have been. Otherwise it is offered to `TryDrawGroup` as a knockout group, isolated
 unless a glyph blends. A device that declines has the glyphs as they came and the render
-reports `UnsupportedFeature` with the subject `/TK`. Opaque Normal text, invisible text, Type 3
-glyphs and `/TK false` are never recorded. A glyph filled and stroked (`Tr 2`) is two objects,
-so its stroke replaces its fill under it. Recording begins at the first such glyph, so the
+reports `UnsupportedFeature` with the subject `/TK`. Opaque Normal text, invisible text
+and `/TK false` are never recorded. A glyph filled and stroked (`Tr 2`) is two objects,
+so its stroke replaces its fill under it.
+
+**Each thing a Type 3 glyph paints is an object of that group** (#511), so two parts of one glyph
+that overlap replace one another as two glyphs do, which is what Ghostscript draws for a glyph
+that begins with `d0` and for one that begins with `d1`. A form that is a group is one object,
+and so is a text object inside a glyph. A glyph is recorded whole or not at all: one that draws
+more than the picture has room for is taken back out of it, the glyphs before it are drawn, and
+it and those after it are drawn as they come. A glyph that sets an alpha or a mode of its own, in
+text that is opaque and Normal, is not recorded, and Ghostscript does not knock it out either.
+
+Recording begins at the first such glyph, so the
 glyphs the text object painted before it are already on the page and cannot be replaced: while
 text knocks out, the device bounds of each glyph painted outside a recording are kept as one
 rectangle, and a recorded glyph that may lie over it is reported as `UnsupportedFeature`, subject
-`/TK`. Recording every text object from `BT` would replace them, and was not done: it puts every
-glyph of every page through a picture to serve a text object that mixes opaque and translucent
-glyphs over one another, which is rare. A recording that overflows the picture, which the limit
+`/TK`. "What was left out" says why every text object is not recorded from `BT`. A recording that overflows the picture, which the limit
 on glyphs below keeps from happening, is reported as `LimitReached`, subject `/TK`.
 
 **A group inside a recorded one is not recorded apart.** The recorder keeps it as a call that
@@ -687,7 +695,9 @@ blends with what is under the knockout group (11.4.6.2). The pass that surveys t
 also numbers the objects and notes which are such groups. In the mode layers such a group only
 erases. Afterwards each is composed apart: a layer begins as a copy of what is under the
 knockout group, the content is replayed with every other object skipped and the group drawn
-onto the copy, and a `DstIn` layer keeps the result where that one group has shape. That is two
+onto the copy, and a `DstIn` layer keeps the result where the clips that one group is drawn
+under let it be. It used to keep it where the group has shape, which its own alpha already
+holds, so a group whose alpha is shape was laid down at the square of it (#511). That is two
 more replays of the knockout group's content for each such object.
 
 **A gray group is a colour filter on every paint.** While a group whose space is `Gray` is
@@ -725,7 +735,7 @@ it, has none.
 | Groups the Skia device composes from their content, one inside another | 2 | The group is declined, composed plainer and reported with the subject `/K` or `/Group`. An object of a knockout group that is itself a group is not counted, only a group begun inside one. |
 | Draws the Skia device makes inside groups composed from their content | 2^22 a render | As above, for every such group from there on. |
 | Groups that are not isolated, composed apart as objects of one knockout group that is not isolated | 8 | The ninth is composed on nothing, as if isolated, and reported with the subject `/Group`. |
-| Glyphs of one text object kept to knock one another out | 32,768 | `LimitReached`, subject `/TK`: the glyphs kept are drawn as a group, and the rest of the text object as they come. |
+| Glyphs of one text object kept to knock one another out | 32,768, or for Type 3 glyphs as many as draw 262,144 calls | `LimitReached`, subject `/TK`: the glyphs kept are drawn as a group, and the rest of the text object as they come. |
 | Glyph bounds of one text object compared | 1,024 | A text object of more glyphs is taken to overlap, and is drawn as a knockout group. |
 
 A device draws each group on a layer the size of the clip, or of the group's bounds, so the
@@ -736,14 +746,29 @@ bound.
 
 ### What was left out
 
-- **`/AIS` on a group composed apart.** A group that is not isolated, in a knockout group that
-  is not isolated either, has an alpha that is shape taken for opacity. Not reported.
+- **`/AIS` on a group composed apart, over an earlier object.** A group that is not isolated, in
+  a knockout group that is not isolated either, is laid down at its alpha whether that is shape
+  or opacity. Where the alpha is shape and the group lies over something the knockout group
+  painted before it, the group ought to blend with what is under the knockout group and leave
+  part of the earlier object. It blends with the two mixed, and some of what is under both shows
+  through: blue multiplied at a half over green, on red, is (63, 63, 0) and ought to be
+  (0, 127, 0). Every such group is reported as `UnsupportedFeature`, subject `/Group`, also one
+  that lies over nothing, which is exact. To compose the others exactly, it takes what is under
+  the knockout group once more after its other objects are drawn over it, and no layer still has
+  that. Ghostscript 10.08 draws (127, 0, 0) whatever `/AIS` says.
 - **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first
   translucent one in the same text object is drawn as it comes and is not replaced by a later
-  glyph over it. Reported, as above.
-- **Text knockout past what is kept, and for Type 3 glyphs.** A text object of more than 32,768
-  glyphs knocks out among the first 32,768 and is reported. A Type 3 glyph is a content stream
-  of its own objects and is drawn as it comes.
+  glyph over it. ISO 32000-1 9.3.8 has it replaced. Reported, as above, and declined (#511),
+  because no other renderer replaces it: blue at a half over an opaque red glyph is
+  (127, 0, 128) here and in Ghostscript 10.08, and within 2 of that in PDFium 161 and MuPDF.
+  Recording every text object would also cost a page of 5,800 glyphs 45 ms where it takes 21 ms.
+  An opaque Type 3 glyph shown first is drawn the same way and is not reported, because where it
+  painted is not kept.
+- **Text knockout past what is kept.** A text object of more than 32,768 glyphs, or whose Type 3
+  glyphs draw more than 262,144 calls, knocks out among those kept and is reported.
+- **A `d1` glyph of several parts with `/TK false`.** Its parts are laid one over another at the
+  alpha. Ghostscript paints such a glyph once, as a mask, so its overlaps are no darker than the
+  rest of it. Not reported.
 - **`Tr 2` with `/TK false`.** The stroke of a glyph is composed over its fill, as it is for a
   path. PDF 2.0 makes the two one object.
 - **The `/K` of a soft mask's own group.** A mask's `/G` is recorded as its content is drawn,

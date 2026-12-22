@@ -55,7 +55,7 @@ internal sealed class TextObject
 /// Glyphs replace one another only where they overlap, so a text object none of whose glyphs
 /// can share a pixel with another is drawn as it comes, which is most of them.
 /// </remarks>
-internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool wasInKnockout)
+internal sealed class TextGroup(PictureRecorder recorder, PageDevice live)
 {
     /// <summary>
     /// How many objects are compared with one another to see whether any two overlap. Past it
@@ -65,9 +65,15 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
 
     /// <summary>
     /// How many objects one text object keeps: each is a paint call, at most five calls of the
-    /// picture, which keeps <see cref="PictureRecorder.MaximumGroupCalls"/>.
+    /// picture, which keeps <see cref="PictureRecorder.MaximumGroupCalls"/>. A glyph of a Type 3
+    /// font may be any number of calls, so those are held to what the picture keeps instead.
     /// </summary>
     internal const int MaximumObjects = PictureRecorder.MaximumGroupCalls / 8;
+
+    private const int CallsOfAnObject = 5;
+
+    // A glyph is filled, stroked where its bold is simulated, and stroked by its render mode.
+    private const int ObjectsOfAGlyph = 3;
 
     private readonly List<XRect> _drawn = [];
     private DeviceArea _area = new();
@@ -78,7 +84,19 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
     internal PageDevice Live { get; } = live;
 
     /// <summary>What <see cref="PaintRouter.InKnockout"/> was before the glyphs were kept.</summary>
-    internal bool WasInKnockout { get; } = wasInKnockout;
+    internal bool WasInKnockout { get; init; }
+
+    /// <summary>Whether the text object was itself drawn as an object of a knockout group.</summary>
+    internal bool WasAnObject { get; init; }
+
+    /// <summary>
+    /// The glyphs that were followed before these, or null: those of the text object that shows
+    /// the Type 3 glyph this text object is part of.
+    /// </summary>
+    internal TextGroup WasFollowed { get; init; }
+
+    /// <summary>Whether another glyph may be more than is kept.</summary>
+    internal bool IsFull => Count >= MaximumObjects || Recorder.Room < ObjectsOfAGlyph * CallsOfAnObject;
 
     /// <summary>How many objects were painted.</summary>
     internal int Count { get; private set; }
@@ -101,10 +119,14 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live, bool 
     /// <summary>A rectangle of device space every object lies in, or null where one of them has none.</summary>
     internal XRect? Bounds => _area.Bounds;
 
-    /// <summary>Notes one more object, by the rectangle of device space it lies in.</summary>
-    internal void Add(XRect? drawn)
+    /// <summary>
+    /// Notes one more object, by the rectangle of device space it lies in and whether it is
+    /// painted in a blend mode.
+    /// </summary>
+    internal void Add(XRect? drawn, bool blends)
     {
         Count++;
+        Blends |= blends;
         OverlapsEarlier |= Earlier.Overlaps(drawn);
         _area.Add(drawn);
         if (drawn is not { } bounds)
@@ -400,27 +422,23 @@ internal sealed partial class ContentInterpreter
     /// when the text object ends.
     /// </summary>
     /// <remarks>
-    /// The glyphs of a Type 3 font are content streams of their own, each painting what it
-    /// likes, and are drawn as they come.
+    /// Each thing a glyph of a Type 3 font paints is an object of that group, so that it replaces
+    /// what the same glyph painted under it as well as the glyphs before it, which is how
+    /// Ghostscript draws it. Such a glyph may both fill and stroke, whatever the render mode.
     /// </remarks>
     private void KeepTextGroup(TextObject text, RenderFont font)
     {
-        var state = State;
         if (text.Group != null)
-        {
-            if (font.Type3 != null)
-                EndTextGroup(text);
-            else
-                text.Group.Blends |= state.BlendMode != PageBlendMode.Normal;
             return;
-        }
 
+        var state = State;
         var mode = state.RenderMode;
-        var fills = mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip or TextRenderMode.FillStrokeClip;
-        var strokes = mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip or TextRenderMode.FillStrokeClip;
+        var paints = font.Type3 != null && mode is not (TextRenderMode.Invisible or TextRenderMode.Clip);
+        var fills = paints || mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip or TextRenderMode.FillStrokeClip;
+        var strokes = paints || mode is TextRenderMode.Stroke or TextRenderMode.FillStroke or TextRenderMode.StrokeClip or TextRenderMode.FillStrokeClip;
         var composed = state.BlendMode != PageBlendMode.Normal || (fills && state.FillAlpha < 1) || (strokes && state.StrokeAlpha < 1)
                        || ((fills || strokes) && state.SoftMask != null);
-        if (!composed || !state.TextKnockout || text.GroupIsFull || _observer != null || font.Type3 != null || !font.HasGlyphs
+        if (!composed || !state.TextKnockout || text.GroupIsFull || _observer != null || !font.HasGlyphs
             || _device.Hidden)
             return;
 
@@ -434,12 +452,12 @@ internal sealed partial class ContentInterpreter
         // The recorder decodes through what the guard sends its calls to now, as a group's does.
         var guard = _device.Device;
         var recorder = new PictureRecorder(guard.Target, PictureRecorder.MaximumGroupCalls);
-        text.Group = new TextGroup(recorder, guard.Redirect(recorder), _device.InKnockout)
+        text.Group = new TextGroup(recorder, guard.Redirect(recorder))
         {
-            Blends = state.BlendMode != PageBlendMode.Normal, Earlier = text.Painted
+            Earlier = text.Painted, WasInKnockout = _device.InKnockout, WasAnObject = _inKnockout, WasFollowed = _device.Followed
         };
         _device.Followed = text.Group;
-        _device.InKnockout = true;
+        _device.InKnockout = _inKnockout = true;
     }
 
     /// <summary>Sends the device's calls where they went before a text object's glyphs were kept.</summary>
@@ -448,8 +466,11 @@ internal sealed partial class ContentInterpreter
         var group = text.Group;
         text.Group = null;
         _device.Device.Redirect(group.Live);
-        _device.Followed = null;
+        _device.Followed = group.WasFollowed;
         _device.InKnockout = group.WasInKnockout;
+        _inKnockout = group.WasAnObject;
+        if (group.Count > 0)
+            group.WasFollowed?.Add(group.Bounds, group.Blends);
         return group;
     }
 
@@ -512,6 +533,15 @@ internal sealed partial class ContentInterpreter
             _context.GroupDepth--;
             device.Hidden = hidden;
         }
+    }
+
+    /// <summary>Draws the glyphs a text object kept, and has it keep no more, which is reported.</summary>
+    private void EndFullTextGroup(TextObject text)
+    {
+        EndTextGroup(text);
+        text.GroupIsFull = true;
+        _sink.Report(PageRenderProblem.LimitReached, "/TK",
+            "The text object shows more glyphs than are kept to knock one another out. Those after the limit are laid one over another.");
     }
 
     private void ShowStrings(TextObject text, RenderFont font, CObject shown)
@@ -668,13 +698,8 @@ internal sealed partial class ContentInterpreter
         if (outline.IsEmpty || !IsFinite(glyphToDevice))
             return;
 
-        if (text.Group is { Count: >= TextGroup.MaximumObjects })
-        {
-            EndTextGroup(text);
-            text.GroupIsFull = true;
-            _sink.Report(PageRenderProblem.LimitReached, "/TK",
-                "The text object shows more glyphs than are kept to knock one another out. Those after the limit are laid one over another.");
-        }
+        if (text.Group is { IsFull: true })
+            EndFullTextGroup(text);
 
         var mode = state.RenderMode;
         if (text.Group == null && state.TextKnockout && mode is not (TextRenderMode.Invisible or TextRenderMode.Clip)

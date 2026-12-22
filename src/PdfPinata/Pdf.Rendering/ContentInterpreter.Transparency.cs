@@ -361,6 +361,8 @@ internal sealed partial class ContentInterpreter
                 ReportForeignSpace();
             }
 
+            if (_device.Followed is { } followed)
+                followed.Blends |= asked.BlendMode != PageBlendMode.Normal;
             _inKnockout = asked.IsKnockout;
             _device.InKnockout |= asked.IsKnockout;
         }

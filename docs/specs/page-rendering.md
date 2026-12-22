@@ -1558,6 +1558,8 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
 | overlapping glyphs with `/TK false` | 0.346 | 0.346 | 1.718 |
 | overlapping glyphs under a soft mask | 0.441 | 1.659 | 1.659 |
 | glyphs filled and stroked at an alpha (`Tr 2`) | 1.011 | 2.944 | 2.944 |
+| overlapping Type 3 glyphs at an alpha, and in Multiply (#511) | 0.518, 0.838 | 6.098, 6.878 | 5.302, 6.325 |
+| a group composed apart at an alpha that is shape, over nothing the knockout group painted (#511) | 0.364 | 7.018 | 5.137 |
 | two objects of a knockout group in different blend modes that share an edge | 0.462 | 0.462 | 28.444 |
 
 - **An image's soft mask is opacity and a pattern cell's alpha is opacity.** Both were taken for
@@ -1570,6 +1572,10 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
   painted under a soft mask down through the mask at once, and draws the same pixels whatever
   `/TK` says, so the wrong page for that row is this renderer's own drawing with `/TK false`,
   each glyph through the mask in turn; it is also what this drew before a soft mask counted.
+- **What a Type 3 glyph paints knocks out as glyphs do (#511).** Ghostscript replaces each thing
+  one paints by what the text object paints over it later, in the same glyph or in another.
+  Most of the difference in the Multiply row is the edge of a stencil, which is blended here and
+  stepped by Ghostscript.
 - **`/AIS` is applied as ISO 32000-1 11.6.4.3 says, and cannot be judged against Ghostscript.**
   Ghostscript 10.08 draws the same pixels for `/AIS true` and `/AIS false`, on a constant alpha
   and on a soft mask, with anti-aliasing and without. A red square at `ca 0.5` with `/AIS true`

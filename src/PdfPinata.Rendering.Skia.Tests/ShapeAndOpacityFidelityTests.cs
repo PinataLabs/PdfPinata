@@ -256,4 +256,56 @@ public class ShapeAndOpacityFidelityTests
         Fidelity.Of(Text("Half", "2", apart), name, options).ShouldBeWithin(1.3, 0.008);
         laidOver.MeanChannelDifference.Should().BeGreaterThan(2.5);
     }
+
+    // Glyphs that are 60 points wide and advance by 40. The first is a shape in the text's
+    // colour, of two bars that cross; the second paints in two colours of its own; the third is
+    // a stencil of eight samples by eight.
+    private static PdfDocument Type3Text(string state) =>
+        Page($"/{state} gs 0 0 0.6 rg BT /T3 60 Tf 15 80 Td (abca) Tj 0 -65 Td (cbab) Tj ET", (document, page) =>
+        {
+            var glyphs = HandWritten.Object(document,
+                ("/a", HandWritten.Stream(document, "667 0 0 0 1000 1000 d1 0 300 1000 300 re f 350 0 300 900 re f")),
+                ("/b", HandWritten.Stream(document, "667 0 d0 0.9 0.1 0.1 rg 0 0 700 700 re f 1 0.8 0 rg 300 200 700 700 re f")),
+                ("/c", HandWritten.Stream(document, "667 0 0 0 1000 1000 d1 q 1000 0 0 900 0 0 cm BI /W 8 /H 8 /IM true /BPC 1 /D [1 0] ID " +
+                                                    "\u00F0\u00F0\u00F0\u00F0\u00FF\u00FF\u00FF\u00FF EI Q")));
+            HandWritten.Resource(document, page, "/Font", "/T3", HandWritten.Object(document,
+                ("/Type", "/Font"), ("/Subtype", "/Type3"), ("/FontBBox", "[0 0 1000 1000]"), ("/FontMatrix", "[0.001 0 0 0.001 0 0]"),
+                ("/CharProcs", glyphs), ("/Encoding", "<< /Type /Encoding /Differences [97 /a /b /c] >>"),
+                ("/FirstChar", "97"), ("/LastChar", "99"), ("/Widths", "[667 667 667]"), ("/Resources", "<< >>")));
+            page.Elements.GetDictionary("/Resources").Elements["/ExtGState"] = new PdfLiteral(States);
+        });
+
+    // Each thing a Type 3 glyph paints replaces what the text object painted under it, in the
+    // same glyph and in the glyphs before it. Most of what differs is the inner edge of the
+    // stencil, whose samples are blended here and stepped by Ghostscript.
+    [Test]
+    [Arguments("Half")]
+    [Arguments("Mul")]
+    public void Type3GlyphsKnockOneAnotherOut(string state) =>
+        ShouldBeWithinAndTellApart(Type3Text(state), Type3Text(state + "Apart"),
+            nameof(Type3GlyphsKnockOneAnotherOut) + state, 1, 4, 0.002);
+
+    // Ghostscript draws the same whatever /AIS says, so what is compared is that the group is painted at its alpha
+    // and not at less. Where it lies over nothing the knockout group painted, as here, the
+    // standard asks for the same page.
+    [Test]
+    public void AGroupComposedApartWhoseAlphaIsShapeIsPaintedAtThatAlpha()
+    {
+        const string name = nameof(AGroupComposedApartWhoseAlphaIsShapeIsPaintedAtThatAlpha);
+        static PdfDocument Drawn(string alpha) => PageOf(document => Form(document,
+            "0.2 0.2 0.2 rg 5 5 10 10 re f /State gs /Inner Do", Knockout, HandWritten.Object(document,
+                ("/ExtGState", "<< /State << /ca " + alpha + " /AIS true >> >>"),
+                ("/XObject", HandWritten.Object(document, ("/Inner", Form(document, Blending, Transparency)))))));
+        var options = new PageRenderOptions { Scale = 2 };
+
+        var atLess = Fidelity.Of(Drawn("0.6"), name + "Control", options, ghostscriptDraws: Drawn("0.36"));
+        Console.WriteLine($"{name}: mean channel difference from the page at the square of the alpha {atLess.MeanChannelDifference:0.000}");
+        Fidelity.Of(Drawn("0.6"), name, options).ShouldBeWithin(0.8, 0.001);
+        atLess.MeanChannelDifference.Should().BeGreaterThan(4);
+
+        using var bitmap = new SKBitmap(200, 150);
+        using var canvas = new SKCanvas(bitmap);
+        Saved.Open(Saved.Bytes(Drawn("0.6"))).Pages[0].Render(canvas).Diagnostics
+            .Select(diagnostic => diagnostic.Problem + " " + diagnostic.Subject).Should().Equal("UnsupportedFeature /Group");
+    }
 }
