@@ -39,6 +39,10 @@ namespace PinataLayout.DocumentObjectModel.Tables;
 /// <summary>
 /// Represents the columns of a table.
 /// </summary>
+/// <remarks>
+/// Removing a column removes its cell, with what is in it, from every row, and a merged cell that
+/// covered the column spans one column fewer.
+/// </remarks>
 public partial class Columns : DocumentObjectCollection, IVisitable
 {
   /// <summary>
@@ -86,6 +90,35 @@ public partial class Columns : DocumentObjectCollection, IVisitable
     var column = new Column();
     Add(column);
     return column;
+  }
+
+  /// <summary>
+  /// Takes the removed column's cell out of every row, and shortens the merges that reached it.
+  /// </summary>
+  /// <remarks>
+  /// A row whose cells were removed before the column has none too many and keeps what it has.
+  /// </remarks>
+  private protected override void OnRemoved(int index)
+  {
+    if (Table?.rows is not { } rows)
+      return;
+
+    foreach (Row row in rows)
+    {
+      if (row?.cells is not { } cells)
+        continue;
+
+      // Not through the indexer of Cells, which refuses the cell past the last column.
+      DocumentObjectCollection all = cells;
+      for (var position = 0; position < index && position < all.Count; position++)
+      {
+        if (all[position] is Cell cell && cell.MergeRight >= index - position)
+          cell.MergeRight--;
+      }
+
+      if (all.Count > Count)
+        all.RemoveObjectAt(index);
+    }
   }
 
   /// <summary>

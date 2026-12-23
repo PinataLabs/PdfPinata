@@ -130,6 +130,8 @@ A row is never split across pages. To stop a page break between rows that belong
 ## Things to know
 
 - **Add all columns before the first row.** A column added after a row throws.
+- **Removing a column removes its cells.** `table.Columns.RemoveObjectAt(index)` takes the column's cell
+  out of every row, and a merged cell that covered the column spans one column fewer.
 - **A table wider than the page is cut off at the page's edge.** Its columns do not continue on
   another page, and `PageSetup.HorizontalPageBreak`, `Column.HeadingFormat` and `Column.KeepWith`
   have no effect. Set the section's `PageSetup.Orientation` to `Orientation.Landscape`, choose a

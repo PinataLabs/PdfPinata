@@ -211,7 +211,12 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
         var count = elements.Count;
         for (var idx = index; idx < count; ++idx)
             (elements[idx] as DocumentObject)?.ResetCachedValues();
+        OnRemoved(index);
         OnExistingPositionsChanged();
+    }
+
+    private protected virtual void OnRemoved(int index)
+    {
     }
 
     private protected virtual void OnExistingPositionsChanged()

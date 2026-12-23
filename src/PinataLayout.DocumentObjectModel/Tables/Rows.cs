@@ -107,7 +107,7 @@ public partial class Rows : DocumentObjectCollection, IVisitable
   /// </summary>
   /// <remarks>
   ///   Done as the row joins the table, which is the first moment it knows its table. Columns cannot
-  ///   be added to a table that already has rows, so the count cannot change afterwards.
+  ///   be added to a table that already has rows, and one that is removed takes its cells with it.
   ///   Asking for the last cell makes the ones before it.
   /// </remarks>
   private void GiveItACellPerColumn(Row row)
