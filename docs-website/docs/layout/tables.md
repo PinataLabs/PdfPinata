@@ -105,9 +105,11 @@ To remove a line by hiding the left or top cell's side, hide the neighbour's fac
 above. Do not give a hidden side a width of its own: a hidden side with a width counts as nothing,
 so the neighbour's side draws the line again. A side that is cleared (`Borders.Right.Clear()`, or
 `Right = null` in MDDDL) and sets nothing else counts as nothing too: to remove the line, clear both
-facing sides, or hide one as above. Clearing does not stop a side being inherited: where the row,
-column or table sets that same side (`table.Borders.Right.Width = 1`), the cleared side takes those
-settings and is drawn. On the outer edge of the table there is no neighbour, so hiding any side
+facing sides, or hide one as above. Clearing a cell's side does not stop it being inherited: where
+the row, column or table sets that same side (`table.Borders.Right.Width = 1`), the cleared side takes
+those settings and is drawn. A side cleared on the table, a column or a row stays cleared in its
+cells, unless the cell sets that side or sets a width, colour, style or visibility on its whole
+`Borders`. On the outer edge of the table there is no neighbour, so hiding any side
 removes it.
 
 ## Row height and alignment inside cells

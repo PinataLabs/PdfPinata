@@ -923,8 +923,13 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// <summary>
     /// A cell merged right or down is drawn to the far side of the last cell it covers, with that
     /// cell's right or bottom border. Each setting the far cell leaves unset is filled from the
-    /// merged cell's own border.
+    /// merged cell's own border, and then, where the far cell sets something on that side, from what
+    /// it says of every side.
     /// </summary>
+    /// <remarks>
+    /// This goes before anything is inherited, while the far cell's borders still hold only what it
+    /// sets itself: what it inherits does not come before the merged cell's own borders.
+    /// </remarks>
     private void GiveFarCellsTheMergedCellsBorders(Table table)
     {
         for (var idxrow = 0; idxrow < table.Rows.Count; idxrow++)
@@ -932,13 +937,38 @@ public abstract class VisitorBase : DocumentObjectVisitor
             for (var idxclm = 0; idxclm < table.Columns.Count; idxclm++)
             {
                 var cell = table[idxrow, idxclm];
-                if (cell.mergeRight > 0 && cell.borders?.right is { } right && !right.IsNull())
-                    FlattenBorder(table[idxrow, cell.MergedRightColumnIndex].Borders.Right, right);
-
-                if (cell.mergeDown > 0 && cell.borders?.bottom is { } bottom && !bottom.IsNull())
-                    FlattenBorder(table[cell.MergedBottomRowIndex, idxclm].Borders.Bottom, bottom);
+                if (cell.mergeRight > 0)
+                    GiveFarCellTheSide(cell, table[idxrow, cell.MergedRightColumnIndex], borders => borders.right, borders => borders.Right);
+                if (cell.mergeDown > 0)
+                    GiveFarCellTheSide(cell, table[cell.MergedBottomRowIndex, idxclm], borders => borders.bottom, borders => borders.Bottom);
             }
         }
+    }
+
+    /// <param name="cell">The merged cell.</param>
+    /// <param name="farCell">The last cell it covers, which is itself where the merge reaches past the table.</param>
+    /// <param name="sideOf">The side, or null where there is none.</param>
+    /// <param name="madeSideOf">The side, made where there is none.</param>
+    private void GiveFarCellTheSide(Cell cell, Cell farCell, Func<Borders, Border> sideOf, Func<Borders, Border> madeSideOf)
+    {
+        if (farCell == cell)
+            return;
+
+        var farSide = farCell.borders == null ? null : sideOf(farCell.borders);
+        var farCellSetsIt = IsSetOrCleared(farSide) && !farSide.IsOnlyCleared;
+
+        if (cell.borders != null && sideOf(cell.borders) is { } side && !side.IsNull())
+            FlattenBorder(madeSideOf(farCell.borders ??= new Borders(farCell)), side);
+
+        if (!farCellSetsIt)
+            return;
+
+        // Not Visible, which hides only the sides that set nothing.
+        farSide.style ??= farCell.borders.style;
+        if (farSide.width.IsNull)
+            farSide.width = farCell.borders.width;
+        if (farSide.color.IsNull)
+            farSide.color = farCell.borders.color;
     }
 
     private void FlattenColumn(Table table, Column column)
