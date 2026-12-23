@@ -145,7 +145,8 @@ A row is never split across pages. To stop a page break between rows that belong
 - **`HeadingFormat` must start at the first row.** Mark every row from row 0 down to the last heading
   row. A title band above the column names needs the flag too, as in the demo.
 - **Merged cells are counts, not indexes.** `MergeRight = 4` spans five cells: the cell itself and
-  four more.
+  four more. A count that reaches past the table ends at its edge, so `int.MaxValue` means
+  all the cells that follow.
 - **Merged rows move as one block.** Rows joined by `MergeDown` or `KeepWith` go to the next page
   together, so a large merged block can leave a gap at the foot of the page before it.
 - **Describe data tables for screen readers.** `Table.Summary` is written into the tagged output. See
