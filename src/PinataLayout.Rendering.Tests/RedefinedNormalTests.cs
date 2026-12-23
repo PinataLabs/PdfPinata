@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Text;
 using AwesomeAssertions;
@@ -49,6 +50,57 @@ public class RedefinedNormalTests
             document.AddSection().AddParagraph("plain");
             return document;
         }
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ARedefinedNormalIsWrittenAndReadBack(
+        [Matrix("", null, "DefaultParagraphFont")] string baseStyle, [Matrix("Normal", "normal")] string name,
+        [Matrix("Add", "indexer", "AddStyle")] string way)
+    {
+        var document = new Document();
+        var normal = way == "AddStyle"
+            ? document.AddStyle(name, "DefaultParagraphFont")
+            : new Style(name, baseStyle);
+        normal = way == "AddStyle" ? document.Styles[name] : normal;
+        normal.Font.Name = "Arial";
+        normal.Font.Size = 12;
+        normal.ParagraphFormat.SpaceAfter = 6;
+        normal.ParagraphFormat.KeepTogether = false;
+        if (way == "Add")
+            document.Styles.Add(normal);
+        else if (way == "indexer")
+            ((IList)document.Styles)[document.Styles.GetIndex("Normal")] = normal;
+        document.AddStyle("X", "Normal").Font.Italic = true;
+        var section = document.AddSection();
+        section.AddParagraph("plain");
+        section.AddParagraph("based", "X");
+
+        var ddl = DdlWriter.WriteToString(document);
+        var read = DdlReader.DocumentFromString(ddl);
+
+        ddl[..ddl.IndexOf("Heading1", StringComparison.Ordinal)].Should().Contain("Size = 12").And.Contain("SpaceAfter = 6")
+            .And.NotContain("KeepTogether", "it is what the built-in Normal says")
+            .And.NotContain("WidowControl").And.NotContain("Color");
+        DdlWriter.WriteToString(read).Should().Be(ddl);
+        read.Styles.Normal.Font.Size.Point.Should().Be(12);
+        read.Styles.Normal.ParagraphFormat.SpaceAfter.Point.Should().Be(6);
+        read.Styles["X"].BaseStyle.Should().Be("Normal");
+        ContentOf(read).Should().Be(ContentOf(document));
+    }
+
+    [Test]
+    public void ARedefinedNormalThatSetsNothingIsWrittenAsADocumentThatLeavesItAlone()
+    {
+        var untouched = new Document();
+        untouched.AddSection().AddParagraph("plain");
+        var document = new Document();
+        document.Styles.Add(new Style("Normal", "DefaultParagraphFont"));
+        document.AddSection().AddParagraph("plain");
+
+        DdlWriter.WriteToString(document).Should().Be(DdlWriter.WriteToString(untouched));
+        document.Styles.Normal.BaseStyle.Should().BeEmpty();
+        document.Styles.Normal.BuildIn.Should().BeTrue();
     }
 
     private static string ContentOf(Document document) =>

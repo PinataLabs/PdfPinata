@@ -254,7 +254,8 @@ public partial class Styles : DocumentObjectCollection, IVisitable
 
     /// <summary>
     /// Fills in what a redefined Normal leaves unset from the built-in one, which it takes the place
-    /// of: a root style has no base for a value to come from when the document is rendered.
+    /// of: a root style has no base for a value to come from when the document is rendered. It becomes
+    /// the built-in Normal in what it says of itself too, or MDDDL could not be written of it.
     /// </summary>
     private static Style WithBuiltInValues(Style style)
     {
@@ -265,6 +266,9 @@ public partial class Styles : DocumentObjectCollection, IVisitable
         var builtIn = BuiltInNormal().ParagraphFormat;
         VisitorBase.FlattenSimpleValues(style.ParagraphFormat, builtIn);
         VisitorBase.FlattenSimpleValues(style.Font, builtIn.Font);
+        style.name = Style.DefaultParagraphName;
+        style.baseStyle = null;
+        style.buildIn = true;
         return style;
     }
 
