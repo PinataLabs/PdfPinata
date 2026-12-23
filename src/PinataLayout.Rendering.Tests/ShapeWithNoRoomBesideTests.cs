@@ -547,13 +547,24 @@ public class ShapeWithNoRoomBesideTests
     }
 
     [Test, Timeout(LayoutTimeout)]
-    public async Task AListItemTooWideForTheStripMovesWithItsNumber()
+    [Arguments("nothing")]
+    [Arguments("empty formatted text")]
+    [Arguments("empty hyperlink")]
+    public async Task AListItemTooWideForTheStripMovesWithItsNumber(string before)
     {
         var pages = await Laid(section =>
         {
             FrameLeaving(section, 26);
             foreach (var text in new[] { "Body", "Next" })
-                section.AddParagraph(text).Format.ListInfo.ListType = ListType.NumberList1;
+            {
+                var paragraph = section.AddParagraph();
+                paragraph.Format.ListInfo.ListType = ListType.NumberList1;
+                if (before == "empty formatted text")
+                    paragraph.AddFormattedText("");
+                else if (before == "empty hyperlink")
+                    paragraph.AddHyperlink("nowhere");
+                paragraph.AddText(text);
+            }
         });
 
         pages.Should().ContainSingle();

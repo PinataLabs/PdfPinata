@@ -2314,10 +2314,10 @@ internal class ParagraphRenderer : Renderer
 
     /// <summary>
     /// Whether a leaf leaves the one after it the first word of its line: a blank, a tab, a bookmark
-    /// and anything else that draws nothing.
+    /// and anything else that draws nothing, such as formatted text with nothing in it.
     /// </summary>
     private static bool TakesNoPlaceAsFirstWord(DocumentObject docObj) =>
-        docObj is BookmarkField or Text { Content: "" } || IsBlank(docObj) || IsSpaceCharacter(docObj) || IsTab(docObj) || IsSoftHyphen(docObj);
+        docObj is BookmarkField or Text { Content: "" } or ParagraphElements { Count: 0 } || IsBlank(docObj) || IsSpaceCharacter(docObj) || IsTab(docObj) || IsSoftHyphen(docObj);
 
     /// <summary>
     /// Whether the current leaf begins a run of joined leaves that does not fit on the line.
