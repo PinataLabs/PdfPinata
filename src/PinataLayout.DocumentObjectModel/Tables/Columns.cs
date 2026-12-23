@@ -40,8 +40,8 @@ namespace PinataLayout.DocumentObjectModel.Tables;
 /// Represents the columns of a table.
 /// </summary>
 /// <remarks>
-/// Inserting a column gives each row an empty cell for it and moves the cells after it, and a merged
-/// cell that reaches past it spans one column more. Removing a column removes its cell, with what is in
+/// Inserting a column before another gives each row an empty cell for it and moves the cells after it,
+/// and a merged cell that reaches past it spans one column more. Removing a column removes its cell, with what is in
 /// it, from every row, and a merged cell that covered the column spans one column fewer. Clearing the
 /// columns, or giving the table others, leaves the cells where they are.
 /// </remarks>
@@ -117,7 +117,8 @@ public partial class Columns : DocumentObjectCollection, IVisitable
 
       for (var position = 0; position < index && position < all.Count; position++)
       {
-        if (all[position] is Cell cell && cell.MergeRight >= index - position)
+        // A merge as long as can be already covers whatever is inserted, and cannot grow.
+        if (all[position] is Cell { MergeRight: < int.MaxValue } cell && cell.MergeRight >= index - position)
           cell.MergeRight++;
       }
 

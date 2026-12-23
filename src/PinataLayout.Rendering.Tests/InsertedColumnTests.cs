@@ -205,6 +205,17 @@ public class InsertedColumnTests
         document.Invoking(new PdfFlattenVisitor().Visit).Should().NotThrow();
     }
 
+    [Test]
+    public void AMergeAsLongAsCanBeStaysSo()
+    {
+        var table = Build(new Document(), [0, 1, 2]);
+        table[0, 0].MergeRight = int.MaxValue;
+
+        table.Columns.InsertObject(1, new Column());
+
+        table[0, 0].MergeRight.Should().Be(int.MaxValue);
+    }
+
     private static int[] ColumnsWithANewOneAt(int position) =>
         [.. Enumerable.Range(0, position), New, .. Enumerable.Range(position, 3 - position)];
 

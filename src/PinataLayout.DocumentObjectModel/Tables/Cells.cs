@@ -124,7 +124,7 @@ public partial class Cells : DocumentObjectCollection
       if (base[index] is Cell { elements.Count: > 0 })
         throw new InvalidOperationException(
           $"The row at index {Row.Index} has {Count} cells, but the table has {columns} columns, and the cell at " +
-          $"index {index} holds content. Add the missing columns, or remove the cells past the last column.");
+          $"index {index} holds content. Add the missing columns with Columns.Add, or remove the cells past the last column.");
     }
   }
 
