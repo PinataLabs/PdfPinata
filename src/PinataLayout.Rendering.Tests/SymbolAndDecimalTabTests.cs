@@ -380,6 +380,174 @@ public class SymbolAndDecimalTabTests
         render.Should().NotThrow();
     }
 
+    // The body of these is 300 points wide, starts 50 in, and is set in 10 point text.
+    private const double BodyLeft = 50;
+    private const double BodyRight = 350;
+
+    /// <summary>The runs drawn, left to right and top down, of a line with a number at a decimal tab.</summary>
+    private static System.Collections.Generic.List<(double X, double Y, double Right)> RunsAtADecimalTab(
+        double stop, System.Action<Paragraph> fill, System.Action<ParagraphFormat> format = null)
+    {
+        var document = new Document();
+        document.Styles[StyleNames.Normal]!.Font.Size = 10;
+        var section = document.AddSection();
+        section.PageSetup.PageWidth = Unit.FromPoint(BodyRight + BodyLeft);
+        section.PageSetup.LeftMargin = section.PageSetup.RightMargin = Unit.FromPoint(BodyLeft);
+        var paragraph = section.AddParagraph();
+        paragraph.Format.TabStops.AddTabStop(Unit.FromPoint(stop), TabAlignment.Decimal);
+        format?.Invoke(paragraph.Format);
+        fill(paragraph);
+
+        return
+        [
+            .. Glyphs.PlacedOn(Rendered.FirstPageOf(document))
+                .Select(run => (run.X, run.Y, run.X + run.Run.Sum(WidthOfGlyph)))
+        ];
+    }
+
+    /// <summary>Digits are all as wide as one another, and so is everything else these tests measure to an edge.</summary>
+    private static double WidthOfGlyph(int glyph) => glyph == Glyphs.For(".")[0] ? 2.78 : 5.56;
+
+    [Test]
+    public void WordsAfterANumberAtADecimalTabWrapAtTheRightMargin()
+    {
+        // The number was passed over without its width, so the line ran on past the margin by it.
+        var runs = RunsAtADecimalTab(50, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText("123456789.123456789 " + string.Join(" ", Enumerable.Repeat("0000", 30)));
+        });
+
+        runs.Should().HaveCount(31);
+        runs.Max(run => run.Right).Should().BeInRange(BodyRight - 26, BodyRight + 0.1);
+        runs[1].X.Should().BeApproximately(runs[0].Right + 2.78, 0.05);
+    }
+
+    [Test]
+    [Arguments(ParagraphAlignment.Right)]
+    [Arguments(ParagraphAlignment.Center)]
+    public void AnAlignedLineCountsTheNumberAtItsDecimalTab(ParagraphAlignment alignment)
+    {
+        var runs = RunsAtADecimalTab(50, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText("1234.5 0000");
+        }, format => format.Alignment = alignment);
+
+        // The line starts with the tab, which takes the room up to where the number begins.
+        var lineLeft = runs[0].X - (50 - 4 * 5.56);
+        if (alignment == ParagraphAlignment.Right)
+            runs[1].Right.Should().BeApproximately(BodyRight, 0.1);
+        else
+            (lineLeft - BodyLeft).Should().BeApproximately(BodyRight - runs[1].Right, 0.1);
+    }
+
+    [Test]
+    public void ATabAfterANumberAtADecimalTabGoesToAStopPastItsEnd()
+    {
+        // The number ends 57.8 points in, past the stop at 55 that is past where it starts.
+        var runs = RunsAtADecimalTab(50, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText("1234.5");
+            paragraph.AddTab();
+            paragraph.AddText("0000");
+        }, format =>
+        {
+            format.TabStops.AddTabStop(Unit.FromPoint(55));
+            format.TabStops.AddTabStop(Unit.FromPoint(150));
+        });
+
+        runs[1].X.Should().BeApproximately(BodyLeft + 150, 0.05);
+    }
+
+    [Test]
+    [Arguments("1234.5012", "", 0)]
+    [Arguments("1234", ".5012", 0)]
+    [Arguments("1234.5012", "", 20)]
+    public void ANumberWhoseDecimalsPassTheRightIndentEndsThereOnItsLine(string first, string second, double indent)
+    {
+        var runs = RunsAtADecimalTab(290 - indent, paragraph =>
+        {
+            paragraph.AddText("0000");
+            paragraph.AddTab();
+            paragraph.AddText(first);
+            if (second != "")
+                paragraph.AddFormattedText(second, TextFormat.Italic);
+        }, format => format.RightIndent = Unit.FromPoint(indent));
+
+        runs.Select(run => run.Y).Distinct().Should().ContainSingle();
+        runs[^1].Right.Should().BeApproximately(BodyRight - indent, 0.1);
+    }
+
+    [Test]
+    public void ANumberWithNoRoomLeftAfterTheTextBeforeItsTabGoesToTheNextLine()
+    {
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddText(new string('0', 50));
+            paragraph.AddTab();
+            paragraph.AddText("1234.5012");
+        });
+
+        runs.Should().HaveCount(2);
+        runs[1].Y.Should().BeLessThan(runs[0].Y);
+        runs[1].Right.Should().BeApproximately(BodyRight, 0.1);
+    }
+
+    [Test]
+    public void ANumberTooLongForItsStopStartsAfterTheTextBeforeTheTab()
+    {
+        var runs = RunsAtADecimalTab(50, paragraph =>
+        {
+            paragraph.AddText("0000");
+            paragraph.AddTab();
+            paragraph.AddText("12345678.5");
+        });
+
+        runs[1].X.Should().BeApproximately(runs[0].Right, 0.05);
+    }
+
+    [Test]
+    public void ANumberThatWouldStartOverTheTextBeforeItsTabGoesToTheNextLine()
+    {
+        // It ends inside the margin when it is lined up on the stop, but starts before the text ends.
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddText(new string('0', 50));
+            paragraph.AddTab();
+            paragraph.AddText("1234.5");
+        });
+
+        runs[1].Y.Should().BeLessThan(runs[0].Y);
+    }
+
+    [Test]
+    public void ANumberWiderThanTheBodyIsDrawnOnce()
+    {
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText(new string('1', 80) + ".5");
+        });
+
+        runs.Should().ContainSingle();
+    }
+
+    [Test]
+    public void ALineMeasuredAgainWhenDrawnKeepsTheNumberAtItsDecimalTab()
+    {
+        // A page number makes the line be measured a second time, when it is drawn.
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddPageField();
+            paragraph.AddTab();
+            paragraph.AddText("1234.5012");
+        });
+
+        runs[^1].Right.Should().BeApproximately(BodyRight, 0.1);
+    }
+
     [Test]
     public void ADecimalTabFollowedByWordsRatherThanANumberIsStillLaidOut()
     {

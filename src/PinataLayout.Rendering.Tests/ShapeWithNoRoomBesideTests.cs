@@ -574,6 +574,86 @@ public class ShapeWithNoRoomBesideTests
     }
 
     [Test, Timeout(LayoutTimeout)]
+    [Arguments(ListType.NumberList1, 0, "in", 0)]
+    [Arguments(ListType.BulletList1, 0, "in", 0)]
+    [Arguments(ListType.NumberList1, 20, "in", 0)]
+    [Arguments(ListType.NumberList1, 0, "in\tBody", 0)]
+    [Arguments(ListType.NumberList1, 0, "in", 100)]
+    public async Task AListItemWhoseTabDoesNotFitInTheStripMovesWithItsNumber(ListType type, double indent, string text, double tabStop)
+    {
+        var below = await Laid(section => Fill(section, true));
+        var alone = await Laid(section => Fill(section, false));
+
+        below.Should().ContainSingle();
+        below[0].Should().HaveCount(2);
+        TopOf(below[0][0]).Should().BeApproximately(TopOf(alone[0][0]) + FrameHeight, 0.05);
+        for (var i = 0; i < 2; i++)
+        {
+            below[0][i].Xs.Should().Equal(alone[0][i].Xs, "the text stands as far from its number as without the shape");
+            below[0][i].Runs.Should().BeEquivalentTo(alone[0][i].Runs, options => options.WithStrictOrdering(), "the item takes one number");
+        }
+
+        void Fill(Section section, bool withFrame)
+        {
+            if (withFrame)
+                FrameLeaving(section, 26);
+            foreach (var item in new[] { text, "Next" })
+            {
+                var paragraph = section.AddParagraph(item);
+                paragraph.Format.ListInfo.ListType = type;
+                paragraph.Format.LeftIndent = indent;
+                paragraph.Format.FirstLineIndent = -indent;
+                if (tabStop > 0)
+                    paragraph.Format.TabStops.AddTabStop(tabStop);
+            }
+        }
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(10, 26)]
+    [Arguments(30, 40)]
+    public async Task ANumberOfTwoRunsAtADecimalTabMovesBelowTheShapeItWouldReach(double stop, double strip)
+    {
+        var below = await Laid(section => Fill(section, true));
+        var alone = await Laid(section => Fill(section, false));
+
+        below.Should().ContainSingle();
+        var line = below[0].Should().ContainSingle().Subject;
+        TopOf(line).Should().BeApproximately(Margin + FrameHeight, 0.05);
+        line.Xs.Should().Equal(alone[0][0].Xs, "the number still lines up on its stop");
+
+        void Fill(Section section, bool withFrame)
+        {
+            if (withFrame)
+                FrameLeaving(section, strip);
+            var paragraph = section.AddParagraph();
+            paragraph.Format.TabStops.AddTabStop(stop, TabAlignment.Decimal);
+            paragraph.AddTab();
+            paragraph.AddText("1234");
+            paragraph.AddFormattedText(".5012", TextFormat.Bold);
+        }
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task TheWordsAfterANumberAtADecimalTabStopShortOfTheShape()
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 90);
+            var paragraph = section.AddParagraph();
+            paragraph.Format.TabStops.AddTabStop(30, TabAlignment.Decimal);
+            paragraph.AddTab();
+            paragraph.AddText("1234.5012 Body Body");
+        });
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0][0]).Should().BeApproximately(Margin, 0.05);
+        foreach (var line in pages[0].Where(line => TopOf(line) < Margin + FrameHeight))
+            (line.Xs[^1] + WidthOf(line.Xs.Count == 1 && line.Runs[0].Count == 9 ? "1234.5012" : "Body")).Should().BeLessThan(Margin + 90.05);
+        CountOf(pages, "Body").Should().Be(2);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
     [Arguments(TabAlignment.Left, 1)]
     [Arguments(TabAlignment.Right, 1)]
     [Arguments(TabAlignment.Center, 1)]

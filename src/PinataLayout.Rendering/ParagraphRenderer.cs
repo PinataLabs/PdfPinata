@@ -627,32 +627,47 @@ internal class ParagraphRenderer : Renderer
             return currentXPosition;
         }
 
-        if (IsPlainText(currentLeaf.Current))
+        if (currentLeaf.Current is Text text && IsPlainText(text))
         {
-            var text = (Text)currentLeaf.Current;
             var word = text.Content;
             var lastIndex = text.Content.LastIndexOfAny(DecimalSeparators);
             if (lastIndex > 0)
                 word = word[..lastIndex];
 
-            var wordLength = MeasureString(word);
-            notFitting = currentXPosition + wordLength >= formattingArea.X + formattingArea.Width + Tolerance;
-            if (notFitting)
-                return currentXPosition;
+            // As at a right aligned tab, a number with too much before its separator starts at the tab
+            // rather than over the text before it.
+            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - MeasureString(word));
+            var numberWidth = WidthOfJoinedRun(currentLeaf, fittingRect.X);
+            // The leaf is only looked at here, and is formatted after the tab like any other. Passed
+            // over, its width would be missing from the line.
+            currentLeaf = savedLeaf;
 
-            var textStart = formattingArea.X + tabStopPosition - wordLength;
+            var rightEdge = fittingRect.X + fittingRect.Width - RightIndent;
+            if (textStart + numberWidth <= rightEdge + Tolerance)
+                return textStart;
+
+            // Too long on the right hand side of the tab stop. Beside a shape the line has room below
+            // it, and otherwise the number is aligned to the right indent where it fits before it.
+            // A line measured again as it is drawn is broken already, so its tab stays on it.
             var isBesideAShape = fittingRect.Width < formattingArea.Width - Tolerance;
-            if (isBesideAShape && textStart + MeasureString(text.Content) > fittingRect.X + fittingRect.Width - RightIndent + Tolerance)
-            {
-                notFitting = true;
-                currentLeaf = savedLeaf;
-                return currentXPosition;
-            }
-
-            return textStart;
+            notFitting = phase != Phase.Rendering && (isBesideAShape || currentXPosition + numberWidth > rightEdge + Tolerance);
+            return notFitting ? currentXPosition : Math.Max(currentXPosition, rightEdge - numberWidth);
         }
         currentLeaf = savedLeaf;
         return ProbeAfterRightAlignedTab(tabStopPosition, out notFitting);
+    }
+
+    /// <summary>
+    /// How wide the leaf and the leaves joined to it are together, because a number set in two runs is
+    /// one word. A run wider than the line counts as far as the first leaf that passes its end.
+    /// </summary>
+    private XUnit WidthOfJoinedRun(ParagraphIterator first, XUnit lineStart)
+    {
+        var xPosition = currentXPosition;
+        currentXPosition = lineStart;
+        ProbeJoinedRun(first, out var width);
+        currentXPosition = xPosition;
+        return width;
     }
 
     private void SaveBeforeProbing(out ParagraphIterator paragraphIter, out int blankCount, out XUnit wordsWidth, out XUnit xPosition, out XUnit lineWidth, out XUnit blankWidth)
@@ -2234,7 +2249,7 @@ internal class ParagraphRenderer : Renderer
     {
         // Asked before the leaf is formatted, because a line that ends at a tab moves on from it.
         var footOfShape = FootOfShapeBesideFirstWord(out var firstWordHeight);
-        var result = footOfShape != null && JoinedRunOverrunsLine()
+        var result = footOfShape != null && (isFirstLine && !listSymbolTabFits || JoinedRunOverrunsLine())
             ? FormatResult.NewLine
             : FormatElement(currentLeaf.Current);
         switch (result)
@@ -2244,8 +2259,8 @@ internal class ParagraphRenderer : Renderer
                 currentLeaf = currentLeaf.GetNextLeaf();
                 break;
 
-            // The first word does not fit beside the shape, so the line goes on below it, past one
-            // shape at a time, because the word may fit beside the next.
+            // The first word, or the tab after the list symbol, does not fit beside the shape, so the
+            // line goes on below it, past one shape at a time, because it may fit beside the next.
             case FormatResult.NewLine when footOfShape != null:
                 if (!PlaceLine(footOfShape.Value, firstWordHeight))
                 {
@@ -2824,8 +2839,11 @@ internal class ParagraphRenderer : Renderer
     /// Formats the joined run starting at <paramref name="first"/> without keeping anything it
     /// changed, and answers how the last leaf formatted came out.
     /// </summary>
-    private FormatResult ProbeJoinedRun(ParagraphIterator first)
+    private FormatResult ProbeJoinedRun(ParagraphIterator first) => ProbeJoinedRun(first, out _);
+
+    private FormatResult ProbeJoinedRun(ParagraphIterator first, out XUnit width)
     {
+        width = 0;
         SaveBeforeProbing(out var iter, out var blankCount, out var wordsWidth, out var xPosition, out var lineWidth, out var blankWidth);
         var wordWidth = savedWordWidth;
         var verticalInfo = currentVerticalInfo;
@@ -2839,6 +2857,9 @@ internal class ParagraphRenderer : Renderer
             {
                 currentLeaf = leaf;
                 result = FormatLeaf(leaf.Current);
+                width = currentXPosition - xPosition;
+                if (result == FormatResult.NewLine)
+                    width += savedWordWidth;
                 if (result != FormatResult.Continue && result != FormatResult.Ignore)
                     break;
 
@@ -3228,6 +3249,12 @@ internal class ParagraphRenderer : Renderer
         lastTabPosition = currentXPosition;
     }
 
+    /// <summary>
+    /// Whether the tab after the list symbol fits on the first line. Where it does not, the text would
+    /// be set straight after the symbol.
+    /// </summary>
+    private bool listSymbolTabFits = true;
+
     private void FormatListSymbol()
     {
         if (!GetListSymbol(out var symbol, out var font))
@@ -3235,7 +3262,7 @@ internal class ParagraphRenderer : Renderer
 
         currentVerticalInfo = CalcVerticalInfo(font);
         currentXPosition += Gfx.MeasureString(symbol, font, StringFormat).Width;
-        FormatTab();
+        listSymbolTabFits = FormatTab() == FormatResult.Continue;
     }
 
     private FormatResult FormatSpace(Character character)
