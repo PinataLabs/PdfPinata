@@ -964,13 +964,15 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (farCell == cell)
             return;
 
+        // Read before the merged cell's side is copied, which may make one.
         var farSide = farCell.borders == null ? null : sideOf(farCell.borders);
-        var farCellSetsIt = IsSetOrCleared(farSide) && !farSide.IsOnlyCleared;
+        if (farSide != null && (farSide.IsNull() || farSide.IsOnlyCleared))
+            farSide = null;
 
         if (cell.borders != null && sideOf(cell.borders) is { } side && !side.IsNull())
             FlattenBorder(madeSideOf(farCell.borders ??= new Borders(farCell)), side);
 
-        if (!farCellSetsIt)
+        if (farSide == null)
             return;
 
         FillFromEverySide(farSide, farCell.borders);
