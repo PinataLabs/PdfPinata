@@ -18,7 +18,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// <b>The character.</b> What <c>/ToUnicode</c> maps the code to, where that is one character or composes to one.
 /// Otherwise the character Adobe gives the CID in the font's ordering, where that is Adobe-Japan1,
-/// Adobe-GB1, Adobe-CNS1 or Adobe-Korea1. A predefined CMap's CIDs are of its own ordering
+/// Adobe-GB1, Adobe-CNS1, Adobe-Korea1 or Adobe-KR. A predefined CMap's CIDs are of its own ordering
 /// whatever the font's <c>/CIDSystemInfo</c> says. This is how pdf.js reads such a font, and it is
 /// the same for a font with a font program as for one with none.
 /// </para>

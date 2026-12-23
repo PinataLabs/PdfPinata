@@ -31,7 +31,7 @@ public class PredefinedCidMapsTests
     {
         var expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Assets", "CidMaps", "checksums.txt"))
             .Select(line => line.Split(' ')).ToDictionary(parts => parts[0], parts => parts[1]);
-        expected.Should().HaveCount(63, "59 CMaps of ISO 32000-1 Table 118 and four orderings");
+        expected.Should().HaveCount(64, "59 CMaps of ISO 32000-1 Table 118 and five orderings");
 
         var read = expected.Keys.ToDictionary(name => name, name => ChecksumOf(name).ToString("X16"));
 

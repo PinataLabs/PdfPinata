@@ -8,7 +8,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// <summary>
 /// What Adobe's character collections say that a PDF leaves unsaid: the CID each code of a
 /// predefined CMap of ISO 32000-1 Table 118 means, and the character each CID of Adobe-Japan1,
-/// Adobe-GB1, Adobe-CNS1 and Adobe-Korea1 stands for.
+/// Adobe-GB1, Adobe-CNS1, Adobe-Korea1 and Adobe-KR stands for.
 /// </summary>
 /// <remarks>
 /// <para>

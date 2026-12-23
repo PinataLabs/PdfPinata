@@ -228,7 +228,7 @@ the font's language, such as Yu Gothic, MS Gothic, Hiragino Sans and Noto Sans C
 Set `GlobalFontSettings.FontFallback` to choose the families yourself, for example
 `new FontFallbackList("MS Gothic", "Noto Sans CJK JP")`. In vertical text the face's vertical forms
 are drawn. A character that no face has is skipped and listed. The predefined CMaps of ISO 32000-1 and the characters of
-Adobe-Japan1, Adobe-GB1, Adobe-CNS1 and Adobe-Korea1 are in the core package, so such a file needs
+Adobe-Japan1, Adobe-GB1, Adobe-CNS1, Adobe-Korea1 and Adobe-KR are in the core package, so such a file needs
 neither a CMap nor a `/ToUnicode` map of its own.
 
 What it cannot draw is skipped and listed in the `PageRenderResult`. If you need a complete

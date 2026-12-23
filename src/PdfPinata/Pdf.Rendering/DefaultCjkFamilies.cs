@@ -6,7 +6,7 @@ namespace PdfPinata.Pdf.Rendering;
 
 /// <summary>
 /// The families asked for a character a composite font with no font program shows and its face
-/// lacks, where <c>GlobalFontSettings.FontFallback</c> is not set: for each of Adobe's four CJK
+/// lacks, where <c>GlobalFontSettings.FontFallback</c> is not set: for each of Adobe's five CJK
 /// orderings, the families Windows, macOS and Linux distributions install for its language.
 /// </summary>
 /// <remarks>
@@ -44,9 +44,11 @@ internal static class DefaultCjkFamilies
         [("CNS1", false)] = [.. TaiwanSans, .. TaiwanSerif],
         [("Korea1", true)] = [.. KoreaSerif, .. KoreaSans],
         [("Korea1", false)] = [.. KoreaSans, .. KoreaSerif],
+        [("KR", true)] = [.. KoreaSerif, .. KoreaSans],
+        [("KR", false)] = [.. KoreaSans, .. KoreaSerif],
     };
 
-    /// <summary>The families for an ordering, the same instance each time, or null for an ordering not one of the four.</summary>
+    /// <summary>The families for an ordering, the same instance each time, or null for an ordering not one of the five.</summary>
     internal static string[] For(string ordering, bool isSerif) =>
         ordering != null && Lists.TryGetValue((ordering, isSerif), out var families) ? families : null;
 }

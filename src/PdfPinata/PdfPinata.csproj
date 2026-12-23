@@ -46,9 +46,9 @@ PdfPinata is a partial port of PdfSharp.Xamarin for .NET Core Additionally Migra
   </ItemGroup>
 
   <!--
-    The CIDs of the predefined CMaps and the characters of Adobe's four CJK orderings, which page
+    The CIDs of the predefined CMaps and the characters of Adobe's five CJK orderings, which page
     rendering needs for a composite font whose file names a CMap and embeds neither it nor a font
-    program. 116 KB, from Adobe's CMap resources under the BSD 3-Clause licence; see
+    program. 125 KB, from Adobe's CMap resources under the BSD 3-Clause licence; see
     ../assets/cmap/LICENSE.txt, and tools/CidMapGenerator, which writes it.
   -->
   <ItemGroup>

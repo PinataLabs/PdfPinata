@@ -80,6 +80,7 @@ public class CompositeFontWithoutProgramTests
     [Arguments("GB1", "<00220023>")]
     [Arguments("CNS1", "<00220023>")]
     [Arguments("Korea1", "<00220023>")]
+    [Arguments("KR", "<00220023>")]
     public void EachOfAdobesOrderingsHasItsCharacters(string ordering, string shown)
     {
         var composite = Shown(At + shown + " Tj ET", Font("/SimSun", "/Identity-H", ordering, w: [34, 35, 667]));
@@ -261,6 +262,21 @@ public class CompositeFontWithoutProgramTests
     }
 
     [Test]
+    [Arguments("Korea1")]
+    [Arguments("KR")]
+    public void AFamilyNamedInTheKoreanCodePageIsDecodedForBothKoreanOrderings(string ordering)
+    {
+        // 테스트굴림, which has no English name.
+        PinnedFontResolver.Register("\uD14C\uC2A4\uD2B8\uAD74\uB9BC", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "LiberationSans-Bold.ttf")));
+        var name = "/" + string.Concat(Convert.FromHexString("C5D7BDBAC6AEB1BCB8B2").Select(b => (char)b));
+
+        var drawn = Shown(At + "<0022> Tj ET", Font(name, "/Identity-H", ordering, w: [34, 34, 722]));
+        var helveticaBold = Shown(At + "(A) Tj ET", Standard("/Helvetica-Bold"));
+
+        Drawing(drawn).Should().Equal(Drawing(helveticaBold));
+    }
+
+    [Test]
     public void ANameThatIsNotWholeInTheOrderingsCodePageIsAskedForAsItIsWritten()
     {
         // 80 is no byte of Shift-JIS, though 8365 after it would be テ.
@@ -349,6 +365,20 @@ public class CompositeFontWithoutProgramTests
     }
 
     [Test]
+    [Arguments("Korea1")]
+    [Arguments("KR")]
+    public void BothKoreanOrderingsAskTheFamiliesInstalledForKorean(string ordering)
+    {
+        // UnDotum is on the list for Korean, and is served here as IPAexGothic is above.
+        PinnedFontResolver.Register("UnDotum", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
+
+        var drawn = Shown(At + "<0005> Tj ET", Font("/SomeKoreanFace", "/Identity-H", ordering, "1 beginbfchar <0005> <0917> endbfchar"));
+
+        drawn.Problems.Should().BeEmpty();
+        drawn.Device.Fills.Should().ContainSingle();
+    }
+
+    [Test]
     public void AFontFallbackThatIsSetIsAskedInsteadOfTheFamiliesInstalledForTheOrderingsLanguage()
     {
         PinnedFontResolver.Register("IPAexGothic", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "NotoSansDevanagari-Regular.ttf")));
@@ -399,6 +429,17 @@ public class CompositeFontWithoutProgramTests
             Drawn.Add(document, resources, "/Font", "/F1", Font("/MS-Mincho", "/90ms-RKSJ-H", "Japan1", w: [231, 632, 500])(document)));
 
         PdfTextExtractor.ExtractText(page).Should().Be("A\u0391B");
+    }
+
+    [Test]
+    [Arguments("Korea1", "<043E>")]
+    [Arguments("KR", "<00DD>")]
+    public void TheTwoKoreanOrderingsGiveOneSyllableToDifferentCids(string ordering, string shown)
+    {
+        var page = Drawn.SavedPageOf(At + shown + " Tj ET", (document, resources) =>
+            Drawn.Add(document, resources, "/Font", "/F1", Font("/Batang", "/Identity-H", ordering)(document)));
+
+        PdfTextExtractor.ExtractText(page).Should().Be("\uAC00");
     }
 
     /// <summary>A fallback that names one family for one character, and nothing for any other.</summary>

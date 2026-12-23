@@ -20,7 +20,7 @@ broken content is read, how a glyph is chosen and decoded, and where each item w
 | 2 | Graphics state, paths, clipping, Form XObjects | done |
 | 3 | DeviceGray, DeviceRGB, DeviceCMYK, Indexed, ICCBased by `/N` | done (#372) |
 | 4 | Embedded TrueType font programs | done |
-| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491), fitted to its widths, in its vertical forms and with a default CJK fallback (#498); Adobe-KR left out |
+| 5 | Standard 14 fonts through `FontResolver`, with AFM widths | done (#374); a composite font with no font program is drawn the same way (#491), fitted to its widths, in its vertical forms and with a default CJK fallback (#498); Adobe-KR has its characters (#516) |
 | 6 | Image XObjects and inline images, masks and soft masks, DCT through `SKCodec` | done (#375) |
 | 7 | `PdfPinata.Rendering.Skia`: canvas, picture, bitmap, encoded image | done (#376) |
 | 8 | Diagnostics instead of exceptions | done |
@@ -1048,7 +1048,7 @@ wrong widths. A name outside Table 118 is still read that way and reported.
 
 **CID to character.** `/ToUnicode` first, by the code as shown, where it gives one character.
 Otherwise the character Adobe gives the CID in the font's ordering, for Adobe-Japan1, Adobe-GB1,
-Adobe-CNS1 and Adobe-Korea1. A predefined CMap's CIDs are of its own ordering whatever the font's
+Adobe-CNS1, Adobe-Korea1 and Adobe-KR. A predefined CMap's CIDs are of its own ordering whatever the font's
 `/CIDSystemInfo` says. Text extraction reads a code with no `/ToUnicode` the same way, where it
 read nothing.
 
@@ -1056,9 +1056,9 @@ read nothing.
 five regression files of unembedded CID fonts (`noembed-*.pdf`): their encodings are
 `90ms-RKSJ-H`, `EUC-H`, `H` and `Identity-H` with Adobe-Japan1 twice, not one has a `/ToUnicode`,
 and their `/W` is keyed by Adobe-Japan1 CID. `/ToUnicode` and the Unicode-named CMaps alone would
-draw none of the five. With the data all five draw. So the core embeds `cid-maps.bin`, 116 KB,
+draw none of the five. With the data all five draw. So the core embeds `cid-maps.bin`, 125 KB,
 written by `tools/CidMapGenerator` from Adobe's cmap-resources and mapping-resources-pdf, both
-BSD 3-Clause (`THIRD-PARTY-NOTICES.md`). It holds the 59 CMaps of Table 118 and the four
+BSD 3-Clause (`THIRD-PARTY-NOTICES.md`). It holds the 59 CMaps of Table 118 and the five
 orderings. Adobe's files for the same are 3.2 MB, and the CMaps alone, each deflated as it stands, are
 311 KB. Three things make it small:
 
@@ -1068,7 +1068,7 @@ orderings. Adobe's files for the same are 3.2 MB, and the CMaps alone, each defl
 - a `-V` CMap is written over its `-H` twin, and a near copy such as `GBKp-EUC-H` over the CMap
   it copies.
 
-It adds 130 KB to each of the package's four assemblies, 8.4% of the net10.0 one, with the code.
+When it was added, with four orderings, it put 130 KB on each of the package's four assemblies, 8.4% of the net10.0 one, with the code.
 Each CMap and ordering is inflated when first asked for and kept for the process. The read is
 exact: `PredefinedCidMapsTests` holds every entry to a checksum the generator computes from
 Adobe's files, and all 883,304 mappings and 90,599 characters were compared one by one when the
@@ -1133,12 +1133,19 @@ placed as its producer laid it out.
   mappings under every other, which grew it by 203 bytes. pdf.js, PDFium and MuPDF ignore the
   entries; Ghostscript, whose CMaps are PostScript, does not.
 
+**Adobe-KR (#516).** The 2018 Korean ordering has its 22,897 characters, for 8.5 KB. Table 118 has
+no CMap for it, so a font of it is written with `Identity-H`. It has the default families of
+Adobe-Korea1, and a `/BaseFont` in the Korean code page is decoded for it through Adobe-Korea1's
+characters, which are the ones `KSCms-UHC-H` maps to. pdf.js, PDFium, MuPDF and Ghostscript carry
+no data for it, and no file that uses it without embedding its font is known, so it is tested on
+fonts the tests build and compared with no other renderer.
+
 **Left out.**
 
-- Adobe-KR, the 2018 ordering, has no data. Its characters would cost 8.5 KB deflated (22,897
-  CIDs, against 12.4 KB for Adobe-Korea1). ISO 32000-1 Table 118 has no CMap for it, so a font of
-  it would be written with `Identity-H`, and pdf.js, PDFium, MuPDF and Ghostscript carry no data
-  for it either. No file that uses it unembedded is known.
+- The CMaps of Adobe-KR, `UniAKR-UTF16-H` and its siblings. ISO 32000-1 Table 118 does not name
+  them, so a file may not either, and one that does is reported and read as `Identity-H`.
+- A CID that stands for a sequence of characters is its first. In Adobe-KR 161 CIDs are syllables
+  of old Hangul with no character of their own, so each is drawn as its leading consonant.
 - An ordering that names no language, such as Adobe-Identity, has no default families.
 - Vertical forms and the default families are not compared with Ghostscript, which draws such a
   font in a face of its own build's choosing; `PdfPinata.Test` checks both by the outline drawn.
@@ -1880,8 +1887,6 @@ have since been done, some of them in part. What is left is tracked by an issue 
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor
   colour boxes, signed palette columns, and a colour key compared at the component's own depth.
-- **Adobe-KR (#498).** A composite font with no font program whose ordering is Adobe-KR, the
-  2018 one, has no characters to draw by (item 5, "Left out").
 
 The FAQ lists the same gaps, under "Can it render a PDF page to an image?".
 
