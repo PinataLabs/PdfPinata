@@ -130,6 +130,10 @@ A row is never split across pages. To stop a page break between rows that belong
 ## Things to know
 
 - **Add all columns before the first row.** A column added after a row throws.
+- **A table wider than the page is cut off at the page's edge.** Its columns do not continue on
+  another page, and `PageSetup.HorizontalPageBreak`, `Column.HeadingFormat` and `Column.KeepWith`
+  have no effect. Set the section's `PageSetup.Orientation` to `Orientation.Landscape`, choose a
+  wider page, or make the columns narrower.
 - **`HeadingFormat` must start at the first row.** Mark every row from row 0 down to the last heading
   row. A title band above the column names needs the flag too, as in the demo.
 - **Merged cells are counts, not indexes.** `MergeRight = 4` spans five cells: the cell itself and

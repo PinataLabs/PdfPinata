@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Extraction;
+using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
 namespace PinataLayout.Rendering.Tests;
@@ -66,6 +68,40 @@ public class HeadingColumnTests
 
         table.Children.Select(row => string.Join(" ", row.ChildTags())).Should().Equal(
             Enumerable.Repeat("TH TH TH", headingRows).Concat(Enumerable.Repeat("TD TD TD", 6 - headingRows)));
+    }
+
+    [Test]
+    [Arguments(0, 0)]
+    [Arguments(1, 0)]
+    [Arguments(0, 2)]
+    [Arguments(1, 2)]
+    public void ATableWiderThanThePageIsDrawnTheSameWhateverItsColumnsAskFor(int headingColumns, int keepWith)
+    {
+        var plain = PagesOf(AWideTable(false, 0, 0));
+
+        plain.Should().ContainSingle();
+        PagesOf(AWideTable(true, headingColumns, keepWith)).Should().Equal(plain);
+    }
+
+    private static List<string> PagesOf(Document document) =>
+        [..Rendered.Of(document).Pages.Cast<PdfPage>().Select(page => Encoding.Latin1.GetString(PageContent.Of(page)))];
+
+    private static Document AWideTable(bool horizontalPageBreak, int headingColumns, int keepWith)
+    {
+        var document = new Document();
+        var section = document.AddSection();
+        section.PageSetup.HorizontalPageBreak = horizontalPageBreak;
+        var table = section.AddTable();
+        for (var index = 0; index < 10; index++)
+        {
+            var column = table.AddColumn("5cm");
+            column.HeadingFormat = index < headingColumns;
+            column.KeepWith = keepWith;
+        }
+        var row = table.AddRow();
+        for (var index = 0; index < 10; index++)
+            row[index].AddParagraph("column" + index);
+        return document;
     }
 
     private static Document ATable(int rows, int headingRows, int headingColumns, bool horizontalPageBreak)

@@ -117,6 +117,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Changed
 
 - **A long table is laid out without reading all of its cells again for every row.** Finding which rows must stay together, and where each row ends, did that, so the time grew with the square of the rows. A table of 2000 rows by 5 columns now renders in about a third less time, and one of 8000 rows in less than half. What is drawn is unchanged. (#590)
+- **`PageSetup.HorizontalPageBreak`, `Column.HeadingFormat` and `Column.KeepWith` are documented as having no effect on layout.** Their documentation promised that a table wider than the page would continue on another, with heading columns repeated and columns kept together. None of it was ever built, and such a table is cut off at the page's edge. The properties stay and MDDDL still reads and writes them; the unfinished code behind them is gone. What is drawn is unchanged. (#609)
 
 #### Fixed
 
