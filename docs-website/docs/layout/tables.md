@@ -33,9 +33,9 @@ take a `Style`.
 Tab stops add up instead. A cell has the stops of the table, its column, its row and its own
 `Format`, and where two of them set a stop at the same position, the cell wins, then the row, then
 the column, then the table. `TabStops.RemoveTabStop(position)` cancels one stop a cell would
-otherwise inherit, and `TabStops.ClearAll()` refuses all of them. A row with a `Style` takes that
-style's stops in place of the column's and the table's, and a cell with a `Style` takes that style's
-stops alone.
+otherwise inherit, and `TabStops.ClearAll()` refuses all of them. A column with a `Style` takes that
+style's stops in place of the table's, a row with one takes them in place of the column's and the
+table's, and a cell with one takes them alone.
 
 ## Heading rows that repeat
 
