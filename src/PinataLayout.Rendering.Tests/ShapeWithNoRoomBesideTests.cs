@@ -405,6 +405,343 @@ public class ShapeWithNoRoomBesideTests
             .Which.Bottom.Should().BeGreaterThan(PageHeight - shapeTop - 0.05, "the border ends with the last line above the shape");
     }
 
+    // ----- a strip beside the shape, narrower than the next word (#594) ---------------------------
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(5, WrapStyle.Left)]
+    [Arguments(15, WrapStyle.Left)]
+    [Arguments(22, WrapStyle.Left)]
+    [Arguments(5, WrapStyle.Right)]
+    [Arguments(22, WrapStyle.Right)]
+    public async Task AParagraphWhoseFirstWordIsWiderThanTheStripStandsDirectlyBelowTheShape(double strip, WrapStyle style)
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, strip, style: style);
+            section.AddParagraph(Words(4));
+        });
+
+        pages.Should().ContainSingle();
+        var line = pages[0].Should().ContainSingle().Subject;
+        TopOf(line).Should().BeApproximately(Margin + FrameHeight, 0.05);
+        line.Xs.Should().HaveCount(4);
+        line.Xs[0].Should().BeApproximately(Margin, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(WrapStyle.Left, Margin)]
+    [Arguments(WrapStyle.Right, Margin + BodyWidth - 26)]
+    public async Task AStripTheWordFitsInHasTextBesideTheShape(WrapStyle style, double x)
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26, style: style);
+            section.AddParagraph(Words(8));
+        });
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0][0]).Should().BeApproximately(Margin, 0.05);
+        pages[0].Take(4).Should().AllSatisfy(line => line.Xs.Should().ContainSingle().Which.Should().BeApproximately(x, 0.05));
+        pages[0].Should().HaveCount(5);
+        pages[0][4].Xs.Should().HaveCount(4);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(ParagraphAlignment.Left)]
+    [Arguments(ParagraphAlignment.Justify)]
+    [Arguments(ParagraphAlignment.Right)]
+    [Arguments(ParagraphAlignment.Center)]
+    public async Task ALongWordLaterInTheParagraphMovesBelowAndTheWordsBeforeItStay(ParagraphAlignment alignment)
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26);
+            section.AddParagraph("Body Body Considerable Body").Format.Alignment = alignment;
+        });
+
+        pages.Should().ContainSingle();
+        pages[0].Should().HaveCount(3);
+        LineTops(pages[0]).ToArray().Should().BeEquivalentTo([Margin, Margin + LineHeight, Margin + FrameHeight],
+            options => options.WithStrictOrdering().Using<double>(c => c.Subject.Should().BeApproximately(c.Expectation, 0.05)).WhenTypeIs<double>());
+        pages[0][2].Xs.Should().HaveCount(2);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task TextMovesPastATallerShapeThatLeavesAStripTooNarrowAsWell()
+    {
+        var pages = await Laid(section =>
+        {
+            LeftWrappedFrame(section, height: 40);
+            LeftWrappedFrame(section, height: 100, left: 5);
+            section.AddParagraph(Words(4));
+        });
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0].Should().ContainSingle().Subject).Should().BeApproximately(Margin + 100, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task ALineThatPassesAShortShapeStopsBesideATallerOneWhereItsWordFits()
+    {
+        var pages = await Laid(section =>
+        {
+            LeftWrappedFrame(section, height: 40, left: 5);
+            LeftWrappedFrame(section, height: 100, left: 60);
+            section.AddParagraph(Words(4));
+        });
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0][0]).Should().BeApproximately(Margin + 40, 0.05);
+        pages[0][0].Xs.Should().HaveCount(2);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(LineHeight + 1, 1)]
+    [Arguments(LineHeight - 1, 2)]
+    public async Task ALineWithNoRoomBelowTheShapeStartsOnTheNextPage(double roomBelow, int pageCount)
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26, height: BodyHeight - roomBelow);
+            section.AddParagraph("Body Considerable Body").Format.WidowControl = false;
+        });
+
+        pages.Should().HaveCount(pageCount);
+        CountOf(pages, "Considerable").Should().Be(1);
+        CountOf(pages[..1], "Body").Should().Be(pageCount == 1 ? 2 : 1);
+        if (pageCount == 2)
+            TopOf(pages[1], "Considerable").Should().BeApproximately(Margin, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task AWordWiderThanTheBodyIsSetOnceBelowTheShape()
+    {
+        var word = new string('W', 60);
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 5);
+            section.AddParagraph(word + " Body");
+        });
+
+        pages.Should().ContainSingle();
+        CountOf(pages, word).Should().Be(1);
+        TopOf(pages[0], word).Should().BeApproximately(Margin + FrameHeight, 0.05);
+        TopOf(pages[0], "Body").Should().BeApproximately(Margin + FrameHeight + LineHeight, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task ABorderedParagraphTooWideForTheStripStandsWhollyBelowTheShape()
+    {
+        IReadOnlyList<StrokedLines.Line> strokes = null;
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 5);
+            var paragraph = section.AddParagraph("Body");
+            paragraph.Format.Borders.Width = 1;
+            paragraph.Format.Borders.Distance = 4;
+        }, pdf => strokes = StrokedLines.Of(pdf.Pages[0]));
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0], "Body").Should().BeApproximately(Margin + FrameHeight + 5, 0.05);
+        strokes.Select(line => PageHeight - line.Top).Min().Should().BeInRange(Margin + FrameHeight, Margin + FrameHeight + 1);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task AListItemTooWideForTheStripMovesWithItsNumber()
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26);
+            foreach (var text in new[] { "Body", "Next" })
+                section.AddParagraph(text).Format.ListInfo.ListType = ListType.NumberList1;
+        });
+
+        pages.Should().ContainSingle();
+        TopOf(pages[0], "Body").Should().BeApproximately(Margin + FrameHeight, 0.05);
+        BaselineOf(pages[0], NumberLabel('1')).Should().BeApproximately(BaselineOf(pages[0], "Body"), 0.05);
+        BaselineOf(pages[0], NumberLabel('2')).Should().BeApproximately(BaselineOf(pages[0], "Next"), 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(TabAlignment.Left, 1)]
+    [Arguments(TabAlignment.Right, 1)]
+    [Arguments(TabAlignment.Center, 1)]
+    [Arguments(TabAlignment.Decimal, 1)]
+    [Arguments(TabAlignment.Left, 2)]
+    public async Task ALeadingTabMovesWithTheWordAfterIt(TabAlignment alignment, int tabs)
+    {
+        var below = await Laid(section => Fill(section, true));
+        var alone = await Laid(section => Fill(section, false));
+
+        below.Should().ContainSingle();
+        var line = below[0].Should().ContainSingle().Subject;
+        TopOf(line).Should().BeApproximately(Margin + FrameHeight, 0.05);
+        line.Xs.Should().Equal(alone[0][0].Xs, "the tab still sets the text at its stop");
+
+        void Fill(Section section, bool withFrame)
+        {
+            if (withFrame)
+                FrameLeaving(section, 26);
+            var paragraph = section.AddParagraph();
+            if (tabs > 1)
+                paragraph.Format.TabStops.AddTabStop(20);
+            paragraph.Format.TabStops.AddTabStop(100, alignment);
+            for (var i = 0; i < tabs; i++)
+                paragraph.AddTab();
+            paragraph.AddText("Considerable");
+        }
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    [Arguments(10)]
+    [Arguments(20)]
+    public async Task AWordOfTwoRunsIsNeitherDrawnOverTheShapeNorBrokenBetweenThem(double secondSize)
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26);
+            var paragraph = section.AddParagraph("Body ");
+            paragraph.AddText("Body");
+            paragraph.AddFormattedText("word", TextFormat.Bold).Size = secondSize;
+        });
+
+        pages.Should().ContainSingle();
+        pages[0].Should().HaveCount(2);
+        TopOf(pages[0][0]).Should().BeApproximately(Margin, 0.05);
+        pages[0][1].Runs.Should().HaveCount(2);
+        pages[0][1].Baseline.Should().BeGreaterThan(Margin + FrameHeight + Ascent - 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task AWordOfTwoRunsWhoseTallerHalfReachesTheShapeMovesWhole()
+    {
+        var pages = await Laid(section =>
+        {
+            section.AddParagraph("First").Format.SpaceAfter = 15;
+            FrameLeaving(section, 26);
+            var paragraph = section.AddParagraph("Body");
+            paragraph.Format.SpaceBefore = -15;
+            paragraph.AddFormattedText("Tall").Size = 30;
+        });
+
+        pages.Should().ContainSingle();
+        pages[0].Should().HaveCount(2);
+        pages[0][1].Runs.Should().HaveCount(2);
+        pages[0][1].Baseline.Should().BeGreaterThan(Margin + LineHeight + 15 + FrameHeight);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task ABookmarkBeforeTheWordLeavesNoEmptyLineBesideTheShape()
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 5, height: 100);
+            var paragraph = section.AddParagraph();
+            paragraph.AddBookmark("mark");
+            paragraph.AddText("Body");
+        });
+
+        TopOf(pages[0], "Body").Should().BeApproximately(Margin + 100, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task ALineBreakBesideTheShapeIsALineThere()
+    {
+        var pages = await Laid(section =>
+        {
+            FrameLeaving(section, 26);
+            var paragraph = section.AddParagraph();
+            paragraph.AddLineBreak();
+            paragraph.AddText("Body");
+        });
+
+        TopOf(pages[0], "Body").Should().BeApproximately(Margin + LineHeight, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task TheTextOfACellMovesBelowAShapeThatLeavesAStripTooNarrow()
+    {
+        var pages = await Laid(section =>
+        {
+            var table = section.AddTable();
+            table.LeftPadding = table.RightPadding = 0;
+            table.AddColumn(100);
+            table.AddColumn(110);
+            var cell = table.AddRow().Cells[1];
+            var frame = cell.Elements.AddTextFrame();
+            LeftWrappedFrame(frame);
+            frame.WrapFormat.Style = WrapStyle.Right;
+            cell.AddParagraph(Words(2));
+        });
+
+        pages.Should().ContainSingle();
+        var line = pages[0].Should().ContainSingle().Subject;
+        TopOf(line).Should().BeApproximately(Margin + FrameHeight, 0.05);
+        line.Xs[0].Should().BeApproximately(Margin + 100, 0.05);
+    }
+
+    [Test, Timeout(LayoutTimeout)]
+    public async Task NoWordOfAGeneratedDocumentIsDrawnOverAShapeOrLost()
+    {
+        string[] words = ["a", "Body", "Considerable", "in", "Straightforwardly", "word"];
+        var glyphs = words.Select(word => Glyphs.For(word)).ToList();
+        var widths = words.Select(WidthOf).ToList();
+        for (var seed = 0; seed < 300; seed++)
+        {
+            var random = new Random(seed);
+            var frames = new List<(double Left, double Height, WrapStyle Style)>();
+            for (var i = random.Next(1, 4); i > 0; i--)
+                frames.Add((random.Next(0, 200), random.Next(10, 150), random.Next(2) == 0 ? WrapStyle.Left : WrapStyle.Right));
+            var texts = new List<string>();
+            for (var i = random.Next(1, 4); i > 0; i--)
+                texts.Add(string.Join(" ", Enumerable.Range(0, random.Next(1, 40)).Select(_ => words[random.Next(words.Length)])));
+            var alignment = (ParagraphAlignment)random.Next(4);
+
+            var pages = await Laid(section =>
+            {
+                foreach (var (left, height, style) in frames)
+                {
+                    var frame = section.AddTextFrame();
+                    LeftWrappedFrame(frame, height, left);
+                    frame.WrapFormat.Style = style;
+                }
+                foreach (var text in texts)
+                    section.AddParagraph(text).Format.Alignment = alignment;
+            });
+
+            foreach (var word in words)
+            {
+                pages.SelectMany(page => page).SelectMany(line => line.Runs).Count(run => run.SequenceEqual(glyphs[Array.IndexOf(words, word)]))
+                    .Should().Be(texts.Sum(text => text.Split(' ').Count(w => w == word)), "seed {0}, '{1}'", seed, word);
+            }
+
+            foreach (var line in pages[0])
+            {
+                for (var i = 0; i < line.Runs.Count; i++)
+                {
+                    var right = line.Xs[i] + widths[glyphs.FindIndex(run => run.SequenceEqual(line.Runs[i]))];
+                    foreach (var (left, height, _) in frames.Where(frame => TopOf(line) < Margin + frame.Height - 0.1))
+                    {
+                        (right <= Margin + left + 0.2 || line.Xs[i] >= Margin + left + 100 - 0.2)
+                            .Should().BeTrue("seed {0}: a word from {1} to {2} at {3} stands clear of the frame at {4}, {5} high",
+                                seed, line.Xs[i], right, TopOf(line), Margin + left, height);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The width of a word in the body's font, read off where the word after it stands.</summary>
+    private static double WidthOf(string word)
+    {
+        var document = new Document();
+        document.Styles[StyleNames.Normal]!.Font.Size = 10;
+        var paragraph = document.AddSection().AddParagraph(word);
+        paragraph.AddFormattedText("x", TextFormat.Bold);
+        var placed = Glyphs.PlacedOn(Rendered.FirstPageOf(document));
+        return placed[1].X - placed[0].X;
+    }
+
     private static Paragraph StartingAbove(Section section, string text)
     {
         var paragraph = section.AddParagraph(text);
@@ -434,6 +771,15 @@ public class ShapeWithNoRoomBesideTests
         frame.RelativeHorizontal = RelativeHorizontal.Margin;
         frame.Left = Unit.FromPoint(left);
         frame.WrapFormat.Style = WrapStyle.Left;
+    }
+
+    /// <summary>A frame that leaves a strip of the given width between it and the margin on its open side.</summary>
+    private static void FrameLeaving(Section section, double strip, double height = FrameHeight, WrapStyle style = WrapStyle.Left)
+    {
+        var frame = section.AddTextFrame();
+        LeftWrappedFrame(frame, height, style == WrapStyle.Left ? strip : 0);
+        frame.WrapFormat.Style = style;
+        frame.Width = style == WrapStyle.Left ? 100 : BodyWidth - strip;
     }
 
     private static string Words(int count) => string.Join(" ", Enumerable.Repeat("Body", count));
@@ -469,6 +815,8 @@ public class ShapeWithNoRoomBesideTests
     ];
 
     private static IEnumerable<double> LineTops(List<DrawnLine> page) => page.Select(line => line.Baseline - Ascent);
+
+    private static double TopOf(DrawnLine line) => line.Baseline - Ascent;
 
     private static double TopOf(List<DrawnLine> page, string word) => BaselineOf(page, word) - Ascent;
 
