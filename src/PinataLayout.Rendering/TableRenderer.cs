@@ -110,7 +110,7 @@ internal class TableRenderer : Renderer
       }
     }
 
-    if (_startRow >= _table.Rows.Count)
+    if (_startRow >= RowCount)
       return cells;
 
     var cellIdx = _mergedCells.BinarySearch(_table[_startRow, 0], new CellComparer());
@@ -438,7 +438,7 @@ internal class TableRenderer : Renderer
     else
     {
       var row = side == BorderType.Top ? cell.Row.Index - 1 : cell.MergedBottomRowIndex + 1;
-      if (row < 0 || row >= _table.Rows.Count)
+      if (row < 0 || row >= RowCount)
         yield break;
 
       for (var column = cell.Column.Index + 1; column <= cell.MergedRightColumnIndex; ++column)
@@ -704,7 +704,7 @@ internal class TableRenderer : Renderer
     {
       var formatInfo = (TableFormatInfo)renderInfo.FormatInfo;
       formatInfo.startRow = _startRow;
-      formatInfo.isEnding = _currRow >= _table.Rows.Count - 1;
+      formatInfo.isEnding = _currRow >= RowCount - 1;
       formatInfo.endRow = _currRow;
     }
     FinishLayoutInfo(area, currentHeight, startingHeight);
@@ -726,7 +726,7 @@ internal class TableRenderer : Renderer
   internal bool HoldsItsFirstLine(Area area, FormatInfo previousFormatInfo)
   {
     PrepareFormat(previousFormatInfo);
-    if (_startRow >= _table.Rows.Count)
+    if (_startRow >= RowCount)
       return true;
 
     var connectedRowsFitWhole = _bottomBorderMap[_connectedRowsMap[_startRow] + 1] - StartingOffset() <= area.Height;
@@ -755,7 +755,7 @@ internal class TableRenderer : Renderer
     // Don't take any Rows higher then MaxElementHeight
     var topHeight = CalcStartingHeight();
     if (_startRow > _lastHeaderRow + 1 &&
-        _startRow < _table.Rows.Count)
+        _startRow < RowCount)
       return _bottomBorderMap[_startRow] - topHeight;
     return -CalcMaxTopBorderWidth(0);
   }
@@ -770,7 +770,7 @@ internal class TableRenderer : Renderer
     currentHeight = 0;
     startingHeight = 0;
 
-    while (probeRow < _table.Rows.Count)
+    while (probeRow < RowCount)
     {
       var firstProbe = probeRow == _startRow;
       probeRow = _connectedRowsMap[probeRow];
@@ -850,7 +850,7 @@ internal class TableRenderer : Renderer
       if (field >= 0)
         return field;
 
-      if (_table.Rows.Count > 0 && _table.Columns.Count > 0)
+      if (RowCount > 0)
       {
         var borders = _mergedCells.GetEffectiveBorders(_table[0, 0]);
         field = BordersRenderer.WidthOf(borders, BorderType.Left);
@@ -877,7 +877,7 @@ internal class TableRenderer : Renderer
     }
     else
     {
-      if (_table.Rows.Count > _startRow)
+      if (RowCount > _startRow)
         height = CalcMaxTopBorderWidth(_startRow);
     }
 
@@ -888,19 +888,15 @@ internal class TableRenderer : Renderer
   private void CalcLastHeaderRow()
   {
     _lastHeaderRow = -1;
-    foreach (Row row in _table.Rows)
-    {
-      if (row.HeadingFormat)
-        _lastHeaderRow = row.Index;
-      else break;
-    }
+    while (_lastHeaderRow + 1 < RowCount && _table.Rows[_lastHeaderRow + 1].HeadingFormat)
+      ++_lastHeaderRow;
     if (_lastHeaderRow >= 0)
       _lastHeaderRow = CalcLastConnectedRow(_lastHeaderRow);
 
     CheckHeadingRowsFormAnUnbrokenRun();
 
     //Ignore heading format if all the table is heading:
-    if (_lastHeaderRow == _table.Rows.Count - 1)
+    if (_lastHeaderRow == RowCount - 1)
       _lastHeaderRow = -1;
 
   }
@@ -917,7 +913,7 @@ internal class TableRenderer : Renderer
   /// </remarks>
   private void CheckHeadingRowsFormAnUnbrokenRun()
   {
-    for (var index = _lastHeaderRow + 1; index < _table.Rows.Count; ++index)
+    for (var index = _lastHeaderRow + 1; index < RowCount; ++index)
     {
       if (!_table.Rows[index].HeadingFormat)
         continue;
@@ -959,7 +955,7 @@ internal class TableRenderer : Renderer
     // Carried from row to row, because looking for them in the whole table reads every cell for each.
     var cellsCoveringRow = new List<Cell>();
     var cellIdx = 0;
-    while (!_bottomBorderMap.ContainsKey(_table.Rows.Count))
+    while (!_bottomBorderMap.ContainsKey(RowCount))
     {
       var row = _bottomBorderMap.Keys[_bottomBorderMap.Count - 1];
       for (; cellIdx < _mergedCells.Count && _mergedCells[cellIdx].Row.Index <= row; ++cellIdx)
@@ -977,7 +973,7 @@ internal class TableRenderer : Renderer
   private XUnit CalcMaxTopBorderWidth(int row)
   {
     XUnit maxWidth = 0;
-    if (_table.Rows.Count <= row)
+    if (RowCount <= row)
       return maxWidth;
 
     var cellIdx = _mergedCells.BinarySearch(_table[row, 0], new CellComparer());
@@ -1047,7 +1043,7 @@ internal class TableRenderer : Renderer
   /// <returns>The first cell with minimal vertical merge.</returns>
   private Cell GetMinMergedCell(int row, List<Cell> cellsCoveringRow)
   {
-    var minMerge = _table.Rows.Count;
+    var minMerge = RowCount;
     Cell minCell = null;
     foreach (var cell in cellsCoveringRow)
     {
@@ -1097,8 +1093,13 @@ internal class TableRenderer : Renderer
   private int LastRowConnectedBy(Cell cell)
   {
     var row = cell.Row;
-    return row.Index + Math.Min(Math.Max(row.KeepWith, cell.MergeDown), _table.Rows.Count - 1 - row.Index);
+    return row.Index + Math.Min(Math.Max(row.KeepWith, cell.MergeDown), RowCount - 1 - row.Index);
   }
+
+  /// <summary>
+  /// The rows there are to lay out: none in a table with no columns, whose rows have nowhere to put a cell.
+  /// </summary>
+  private int RowCount => _table.Columns.Count == 0 ? 0 : _table.Rows.Count;
 
   private readonly Table _table;
   private MergedCellList _mergedCells;
