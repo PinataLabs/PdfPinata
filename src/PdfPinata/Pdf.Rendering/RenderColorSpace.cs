@@ -136,13 +136,20 @@ internal sealed class PatternColorSpace : RenderColorSpace
 {
     internal static readonly PatternColorSpace Plain = new(null);
 
-    internal PatternColorSpace(RenderColorSpace underlying)
+    internal PatternColorSpace(RenderColorSpace underlying, RenderColorSpace unproofed = null)
     {
         Underlying = underlying;
+        Unproofed = unproofed;
     }
 
     /// <summary>The space an uncoloured pattern's colour is given in, or null where there is none.</summary>
     internal RenderColorSpace Underlying { get; }
+
+    /// <summary>
+    /// <see cref="Underlying"/> converted by <see cref="PageColorManagement.Unproofed"/>, or null
+    /// where it is converted so already.
+    /// </summary>
+    internal RenderColorSpace Unproofed { get; }
 
     internal override int ComponentCount => Underlying?.ComponentCount ?? 0;
 

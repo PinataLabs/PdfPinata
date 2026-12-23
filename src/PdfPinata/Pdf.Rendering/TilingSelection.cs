@@ -9,7 +9,7 @@ namespace PdfPinata.Pdf.Rendering;
 /// </summary>
 /// <param name="Name">The pattern's name, which problems are reported under.</param>
 /// <param name="Pattern">The pattern dictionary.</param>
-/// <param name="Underlying">The space the colour is in.</param>
+/// <param name="Space">The pattern space it was selected in, which is over the space the colour is in.</param>
 /// <param name="Tint">The colour's components, which are never written to.</param>
 /// <param name="ToDevice">The pattern's matrix over the space the stream began in.</param>
 /// <param name="Box">The pattern's <c>/BBox</c>.</param>
@@ -19,5 +19,5 @@ namespace PdfPinata.Pdf.Rendering;
 /// The resources the pattern was selected under, which its cell reads from where it holds none of
 /// its own. They are kept because the form that held them may have ended by the time the intent changes.
 /// </param>
-internal sealed record TilingSelection(string Name, PdfDictionary Pattern, RenderColorSpace Underlying, double[] Tint,
+internal sealed record TilingSelection(string Name, PdfDictionary Pattern, PatternColorSpace Space, double[] Tint,
     XMatrix ToDevice, XRect Box, double XStep, double YStep, ResourceScope Resources);

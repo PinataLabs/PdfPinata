@@ -84,16 +84,16 @@ internal sealed class ColorLattice
 
     /// <summary>
     /// The most the lattice of colours of so many components keeps: three floats a point, and for
-    /// an output that is not sRGB a flag a cube, which there are fewer of than points.
+    /// a named output a flag a cube, which there are fewer of than points.
     /// </summary>
-    internal static int BytesFor(int componentCount, bool isOutputSrgb) =>
-        PointsFor(componentCount) * (3 * sizeof(float) + (isOutputSrgb ? 0 : sizeof(bool)));
+    internal static int BytesFor(int componentCount, bool isOutputNamed) =>
+        PointsFor(componentCount) * (3 * sizeof(float) + (isOutputNamed ? sizeof(bool) : 0));
 
     private static int SideOf(int componentCount) => componentCount == 3 ? RgbSide : CmykSide;
 
     /// <summary>The lattice of a conversion, sampled now. Null where the conversion threw.</summary>
     /// <param name="conversion">What is sampled, and asked for the colours the lattice cannot answer.</param>
-    /// <param name="curves">The curves of the output the conversion answers in, or null where that is sRGB.</param>
+    /// <param name="curves">The curves of the output the conversion answers in, or null where none is named, and no held channel is looked for.</param>
     internal static ColorLattice Sample(ColorConversion conversion, OutputCurves curves)
     {
         var count = conversion.ComponentCount;

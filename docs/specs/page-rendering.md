@@ -598,8 +598,27 @@ Against the converter, before and after, most and mean:
 | ICCBased gray | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
 
 The tabled output is sRGB's own profile with its red and green primaries changed over. Gray goes
-through no lattice. `IccColorManagementTests` pins these bounds. Into sRGB, whether no output is
-named or one that is sRGB, every one of those images is byte for byte what it was.
+through no lattice. `IccColorManagementTests` pins these bounds. Into sRGB, where no output is named
+or the one named has sRGB's parametric curve, every one of those images is byte for byte what it was.
+
+**A named sRGB whose curves are tables is held as any other table is (#603).** #512 left it out, with
+every other output that is sRGB, so the core's own `sRGB-v2-micro.icc` and HP's `sRGB Color Space
+Profile.icm` were still up to 26 levels out. Two ways to take it in were measured over the same
+colours. The numbers are the most out, for DeviceCMYK, ICCBased Adobe RGB and ICCBased Display P3:
+
+| output named | before | A: the output's measured curves | B: sRGB's curve, colours beside a held channel exact |
+|---|---|---|---|
+| none | 3, 2, 1 | the same pixels | the same pixels |
+| sRGB, parametric | 3, 1, 2 | 3, 1, 2, but not the same pixels | the same pixels |
+| `sRGB-v2-micro.icc`, and HP's | 22, 26, 20 | 2, 1, 1 | 2, 1, 1 |
+
+B was chosen: it is as near, and of the images measured it changes only those into the outputs that
+were wrong. A converter into the parametric curve answers below 0 for a colour outside sRGB, so it
+holds no channel there. The exception is a source whose colours never go below 0 in sRGB, as a
+narrower RGB's do not: its black is taken for a held channel, as it is into any named output, and
+the colours beside black are converted exactly.
+`RenderColorCache.OutputCurves` answers `OutputCurves.OfSrgb` for a named sRGB, and null only where no
+output is named, where the lattice looks for no held channels.
 
 Against Ghostscript the CMYK image into Adobe RGB went from 0.096 to 0.126. Converted exactly, with
 no lattice, it measures 0.105, so the 0.096 was not nearer the truth. That image holds 256
@@ -624,6 +643,19 @@ exactly where black, or white, answers what a held channel does. Those are the w
 | DeviceCMYK, all light, into tabled curves | 1,054 (1,008 to 1,107) | 3,657 (3,516 to 4,024) |
 | DeviceRGB, all light, into tabled curves | 896 (828 to 1,176) | 2,254 (2,109 to 2,261) |
 | DeviceCMYK into sRGB, a gradient | 1,064 (942 to 1,216) | 1,021 (966 to 1,034) |
+
+What #603 costs, measured the same way but with the two versions run in turn four times:
+
+| 12 MP image | into `sRGB-v2-micro.icc`, before | after | no output named, before | after |
+|---|---|---|---|---|
+| DeviceCMYK, a gradient | 910 (887 to 993) | 1,378 (1,301 to 1,981) | 1,139 (927 to 2,079) | 1,259 (876 to 1,734) |
+| DeviceCMYK, all dark | 855 (843 to 1,011) | 2,926 (2,677 to 3,142) | 858 (829 to 882) | 879 (765 to 1,174) |
+| DeviceCMYK, all light | 987 (878 to 1,041) | 3,015 (2,843 to 3,538) | 936 (865 to 1,044) | 953 (857 to 1,097) |
+| ICCBased Display P3, a gradient | 804 (683 to 870) | 1,070 (1,045 to 1,161) | 804 (741 to 1,050) | 767 (736 to 913) |
+| ICCBased Display P3, all dark | 829 (802 to 1,060) | 1,817 (1,769 to 1,825) | 865 (807 to 1,001) | 815 (810 to 853) |
+| ICCBased Display P3, all light | 750 (722 to 922) | 2,119 (2,032 to 2,260) | 871 (777 to 1,166) | 782 (765 to 839) |
+
+With no output named the pixels are the same and the differences are the machine's.
 
 What an output profile cost before that, measured with a Release build on a 32-thread Windows machine busy with other work,
 the three ways run in turn five times, each the median of five renders after a first, the median of
@@ -807,9 +839,16 @@ counts.
 The device proofs the grays, and `PageDevice.ProofsGrays` says whether it can. A device that answers
 false, as the base class does, is handed colours that are proofed already, and makes those gray. So a
 proof is less exact there and is never missing. `SkiaPageDevice` answers false where it was not told of
-the colour management, or where that does not convert its own `OutputProfile`. One case is still
-proofed first and again as a gray: the one colour of an uncoloured pattern's cell, or of a Type 3 glyph
-that is a shape, where the cell or the glyph holds a gray group of its own.
+the colour management, or where that does not convert its own `OutputProfile`.
+
+The cell of an uncoloured pattern, and a Type 3 glyph that is a shape, paint in one colour whatever
+they set, and a gray group in either is composed from that colour unproofed too (#631). A cell is
+given its colour converted both ways, as a `LockedColor`, and is kept under both, because colours
+that a press prints alike may have different grays. A glyph's is the text's fill colour, which the
+state holds the selection of, so it is selected again, under the intent the glyph was begun under.
+The group in a cell goes through the press under the cell's own intent, which is the default one
+unless the cell sets another. A cell is recorded from the initial state, and takes nothing from the
+state in force where it is painted (ISO 32000-1 8.7.3.1).
 
 ### What was left out
 
@@ -823,9 +862,6 @@ that is a shape, where the cell or the glyph holds a gray group of its own.
   that has it.
 - **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
   as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
-- **A large image drawn to a named output that is sRGB with curves of tables.** It is still
-  interpolated across the converter's clip, and is up to 26 levels out, because #512 keeps output
-  drawn to sRGB as it was byte for byte. Naming no output is 3 out at most (#603).
 - **A large image into an output of tables whose greys do not rise all the way**, a printer's RGB
   profile. It is interpolated by sRGB's curve, and measured 14 levels out.
 - **An output profile that is not RGB**, and a bitmap of more than 8 bits a channel.

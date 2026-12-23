@@ -52,7 +52,7 @@ internal sealed partial class ContentInterpreter
     /// <summary><c>scn</c> and <c>SCN</c> in a pattern colour space: the operands end in a pattern's name.</summary>
     private void SetPatternColor(COperator op, bool stroking, PatternColorSpace space)
     {
-        if (_colorsLocked || _observer != null)
+        if (_colorLock != null || _observer != null)
             return;
 
         var name = Operands.NameFromEnd(op, 0);
@@ -159,7 +159,7 @@ internal sealed partial class ContentInterpreter
                 return RenderPaint.Nothing;
         }
 
-        var chosen = new TilingSelection(name, pattern, space.Underlying, components, toDevice, box, xStep, yStep, _resources);
+        var chosen = new TilingSelection(name, pattern, space, components, toDevice, box, xStep, yStep, _resources);
         if (components != null && space.Underlying.IsIntentSensitive)
             selection = chosen;
         return PaintTiling(chosen, State.Intent);
@@ -168,8 +168,9 @@ internal sealed partial class ContentInterpreter
     /// <summary>A selected tiling pattern as paint, its colour, if it has one, converted under the intent.</summary>
     private RenderPaint PaintTiling(TilingSelection selection, PageRenderingIntent intent)
     {
-        var (name, pattern, _, components, toDevice, box, xStep, yStep, resources) = selection;
-        PagePaint? tint = components == null ? null : selection.Underlying.ToRgb(components, intent);
+        var (name, pattern, space, components, toDevice, box, xStep, yStep, resources) = selection;
+        LockedColor? tint = components == null ? null
+            : new LockedColor(space.Underlying.ToRgb(components, intent), space.Unproofed?.ToRgb(components, intent));
 
         var cellResources = resources.ForForm(pattern);
         var tiling = _context.TilingOf(pattern, tint, cellResources.Defaults) ?? RecordTiling(selection, cellResources, tint);
@@ -209,7 +210,7 @@ internal sealed partial class ContentInterpreter
     /// Records a tiling pattern's cell, in pattern space, and makes of it the tile that repeats.
     /// Null where the cell cannot be drawn, which is reported.
     /// </summary>
-    private PageTiling RecordTiling(TilingSelection selection, ResourceScope cellResources, PagePaint? tint)
+    private PageTiling RecordTiling(TilingSelection selection, ResourceScope cellResources, LockedColor? tint)
     {
         var (name, pattern, _, _, _, box, xStep, yStep, _) = selection;
         // A cell counts as a form does: it is content that draws content, and it may paint with itself.
@@ -241,7 +242,7 @@ internal sealed partial class ContentInterpreter
         // Asked after the cell is recorded: a pattern the cell paints with is kept before this one.
         var kept = _context.KeepsTiling(pattern);
         var tiling = new PageTiling(Periodic(cell, box, xStep, yStep, name), new XRect(box.X, box.Y, xStep, yStep),
-            tint ?? cell.MeanColor, kept);
+            tint?.Paint ?? cell.MeanColor, kept);
         if (kept)
             _context.Keep(pattern, tint, cellResources.Defaults, tiling);
         return tiling;

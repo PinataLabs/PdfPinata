@@ -457,6 +457,14 @@ public class IccColorManagementTests
     public void ALargeImageDrawnToAnRgbOfTabledCurvesIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
         ShouldBeWithin(DistanceIntoAnOutput(image, Profiles.TabledRgb()), within, mean);
 
+    // sRGB in a table is held as any other table is. Interpolated across, it was 22, 26 and 20 out.
+    [Test]
+    [Arguments(LargeImage.DeviceCmyk, 2, 0.125)]
+    [Arguments(LargeImage.AdobeRgb, 1, 0.08)]
+    [Arguments(LargeImage.DisplayP3, 1, 0.055)]
+    public void ALargeImageDrawnToAnSrgbOfTabledCurvesIsWithinTwoLevelsOfTheConverter(LargeImage image, int within, double mean) =>
+        ShouldBeWithin(DistanceIntoAnOutput(image, PageColorProfile.Read(Profiles.SrgbMicro())), within, mean);
+
     // ----- A press proofed ----------------------------------------------------------------------
 
     private static IccColorManagement Fogra39Proof(bool blackPointCompensation = true) =>

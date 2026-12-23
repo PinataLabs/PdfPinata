@@ -90,12 +90,13 @@ internal sealed class RenderColorCache
     internal ProfileConversions WideRgb { get; }
 
     /// <summary>
-    /// The curves of the colour management's output profile, measured once. Null where the output
-    /// is sRGB, by naming none or by naming a profile that is sRGB. Measured with no press between,
-    /// whose greys are not the output's.
+    /// The curves of the colour management's output profile, measured once: sRGB's own where the
+    /// profile is sRGB. Null means only that no output profile is named. Measured with no press
+    /// between, whose greys are not the output's.
     /// </summary>
     internal OutputCurves OutputCurves => !ReferenceEquals(Unproofed, this) ? Unproofed.OutputCurves
-        : Srgb == null || Srgb.IsOutputSpace(this) ? null
+        : Srgb == null ? null
+        : Srgb.IsOutputSpace(this) ? OutputCurves.OfSrgb
         : _outputCurves ??= OutputCurves.Of(Srgb.For(PageRenderingIntent.RelativeColorimetric, this, out _));
 
     /// <summary>What the lattices of this document's conversions keep, which <see cref="MaximumLatticeBytes"/> bounds.</summary>
@@ -349,7 +350,7 @@ internal sealed class ProfileConversions
 /// samples took some two and a half seconds of it. Its lattice costs about 50 milliseconds to
 /// sample, 2.3 MB to keep and some 40 nanoseconds a sample, and is within 3 levels of 255 of the
 /// converter. Fills, palettes, shadings and images of fewer samples are converted exactly, and so
-/// is a sample at the edge of an output that is not sRGB.
+/// is a sample at the edge of a named output.
 /// <c>page-rendering.md</c>, item 14, has the measurements.
 /// </remarks>
 internal sealed class ColorConversion
@@ -471,7 +472,7 @@ internal sealed class ColorConversion
             return _lattice;
 
         var curves = _cache.OutputCurves;
-        var bytes = ColorLattice.BytesFor(ComponentCount, isOutputSrgb: curves == null);
+        var bytes = ColorLattice.BytesFor(ComponentCount, isOutputNamed: curves != null);
         _isLatticeRefused = _cache.LatticeBytes + bytes > RenderColorCache.MaximumLatticeBytes;
         if (!_isLatticeRefused && (_lattice = ColorLattice.Sample(this, curves)) != null)
             _cache.LatticeBytes += bytes;

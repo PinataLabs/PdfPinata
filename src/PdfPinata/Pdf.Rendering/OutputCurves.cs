@@ -17,6 +17,9 @@ internal sealed class OutputCurves
 
     private readonly float[] _ramp;
 
+    /// <summary>sRGB's own curve, for an output that is sRGB.</summary>
+    internal static readonly OutputCurves OfSrgb = new(null);
+
     private OutputCurves(float[] ramp) => _ramp = ramp;
 
     /// <summary>
@@ -27,7 +30,7 @@ internal sealed class OutputCurves
     internal static OutputCurves Of(ColorConversion fromSrgb)
     {
         if (fromSrgb == null)
-            return new OutputCurves(null);
+            return OfSrgb;
 
         var ramp = new float[(Steps + 1) * 3];
         for (var step = 0; step <= Steps; step++)
@@ -38,10 +41,10 @@ internal sealed class OutputCurves
         {
             var length = Math.Min(ColorConversion.BatchSize * 3, ramp.Length - first);
             if (!fromSrgb.TryRun(greys.AsSpan(first, length), ramp.AsSpan(first, length)))
-                return new OutputCurves(null);
+                return OfSrgb;
         }
 
-        return new OutputCurves(Rises(ramp) ? ramp : null);
+        return Rises(ramp) ? new OutputCurves(ramp) : OfSrgb;
     }
 
     /// <summary>The light a number of a channel stands for, 1 for white's. Outside the output the curve's ends go on as they were going.</summary>

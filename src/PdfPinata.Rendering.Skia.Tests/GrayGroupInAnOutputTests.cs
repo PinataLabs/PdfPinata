@@ -294,6 +294,141 @@ public class GrayGroupInAnOutputTests
             Output.ProofWithThePressesBlack);
     }
 
+    private static readonly string[] Pure = ["0 1 0", "1 0 0", "0 0 1", "0.5 0.5 0.5", "0 0 0"];
+
+    /// <summary>
+    /// A gray group that paints in the colour it is given, on the page, in an uncoloured pattern's
+    /// cell, in a Type 3 glyph that is a shape, or in such a glyph of such a cell.
+    /// </summary>
+    private static PdfDocument GrayGroupIn(string place, string setting, string inGroup = "0 0 20 20 re f", string after = "",
+        string intent = "", string afterGroup = "")
+    {
+        var content = place switch
+        {
+            "a cell" or "a glyph in a cell" => $"/Over cs {setting.Replace("rg", "/P scn")} 0 0 20 20 re f",
+            "a glyph" => setting + " BT /T3 20 Tf (a) Tj ET",
+            _ => setting + " /In Do"
+        };
+        return HandWritten.Page(content + after, 20, 20, (document, page) =>
+        {
+            var groups = HandWritten.Object(document, ("/In", HandWritten.Stream(document, inGroup, ("/Type", "/XObject"),
+                ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray)))));
+            var glyph = HandWritten.Stream(document, $"1000 0 0 0 1000 1000 d1 {intent} 50 0 0 50 0 0 cm /In Do{afterGroup}");
+            var font = HandWritten.Object(document,
+                ("/Type", "/Font"), ("/Subtype", "/Type3"), ("/FontBBox", "[0 0 1000 1000]"), ("/FontMatrix", "[0.001 0 0 0.001 0 0]"),
+                ("/CharProcs", HandWritten.Object(document, ("/a", glyph))), ("/Encoding", "<< /Type /Encoding /Differences [97 /a] >>"),
+                ("/FirstChar", "97"), ("/LastChar", "97"), ("/Widths", "[1000]"),
+                ("/Resources", HandWritten.Object(document, ("/XObject", groups))));
+            var cell = HandWritten.Stream(document, place == "a cell" ? "/In Do" + afterGroup : "BT /T3 20 Tf (a) Tj ET",
+                ("/PatternType", "1"), ("/PaintType", "2"), ("/TilingType", "1"), ("/BBox", "[0 0 20 20]"), ("/XStep", "20"), ("/YStep", "20"),
+                ("/Resources", HandWritten.Object(document, ("/XObject", groups),
+                    ("/Font", HandWritten.Object(document, ("/T3", font))))));
+            HandWritten.Resource(document, page, "/XObject", "/In", groups.Elements["/In"]);
+            HandWritten.Resource(document, page, "/Font", "/T3", font);
+            HandWritten.Resource(document, page, "/ColorSpace", "/Over", new PdfLiteral("[/Pattern /DeviceRGB]"));
+            HandWritten.Resource(document, page, "/Pattern", "/P", cell);
+            HandWritten.Resource(document, page, "/Pattern", "/Uncoloured", Tiling(document, "0 0 5 5 re f", 2));
+        });
+    }
+
+    // #631: a cell and a glyph that paint in one colour, whatever they set, kept it proofed in a gray group.
+    [Test]
+    [MatrixDataSource]
+    public void AProofPrintsTheGrayOfTheOneColourACellOrAGlyphPaintsIn(
+        [Matrix("a cell", "a glyph", "a glyph in a cell")] string place,
+        [Matrix(Output.ProofOnSrgb, Output.ProofOnDisplayP3, Output.ProofWithThePressesBlack)] Output output)
+    {
+        foreach (var colour in Pure)
+        {
+            var onThePage = Rendered(GrayGroupIn("the page", colour + " rg"), output).Middle;
+
+            var (pixel, reported) = Rendered(GrayGroupIn(place, colour + " rg"), output);
+
+            Console.WriteLine($"{colour}: {pixel}, and {onThePage} on the page");
+            ((int)pixel.Red).Should().BeCloseTo(onThePage.Red, 1, colour);
+            ((int)pixel.Green).Should().BeCloseTo(onThePage.Green, 1, colour);
+            ((int)pixel.Blue).Should().BeCloseTo(onThePage.Blue, 1, colour);
+            reported.Should().BeEmpty();
+        }
+    }
+
+    // Its stroke is that colour too.
+    [Test]
+    [Arguments("a cell")]
+    [Arguments("a glyph")]
+    public void AStrokeInTheGroupIsTheGrayOfTheOneColour(string place) =>
+        Rendered(GrayGroupIn(place, "0 1 0 rg", "20 w 0 10 m 20 10 l S"), Output.ProofOnSrgb).Middle
+            .Should().Be(Rendered(GrayGroupIn("the page", "0 1 0 rg"), Output.ProofOnSrgb).Middle);
+
+    [Test]
+    public void AGlyphPaintedInAnUncolouredPatternIsTheGrayOfThePatternsColour()
+    {
+        const string setting = "/Over cs 0 1 0 /Uncoloured scn";
+
+        Rendered(GrayGroupIn("a glyph", setting), Output.ProofOnSrgb).Middle
+            .Should().Be(Rendered(GrayGroupIn("the page", "0 1 0 rg"), Output.ProofOnSrgb).Middle);
+    }
+
+    // The text's colour was converted under the intent the text is shown under, which a glyph that
+    // is a shape does not change. What it changes is the intent its group is printed under.
+    [Test]
+    public void AGlyphsOwnIntentDoesNotConvertTheTextsColourAgain()
+    {
+        const string absolute = "/AbsoluteColorimetric ri", ink = " 0 0 0 1 k";
+        var gray = Rendered(GrayGroupIn("the page", ink), Output.Srgb).Middle.Red / 255.0;
+
+        var pixel = Rendered(GrayGroupIn("a glyph", ink, intent: absolute), Output.ProofOnSrgb).Middle;
+
+        pixel.Should().Be(Rendered(GrayGroupIn("the page", FormattableString.Invariant($"{absolute} {gray:0.00000} g")), Output.ProofOnSrgb).Middle);
+        pixel.Should().NotBe(Rendered(GrayGroupIn("the page", absolute + ink), Output.ProofOnSrgb).Middle);
+    }
+
+    // The cell is recorded once for each colour, and what is printed of two colours alike is not always one gray.
+    [Test]
+    public void TwoColoursThatPrintAlikeAreEachTheirOwnGrayInACell()
+    {
+        foreach (var colour in new[] { "0 1 0", "0 0.98 0", "0.02 1 0", "0 1 0.02", "0 0.96 0" })
+        {
+            var twice = Rendered(GrayGroupIn("a cell", "0 0.99 0 rg", after: $" {colour} /P scn 0 0 20 20 re f"), Output.ProofOnSrgb).Middle;
+
+            twice.Should().Be(Rendered(GrayGroupIn("a cell", colour + " rg"), Output.ProofOnSrgb).Middle, colour);
+        }
+    }
+
+    [Test]
+    [Arguments("a cell")]
+    [Arguments("a glyph")]
+    [Arguments("a glyph in a cell")]
+    public void WhatFollowsACellOrAGlyphWithAGrayGroupIsProofedAsBefore(string place)
+    {
+        foreach (var colour in Pure)
+        {
+            foreach (var after in new[] { " 0 0 20 20 re f", " /Over cs " + colour + " /Uncoloured scn 0 0 20 20 re f" })
+            {
+                var setting = place == "a glyph" ? "" : " " + colour + " rg";
+                var pixel = Rendered(GrayGroupIn(place, colour + " rg", after: setting + after), Output.ProofOnSrgb).Middle;
+
+                pixel.Should().Be(Rendered(HandWritten.Page(colour + " rg 0 0 20 20 re f", 20, 20), Output.ProofOnSrgb).Middle, colour + after);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments("a cell")]
+    [Arguments("a glyph")]
+    public void WhatACellOrAGlyphPaintsAfterItsGrayGroupIsProofedAsBefore(string place)
+    {
+        foreach (var colour in Pure)
+        {
+            foreach (var paint in new[] { " 0 0 20 20 re f", " 20 w 0 10 m 20 10 l S" })
+            {
+                var pixel = Rendered(GrayGroupIn(place, colour + " rg", afterGroup: paint), Output.ProofOnSrgb).Middle;
+
+                pixel.Should().Be(Rendered(HandWritten.Page(colour + " rg 0 0 20 20 re f", 20, 20), Output.ProofOnSrgb).Middle, colour + paint);
+            }
+        }
+    }
+
     // A device that cannot proof the grays leaves the colours to be proofed before it makes them gray.
     [Test]
     [Arguments(true)]
