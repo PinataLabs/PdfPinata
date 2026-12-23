@@ -106,8 +106,8 @@ public partial class Rows : DocumentObjectCollection, IVisitable
   ///   every cell of every row quietly passed some of them by.
   /// </summary>
   /// <remarks>
-  ///   Done as the row joins the table, which is the first moment it knows its table. Columns cannot
-  ///   be added to a table that already has rows, and one that is removed takes its cells with it.
+  ///   Done as the row joins the table, which is the first moment it knows its table. A column
+  ///   inserted or removed later gives or takes the cells itself.
   ///   Asking for the last cell makes the ones before it.
   /// </remarks>
   private void GiveItACellPerColumn(Row row)

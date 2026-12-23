@@ -852,6 +852,9 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         var document = table.Document;
 
+        foreach (Row row in table.Rows)
+            row.Cells.RefuseContentPastTheLastColumn();
+
         if (table.leftPadding.IsNull)
             table.leftPadding = Unit.FromMillimeter(1.2);
         if (table.rightPadding.IsNull)

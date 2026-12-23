@@ -99,11 +99,31 @@ public partial class Cells : DocumentObjectCollection
 
   #region Internal
   /// <summary>
+  /// Throws where a cell past the table's last column holds something, which could not be drawn or
+  /// written.
+  /// </summary>
+  internal void RefuseContentPastTheLastColumn()
+  {
+    if (Table is not { } table)
+      return;
+
+    DocumentObjectCollection all = this;
+    for (var index = table.Columns.Count; index < Count; index++)
+    {
+      if (all[index] is Cell { elements.Count: > 0 })
+        throw new InvalidOperationException(
+          $"Row {Row.Index} of the table has {Count} cells and the table has {table.Columns.Count} columns. Cell {index} holds content and is in no column.");
+    }
+  }
+
+  /// <summary>
   /// Converts Cells into DDL.
   /// </summary>
   internal override void Serialize(Serializer serializer)
   {
-    var cells = Count;
+    RefuseContentPastTheLastColumn();
+
+    var cells = Math.Min(Count, Table?.Columns.Count ?? Count);
     for (var cell = 0; cell < cells; cell++)
       this[cell].Serialize(serializer);
   }

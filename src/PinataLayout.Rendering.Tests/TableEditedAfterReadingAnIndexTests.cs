@@ -99,8 +99,13 @@ public class TableEditedAfterReadingAnIndexTests
         var inOrder = ContentOf(table =>
         {
             AddColumns(table, 4, 2, 3);
-            Fill(table.AddRow(), "a");
-            Fill(table.AddRow(), "b");
+            foreach (var letter in "ab")
+            {
+                var row = table.AddRow();
+                row.Borders.Bottom.Width = 0.5;
+                row[1].AddParagraph($"{letter}0");
+                row[2].AddParagraph($"{letter}1");
+            }
         });
 
         var edited = ContentOf(table =>
@@ -110,8 +115,6 @@ public class TableEditedAfterReadingAnIndexTests
             Fill(table.AddRow(), "b");
             ReadEveryPosition(table);
             table.Columns.InsertObject(0, new Column { Width = Unit.FromCentimeter(4) });
-            table[0, 2].AddParagraph("a2");
-            table[1, 2].AddParagraph("b2");
         });
 
         edited.Should().Be(inOrder);
