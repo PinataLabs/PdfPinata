@@ -8,8 +8,8 @@ using TUnit.Core;
 namespace PinataLayout.Rendering.Tests;
 
 /// <summary>
-///   A table with rows and no columns takes no room and draws nothing, as one with columns and no rows
-///   does. (#637)
+///   A table with rows and no columns is laid out as one with columns and no rows: it has no height and
+///   draws nothing. (#637)
 /// </summary>
 public class TableWithoutColumnsTests
 {
@@ -17,12 +17,12 @@ public class TableWithoutColumnsTests
 
     [Test]
     [MatrixDataSource]
-    public void TheTextAroundItStandsAsIfTheTableHadNoRows(
+    public void ItIsLaidOutAsATableWithNoRows(
         [Matrix(Place.Body, Place.Header, Place.TextFrame, Place.Cell)] Place place,
         [Matrix("one row", "three rows", "tall row", "heading row", "second row heading", "kept with", "bordered", "row added to no columns")] string rows,
         [Matrix(true, false)] bool tagged)
     {
-        var expected = Drawn(place, tagged, _ => { });
+        var expected = Drawn(place, tagged, table => table.AddColumn());
         expected.Should().Contain("BT", "the text around the table is drawn");
 
         Drawn(place, tagged, table => Fill(table, rows)).Should().Be(expected);
@@ -76,9 +76,9 @@ public class TableWithoutColumnsTests
             Place.Cell => ACellOf(section).Elements,
             _ => section.Elements
         };
-        elements.AddParagraph("Above");
+        elements.AddParagraph("Above").Format.SpaceAfter = 12;
         fill(elements.AddTable());
-        elements.AddParagraph("Below");
+        elements.AddParagraph("Below").Format.SpaceBefore = 8;
         section.AddParagraph("After");
 
         var renderer = new PdfDocumentRenderer { Document = document, TagContent = tagged };
