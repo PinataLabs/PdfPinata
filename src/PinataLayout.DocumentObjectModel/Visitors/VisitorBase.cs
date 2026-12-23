@@ -344,10 +344,12 @@ public abstract class VisitorBase : DocumentObjectVisitor
             return own;
 
         own ??= new Border(borders);
-        if (inherited != null)
+        if (!isCleared)
             FlattenSimpleValues(own, inherited);
-        // Passed down, so that what is inherited from next does not bring the diagonal back.
-        own.fClear = isCleared;
+        // Passed down, so that what is inherited from next does not bring the diagonal back. The
+        // values a cleared diagonal still holds are not, and one set here is not cleared by it.
+        else if (!isSet)
+            own.fClear = true;
         return own;
     }
 

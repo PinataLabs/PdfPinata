@@ -73,6 +73,36 @@ public class InheritedDiagonalTests
         }).Should().BeEmpty();
     }
 
+    // Clear() keeps the values that were set before it.
+    [Test]
+    [MatrixDataSource]
+    public void ADiagonalThatIsClearedAfterItWasSetIsNotDrawnInACellThatSetsABorder(
+        [Matrix("table", "row", "column")] string cleared, [Matrix(true, false)] bool clearAll)
+    {
+        DiagonalsOf(table =>
+        {
+            var borders = BordersOf(table, cleared);
+            borders.DiagonalUp.Width = 1;
+            borders.DiagonalDown.Color = Colors.Red;
+            Clear(borders, clearAll);
+            table[0, 0].Borders.Left.Width = 1;
+        }).Select(line => line.Cell).Should().NotContain("0,0");
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ADiagonalARowOrAColumnSetsIsDrawnThoughTheTableClearsIt(
+        [Matrix("row", "column")] string setting, [Matrix(true, false)] bool clearAll, [Matrix(true, false)] bool cellSetsASide)
+    {
+        DiagonalsOf(table =>
+        {
+            Clear(table.Borders, clearAll);
+            BordersOf(table, setting).DiagonalUp.Color = Colors.Red;
+            if (cellSetsASide)
+                table[0, 0].Borders.Left.Width = 1;
+        }).Select(line => line.Cell).Should().BeEquivalentTo(setting == "row" ? ["0,0", "0,1"] : new[] { "0,0", "1,0" });
+    }
+
     [Test]
     [Arguments("clear")]
     [Arguments("clear all")]
