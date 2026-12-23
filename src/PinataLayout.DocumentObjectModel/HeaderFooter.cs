@@ -308,12 +308,30 @@ public partial class HeaderFooter : DocumentObject, IVisitable
     }
 
     /// <summary>
-    /// Determines whether this instance is null (not set).
+    /// Determines whether this instance is null (not set). An empty header or footer is null when it
+    /// was made by reading the property that holds it, and not when it was assigned to that property.
     /// </summary>
     public override bool IsNull()
     {
-        return false;
+        // The elements are counted rather than asked whether they are null: one empty paragraph
+        // answers that it is, and adding one is a way to ask for no header.
+        return !isAssigned && style == null && comment == null
+            && format?.IsNull() != false && (elements == null || elements.Count == 0);
     }
+
+    /// <summary>
+    /// Resets this instance, i.e. IsNull() will return true afterwards.
+    /// </summary>
+    public override void SetNull()
+    {
+        base.SetNull();
+        isAssigned = false;
+    }
+
+    /// <summary>
+    /// Whether this was assigned to the property that holds it, rather than made by reading it.
+    /// </summary>
+    internal bool isAssigned;
 
     #endregion
 }

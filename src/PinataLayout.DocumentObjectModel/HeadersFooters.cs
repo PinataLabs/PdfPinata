@@ -82,11 +82,21 @@ public partial class HeadersFooters : DocumentObject, IVisitable
   public bool IsFooter => !IsHeader;
 
   /// <summary>
-  /// Determines whether a particular header or footer exists.
+  /// Determines whether a particular header or footer exists. One that was only read, and given
+  /// nothing, does not.
   /// </summary>
   public bool HasHeaderFooter(HeaderFooterIndex index)
   {
     return !IsNull(index.ToString());
+  }
+
+  /// <summary>
+  /// Sets the given value and sets its parent afterwards.
+  /// </summary>
+  public override void SetValue(string name, object val)
+  {
+    base.SetValue(name, val);
+    (val as HeaderFooter)?.isAssigned = true;
   }
 
   /// <summary>
@@ -103,6 +113,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
+      value?.isAssigned = true;
       evenPage = value;
     }
   }
@@ -123,6 +134,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
+      value?.isAssigned = true;
       firstPage = value;
     }
   }
@@ -143,6 +155,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
+      value?.isAssigned = true;
       primary = value;
     }
   }

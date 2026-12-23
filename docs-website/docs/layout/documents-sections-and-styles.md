@@ -172,6 +172,11 @@ example as a thumbnail.
 - **A section with no header of its own uses the previous section's.** The same is true for each of
   the three slots. To give a title page no header, make it the first section, or set
   `DifferentFirstPageHeaderFooter` and leave `FirstPage` empty.
+- **To give a later section no header, assign an empty one:**
+  `section.Headers.Primary = new HeaderFooter()`. Reading `section.Headers.Primary` does not do it,
+  and neither does emptying it with `Elements.Clear()`: the section goes on using the previous one's.
+  In MDDDL, write an empty block, `\primaryheader { }`. The sections after it have no header either,
+  until one sets its own.
 - **An empty `FirstPage` or `EvenPage` slot is empty, not a fallback.** If you set
   `DifferentFirstPageHeaderFooter` and add nothing to `FirstPage`, the first page has no header. Filling
   `FirstPage` without setting the flag has no effect.
