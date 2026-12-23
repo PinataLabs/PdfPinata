@@ -198,16 +198,23 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     if (!visitChildren)
       return;
 
-    if (HasHeaderFooter(HeaderFooterIndex.Primary))
+    if (IsVisitedHere(primary))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)primary).AcceptVisitor(visitor, visitChildren);
-    if (HasHeaderFooter(HeaderFooterIndex.EvenPage))
+    if (IsVisitedHere(evenPage))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)evenPage).AcceptVisitor(visitor, visitChildren);
-    if (HasHeaderFooter(HeaderFooterIndex.FirstPage))
+    if (IsVisitedHere(firstPage))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)firstPage).AcceptVisitor(visitor, visitChildren);
   }
+
+  /// <summary>
+  /// Whether the header or footer is this section's own. One taken over from the section before was
+  /// visited there, and a second visit would find what its tables inherited and take it for their own.
+  /// </summary>
+  private bool IsVisitedHere(HeaderFooter headerFooter) =>
+    headerFooter != null && headerFooter.Parent == this && !headerFooter.IsNull();
 
   #endregion
 }

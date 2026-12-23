@@ -187,6 +187,12 @@ public class MergedCellBorderTests
                 far.Row.Borders.Color = Colors.Red;
                 merged.Borders.Color = Colors.Blue;
             }), "2 0,0,1"),
+            FarSetting.TheMergedCellsColourWhereTheTableSetsTheSide => (Of((merged, far, _) =>
+            {
+                far.Table.Borders.Right.Width = far.Table.Borders.Bottom.Width = 1;
+                far.Row.Borders.Color = Colors.Red;
+                merged.Borders.Color = Colors.Blue;
+            }), "2 0,0,1"),
             _ => (Of((_, far, _) => far.Borders.Visible = false), "2 0,0,0")
         };
 
@@ -205,6 +211,7 @@ public class MergedCellBorderTests
         ItsOwnColourBeforeTheMergedCells,
         TheMergedCellsSideBeforeItsOwnColour,
         TheMergedCellsColourBeforeAnInheritedOne,
+        TheMergedCellsColourWhereTheTableSetsTheSide,
         HidingTheSidesItDoesNotSet
     }
 
@@ -231,6 +238,26 @@ public class MergedCellBorderTests
             side(merged).Width = 2;
             far.Borders.Color = Colors.Red;
         }).Should().Be("2 0,0,0");
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public void AHeaderSharedBySectionsDrawsTheFarEdgeAsOneSectionDoes(int sections)
+    {
+        var document = new Document();
+        for (var index = 0; index < sections; index++)
+            document.AddSection().AddParagraph("body");
+        var table = document.Sections[0].Headers.Primary.AddTable();
+        table.AddColumn(ColumnWidth);
+        table.AddColumn(ColumnWidth);
+        table.Borders.Color = Colors.Red;
+        table.AddRow()[0].MergeRight = 1;
+        table[0, 0].Borders.Color = Colors.Blue;
+        table[0, 0].Borders.Right.Width = 2;
+
+        foreach (PdfPinata.Pdf.PdfPage page in Rendered.Of(document).Pages)
+            StrokedLines.Of(page).Should().ContainSingle(line => line.IsVertical && line.Width == 2).Which.Colour.Should().Be("0,0,1");
     }
 
     /// <summary>The width and colour of the far edge of a cell merged over another, in a table of the two.</summary>

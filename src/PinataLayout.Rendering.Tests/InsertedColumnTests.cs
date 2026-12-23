@@ -141,16 +141,15 @@ public class InsertedColumnTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public void ContentPastTheLastColumnIsRefusedByName(bool written)
+    [MatrixDataSource]
+    public void ContentPastTheLastColumnIsRefusedByName([Matrix(true, false)] bool written, [Matrix(0, 2)] int columns)
     {
         var document = new Document();
-        Build(document, 3, empty: -1).Columns = new Columns(Width(0), Width(1));
+        Build(document, 3, empty: -1).Columns = new Columns([.. Enumerable.Range(0, columns).Select(Width)]);
 
         Action act = written ? () => DdlWriter.WriteToString(document) : () => ContentOf(document);
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("Row 0 *3 cells*2 columns*");
+        act.Should().Throw<InvalidOperationException>().WithMessage($"Row 0 *3 cells*{columns} columns*");
     }
 
     [Test]

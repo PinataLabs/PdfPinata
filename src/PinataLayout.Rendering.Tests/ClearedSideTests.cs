@@ -161,6 +161,24 @@ public class ClearedSideTests
         StrokedLines.Of(Rendered.FirstPageOf(document)).Should().HaveCount(setting == "another side" ? 3 : 4);
     }
 
+    [Test]
+    [MatrixDataSource]
+    public void ASideARowOrColumnClearsForItsParagraphsStaysCleared(
+        [Matrix(true, false)] bool byRow, [Matrix(true, false)] bool cellSetsAnother)
+    {
+        var document = new Document();
+        var table = document.AddSection().AddTable();
+        table.AddColumn();
+        var cell = table.AddRow()[0];
+        table.Format.Borders.Right.Width = 2;
+        (byRow ? cell.Row.Format : cell.Column.Format).Borders.Right.Clear();
+        if (cellSetsAnother)
+            cell.Format.Borders.Left.Width = 1;
+        cell.AddParagraph("text");
+
+        StrokedLines.Of(Rendered.FirstPageOf(document)).Should().NotContain(line => line.Width == 2);
+    }
+
     private static Borders BordersOf(Table table, Cell cell, string where) => where switch
     {
         "row" => cell.Row.Borders,

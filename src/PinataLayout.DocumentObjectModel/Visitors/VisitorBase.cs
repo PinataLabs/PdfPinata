@@ -906,9 +906,16 @@ public abstract class VisitorBase : DocumentObjectVisitor
     private static void HoldClearedSides(Table table)
     {
         foreach (Column column in table.Columns)
+        {
             HoldClearedSides(column.borders);
+            HoldClearedSides(column.format?.borders);
+        }
+
         foreach (Row row in table.Rows)
+        {
             HoldClearedSides(row.borders);
+            HoldClearedSides(row.format?.borders);
+        }
     }
 
     private static void HoldClearedSides(Borders borders)
@@ -927,7 +934,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// A cell merged right or down is drawn to the far side of the last cell it covers, with that
     /// cell's right or bottom border. Each setting the far cell leaves unset is filled from the
     /// merged cell's own border, and then, where the far cell sets something on that side, from what
-    /// it says of every side.
+    /// it says of every side and what the merged cell does.
     /// </summary>
     /// <remarks>
     /// This goes before anything is inherited, while the far cell's borders still hold only what it
@@ -966,12 +973,19 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (!farCellSetsIt)
             return;
 
+        FillFromEverySide(farSide, farCell.borders);
+        if (cell.borders != null)
+            FillFromEverySide(farSide, cell.borders);
+    }
+
+    private static void FillFromEverySide(Border side, Borders borders)
+    {
         // Not Visible, which hides only the sides that set nothing.
-        farSide.style ??= farCell.borders.style;
-        if (farSide.width.IsNull)
-            farSide.width = farCell.borders.width;
-        if (farSide.color.IsNull)
-            farSide.color = farCell.borders.color;
+        side.style ??= borders.style;
+        if (side.width.IsNull)
+            side.width = borders.width;
+        if (side.color.IsNull)
+            side.color = borders.color;
     }
 
     private void FlattenColumn(Table table, Column column)
