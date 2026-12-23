@@ -972,7 +972,9 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (cell.borders != null && sideOf(cell.borders) is { } side && !side.IsNull())
             FlattenBorder(madeSideOf(farCell.borders ??= new Borders(farCell)), side);
 
-        if (farSide == null)
+        // A hidden side is left alone: given a width, it would no longer remove the line it shares with
+        // the cell beyond it.
+        if (farSide == null || farSide.visible == false)
             return;
 
         FillFromEverySide(farSide, farCell.borders);

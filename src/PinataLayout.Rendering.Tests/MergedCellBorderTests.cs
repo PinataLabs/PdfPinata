@@ -286,6 +286,20 @@ public class MergedCellBorderTests
         return FormattableString.Invariant($"{edge.Width} {edge.Colour}");
     }
 
+    [Test]
+    public void AFarCellHidingItsSideStillRemovesTheLineSharedWithTheCellBeyondIt()
+    {
+        var document = new Document();
+        var table = MergedWithNoBorders(document);
+        for (var column = 0; column < 3; column++)
+            table[0, column].Borders.Width = 1;
+        table[0, 1].Borders.Right.Visible = false;
+
+        var vertical = StrokedLines.Of(Rendered.FirstPageOf(document)).Where(line => line.IsVertical);
+
+        vertical.Should().HaveCount(2, "only the outer edges of the table are left");
+    }
+
     private static Table MergedWithNoBorders(Document document)
     {
         var table = document.AddSection().AddTable();

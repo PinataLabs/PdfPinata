@@ -105,7 +105,7 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   {
     base.InsertObject(index, val);
 
-    if (index == Count - 1 || Table?.rows is not { } rows)
+    if (index == Count - 1 || RowsOfTable is not { } rows)
       return;
 
     foreach (Row row in rows)
@@ -115,7 +115,8 @@ public partial class Columns : DocumentObjectCollection, IVisitable
 
       for (var position = 0; position < index && position < cells.Count; position++)
       {
-        if (cells[position] is { } cell && cell.MergeRight >= index - position)
+        // A merge as long as can be already covers whatever is inserted, and cannot grow.
+        if (cells[position] is { MergeRight: < int.MaxValue } cell && cell.MergeRight >= index - position)
           cell.MergeRight++;
       }
 
@@ -125,6 +126,12 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   }
 
   /// <summary>
+  /// The rows whose cells stand in these columns. Columns the table has given up for others still
+  /// have it as their parent, and have none.
+  /// </summary>
+  private Rows RowsOfTable => Table is { } table && table.columns == this ? table.rows : null;
+
+  /// <summary>
   /// Takes the removed column's cell out of every row, and shortens the merges that reached it.
   /// </summary>
   /// <remarks>
@@ -132,7 +139,7 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   /// </remarks>
   private protected override void OnRemoved(int index)
   {
-    if (Table?.rows is not { } rows)
+    if (RowsOfTable is not { } rows)
       return;
 
     foreach (Row row in rows)
