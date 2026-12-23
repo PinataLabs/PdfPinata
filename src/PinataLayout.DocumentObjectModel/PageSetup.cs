@@ -374,8 +374,8 @@ public partial class PageSetup : DocumentObject
   internal bool? mirrorMargins;
 
   /// <summary>
-  /// Gets or sets a value which defines whether a page should break horizontally.
-  /// Currently only tables are supported.
+  /// Gets or sets a value which was meant to say whether a page should break horizontally. It is kept
+  /// and serialized but has no effect on layout: a table wider than the page is cut off at its edge.
   /// </summary>
   public bool HorizontalPageBreak
   {

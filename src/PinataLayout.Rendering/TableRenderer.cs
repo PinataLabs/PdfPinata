@@ -670,8 +670,6 @@ internal class TableRenderer : Renderer
       CalcLastHeaderRow();
       CreateConnectedRows();
       CreateBottomBorderMap();
-      if (_doHorizontalBreak)
-        CreateConnectedColumns();
       _startRow = _lastHeaderRow + 1;
     }
     ((TableFormatInfo)tblRenderInfo.FormatInfo).mergedCells = _mergedCells;
@@ -717,10 +715,6 @@ internal class TableRenderer : Renderer
   /// </summary>
   private void PrepareFormat(FormatInfo previousFormatInfo)
   {
-    if (DocumentRelations.GetParent(_table) is DocumentElements elements
-        && DocumentRelations.GetParent(elements) is Section section)
-      _doHorizontalBreak = section.PageSetup.HorizontalPageBreak;
-
     renderInfo = new TableRenderInfo();
     InitFormat(previousFormatInfo);
   }
@@ -958,19 +952,6 @@ internal class TableRenderer : Renderer
     }
   }
 
-  private void CreateConnectedColumns()
-  {
-    _connectedColumnsMap = new SortedList<int, int>();
-    foreach (var cell in _mergedCells)
-    {
-      if (_connectedColumnsMap.ContainsKey(cell.Column.Index))
-        continue;
-
-      var lastConnectedColumn = CalcLastConnectedColumn(cell.Column.Index);
-      _connectedColumnsMap[cell.Column.Index] = lastConnectedColumn;
-    }
-  }
-
   private void CreateBottomBorderMap()
   {
     _bottomBorderMap = new SortedList<int, XUnit> { { 0, XUnit.FromPoint(0) } };
@@ -1119,46 +1100,17 @@ internal class TableRenderer : Renderer
     return row.Index + Math.Min(Math.Max(row.KeepWith, cell.MergeDown), _table.Rows.Count - 1 - row.Index);
   }
 
-  /// <summary>
-  /// Calculates the last column that is connected with the specified column.
-  /// </summary>
-  /// <param name="column">The column that is probed for downward connection.</param>
-  /// <returns>The last column that is connected with the given column.</returns>
-  /// <remarks>
-  ///   As with <see cref="LastRowConnectedBy"/>, a column can ask to be kept with more columns
-  ///   than stand to the right of it, and there is nothing beyond the last one to keep it with.
-  /// </remarks>
-  private int CalcLastConnectedColumn(int column)
-  {
-    var lastConnectedColumn = column;
-    var lastColumn = _table.Columns.Count - 1;
-    foreach (var cell in _mergedCells)
-    {
-      var index = cell.Column.Index;
-      if (index > lastConnectedColumn)
-        continue;
-
-      var rightConnection = Math.Min(Math.Max(cell.Column.KeepWith, cell.MergeRight), lastColumn - index);
-      if (lastConnectedColumn < index + rightConnection)
-        lastConnectedColumn = index + rightConnection;
-    }
-    return lastConnectedColumn;
-  }
-
-
   private readonly Table _table;
   private MergedCellList _mergedCells;
   private SortedList<Cell, FormattedCell> _formattedCells;
   private SortedList<int, XUnit> _bottomBorderMap;
   private SortedList<int, int> _connectedRowsMap;
-  private SortedList<int, int> _connectedColumnsMap;
 
   private int _lastHeaderRow;
   private int _startRow;
   private int _currRow;
   private int _endRow = -1;
 
-  private bool _doHorizontalBreak;
   private XUnit _startX;
   private XUnit _startY;
 

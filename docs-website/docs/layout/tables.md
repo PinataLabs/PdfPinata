@@ -30,6 +30,13 @@ Formatting cascades from the table to the column, the row and the cell. `Table.B
 override them for one row; the cell's own properties override both. A table and each cell can also
 take a `Style`.
 
+Tab stops add up instead. A cell has the stops of the table, its column, its row and its own
+`Format`, and where two of them set a stop at the same position, the cell wins, then the row, then
+the column, then the table. `TabStops.RemoveTabStop(position)` cancels one stop a cell would
+otherwise inherit, and `TabStops.ClearAll()` refuses all of them. A column with a `Style` takes that
+style's stops in place of the table's, a row with one takes them in place of the column's and the
+table's, and a cell with one takes them alone.
+
 ## Heading rows that repeat
 
 Set `Row.HeadingFormat = true` on the rows at the top of the table. When the table runs onto another
@@ -123,6 +130,12 @@ A row is never split across pages. To stop a page break between rows that belong
 ## Things to know
 
 - **Add all columns before the first row.** A column added after a row throws.
+- **Removing a column removes its cells.** `table.Columns.RemoveObjectAt(index)` takes the column's cell
+  out of every row, and a merged cell that covered the column spans one column fewer.
+- **A table wider than the page is cut off at the page's edge.** Its columns do not continue on
+  another page, and `PageSetup.HorizontalPageBreak`, `Column.HeadingFormat` and `Column.KeepWith`
+  have no effect. Set the section's `PageSetup.Orientation` to `Orientation.Landscape`, choose a
+  wider page, or make the columns narrower.
 - **`HeadingFormat` must start at the first row.** Mark every row from row 0 down to the last heading
   row. A title band above the column names needs the flag too, as in the demo.
 - **Merged cells are counts, not indexes.** `MergeRight = 4` spans five cells: the cell itself and

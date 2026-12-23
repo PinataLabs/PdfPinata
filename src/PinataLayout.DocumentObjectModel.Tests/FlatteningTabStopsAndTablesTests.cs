@@ -125,6 +125,34 @@ public class FlatteningTabStopsAndTablesTests
         paragraph.Format.TabStops.TabsCleared.Should().BeTrue();
     }
 
+    public enum Adding { Position, Alignment, Leader, AlignmentAndLeader, Object }
+
+    [Test]
+    [MatrixDataSource]
+    public void AddingAStopWhereOneWasCancelledBringsItBack(
+        [Matrix] Adding adding, [Matrix(true, false)] bool inherited)
+    {
+        var document = new Document();
+        document.Styles.AddStyle("Tabbed", "Normal");
+        if (inherited)
+            document.Styles["Tabbed"].ParagraphFormat.TabStops.AddTabStop("4cm");
+        var paragraph = document.AddSection().AddParagraph("t", "Tabbed");
+        var tabStops = paragraph.Format.TabStops;
+        tabStops.RemoveTabStop("4cm");
+
+        _ = adding switch
+        {
+            Adding.Position => tabStops.AddTabStop("4cm"),
+            Adding.Alignment => tabStops.AddTabStop("4cm", TabAlignment.Right),
+            Adding.Leader => tabStops.AddTabStop("4cm", TabLeader.Dots),
+            Adding.AlignmentAndLeader => tabStops.AddTabStop("4cm", TabAlignment.Right, TabLeader.Dots),
+            _ => tabStops.AddTabStop(new TabStop("4cm"))
+        };
+        Flattened(document);
+
+        PositionsOf(paragraph.Format.TabStops).Should().Equal(4.0);
+    }
+
     // ----- tables ---------------------------------------------------------------------------------
 
     private static Table ATable(Document document, int columns = 2, int rows = 2)

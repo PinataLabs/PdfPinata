@@ -637,10 +637,19 @@ internal class ParagraphRenderer : Renderer
 
             var wordLength = MeasureString(word);
             notFitting = currentXPosition + wordLength >= formattingArea.X + formattingArea.Width + Tolerance;
-            if (!notFitting)
-                return formattingArea.X + tabStopPosition - wordLength;
+            if (notFitting)
+                return currentXPosition;
 
-            return currentXPosition;
+            var textStart = formattingArea.X + tabStopPosition - wordLength;
+            var isBesideAShape = fittingRect.Width < formattingArea.Width - Tolerance;
+            if (isBesideAShape && textStart + MeasureString(text.Content) > fittingRect.X + fittingRect.Width - RightIndent + Tolerance)
+            {
+                notFitting = true;
+                currentLeaf = savedLeaf;
+                return currentXPosition;
+            }
+
+            return textStart;
         }
         currentLeaf = savedLeaf;
         return ProbeAfterRightAlignedTab(tabStopPosition, out notFitting);
@@ -2057,6 +2066,15 @@ internal class ParagraphRenderer : Renderer
         if (!PlaceLine(lineTop, CalcCurrentVerticalInfo().height + BottomBorderOffset) || currentYPosition <= yPosition)
             return false;
 
+        RestartLine();
+        return true;
+    }
+
+    /// <summary>
+    /// Formats the line again from its first leaf, at the place it now stands.
+    /// </summary>
+    private void RestartLine()
+    {
         currentLeaf = startLeaf;
         ResetLineMeasures();
         reMeasureLine = false;
@@ -2064,8 +2082,6 @@ internal class ParagraphRenderer : Renderer
         savedBlankWidth = 0;
         if (isFirstLine)
             FormatListSymbol();
-
-        return true;
     }
 
     /// <summary>
@@ -2216,12 +2232,29 @@ internal class ParagraphRenderer : Renderer
     /// </summary>
     private FormatResult FormatCurrentLeaf()
     {
-        var result = FormatElement(currentLeaf.Current);
+        // Asked before the leaf is formatted, because a line that ends at a tab moves on from it.
+        var footOfShape = FootOfShapeBesideFirstWord(out var firstWordHeight);
+        var result = footOfShape != null && JoinedRunOverrunsLine()
+            ? FormatResult.NewLine
+            : FormatElement(currentLeaf.Current);
         switch (result)
         {
             case FormatResult.Ignore:
             case FormatResult.Continue:
                 currentLeaf = currentLeaf.GetNextLeaf();
+                break;
+
+            // The first word does not fit beside the shape, so the line goes on below it, past one
+            // shape at a time, because the word may fit beside the next.
+            case FormatResult.NewLine when footOfShape != null:
+                if (!PlaceLine(footOfShape.Value, firstWordHeight))
+                {
+                    result = FormatResult.NewArea;
+                    break;
+                }
+
+                RestartLine();
+                result = FormatResult.Continue;
                 break;
 
             case FormatResult.NewLine:
@@ -2236,6 +2269,63 @@ internal class ParagraphRenderer : Renderer
                 break;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Where the first shape beside the line's first word ends, or null where none stands beside it or
+    /// the line already holds something before the current leaf.
+    /// </summary>
+    /// <param name="height">The height the line needs for that word.</param>
+    private XUnit? FootOfShapeBesideFirstWord(out XUnit height)
+    {
+        height = 0;
+        if (formattingArea is not ObstructedArea area || IsLineBreak(currentLeaf.Current) || !IsFirstWordOnLine())
+            return null;
+
+        var leaf = currentLeaf;
+        var verticalInfo = currentVerticalInfo;
+        while (currentLeaf != null && !IsLineBreak(currentLeaf.Current))
+        {
+            currentVerticalInfo = CalcCurrentVerticalInfo();
+            height = Math.Max(height, currentVerticalInfo.height + BottomBorderOffset);
+            var next = currentLeaf.GetNextLeaf();
+            if (!TakesNoPlaceAsFirstWord(currentLeaf.Current) && (next == null || !IsJoinedTo(currentLeaf, next)))
+                break;
+
+            currentLeaf = next;
+        }
+
+        currentLeaf = leaf;
+        currentVerticalInfo = verticalInfo;
+        return area.FirstClearanceIn(currentYPosition, height);
+    }
+
+    /// <summary>Whether the line holds no word, image or note before the current leaf.</summary>
+    private bool IsFirstWordOnLine()
+    {
+        for (var leaf = startLeaf; leaf != null && leaf.Current != currentLeaf.Current; leaf = leaf.GetNextLeaf())
+        {
+            if (!TakesNoPlaceAsFirstWord(leaf.Current))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a leaf leaves the one after it the first word of its line: a blank, a tab, a bookmark
+    /// and anything else that draws nothing, such as formatted text with nothing in it.
+    /// </summary>
+    private static bool TakesNoPlaceAsFirstWord(DocumentObject docObj) =>
+        docObj is BookmarkField or Text { Content: "" } or ParagraphElements { Count: 0 } || IsBlank(docObj) || IsSpaceCharacter(docObj) || IsTab(docObj) || IsSoftHyphen(docObj);
+
+    /// <summary>
+    /// Whether the current leaf begins a run of joined leaves that does not fit on the line.
+    /// </summary>
+    private bool JoinedRunOverrunsLine()
+    {
+        var next = currentLeaf.GetNextLeaf();
+        return next != null && IsJoinedTo(currentLeaf, next) && ProbeJoinedRun(currentLeaf) == FormatResult.NewLine;
     }
 
     /// <summary>
@@ -2701,7 +2791,8 @@ internal class ParagraphRenderer : Renderer
     /// would be broken at like any other leaf boundary - in the middle of a word.
     /// The whole run is measured instead, as the soft hyphen measures the word after it, and moved
     /// down together. A run that starts a line is let through and broken where it has to be, as a
-    /// word longer than the measure is. Only while formatting: the rendering pass measures lines
+    /// word longer than the measure is, unless a shape narrows the line and it can go below that: see
+    /// <see cref="FormatCurrentLeaf"/>. Only while formatting: the rendering pass measures lines
     /// already broken and must not break them again.
     /// </remarks>
     private bool JoinedRunBreaksBeforeCurrentLeaf()

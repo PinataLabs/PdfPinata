@@ -99,6 +99,21 @@ internal class ObstructedArea : Area
     }
 
     /// <summary>
+    /// Where the first of the obstacles that narrow the given band ends, or null where the band has
+    /// the whole width of the area.
+    /// </summary>
+    internal XUnit? FirstClearanceIn(XUnit yPosition, XUnit height)
+    {
+        foreach (var (start, end) in BlockedSpansIn(yPosition, height, out var firstClearance))
+        {
+            if (end > _bounds.X + Renderer.Tolerance && start < _bounds.X + _bounds.Width - Renderer.Tolerance)
+                return firstClearance;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The horizontal spans taken up by obstacles that stand in the given band, and where the first
     /// of those obstacles ends.
     /// </summary>

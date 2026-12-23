@@ -127,12 +127,15 @@ public partial class TabStops : DocumentObjectCollection
 
   /// <summary>
   /// Adds a TabStop object at the specified position to the collection. If a TabStop with the
-  /// same position already exists, it is replaced by the new TabStop.
+  /// same position already exists, that one is returned, brought back if it was marked for removal.
   /// </summary>
   public TabStop AddTabStop(Unit position)
   {
-    if (TabStopExists(position))
-      return GetTabStopAt(position);
+    if (GetTabStopAt(position) is { } existing)
+    {
+      existing.AddTab = true;
+      return existing;
+    }
 
     var tab = new TabStop(position);
     return AddTabStop(tab);

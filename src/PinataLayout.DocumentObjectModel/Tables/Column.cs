@@ -187,8 +187,9 @@ public partial class Column : DocumentObject
   internal Borders borders;
 
   /// <summary>
-  /// Gets or sets the number of columns that should be kept together with
-  /// current column in case of a page break.
+  /// Gets or sets the number of columns that were meant to be kept together with the current column
+  /// at a page break. It is kept and serialized but has no effect on layout: a page never breaks
+  /// between columns, and a table wider than the page is cut off at its edge.
   /// </summary>
   public int KeepWith
   {
@@ -199,7 +200,9 @@ public partial class Column : DocumentObject
   internal int? keepWith;
 
   /// <summary>
-  /// Gets or sets a value which define whether the column is a header.
+  /// Gets or sets a value which was meant to say whether the column is a header. It is kept and
+  /// serialized but has no effect on layout: a page never breaks between columns, so a column is
+  /// never repeated, and a table wider than the page is cut off at its edge.
   /// </summary>
   public bool HeadingFormat
   {

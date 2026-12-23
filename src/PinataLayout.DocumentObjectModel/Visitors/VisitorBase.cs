@@ -95,6 +95,14 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// <summary>Fills in every paragraph format value left unset from <paramref name="refFormat"/>.</summary>
     protected void FlattenParagraphFormat(ParagraphFormat format, ParagraphFormat refFormat)
     {
+        FlattenAllButTabStops(format, refFormat);
+
+        if (NullIfEmpty(refFormat.tabStops) != null)
+            FlattenTabStops(format.TabStops, refFormat.tabStops);
+    }
+
+    private void FlattenAllButTabStops(ParagraphFormat format, ParagraphFormat refFormat)
+    {
         FlattenSimpleValues(format, refFormat);
         FlattenParagraphFont(format, refFormat);
         FlattenParagraphShading(format, refFormat);
@@ -103,9 +111,6 @@ public abstract class VisitorBase : DocumentObjectVisitor
         // more than once, and the second pass would otherwise write what it inherits back into the
         // format it inherited the borders from.
         format.borders = MergedBorders(NullIfEmpty(format.borders), refFormat.borders, format);
-
-        if (refFormat.tabStops != null)
-            FlattenTabStops(format.TabStops, refFormat.tabStops);
 
         if (refFormat.listInfo != null)
             FlattenListInfo(format.ListInfo, refFormat.listInfo);
@@ -129,10 +134,10 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// </summary>
     private void FlattenParagraphShading(ParagraphFormat format, ParagraphFormat refFormat)
     {
-        if (refFormat.shading == null)
+        if (NullIfEmpty(refFormat.shading) == null)
             return;
 
-        if (format.shading == null)
+        if (NullIfEmpty(format.shading) == null)
         {
             format.shading = refFormat.shading.Clone();
             format.shading.parent = format;
@@ -275,10 +280,10 @@ public abstract class VisitorBase : DocumentObjectVisitor
 #pragma warning restore CA1822
 
     /// <summary>
-    /// The borders, or null where they set nothing, as when they were only read. Filling in empty
-    /// borders is not the same as copying the inherited ones, which alone brings the diagonals.
+    /// The object, or null where it sets nothing, as when it was only read. Filling in an empty one
+    /// is not the same as copying the inherited one, which alone brings what was cleared.
     /// </summary>
-    private static Borders NullIfEmpty(Borders borders) => borders?.IsNull() == true ? null : borders;
+    private static T NullIfEmpty<T>(T value) where T : DocumentObject => value?.IsNull() == true ? null : value;
 
     /// <summary>
     /// Reading a side creates an empty <see cref="Border"/>, which counts as no border at all.
@@ -288,6 +293,9 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// <summary>Fills in every border value left unset from <paramref name="refBorders"/>.</summary>
     protected void FlattenBorders(Borders borders, Borders refBorders)
     {
+        borders.diagonalUp = MergedDiagonal(borders.diagonalUp, borders, refBorders.diagonalUp, refBorders);
+        borders.diagonalDown = MergedDiagonal(borders.diagonalDown, borders, refBorders.diagonalDown, refBorders);
+
         FlattenSimpleValues(borders, refBorders);
 
         if (IsSetOrCleared(refBorders.left))
@@ -315,6 +323,36 @@ public abstract class VisitorBase : DocumentObjectVisitor
         FlattenedBorderFromBorders(borders.bottom, borders);
     }
 
+    /// <summary>
+    /// A diagonal with every value left unset filled in from the inherited one, and from nothing else:
+    /// what the borders say of every side is not meant for it. One that is cleared, or belongs to
+    /// borders that are cleared or hidden, inherits nothing.
+    /// </summary>
+    /// <remarks>
+    /// This goes before the borders take their own unset values, or a cell would be hidden by a
+    /// <see cref="Borders.Visible"/> it inherits together with the diagonal, which does not hide the
+    /// diagonal of the object that sets both.
+    /// </remarks>
+    private static Border MergedDiagonal(Border own, Borders borders, Border inherited, Borders refBorders)
+    {
+        var isSet = IsSetOrCleared(own);
+        if (own?.fClear == true || borders.BordersCleared || (!isSet && borders.visible == false))
+            return own;
+
+        var isCleared = refBorders.BordersCleared || inherited?.fClear == true;
+        if (!isCleared && !IsSetOrCleared(inherited))
+            return own;
+
+        own ??= new Border(borders);
+        if (!isCleared)
+            FlattenSimpleValues(own, inherited);
+        // Passed down, so that what is inherited from next does not bring the diagonal back. The
+        // values a cleared diagonal still holds are not, and one set here is not cleared by it.
+        else if (!isSet)
+            own.fClear = true;
+        return own;
+    }
+
 #pragma warning disable CA1822 // Protected on an unsealed public visitor: making it static would change the public API.
     /// <summary>Fills in every value of a single border left unset from <paramref name="refBorder"/>.</summary>
     protected void FlattenBorder(Border border, Border refBorder) =>
@@ -328,16 +366,41 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (!tabStops.fClearAll)
             InheritTabStops(tabStops, refTabStops);
 
-        for (var i = 0; i < tabStops.Count; i++)
-        {
-            var tabStop = tabStops[i];
-            if (!tabStop.AddTab)
-                tabStops.RemoveObjectAt(i);
-        }
+        DropCancelledTabStops(tabStops);
 
         // The TabStopCollection is complete as it is now.
         // Therefore, it must not inherit anything, i.e.:
         tabStops.fClearAll = true;
+    }
+
+    /// <summary>
+    /// Takes out the tab stops that only block an inherited one, which the layout would set text to.
+    /// </summary>
+    private static void DropCancelledTabStops(TabStops tabStops)
+    {
+        for (var i = tabStops.Count - 1; i >= 0; i--)
+        {
+            if (!tabStops[i].AddTab)
+                tabStops.RemoveObjectAt(i);
+        }
+    }
+
+    /// <summary>
+    /// Takes on the tab stops of an object that is not the last one inherited from. The collection is
+    /// left open for more, so the stops cancelled there go along to block those still to come.
+    /// </summary>
+    private static void PassOnTabStops(TabStops tabStops, TabStops refTabStops)
+    {
+        if (tabStops.fClearAll)
+            return;
+
+        foreach (TabStop refTabStop in refTabStops)
+        {
+            if (!tabStops.TabStopExists(refTabStop.Position))
+                tabStops.AddTabStop(refTabStop.Clone());
+        }
+
+        tabStops.fClearAll = refTabStops.fClearAll;
     }
 
     /// <summary>
@@ -593,6 +656,10 @@ public abstract class VisitorBase : DocumentObjectVisitor
             : ParagraphFormatFromHolder(paragraph, currentElementHolder, document);
 
         paragraph.format = AdoptOrFlatten(paragraph.format, format, paragraph);
+
+        // Where nothing it inherits from has tab stops, the cancelled ones are still there.
+        if (paragraph.format.tabStops != null)
+            DropCancelledTabStops(paragraph.format.tabStops);
     }
 
     /// <summary>
@@ -901,7 +968,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
             FlattenUnstyledCellFormat(row, rowHasStyle, rowFormat, column, cell);
         }
 
-        cell.format.shading ??= table.format.shading;
+        cell.format.shading = NullIfEmpty(cell.format.shading) ?? table.format.shading;
 
         // Each cell takes a copy of what it inherits rather than the row's or the column's own
         // object: the column is flattened onto the cell straight after the row is, and writing
@@ -919,7 +986,11 @@ public abstract class VisitorBase : DocumentObjectVisitor
     private void FlattenUnstyledCellFormat(Row row, bool rowHasStyle, ParagraphFormat rowFormat, Column column, Cell cell)
     {
         if (row.format != null)
-            FlattenParagraphFormat(cell.Format, row.format);
+        {
+            FlattenAllButTabStops(cell.Format, row.format);
+            if (row.format.tabStops != null)
+                PassOnTabStops(cell.format.TabStops, row.format.tabStops);
+        }
 
         if (rowHasStyle)
         {
@@ -957,7 +1028,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         var format = AdoptOrFlatten(own, inherited, owner);
         if (own == null)
-            format.shading ??= fallbackShading;
+            format.shading = NullIfEmpty(format.shading) ?? fallbackShading;
         return format;
     }
 
