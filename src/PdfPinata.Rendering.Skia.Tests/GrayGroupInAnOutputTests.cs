@@ -301,7 +301,7 @@ public class GrayGroupInAnOutputTests
     /// cell, in a Type 3 glyph that is a shape, or in such a glyph of such a cell.
     /// </summary>
     private static PdfDocument GrayGroupIn(string place, string setting, string inGroup = "0 0 20 20 re f", string after = "",
-        string intent = "")
+        string intent = "", string afterGroup = "")
     {
         var content = place switch
         {
@@ -313,13 +313,13 @@ public class GrayGroupInAnOutputTests
         {
             var groups = HandWritten.Object(document, ("/In", HandWritten.Stream(document, inGroup, ("/Type", "/XObject"),
                 ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray)))));
-            var glyph = HandWritten.Stream(document, $"1000 0 0 0 1000 1000 d1 {intent} 50 0 0 50 0 0 cm /In Do");
+            var glyph = HandWritten.Stream(document, $"1000 0 0 0 1000 1000 d1 {intent} 50 0 0 50 0 0 cm /In Do{afterGroup}");
             var font = HandWritten.Object(document,
                 ("/Type", "/Font"), ("/Subtype", "/Type3"), ("/FontBBox", "[0 0 1000 1000]"), ("/FontMatrix", "[0.001 0 0 0.001 0 0]"),
                 ("/CharProcs", HandWritten.Object(document, ("/a", glyph))), ("/Encoding", "<< /Type /Encoding /Differences [97 /a] >>"),
                 ("/FirstChar", "97"), ("/LastChar", "97"), ("/Widths", "[1000]"),
                 ("/Resources", HandWritten.Object(document, ("/XObject", groups))));
-            var cell = HandWritten.Stream(document, place == "a cell" ? "/In Do" : "BT /T3 20 Tf (a) Tj ET",
+            var cell = HandWritten.Stream(document, place == "a cell" ? "/In Do" + afterGroup : "BT /T3 20 Tf (a) Tj ET",
                 ("/PatternType", "1"), ("/PaintType", "2"), ("/TilingType", "1"), ("/BBox", "[0 0 20 20]"), ("/XStep", "20"), ("/YStep", "20"),
                 ("/Resources", HandWritten.Object(document, ("/XObject", groups),
                     ("/Font", HandWritten.Object(document, ("/T3", font))))));
@@ -409,6 +409,22 @@ public class GrayGroupInAnOutputTests
                 var pixel = Rendered(GrayGroupIn(place, colour + " rg", after: setting + after), Output.ProofOnSrgb).Middle;
 
                 pixel.Should().Be(Rendered(HandWritten.Page(colour + " rg 0 0 20 20 re f", 20, 20), Output.ProofOnSrgb).Middle, colour + after);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments("a cell")]
+    [Arguments("a glyph")]
+    public void WhatACellOrAGlyphPaintsAfterItsGrayGroupIsProofedAsBefore(string place)
+    {
+        foreach (var colour in Pure)
+        {
+            foreach (var paint in new[] { " 0 0 20 20 re f", " 20 w 0 10 m 20 10 l S" })
+            {
+                var pixel = Rendered(GrayGroupIn(place, colour + " rg", afterGroup: paint), Output.ProofOnSrgb).Middle;
+
+                pixel.Should().Be(Rendered(HandWritten.Page(colour + " rg 0 0 20 20 re f", 20, 20), Output.ProofOnSrgb).Middle, colour + paint);
             }
         }
     }

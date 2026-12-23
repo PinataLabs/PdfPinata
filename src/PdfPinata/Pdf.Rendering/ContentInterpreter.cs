@@ -193,7 +193,7 @@ internal sealed partial class ContentInterpreter
 
     /// <summary>What the content is locked to painting in.</summary>
     /// <param name="Given">The colour a pattern's cell was given, or null for a glyph, which paints in the text's fill colour.</param>
-    /// <param name="Intent">The rendering intent the colour was converted under, which <c>ri</c> in the content does not change.</param>
+    /// <param name="Intent">The rendering intent the colour was converted under, which <c>ri</c> in the content does not change. Read for a glyph alone.</param>
     private sealed record ColorLock(LockedColor? Given, PageRenderingIntent Intent);
 
     /// <summary>What the render left out.</summary>

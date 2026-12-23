@@ -93,7 +93,7 @@ internal sealed class ColorLattice
 
     /// <summary>The lattice of a conversion, sampled now. Null where the conversion threw.</summary>
     /// <param name="conversion">What is sampled, and asked for the colours the lattice cannot answer.</param>
-    /// <param name="curves">The curves of the output the conversion answers in, or null where none is named and it is sRGB, which holds no channel.</param>
+    /// <param name="curves">The curves of the output the conversion answers in, or null where none is named, and no held channel is looked for.</param>
     internal static ColorLattice Sample(ColorConversion conversion, OutputCurves curves)
     {
         var count = conversion.ComponentCount;

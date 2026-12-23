@@ -350,7 +350,7 @@ internal sealed class ProfileConversions
 /// samples took some two and a half seconds of it. Its lattice costs about 50 milliseconds to
 /// sample, 2.3 MB to keep and some 40 nanoseconds a sample, and is within 3 levels of 255 of the
 /// converter. Fills, palettes, shadings and images of fewer samples are converted exactly, and so
-/// is a sample at the edge of an output that is not sRGB.
+/// is a sample at the edge of a named output.
 /// <c>page-rendering.md</c>, item 14, has the measurements.
 /// </remarks>
 internal sealed class ColorConversion

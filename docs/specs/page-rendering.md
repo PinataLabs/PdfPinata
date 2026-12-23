@@ -612,8 +612,11 @@ colours. The numbers are the most out, for DeviceCMYK, ICCBased Adobe RGB and IC
 | sRGB, parametric | 3, 1, 2 | 3, 1, 2, but not the same pixels | the same pixels |
 | `sRGB-v2-micro.icc`, and HP's | 22, 26, 20 | 2, 1, 1 | 2, 1, 1 |
 
-B was chosen: it is as near, and it changes only the outputs that were wrong. A converter into the
-parametric curve holds no channel, so nothing is marked and nothing changes.
+B was chosen: it is as near, and of the images measured it changes only those into the outputs that
+were wrong. A converter into the parametric curve answers below 0 for a colour outside sRGB, so it
+holds no channel there. The exception is a source whose colours never go below 0 in sRGB, as a
+narrower RGB's do not: its black is taken for a held channel, as it is into any named output, and
+the colours beside black are converted exactly.
 `RenderColorCache.OutputCurves` answers `OutputCurves.OfSrgb` for a named sRGB, and null only where no
 output is named, where the lattice looks for no held channels.
 
@@ -843,6 +846,9 @@ they set, and a gray group in either is composed from that colour unproofed too 
 given its colour converted both ways, as a `LockedColor`, and is kept under both, because colours
 that a press prints alike may have different grays. A glyph's is the text's fill colour, which the
 state holds the selection of, so it is selected again, under the intent the glyph was begun under.
+The group in a cell goes through the press under the cell's own intent, which is the default one
+unless the cell sets another. A cell is recorded from the initial state, and takes nothing from the
+state in force where it is painted (ISO 32000-1 8.7.3.1).
 
 ### What was left out
 
