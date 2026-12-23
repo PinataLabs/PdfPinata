@@ -133,7 +133,9 @@ public enum PageBlendingSpace
 
     /// <summary>
     /// Gray. Every colour painted into the group is turned to the gray of its luminance before it
-    /// is blended, so the group is gray whatever is painted into it.
+    /// is blended, so the group is gray whatever is painted into it. In a render that proofs a
+    /// press, <see cref="PageDevice.ProofsGrays"/> says whether the device proofs the gray or is
+    /// handed colours that are proofed already.
     /// </summary>
     Gray
 }
@@ -149,10 +151,12 @@ public enum PageBlendingSpace
 public sealed class PageGroup
 {
     internal PageGroup(PageBlendMode blendMode, double alpha, bool isIsolated, bool isKnockout, PageSoftMask softMask,
-        XRect? bounds, bool alphaIsShape = false, PageBlendingSpace blendingSpace = PageBlendingSpace.Inherited)
+        XRect? bounds, bool alphaIsShape = false, PageBlendingSpace blendingSpace = PageBlendingSpace.Inherited,
+        PageRenderingIntent intent = PageRenderingIntent.RelativeColorimetric)
     {
         AlphaIsShape = alphaIsShape;
         BlendingSpace = blendingSpace;
+        Intent = intent;
         BlendMode = blendMode;
         Alpha = alpha;
         IsIsolated = isIsolated;
@@ -208,6 +212,13 @@ public sealed class PageGroup
     public PageBlendingSpace BlendingSpace { get; }
 
     /// <summary>
+    /// The rendering intent the group's colours leave its <see cref="BlendingSpace"/> under: the
+    /// one in force where the group is painted, and the default for a page's own group
+    /// (ISO 32000-1 11.7.5.3). A device that <see cref="PageDevice.ProofsGrays"/> proofs them under it.
+    /// </summary>
+    public PageRenderingIntent Intent { get; }
+
+    /// <summary>
     /// Whether the group changes nothing but the space its content is blended in: it is not
     /// isolated and is laid down whole, as Normal and unmasked, so its content drawn straight
     /// in that space is the same picture.
@@ -217,10 +228,10 @@ public sealed class PageGroup
         && BlendMode == PageBlendMode.Normal && SoftMask == null;
 
     internal PageGroup With(bool isIsolated, bool isKnockout) =>
-        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds, AlphaIsShape, BlendingSpace);
+        new(BlendMode, Alpha, isIsolated, isKnockout, SoftMask, Bounds, AlphaIsShape, BlendingSpace, Intent);
 
     internal PageGroup WithoutSoftMask() =>
-        new(BlendMode, Alpha, IsIsolated, IsKnockout, null, Bounds, AlphaIsShape, BlendingSpace);
+        new(BlendMode, Alpha, IsIsolated, IsKnockout, null, Bounds, AlphaIsShape, BlendingSpace, Intent);
 
     internal PageGroup WithoutBlendingSpace() =>
         new(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask, Bounds, AlphaIsShape);
@@ -301,7 +312,7 @@ public sealed class PageGroup
         XRect? bounds = null;
         if (Bounds is { } known)
             bounds = DeviceBounds.Of(known.X, known.Y, known.X + known.Width, known.Y + known.Height, transform);
-        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds, AlphaIsShape, BlendingSpace);
+        return new PageGroup(BlendMode, Alpha, IsIsolated, IsKnockout, SoftMask?.Under(transform), bounds, AlphaIsShape, BlendingSpace, Intent);
     }
 }
 

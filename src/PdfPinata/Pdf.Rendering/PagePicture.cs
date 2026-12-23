@@ -293,7 +293,7 @@ internal sealed class PictureRecorder : PageDevice
     private int _unrecordedSaves;
     private int _unrecordedGroups;
 
-    /// <param name="decoder">The device asked to decode what this one is asked to, or null for none.</param>
+    /// <param name="decoder">The device asked to decode what this one is asked to, and whether it proofs grays, or null for none.</param>
     /// <param name="capacity">The most calls the picture keeps, those of the groups in it counted.</param>
     internal PictureRecorder(PageDevice decoder = null, int capacity = MaximumCalls)
     {
@@ -400,6 +400,8 @@ internal sealed class PictureRecorder : PageDevice
 
     public override void DrawImage(PageImage image, XMatrix transform, PagePaint paint) =>
         Add(new PictureCall(PictureCallKind.Image) { Image = image, Transform = transform, Paint = paint });
+
+    public override bool ProofsGrays => _decoder is { ProofsGrays: true };
 
     public override PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
         _decoder?.DecodeImage(codec, data);

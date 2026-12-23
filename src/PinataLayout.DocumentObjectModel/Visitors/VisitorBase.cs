@@ -194,7 +194,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         var styleName = formattedText.style ?? "";
 
         var style = styles[styleName] ?? (styleName != "" ? styles["InvalidStyleName"] : null);
-        if (style?.paragraphFormat == null)
+        if (style?.paragraphFormat?.font == null)
             return;
 
         formattedText.font = AdoptOrFlattenFont(formattedText.font, style.paragraphFormat.font, formattedText);
@@ -510,8 +510,8 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         var document = chart.Document;
         chart.style ??= Style.DefaultParagraphName;
-        var style = document.Styles[chart.style ?? ""];
-        chart.format = AdoptOrFlatten(chart.format, style.paragraphFormat, chart);
+        var style = document.Styles[chart.style ?? ""] ?? document.Styles["InvalidStyleName"];
+        chart.format = AdoptOrFlatten(chart.format, ParagraphFormatFromStyle(style), chart);
 
 
         FlattenLineFormat(chart.lineFormat, null);
@@ -576,7 +576,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         else
         {
             footnote.Style = "Footnote";
-            format = document.styles[footnote.Style].paragraphFormat;
+            format = ParagraphFormatFromStyle(document.styles[footnote.Style]);
         }
 
         footnote.format = AdoptOrFlatten(footnote.format, format, footnote);
@@ -612,7 +612,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
             case Footnote:
                 paragraph.Style = "Footnote";
-                return document.styles["Footnote"].paragraphFormat;
+                return ParagraphFormatFromStyle(document.styles["Footnote"]);
 
             case TextArea textArea:
                 paragraph.style = textArea.style;
@@ -620,7 +620,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
             default:
                 paragraph.Style = (paragraph.style ?? "") != "" ? "InvalidStyleName" : "Normal";
-                return document.styles[paragraph.Style].paragraphFormat;
+                return ParagraphFormatFromStyle(document.styles[paragraph.Style]);
         }
     }
 
@@ -632,7 +632,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         var styleName = headerFooter.IsHeader ? "Header" : "Footer";
         paragraph.Style = styleName;
-        var format = document.styles[styleName].paragraphFormat;
+        var format = ParagraphFormatFromStyle(document.styles[styleName]);
 
         if (headerFooter.format != null)
             FlattenParagraphFormat(paragraph.Format, headerFooter.format);
@@ -661,7 +661,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         }
         else
         {
-            format = document.styles[styleString].paragraphFormat;
+            format = ParagraphFormatFromStyle(document.styles[styleString]);
             headerFooter.Style = styleString;
         }
 
@@ -769,7 +769,8 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (style.Type == StyleType.Character)
         {
             var doc = style.Document;
-            var format = style.paragraphFormat.Clone();
+            // Made on first use, so a style that sets nothing has none.
+            var format = style.paragraphFormat?.Clone() ?? new ParagraphFormat();
             FlattenParagraphFormat(format, doc.Styles.Normal.ParagraphFormat);
             return format;
         }
@@ -998,7 +999,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
             if (style == null)
                 style = legend.Document.Styles["InvalidStyleName"];
 
-            parentFormat = style.paragraphFormat;
+            parentFormat = ParagraphFormatFromStyle(style);
         }
         else
         {
@@ -1023,7 +1024,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
             if (style == null)
                 style = textArea.Document.Styles["InvalidStyleName"];
 
-            parentFormat = style.paragraphFormat;
+            parentFormat = ParagraphFormatFromStyle(style);
         }
         else
         {

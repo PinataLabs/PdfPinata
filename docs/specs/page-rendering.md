@@ -792,8 +792,24 @@ machine, the median of nine renders and the range.
 A proof on sRGB costs a DeviceRGB image what an output that is not sRGB costs it. Making the colour
 management took some 7 ms, because it reads the press's profile to refuse one it cannot use.
 
-A gray transparency group is composed in colour in a proof, as it is into any output that is not
-sRGB (#622).
+**What is printed of a gray group is its grays** (#622). The colours painted into a group or a page
+that is composed in gray are converted by `Unproofed`, and the gray that each becomes is what goes
+through the press. Proofed first and turned to gray after, pure green came out at 161 where the press
+prints its gray at 220, and pure red at 118 and not 130. A colour set before a gray group and used in
+it is selected again as the group begins, and so is the black that a page starts in. Ghostscript is no
+reference here, because it does not proof such a page.
+
+The gray goes through the press under the rendering intent in force where the group is painted, and a
+page's own group under the default one, whatever `ri` its content sets (ISO 32000-1 11.7.5.3).
+`PageGroup.Intent` carries it to the device. Of gray groups one inside another, the outermost one's
+counts.
+
+The device proofs the grays, and `PageDevice.ProofsGrays` says whether it can. A device that answers
+false, as the base class does, is handed colours that are proofed already, and makes those gray. So a
+proof is less exact there and is never missing. `SkiaPageDevice` answers false where it was not told of
+the colour management, or where that does not convert its own `OutputProfile`. One case is still
+proofed first and again as a gray: the one colour of an uncoloured pattern's cell, or of a Type 3 glyph
+that is a shape, where the cell or the glyph holds a gray group of its own.
 
 ### What was left out
 
@@ -1604,7 +1620,9 @@ ask about.
   Laid over, the copy was counted twice wherever it was partly transparent.
 - **Colours are blended in RGB, or in gray where an isolated group or the page asks for it**
   (#494). An isolated group whose `/CS` is gray, and a page whose `/Group` names gray, is gray
-  whatever is painted into it: each colour is turned to gray before it is blended. A group that
+  whatever is painted into it: each colour is turned to gray before it is blended. That holds
+  whatever the output (#622): the space is told by what the file names, not by what converts it
+  into the output, and the gray is the output's own. A group that
   is not isolated is composed in the space it is laid down into, as 11.6.6 says and as
   Ghostscript does. A group or a page that asks for DeviceCMYK is blended in the RGB its
   colours were turned to, and reported as `UnsupportedFeature` with the subject `/CS`. That
@@ -1719,7 +1737,20 @@ the last row in an isolated one.
 | inks in a gray group under colour management, at an alpha and multiplied | 0.513, 0.318 | 7.178, 17.998 |
 | a group that is not isolated and names gray, or CMYK | 0.282 | 33.476, 19.933 |
 
-Before this, a gray group was drawn in colour: the first row measured 16.44 and 13.25 from
+**In an output that is not sRGB (#622)** the gray is the luminance that the output's own primaries
+give a colour, put back through the output's own curve. Twelve colours multiplied into a gray group
+and a blue laid over half of them at an alpha, against Ghostscript 10.08 given the same output
+profile (`GrayGroupInAnOutputTests`), on a page's group and on a form's alike:
+
+| `/CS` | Display P3 | Adobe RGB |
+|---|---|---|
+| DeviceGray | 0.333 | 0.500 |
+| CalGray | 0.708 | 0.125 |
+
+Before that change these pages were composed in colour, 47 to 50 from Ghostscript. An output profile
+that Skia cannot describe as three curves and a matrix is taken for sRGB here.
+
+Before #494, a gray group was drawn in colour: the first row measured 16.44 and 13.25 from
 Ghostscript, and the pages of the last row were as they are now. A group or a page
 that names CMYK is still composed in RGB and reported. Under colour management a group of inks
 at an alpha is 3.324 from Ghostscript's CMYK group, and one of RGB colours in blend modes is

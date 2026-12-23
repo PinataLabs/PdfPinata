@@ -21,6 +21,8 @@ internal sealed class CieToOutputColorSpace(CieColorSpace inner, RenderColorSpac
 {
     internal override int ComponentCount => inner.ComponentCount;
 
+    internal override RenderColorSpace Named => inner;
+
     internal override bool IsIntentSensitive => color.IsProofed;
 
     internal override bool IsColourOfItsDecodedJpeg => false;

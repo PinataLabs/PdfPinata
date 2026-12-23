@@ -28,6 +28,7 @@ internal sealed partial class ContentInterpreter
         // page is begun again, in the state it was first in.
         _states.PopTo(0);
         BeginPage();
+        SelectColorsAgain();
 
         // A form that states no resources of its own is read against the page's.
         _resources = ResourceScope.OfPage(page);

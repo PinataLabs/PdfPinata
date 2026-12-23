@@ -230,7 +230,8 @@ public static class SkiaPageRendering
                 canvas.DrawRect(region, paint);
             canvas.ClipRect(region, SKClipOperation.Intersect, antialias: false);
 
-            using var device = new SkiaPageDevice(canvas, options.AntiAlias, recording);
+            using var device = new SkiaPageDevice(canvas, options.AntiAlias, recording,
+                SkiaPageDevice.GraysOf(options.ColorManagement));
             return PageRendering.Render(page, device, view, annotations: options.Annotations,
                 optionalContent: options.OptionalContent, colorManagement: options.ColorManagement,
                 jpxDecoder: options.JpxDecoder);

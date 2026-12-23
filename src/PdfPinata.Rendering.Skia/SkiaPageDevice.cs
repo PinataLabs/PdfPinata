@@ -64,6 +64,11 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     private readonly SKCanvas _canvas;
     private readonly SKMatrix _base;
     private readonly bool _antiAlias;
+
+    // What turns a colour to gray in a group composed in gray. The grays of a soft mask are not
+    // proofed, and those of a pattern's cell painted in such a group are where the cell is painted.
+    private readonly Lazy<GrayFilters> _grays;
+    private bool _unproofed;
     private readonly SKPaint _paint;
     private readonly Dictionary<PagePath, SKPath> _sharedPaths = [];
 
@@ -135,7 +140,21 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// <param name="antiAlias">Whether fills, strokes, clips and images are drawn with smoothed edges.</param>
     /// <exception cref="ArgumentNullException"><paramref name="canvas"/> is null.</exception>
     public SkiaPageDevice(SKCanvas canvas, bool antiAlias = true)
-        : this(canvas, antiAlias, recording: false)
+        : this(canvas, antiAlias, recording: false, GraysOf(null))
+    {
+    }
+
+    /// <summary>Initializes a device over a canvas, for a render whose colour management names an output.</summary>
+    /// <param name="canvas">What to draw onto. Its current matrix is where the page's device space begins.</param>
+    /// <param name="colorManagement">
+    /// The colour management the page is rendered with, or null for none. It says what gray a
+    /// colour painted into a gray group is. An output profile Skia cannot describe as three curves
+    /// and a matrix is taken for sRGB there.
+    /// </param>
+    /// <param name="antiAlias">Whether fills, strokes, clips and images are drawn with smoothed edges.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="canvas"/> is null.</exception>
+    public SkiaPageDevice(SKCanvas canvas, PageColorManagement colorManagement, bool antiAlias = true)
+        : this(canvas, antiAlias, recording: false, GraysOf(colorManagement))
     {
     }
 
@@ -143,12 +162,13 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     // A picture shares the points of one SKPath drawn twice, and not of two built alike, so
     // the device draws content it has drawn before through one SKPath, which the picture holds
     // anyway. Content drawn once is not kept, so a page of distinct glyphs costs no more.
-    internal SkiaPageDevice(SKCanvas canvas, bool antiAlias, bool recording)
+    internal SkiaPageDevice(SKCanvas canvas, bool antiAlias, bool recording, Lazy<GrayFilters> grays)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         _canvas = canvas;
         _base = canvas.TotalMatrix;
         _antiAlias = antiAlias;
+        _grays = grays;
         _paint = new SKPaint { IsAntialias = antiAlias };
         if (recording)
         {
@@ -320,20 +340,28 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var passed = _passes.Count > 0;
         if (passed)
             _passes.Push(default);
-        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group.BlendingSpace)));
+        _groups.Push((saved, group.SoftMask, bounds, passed, Enter(group)));
         return true;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// True of a device told of colour management that proofs a press and converts its own
+    /// <see cref="PageColorManagement.OutputProfile"/>.
+    /// </remarks>
+    public override bool ProofsGrays => _grays.Value.IsProofed;
 
     private static bool ComposesIn(PageBlendingSpace space) => space is PageBlendingSpace.Inherited or PageBlendingSpace.Gray;
 
     // Turns every colour painted from here on to the gray of its luminance, for a group that is
     // composed in gray, and answers what was in force for Leave. A group that inherits its
-    // space leaves the filter as it is, so a group inside a gray one is gray.
-    private SKColorFilter Enter(PageBlendingSpace space)
+    // space leaves the filter as it is, so a group inside a gray one is gray. So does a gray group
+    // inside a gray one, whose grays go through the press where the outer one is laid down.
+    private SKColorFilter Enter(PageGroup group)
     {
         var outer = _paint.ColorFilter;
-        if (space == PageBlendingSpace.Gray)
-            _paint.ColorFilter = Gray.Value;
+        if (group.BlendingSpace == PageBlendingSpace.Gray && outer == null)
+            _paint.ColorFilter = _unproofed ? _grays.Value.Unproofed : _grays.Value.Painted(group.Intent);
         return outer;
     }
 
@@ -357,6 +385,120 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         using var curved = SKColorFilter.CreateLinearToSrgbGamma();
         using var inner = SKColorFilter.CreateCompose(luminance, linear);
         return SKColorFilter.CreateCompose(curved, inner);
+    });
+
+    // What a colour painted into a gray group becomes. Not disposed with a device, because a
+    // picture the device recorded may be drawn after it.
+    internal sealed class GrayFilters(PageColorManagement colorManagement)
+    {
+        private readonly SKColorFilter[] _printed = new SKColorFilter[4];
+
+        // Its gray in the output.
+        internal SKColorFilter Unproofed { get; } = GrayOf(colorManagement?.OutputProfile);
+
+        internal bool IsProofed => !ReferenceEquals(Painted(PageRenderingIntent.RelativeColorimetric), Unproofed);
+
+        // Its gray as a press prints it under an intent, where one is proofed. Relative colorimetric
+        // decides whether one is, for every intent, because the colours are proofed before they get
+        // here where IsProofed is false. It also stands in for an intent that has no conversion.
+        internal SKColorFilter Painted(PageRenderingIntent intent)
+        {
+            if (_printed[(int)intent] is { } made)
+                return made;
+
+            if (intent != PageRenderingIntent.RelativeColorimetric && !IsProofed)
+                return Unproofed;
+
+            using var printed = PrintedGrays(colorManagement, intent);
+            return _printed[(int)intent] = printed != null ? SKColorFilter.CreateCompose(printed, Unproofed)
+                : intent == PageRenderingIntent.RelativeColorimetric ? Unproofed
+                : Painted(PageRenderingIntent.RelativeColorimetric);
+        }
+    }
+
+    // Made when the first gray group is.
+    internal static Lazy<GrayFilters> GraysOf(PageColorManagement colorManagement) => new(() => new GrayFilters(colorManagement));
+
+    // What a press prints of each gray of the output. Null where there is no press, and where the
+    // colour management does not convert the output's own profile.
+    private static SKColorFilter PrintedGrays(PageColorManagement colorManagement, PageRenderingIntent intent)
+    {
+        if (colorManagement?.OutputProfile is not { ComponentCount: 3 } output
+            || ReferenceEquals(colorManagement.Unproofed ?? colorManagement, colorManagement))
+            return null;
+
+        var rgb = new float[3 * 256];
+        try
+        {
+            if (colorManagement.CreateConverter(output, intent) is not { } converter)
+                return null;
+
+            converter.Convert([.. Enumerable.Range(0, rgb.Length).Select(index => index / 3 / 255f)], rgb);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+
+        return SKColorFilter.CreateTable(Unchanged, Channel(0), Channel(1), Channel(2));
+
+        byte[] Channel(int channel) => [.. Enumerable.Range(0, 256).Select(value => Byte(Math.Clamp(rgb[3 * value + channel], 0, 1)))];
+    }
+
+    // The gray of a colour in an output that is not sRGB: the luminance the output's own primaries
+    // give it, put back through the output's own curve.
+    private static SKColorFilter GrayOf(PageColorProfile outputProfile)
+    {
+        if (outputProfile is not { ComponentCount: 3 })
+            return Gray.Value;
+
+        using var icc = SKColorSpaceIccProfile.Create(outputProfile.Data.Span);
+        using var space = icc == null ? null : SKColorSpace.CreateIcc(icc);
+        if (space == null || space.IsSrgb || GrayEffect.Value is not { } effect
+            || !space.GetNumericalTransferFunction(out var curve) || !space.ToColorSpaceXyz(out var toXyz))
+            return Gray.Value;
+
+        var back = curve.Invert();
+        var y = toXyz.Values.AsSpan(3, 3);
+        var uniforms = new SKRuntimeEffectUniforms(effect)
+        {
+            ["weights"] = new[] { y[0], y[1], y[2] },
+            ["curve"] = Numbers(curve),
+            ["back"] = Numbers(back)
+        };
+        return effect.ToColorFilter(uniforms) ?? Gray.Value;
+
+        static float[] Numbers(SKColorSpaceTransferFn f) => [f.G, f.A, f.B, f.C, f.D, f.E, f.F];
+    }
+
+    // Skia's seven numbers of a curve: (a x + b)^g + e from d up, and c x + f below it.
+    private static readonly Lazy<SKRuntimeEffect> GrayEffect = new(() =>
+    {
+        try
+        {
+            return SKRuntimeEffect.CreateColorFilter(
+                """
+                uniform float3 weights;
+                uniform float curve[7];
+                uniform float back[7];
+
+                float decoded(float x) {
+                    return x < curve[4] ? curve[3] * x + curve[6] : pow(max(curve[1] * x + curve[2], 0.0), curve[0]) + curve[5];
+                }
+
+                half4 main(half4 color) {
+                    if (color.a <= 0.0) return color;
+                    float3 rgb = float3(color.rgb) / color.a;
+                    float y = dot(weights, float3(decoded(rgb.r), decoded(rgb.g), decoded(rgb.b)));
+                    float gray = y < back[4] ? back[3] * y + back[6] : pow(max(back[1] * y + back[2], 0.0), back[0]) + back[5];
+                    return half4(half3(clamp(gray, 0.0, 1.0) * color.a), color.a);
+                }
+                """, out _);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
     });
 
     /// <inheritdoc />
@@ -427,7 +569,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         if (!ComposesIn(group.BlendingSpace))
             return false;
 
-        var outer = Enter(group.BlendingSpace);
+        var outer = Enter(group);
         try
         {
             return TryDrawGroupInItsSpace(group, content, transform);
@@ -947,6 +1089,8 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         // A mask's group is composed in its own space, whatever the group it masks is.
         var space = _paint.ColorFilter;
         _paint.ColorFilter = null;
+        var outer = _unproofed;
+        _unproofed = true;
         try
         {
             if (mask.Kind == PageSoftMaskKind.Luminosity)
@@ -955,6 +1099,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         }
         finally
         {
+            _unproofed = outer;
             _paint.ColorFilter = space;
             _canvas.RestoreToCount(saved);
         }
@@ -1387,7 +1532,7 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
         var tile = Rect(tiling.Tile);
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(tile);
-        using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true))
+        using (var cell = new SkiaPageDevice(canvas, _antiAlias, recording: true, _grays) { _unproofed = _unproofed || _paint.ColorFilter != null })
         {
             if (shape)
                 cell._passes.Push(new Pass(PassKind.Shape, null, false));

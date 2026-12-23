@@ -205,31 +205,28 @@ public sealed partial class Style : DocumentObject, IVisitable
     {
         var styles = (Styles)parent;
         // The base style must exists
-        var idxBaseStyle = styles.GetIndex(value);
-        if (idxBaseStyle == -1)
+        if (styles.GetIndex(value) == -1)
         {
             var msg = $"Base style '{value}' does not exist.";
             throw new ArgumentException(msg);
         }
 
-        if (idxBaseStyle > 1)
-            AssertNotInBaseStyleChain(styles, styles[idxBaseStyle], value);
+        AssertNotCircular(styles, value);
     }
 
     /// <summary>
-    /// Throws if this style is in the base style chain starting at style.
+    /// Throws if this style's name is in the chain of base styles that starts at the one named.
     /// </summary>
-    private void AssertNotInBaseStyleChain(Styles styles, Style style, string value)
+    /// <remarks>
+    /// Compared by name, because a style on its way into the collection is not in it yet, and the
+    /// one it replaces still is.
+    /// </remarks>
+    internal void AssertNotCircular(Styles styles, string baseStyleName)
     {
-        while (style != null)
+        for (var next = baseStyleName; next != ""; next = styles[next]?.BaseStyle ?? "")
         {
-            if (style == this)
-            {
-                var msg = $"Base style '{value}' leads to a circular dependency.";
-                throw new ArgumentException(msg);
-            }
-
-            style = styles[style.BaseStyle];
+            if (string.Equals(next, Name, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"Base style '{baseStyleName}' leads to a circular dependency.");
         }
     }
 
@@ -267,8 +264,15 @@ public sealed partial class Style : DocumentObject, IVisitable
     /// <summary>
     /// Determines whether the style is the style Normal or DefaultParagraphFont.
     /// </summary>
-    internal bool IsRootStyle => string.Compare(Name, DefaultParagraphFontName, StringComparison.OrdinalIgnoreCase) == 0 ||
-                                 string.Compare(Name, DefaultParagraphName, StringComparison.OrdinalIgnoreCase) == 0;
+    internal bool IsRootStyle => RootStyleType != null;
+
+    /// <summary>
+    /// The type a root style has by its name, having no base to take one from; null for any other style.
+    /// </summary>
+    internal StyleType? RootStyleType =>
+        string.Equals(Name, DefaultParagraphName, StringComparison.OrdinalIgnoreCase) ? StyleType.Paragraph :
+        string.Equals(Name, DefaultParagraphFontName, StringComparison.OrdinalIgnoreCase) ? StyleType.Character :
+        null;
 
     /// <summary>
     /// Get the BaseStyle of the current style.

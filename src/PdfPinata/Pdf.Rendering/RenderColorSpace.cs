@@ -41,6 +41,11 @@ internal abstract class RenderColorSpace
     internal virtual RenderColorSpace DrawnIn => this;
 
     /// <summary>
+    /// The space the file names: this one, or the one that this converts into an output other than sRGB.
+    /// </summary>
+    internal virtual RenderColorSpace Named => this;
+
+    /// <summary>
     /// Whether the RGB a device decodes a JPEG in this space to is its colour. Where it is not,
     /// that RGB is the JPEG's components, each to be taken through the space.
     /// </summary>

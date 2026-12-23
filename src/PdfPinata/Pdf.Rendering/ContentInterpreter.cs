@@ -200,11 +200,12 @@ internal sealed partial class ContentInterpreter
     /// </summary>
     internal void RunPage(PdfPage page, bool includeAnnotations)
     {
-        var pageGroup = false;
+        var hasPageGroup = false;
+        RenderContext.ColorScope outerColor = null;
         try
         {
             BeginPage();
-            pageGroup = BeginPageGroup(page);
+            hasPageGroup = BeginPageGroup(page, out outerColor);
 
             if (_view is { BoxIsAssumed: true })
             {
@@ -250,7 +251,7 @@ internal sealed partial class ContentInterpreter
         finally
         {
             _states.PopTo(1);
-            EndPageGroup(pageGroup);
+            EndPageGroup(hasPageGroup, outerColor);
             _states.PopTo(0);
         }
     }
@@ -483,12 +484,12 @@ internal sealed partial class ContentInterpreter
             case OpCodeName.gs: SetExtGState(op); break;
 
             // Colour.
-            case OpCodeName.g: SetColor(op, false, Device("/DeviceGray")); break;
-            case OpCodeName.G: SetColor(op, true, Device("/DeviceGray")); break;
-            case OpCodeName.rg: SetColor(op, false, Device("/DeviceRGB")); break;
-            case OpCodeName.RG: SetColor(op, true, Device("/DeviceRGB")); break;
-            case OpCodeName.k: SetColor(op, false, Device("/DeviceCMYK")); break;
-            case OpCodeName.K: SetColor(op, true, Device("/DeviceCMYK")); break;
+            case OpCodeName.g: SetColor(op, false, "/DeviceGray"); break;
+            case OpCodeName.G: SetColor(op, true, "/DeviceGray"); break;
+            case OpCodeName.rg: SetColor(op, false, "/DeviceRGB"); break;
+            case OpCodeName.RG: SetColor(op, true, "/DeviceRGB"); break;
+            case OpCodeName.k: SetColor(op, false, "/DeviceCMYK"); break;
+            case OpCodeName.K: SetColor(op, true, "/DeviceCMYK"); break;
             case OpCodeName.cs: SetColorSpace(op, false); break;
             case OpCodeName.CS: SetColorSpace(op, true); break;
             case OpCodeName.sc:
@@ -705,11 +706,26 @@ internal sealed partial class ContentInterpreter
     private RenderColorSpace Device(string name) => ColorSpaces.Device(name, _resources, _context);
 
     /// <summary><c>g</c>, <c>G</c>, <c>rg</c>, <c>RG</c>, <c>k</c> and <c>K</c>: a space and a colour in it at once.</summary>
-    private void SetColor(COperator op, bool stroking, RenderColorSpace space)
+    private void SetColor(COperator op, bool stroking, string name)
     {
+        var space = Device(name);
         Span<double> components = stackalloc double[space.ComponentCount];
-        if (Read(op, components))
-            SetColor(stroking, space, components);
+        if (!Read(op, components))
+            return;
+
+        SetColor(stroking, space, components);
+        Selected(stroking, new ColorSelection(name, _resources));
+    }
+
+    private void Selected(bool stroking, ColorSelection selection)
+    {
+        if (_colorsLocked)
+            return;
+
+        if (stroking)
+            State.StrokeSelection = selection;
+        else
+            State.FillSelection = selection;
     }
 
     /// <summary>A colour of a space, by its components.</summary>
@@ -760,10 +776,14 @@ internal sealed partial class ContentInterpreter
 
         // A name the resources do not hold has been reported, and leaves the colour as it was.
         var space = ColorSpaces.ResolveName(name, _resources, _context);
+        if (space == null)
+            return;
+
         if (space is PatternColorSpace)
             SetColor(stroking, space, RenderPaint.Nothing);
-        else if (space != null)
+        else
             SetColor(stroking, space, space.InitialComponents);
+        Selected(stroking, new ColorSelection(name, _resources));
     }
 
     /// <summary><c>sc</c>, <c>SC</c>, <c>scn</c> and <c>SCN</c>.</summary>

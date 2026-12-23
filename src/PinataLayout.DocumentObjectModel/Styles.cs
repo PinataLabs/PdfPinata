@@ -185,11 +185,14 @@ public partial class Styles : DocumentObjectCollection, IVisitable
             if (!style.IsRootStyle)
                 throw new ArgumentException(DomSR.UndefinedBaseStyle(style.BaseStyle));
         }
-        else if (style.Parent == null)
-        {
-            // A style that has a parent stays in its own collection: it is refused, or Add takes a clone.
-            style.styleType = this[baseIndex].Type;
-        }
+
+        // Asked of a root style whose base is missing too: it may name itself.
+        if (!baseLeavesWithTheReplacedStyle)
+            style.AssertNotCircular(this, style.BaseStyle);
+
+        // A style that has a parent stays in its own collection: it is refused, or Add takes a clone.
+        if (style.Parent == null)
+            style.styleType = style.RootStyleType ?? this[baseIndex].Type;
 
         return style;
     }

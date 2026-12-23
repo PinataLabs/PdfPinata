@@ -273,6 +273,20 @@ public abstract class PageDevice
     public virtual bool TryDrawGroup(PageGroup group, PagePicture content, XMatrix transform) => false;
 
     /// <summary>
+    /// Whether the device turns the grays of a group in <see cref="PageBlendingSpace.Gray"/> to what
+    /// the proofed press prints of them. False, which is what this base implementation answers, has
+    /// page rendering proof the colours painted into the group instead, before the device makes
+    /// them gray.
+    /// </summary>
+    /// <remarks>
+    /// Where this is true, what is painted into such a group is converted by
+    /// <see cref="PageColorManagement.Unproofed"/>, so the device has to compose the group in gray
+    /// or not at all, and to proof each gray once however the groups nest. It is read as each such
+    /// group begins, and makes no difference to a render that proofs no press.
+    /// </remarks>
+    public virtual bool ProofsGrays => false;
+
+    /// <summary>
     /// How many times a <see cref="PagePicture"/> drawn onto this device left out part of what it
     /// holds: a group begun plainer than it asked, or a shader drawn in one colour.
     /// </summary>

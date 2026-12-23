@@ -65,7 +65,8 @@ public abstract class PageColorManagement
     /// <remarks>
     /// The group a luminosity soft mask is drawn from is converted by it, because a mask says how
     /// much of a colour is laid down and is not one: a press's black is not black on a display, and
-    /// what the mask hides would show through it. It is read once for a document. Colour management
+    /// what the mask hides would show through it. So is colour painted into a group that is composed
+    /// in gray, because what is printed is the gray made of it. It is read once for a document. Colour management
     /// that proofs names an <see cref="OutputProfile"/> even where that is sRGB, because DeviceRGB is
     /// painted unconverted where none is named.
     /// </remarks>

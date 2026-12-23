@@ -250,7 +250,9 @@ internal sealed partial class ContentInterpreter
     /// <param name="Counted">Whether the group counts towards <see cref="RenderContext.GroupDepth"/>.</param>
     /// <param name="WasInKnockout">What <see cref="_inKnockout"/> was before the group.</param>
     /// <param name="WasUnderKnockout">What <see cref="PaintRouter.InKnockout"/> was before the group.</param>
-    private readonly record struct BegunGroup(bool OnDevice, bool Counted, bool WasInKnockout, bool WasUnderKnockout);
+    /// <param name="OuterColor">What <see cref="UseGroupColor"/> answered.</param>
+    private readonly record struct BegunGroup(bool OnDevice, bool Counted, bool WasInKnockout, bool WasUnderKnockout,
+        RenderContext.ColorScope OuterColor = null);
 
     // Whether the content being drawn is the content of a knockout group, where every group is
     // one object of it and is composed as one, however plain.
@@ -311,7 +313,7 @@ internal sealed partial class ContentInterpreter
         var shaped = state.AlphaIsShape && _device.InKnockout && (state.FillAlpha < 1 || state.SoftMask != null);
         return new FormGroup(
             new PageGroup(state.BlendMode, state.FillAlpha, !straight && (isolated || !blends), knocksOut, state.SoftMask,
-                bounds, shaped, space),
+                bounds, shaped, space, state.Intent),
             named == NamedSpace.Other);
     }
 
@@ -348,6 +350,7 @@ internal sealed partial class ContentInterpreter
             return before;
 
         var asked = group.Asked;
+        var inItsSpace = true;
         if (asked != null)
         {
             if (recorded)
@@ -355,7 +358,7 @@ internal sealed partial class ContentInterpreter
                 _groupsRecording++;
                 _context.GroupDepth++;
             }
-            else if (!TryCompose(asked))
+            else if (!TryCompose(asked, out inItsSpace))
             {
                 return before;
             }
@@ -374,7 +377,70 @@ internal sealed partial class ContentInterpreter
         state.FillAlpha = state.StrokeAlpha = 1;
         state.BlendMode = PageBlendMode.Normal;
         state.SoftMask = null;
-        return new BegunGroup(asked != null && !recorded, asked != null, before.WasInKnockout, before.WasUnderKnockout);
+        return new BegunGroup(asked != null && !recorded, asked != null, before.WasInKnockout, before.WasUnderKnockout,
+            asked != null && inItsSpace ? UseGroupColor(asked) : null);
+    }
+
+    // In a proof, what a press prints of a gray group is its grays and not the colours they were
+    // made of, so those are not proofed where the device proofs the grays. Null where colour is
+    // converted as it was.
+    private RenderContext.ColorScope UseGroupColor(PageGroup group)
+    {
+        if (group.BlendingSpace != PageBlendingSpace.Gray || !_device.Device.ProofsGrays)
+            return null;
+
+        var before = _context.Color;
+        var outer = _context.UseUnproofed();
+        if (ReferenceEquals(before, _context.Color))
+            return null;
+
+        SelectColorsAgain();
+        return outer;
+    }
+
+    /// <summary>
+    /// Selects the colours in force again, converted as colour is from here on: a group starts with
+    /// the colours set before it. A colour the content is locked to is not its own to convert.
+    /// </summary>
+    private void SelectColorsAgain()
+    {
+        if (_colorsLocked)
+            return;
+
+        SelectColorAgain(false, State.FillSpace, State.FillSelection, State.FillComponents);
+        SelectColorAgain(true, State.StrokeSpace, State.StrokeSelection, State.StrokeComponents);
+    }
+
+    private void SelectColorAgain(bool stroking, RenderColorSpace space, ColorSelection selection, double[] components)
+    {
+        // Neither has colours to convert, and one that cannot be read has been reported.
+        if (space.PaintsNothing || space is UnsupportedColorSpace)
+            return;
+
+        space = ColorSpaces.ResolveName(selection.Space, selection.Resources, _context);
+        if (space is not PatternColorSpace patternSpace)
+        {
+            if (components != null)
+                SetColor(stroking, space, components);
+            return;
+        }
+
+        if (selection.Pattern is not { } pattern)
+        {
+            SetColor(stroking, space, RenderPaint.Nothing);
+            return;
+        }
+
+        var outer = (_resources, _streamSpace);
+        (_resources, _streamSpace) = (pattern.Resources, pattern.StreamSpace);
+        try
+        {
+            SetPatternColor(pattern.Operator, stroking, patternSpace);
+        }
+        finally
+        {
+            (_resources, _streamSpace) = outer;
+        }
     }
 
     private void ReportForeignSpace() =>
@@ -413,7 +479,7 @@ internal sealed partial class ContentInterpreter
             if (PdfItemValues.IsNull(stated))
                 return NamedSpace.None;
 
-            return ColorSpaces.Resolve(stated, _context) switch
+            return ColorSpaces.Resolve(stated, _context).Named switch
             {
                 DeviceGrayColorSpace or CalibratedColorSpace { ComponentCount: 1 } or IccBasedColorSpace { ComponentCount: 1 }
                     or ManagedColorSpace { ComponentCount: 1 } => NamedSpace.Gray,
@@ -440,9 +506,12 @@ internal sealed partial class ContentInterpreter
     /// It is read outside any operator, so what cannot be read is reported here and the page is
     /// drawn as though it named no space.
     /// </remarks>
-    /// <returns>Whether a group was begun on the device, for <see cref="EndPageGroup"/>.</returns>
-    private bool BeginPageGroup(PdfPage page)
+    /// <param name="page">The page.</param>
+    /// <param name="outerColor">What <see cref="UseGroupColor"/> answered.</param>
+    /// <returns>Whether a group was begun on the device, which <see cref="EndPageGroup"/> ends.</returns>
+    private bool BeginPageGroup(PdfPage page, out RenderContext.ColorScope outerColor)
     {
+        outerColor = null;
         if (_observer != null)
             return false;
 
@@ -468,15 +537,20 @@ internal sealed partial class ContentInterpreter
         var asked = new PageGroup(PageBlendMode.Normal, 1, isIsolated: false, isKnockout: false, null, null,
             blendingSpace: PageBlendingSpace.Gray);
         if (_device.Device.TryBeginGroup(asked))
+        {
+            outerColor = UseGroupColor(asked);
             return true;
+        }
 
         ReportForeignSpace();
         return false;
     }
 
-    private void EndPageGroup(bool begun)
+    private void EndPageGroup(bool begun, RenderContext.ColorScope outerColor)
     {
         _device.HasForeignSpace = false;
+        if (outerColor != null)
+            _context.Restore(outerColor);
         if (begun)
             _device.Device.EndGroup();
     }
@@ -485,6 +559,8 @@ internal sealed partial class ContentInterpreter
     {
         _inKnockout = begun.WasInKnockout;
         _device.InKnockout = begun.WasUnderKnockout;
+        if (begun.OuterColor != null)
+            _context.Restore(begun.OuterColor);
         if (!begun.Counted)
             return;
 
@@ -562,8 +638,11 @@ internal sealed partial class ContentInterpreter
     /// Begins a group on the device: as asked, or else without knockout, or else isolated, each
     /// of which is reported for what it leaves out.
     /// </summary>
-    private bool TryCompose(PageGroup asked)
+    /// <param name="asked">The group.</param>
+    /// <param name="inItsSpace">Whether the device composes it in the space it asks for.</param>
+    private bool TryCompose(PageGroup asked, out bool inItsSpace)
     {
+        inItsSpace = false;
         if (_context.GroupDepth >= RenderContext.MaximumGroupDepth)
         {
             _sink.Report(PageRenderProblem.LimitReached, "/Group",
@@ -587,6 +666,7 @@ internal sealed partial class ContentInterpreter
             return false;
 
         _context.GroupDepth++;
+        inItsSpace = !lost.HasFlag(GroupLoss.Space);
         return true;
     }
 
