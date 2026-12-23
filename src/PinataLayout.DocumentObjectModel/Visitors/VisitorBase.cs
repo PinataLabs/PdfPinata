@@ -83,7 +83,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// the reference is itself unset gets the same "left alone" result without ever reading that
     /// default at all.
     /// </remarks>
-    protected static void FlattenSimpleValues(DocumentObject target, DocumentObject reference)
+    protected internal static void FlattenSimpleValues(DocumentObject target, DocumentObject reference)
     {
         foreach (var vd in target.Meta.ValueDescriptors)
         {
