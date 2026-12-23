@@ -293,6 +293,9 @@ public abstract class VisitorBase : DocumentObjectVisitor
     /// <summary>Fills in every border value left unset from <paramref name="refBorders"/>.</summary>
     protected void FlattenBorders(Borders borders, Borders refBorders)
     {
+        borders.diagonalUp = MergedDiagonal(borders.diagonalUp, borders, refBorders.diagonalUp, refBorders);
+        borders.diagonalDown = MergedDiagonal(borders.diagonalDown, borders, refBorders.diagonalDown, refBorders);
+
         FlattenSimpleValues(borders, refBorders);
 
         if (IsSetOrCleared(refBorders.left))
@@ -318,6 +321,34 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
         FlattenBorder(borders.Bottom, refBorders.bottom);
         FlattenedBorderFromBorders(borders.bottom, borders);
+    }
+
+    /// <summary>
+    /// A diagonal with every value left unset filled in from the inherited one, and from nothing else:
+    /// what the borders say of every side is not meant for it. One that is cleared, or belongs to
+    /// borders that are cleared or hidden, inherits nothing.
+    /// </summary>
+    /// <remarks>
+    /// This goes before the borders take their own unset values, or a cell would be hidden by a
+    /// <see cref="Borders.Visible"/> it inherits together with the diagonal, which does not hide the
+    /// diagonal of the object that sets both.
+    /// </remarks>
+    private static Border MergedDiagonal(Border own, Borders borders, Border inherited, Borders refBorders)
+    {
+        var isSet = IsSetOrCleared(own);
+        if (own?.fClear == true || borders.BordersCleared || (!isSet && borders.visible == false))
+            return own;
+
+        var isCleared = refBorders.BordersCleared || inherited?.fClear == true;
+        if (!isCleared && !IsSetOrCleared(inherited))
+            return own;
+
+        own ??= new Border(borders);
+        if (inherited != null)
+            FlattenSimpleValues(own, inherited);
+        // Passed down, so that what is inherited from next does not bring the diagonal back.
+        own.fClear = isCleared;
+        return own;
     }
 
 #pragma warning disable CA1822 // Protected on an unsealed public visitor: making it static would change the public API.
