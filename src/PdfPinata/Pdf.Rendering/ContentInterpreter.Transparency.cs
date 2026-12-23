@@ -400,15 +400,44 @@ internal sealed partial class ContentInterpreter
 
     /// <summary>
     /// Selects the colours in force again, converted as colour is from here on: a group starts with
-    /// the colours set before it. A colour the content is locked to is not its own to convert.
+    /// the colours set before it, or with the one its content is locked to.
     /// </summary>
     private void SelectColorsAgain()
     {
-        if (_colorsLocked)
+        if (_colorLock != null)
+        {
+            SelectLockedColorAgain(_colorLock);
             return;
+        }
 
         SelectColorAgain(false, State.FillSpace, State.FillSelection, State.FillComponents);
         SelectColorAgain(true, State.StrokeSpace, State.StrokeSelection, State.StrokeComponents);
+    }
+
+    // A cell was given its colour converted both ways. A glyph is locked to the text's fill colour,
+    // which the state still holds the selection of.
+    private void SelectLockedColorAgain(ColorLock locked)
+    {
+        var state = State;
+        if (locked.Given is { } given)
+        {
+            state.FillColor = state.StrokeColor = given.Unproofed ?? given.Paint;
+            return;
+        }
+
+        var intent = state.Intent;
+        _colorLock = null;
+        state.Intent = locked.Intent;
+        try
+        {
+            SelectColorAgain(false, state.FillSpace, state.FillSelection, state.FillComponents);
+            state.StrokeColor = state.FillColor;
+        }
+        finally
+        {
+            state.Intent = intent;
+            _colorLock = locked;
+        }
     }
 
     private void SelectColorAgain(bool stroking, RenderColorSpace space, ColorSelection selection, double[] components)

@@ -36,7 +36,7 @@ internal sealed partial class ContentInterpreter
             return;
 
         state.Intent = intent;
-        if (_colorsLocked)
+        if (_colorLock != null)
             return;
 
         if (state.FillComponents != null)

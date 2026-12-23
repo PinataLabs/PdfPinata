@@ -807,9 +807,13 @@ counts.
 The device proofs the grays, and `PageDevice.ProofsGrays` says whether it can. A device that answers
 false, as the base class does, is handed colours that are proofed already, and makes those gray. So a
 proof is less exact there and is never missing. `SkiaPageDevice` answers false where it was not told of
-the colour management, or where that does not convert its own `OutputProfile`. One case is still
-proofed first and again as a gray: the one colour of an uncoloured pattern's cell, or of a Type 3 glyph
-that is a shape, where the cell or the glyph holds a gray group of its own.
+the colour management, or where that does not convert its own `OutputProfile`.
+
+The cell of an uncoloured pattern, and a Type 3 glyph that is a shape, paint in one colour whatever
+they set, and a gray group in either is composed from that colour unproofed too (#631). A cell is
+given its colour converted both ways, as a `LockedColor`, and is kept under both, because colours
+that a press prints alike may have different grays. A glyph's is the text's fill colour, which the
+state holds the selection of, so it is selected again, under the intent the glyph was begun under.
 
 ### What was left out
 

@@ -201,7 +201,7 @@ internal sealed class RenderContext
     /// The tiling a pattern was recorded as in a colour, with its cell's default colour spaces,
     /// or null where it has not been.
     /// </summary>
-    internal PageTiling TilingOf(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults)
+    internal PageTiling TilingOf(PdfDictionary pattern, LockedColor? tint, DefaultSpaces defaults)
     {
         if (_scope.Tilings.TryGetValue(ReferenceIdentity.KeyOf(pattern), out var tints))
         {
@@ -221,7 +221,7 @@ internal sealed class RenderContext
             ? tints.Count < MaximumTints
             : _scope.Tilings.Count < MaximumShaders;
 
-    internal void Keep(PdfDictionary pattern, PagePaint? tint, DefaultSpaces defaults, PageTiling tiling)
+    internal void Keep(PdfDictionary pattern, LockedColor? tint, DefaultSpaces defaults, PageTiling tiling)
     {
         var key = ReferenceIdentity.KeyOf(pattern);
         if (!_scope.Tilings.TryGetValue(key, out var tints))
@@ -236,7 +236,7 @@ internal sealed class RenderContext
 
         internal KeptByIntent<ReadShading> Shadings { get; } = new();
 
-        internal Dictionary<object, List<(PagePaint? Tint, DefaultSpaces Defaults, PageTiling Tiling)>> Tilings { get; } = new(ReferenceIdentity.Instance);
+        internal Dictionary<object, List<(LockedColor? Tint, DefaultSpaces Defaults, PageTiling Tiling)>> Tilings { get; } = new(ReferenceIdentity.Instance);
 
         internal KeptByIntent<KeptImage> Images { get; } = new();
 

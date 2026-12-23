@@ -170,7 +170,18 @@ internal static partial class ColorSpaces
             return PatternColorSpace.Plain;
         }
 
-        return new PatternColorSpace(Resolve(underlying, resources, context));
+        var space = Resolve(underlying, resources, context);
+        var proofed = context.Color;
+        var outer = context.UseUnproofed();
+        try
+        {
+            return new PatternColorSpace(space,
+                ReferenceEquals(proofed, context.Color) ? null : Resolve(underlying, resources, context));
+        }
+        finally
+        {
+            context.Restore(outer);
+        }
     }
 
     /// <summary>What an unsupported space draws in: black, which is what colour starts as.</summary>

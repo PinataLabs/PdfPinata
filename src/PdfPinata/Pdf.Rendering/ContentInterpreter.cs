@@ -102,8 +102,9 @@ internal sealed partial class ContentInterpreter
 
     // Set for the cell of an uncoloured tiling pattern, whose colour is the one it is painted
     // in: every operator that sets a colour is passed over (ISO 32000-1 8.7.3.3). Set too while
-    // a Type 3 glyph that begins with d1 is drawn, which is painted in the text's colour.
-    private bool _colorsLocked;
+    // a Type 3 glyph that begins with d1 is drawn, which is painted in the text's colour. Null
+    // for content that paints in the colours it sets.
+    private ColorLock _colorLock;
 
     // Whether this instance records. What it draws is then placed on a device later, under a
     // transform not known here, so nothing is judged by its size in pixels.
@@ -155,7 +156,7 @@ internal sealed partial class ContentInterpreter
     /// <param name="lockedColor">The one colour the content paints in, whatever it sets, or null for the colours it sets.</param>
     /// <param name="isRecording">Whether the device records.</param>
     private ContentInterpreter(RenderContext context, PageDevice device, XMatrix space, XRect surface,
-        PagePaint? lockedColor, bool isRecording)
+        LockedColor? lockedColor, bool isRecording)
     {
         _context = context;
         _color = context.Color;
@@ -163,13 +164,13 @@ internal sealed partial class ContentInterpreter
         _fonts = context.Fonts;
         _glyphSources = context.GlyphSources;
         _formContent = context.FormContent;
-        _colorsLocked = lockedColor != null;
         _isRecording = isRecording;
 
         var initial = GraphicsState.Initial(space, _color);
         if (lockedColor is { } locked)
         {
-            initial.FillColor = initial.StrokeColor = locked;
+            _colorLock = new ColorLock(locked, initial.Intent);
+            initial.FillColor = initial.StrokeColor = locked.Paint;
             initial.FillComponents = initial.StrokeComponents = null;
         }
 
@@ -189,6 +190,11 @@ internal sealed partial class ContentInterpreter
     }
 
     private GraphicsState State => _states.Current;
+
+    /// <summary>What the content is locked to painting in.</summary>
+    /// <param name="Given">The colour a pattern's cell was given, or null for a glyph, which paints in the text's fill colour.</param>
+    /// <param name="Intent">The rendering intent the colour was converted under, which <c>ri</c> in the content does not change.</param>
+    private sealed record ColorLock(LockedColor? Given, PageRenderingIntent Intent);
 
     /// <summary>What the render left out.</summary>
     internal PageRenderResult Result => _sink.ToResult();
@@ -279,7 +285,7 @@ internal sealed partial class ContentInterpreter
     /// <param name="box">What the content is clipped to, in its default space.</param>
     /// <param name="lockedColor">The one colour the content paints in, whatever it sets, or null for the colours it sets.</param>
     internal static PagePicture Record(RenderContext context, ParsedContent content, ResourceScope resources,
-        string streamName, XMatrix space, XRect box, PagePaint? lockedColor)
+        string streamName, XMatrix space, XRect box, LockedColor? lockedColor)
     {
         var recorder = new PictureRecorder(context.Decoder);
         var nested = new ContentInterpreter(context, recorder, space, box, lockedColor, isRecording: true);
@@ -719,7 +725,7 @@ internal sealed partial class ContentInterpreter
 
     private void Selected(bool stroking, ColorSelection selection)
     {
-        if (_colorsLocked)
+        if (_colorLock != null)
             return;
 
         if (stroking)
@@ -742,7 +748,7 @@ internal sealed partial class ContentInterpreter
     private void SetColor(bool stroking, RenderColorSpace space, RenderPaint color, double[] components = null,
         TilingSelection pattern = null)
     {
-        if (_colorsLocked)
+        if (_colorLock != null)
             return;
 
         if (space.PaintsNothing)

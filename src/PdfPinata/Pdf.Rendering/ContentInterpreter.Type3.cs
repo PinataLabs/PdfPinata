@@ -143,7 +143,7 @@ internal sealed partial class ContentInterpreter
     private void RunType3Glyph(ParsedContent content, ResourceScope resources, string streamName, XMatrix glyphToDevice)
     {
         var depth = _states.Depth;
-        var colorsLocked = _colorsLocked;
+        var colorLock = _colorLock;
         try
         {
             _states.Push();
@@ -154,7 +154,7 @@ internal sealed partial class ContentInterpreter
         }
         finally
         {
-            _colorsLocked = colorsLocked;
+            _colorLock = colorLock;
             _states.PopTo(depth);
         }
     }
@@ -172,7 +172,7 @@ internal sealed partial class ContentInterpreter
         state.StrokeSelection = state.FillSelection;
         state.StrokeColor = state.FillColor;
         state.StrokeAlpha = state.FillAlpha;
-        _colorsLocked = true;
+        _colorLock ??= new ColorLock(null, state.Intent);
     }
 
     /// <summary>Whether a glyph's first operator is <c>d1</c>, which makes it a shape painted in the text's colours.</summary>
