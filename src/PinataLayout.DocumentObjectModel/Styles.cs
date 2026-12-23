@@ -156,7 +156,7 @@ public partial class Styles : DocumentObjectCollection, IVisitable
         }
         else
         {
-            base.Add(value);
+            base.Add(WithBuiltInValues(style));
         }
     }
 
@@ -164,10 +164,10 @@ public partial class Styles : DocumentObjectCollection, IVisitable
     /// Inserts a style into the styles collection.
     /// </summary>
     public override void InsertObject(int index, DocumentObject val) =>
-        base.InsertObject(index, CheckedStyle(val));
+        base.InsertObject(index, WithBuiltInValues(CheckedStyle(val)));
 
     private protected override void ReplaceElement(int index, DocumentObject replacement) =>
-        base.ReplaceElement(index, CheckedStyle(replacement, index));
+        base.ReplaceElement(index, WithBuiltInValues(CheckedStyle(replacement, index)));
 
     private Style CheckedStyle(DocumentObject value, int? replacedIndex = null)
     {
@@ -216,24 +216,9 @@ public partial class Styles : DocumentObjectCollection, IVisitable
     internal string comment;
     #endregion
 
-    /// <summary>
-    /// Initialize the built in styles.
-    /// </summary>
-    internal void SetupStyles()
-    {
-        Style style;
-
-        // First standard style
-        style = new Style(Style.DefaultParagraphFontName, null)
-        {
-            readOnly = true,
-            styleType = StyleType.Character,
-            buildIn = true
-        };
-        Add(style);
-
-        // Normal 'Standard' (Paragraph Style)
-        style = new Style(Style.DefaultParagraphName, null)
+    /// <summary>The style Normal as it is before anybody changes it.</summary>
+    private static Style BuiltInNormal() =>
+        new Style(Style.DefaultParagraphName, null)
         {
             styleType = StyleType.Paragraph,
             buildIn = true,
@@ -266,7 +251,41 @@ public partial class Styles : DocumentObjectCollection, IVisitable
                 WidowControl = true
             }
         };
+
+    /// <summary>
+    /// Fills in what a redefined Normal leaves unset from the built-in one, which it takes the place
+    /// of: a root style has no base for a value to come from when the document is rendered.
+    /// </summary>
+    private static Style WithBuiltInValues(Style style)
+    {
+        // A style that has a parent is about to be refused, and is not changed.
+        if (style.RootStyleType != StyleType.Paragraph || style.Parent != null)
+            return style;
+
+        var builtIn = BuiltInNormal().ParagraphFormat;
+        VisitorBase.FlattenSimpleValues(style.ParagraphFormat, builtIn);
+        VisitorBase.FlattenSimpleValues(style.Font, builtIn.Font);
+        return style;
+    }
+
+    /// <summary>
+    /// Initialize the built in styles.
+    /// </summary>
+    internal void SetupStyles()
+    {
+        Style style;
+
+        // First standard style
+        style = new Style(Style.DefaultParagraphFontName, null)
+        {
+            readOnly = true,
+            styleType = StyleType.Character,
+            buildIn = true
+        };
         Add(style);
+
+        // Normal 'Standard' (Paragraph Style)
+        base.Add(BuiltInNormal());
 
         // Heading1 'Überschrift 1' (Paragraph Style)
         style = new Style("Heading1", "Normal")
