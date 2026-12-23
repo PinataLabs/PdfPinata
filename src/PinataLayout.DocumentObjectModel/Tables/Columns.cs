@@ -40,8 +40,10 @@ namespace PinataLayout.DocumentObjectModel.Tables;
 /// Represents the columns of a table.
 /// </summary>
 /// <remarks>
-/// Removing a column removes its cell, with what is in it, from every row, and a merged cell that
-/// covered the column spans one column fewer.
+/// Inserting a column gives each row an empty cell for it and moves the cells after it, and a merged
+/// cell that reaches past it spans one column more. Removing a column removes its cell, with what is in
+/// it, from every row, and a merged cell that covered the column spans one column fewer. Clearing the
+/// columns, or giving the table others, leaves the cells where they are.
 /// </remarks>
 public partial class Columns : DocumentObjectCollection, IVisitable
 {
@@ -93,6 +95,38 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   }
 
   /// <summary>
+  /// Inserts a column, puts an empty cell for it in every row, and lengthens the merges that reach
+  /// past it.
+  /// </summary>
+  /// <remarks>
+  /// A row that already has a cell for every column keeps what it has, so inserting the cells first
+  /// and then the column works too. A column inserted at the end changes no cell.
+  /// </remarks>
+  public override void InsertObject(int index, DocumentObject val)
+  {
+    base.InsertObject(index, val);
+    if (index == Count - 1 || RowsOfTable is not { } rows)
+      return;
+
+    foreach (Row row in rows)
+    {
+      // Not through the indexer of Cells, which makes the cells a row does not have.
+      DocumentObjectCollection all = row?.cells;
+      if (all == null || all.Count >= Count)
+        continue;
+
+      for (var position = 0; position < index && position < all.Count; position++)
+      {
+        if (all[position] is Cell cell && cell.MergeRight >= index - position)
+          cell.MergeRight++;
+      }
+
+      if (all.Count > index)
+        all.InsertObject(index, new Cell());
+    }
+  }
+
+  /// <summary>
   /// Takes the removed column's cell out of every row, and shortens the merges that reached it.
   /// </summary>
   /// <remarks>
@@ -100,7 +134,7 @@ public partial class Columns : DocumentObjectCollection, IVisitable
   /// </remarks>
   private protected override void OnRemoved(int index)
   {
-    if (Table?.rows is not { } rows)
+    if (RowsOfTable is not { } rows)
       return;
 
     foreach (Row row in rows)
@@ -120,6 +154,12 @@ public partial class Columns : DocumentObjectCollection, IVisitable
         all.RemoveObjectAt(index);
     }
   }
+
+  /// <summary>
+  /// The rows whose cells stand in these columns. Columns the table has given up for others still
+  /// have it as their parent, and have none.
+  /// </summary>
+  private Rows RowsOfTable => Table is { } table && table.columns == this ? table.rows : null;
 
   /// <summary>
   /// The cells hang from the rows, so nothing else tells them that their column has changed.

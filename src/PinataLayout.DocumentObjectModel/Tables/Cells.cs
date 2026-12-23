@@ -103,9 +103,29 @@ public partial class Cells : DocumentObjectCollection
   /// </summary>
   internal override void Serialize(Serializer serializer)
   {
-    var cells = Count;
+    RefuseContentPastTheLastColumn();
+    var cells = Math.Min(Count, Table?.Columns.Count ?? Count);
     for (var cell = 0; cell < cells; cell++)
       this[cell].Serialize(serializer);
+  }
+
+  /// <summary>
+  /// Throws if a cell past the last column of the table holds content, which there is no column to
+  /// draw in or to write.
+  /// </summary>
+  internal void RefuseContentPastTheLastColumn()
+  {
+    if (Table == null)
+      return;
+
+    var columns = Table.Columns.Count;
+    for (var index = columns; index < Count; index++)
+    {
+      if (base[index] is Cell { elements.Count: > 0 })
+        throw new InvalidOperationException(
+          $"The row at index {Row.Index} has {Count} cells, but the table has {columns} columns, and the cell at " +
+          $"index {index} holds content. Add the missing columns, or remove the cells past the last column.");
+    }
   }
 
   #endregion

@@ -933,6 +933,8 @@ public abstract class VisitorBase : DocumentObjectVisitor
 
     private void FlattenRow(Table table, Row row)
     {
+        row.Cells.RefuseContentPastTheLastColumn();
+
         var rowHasStyle = TryStyledFormat(table.Document, row.style, out var rowFormat);
         if (!rowHasStyle)
         {

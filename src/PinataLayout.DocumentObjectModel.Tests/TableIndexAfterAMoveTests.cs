@@ -168,8 +168,8 @@ public class TableIndexAfterAMoveTests
         table.Rows.InsertObject(0, new Row());
         table.Columns.InsertObject(0, new Column());
 
-        table[1, 0].MergedBottomRowIndex.Should().Be(2);
-        table[1, 1].MergedRightColumnIndex.Should().Be(2);
+        table[1, 1].MergedBottomRowIndex.Should().Be(2);
+        table[1, 2].MergedRightColumnIndex.Should().Be(3);
     }
 
     [Test]

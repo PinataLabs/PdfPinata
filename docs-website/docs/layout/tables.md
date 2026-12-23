@@ -130,6 +130,10 @@ A row is never split across pages. To stop a page break between rows that belong
 ## Things to know
 
 - **Add all columns before the first row.** A column added after a row throws.
+- **Inserting a column moves the cells after it.** `table.Columns.InsertObject(index, column)` gives
+  each row an empty cell for the new column, and a merged cell that reaches past it spans one column
+  more. `Columns.Clear()`, or assigning other columns, leaves the cells where they are. If a cell past
+  the last column then holds content, rendering throws an `InvalidOperationException`.
 - **Removing a column removes its cells.** `table.Columns.RemoveObjectAt(index)` takes the column's cell
   out of every row, and a merged cell that covered the column spans one column fewer.
 - **A table wider than the page is cut off at the page's edge.** Its columns do not continue on
