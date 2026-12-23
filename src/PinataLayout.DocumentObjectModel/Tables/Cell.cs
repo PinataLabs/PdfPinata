@@ -312,7 +312,7 @@ public partial class Cell : DocumentObject, IVisitable
     /// reaches past the table it is read as reaching the edge.
     /// </remarks>
     public int MergedRightColumnIndex =>
-        Math.Min(Column.Index + MergeRight, Table.Columns.Count - 1);
+        LastCovered(Column.Index, MergeRight, Table.Columns.Count);
 
     /// <summary>
     /// Gets the index of the last row this cell covers: its own when it is merged with none, and
@@ -322,7 +322,14 @@ public partial class Cell : DocumentObject, IVisitable
     /// The same reading as <see cref="MergedRightColumnIndex"/>, downwards.
     /// </remarks>
     public int MergedBottomRowIndex =>
-        Math.Min(Row.Index + MergeDown, Table.Rows.Count - 1);
+        LastCovered(Row.Index, MergeDown, Table.Rows.Count);
+
+    /// <remarks>
+    /// The merge is cut down to what follows the cell before it is added to the index, so that
+    /// <see cref="int.MaxValue"/> does not wrap round to a negative position.
+    /// </remarks>
+    private static int LastCovered(int index, int merge, int count) =>
+        index + Math.Min(merge, count - 1 - index);
 
     /// <summary>
     /// Gets the collection of document objects that defines the cell.

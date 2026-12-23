@@ -235,6 +235,15 @@ public class TableRenderingTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public void AMergeAsLongAsCanBeDrawsWhatOneStoppingAtTheEdgeDraws(
+        [Matrix(0, 1, 2)] int row, [Matrix(0, 1, 2)] int column, [Matrix(true, false)] bool right, [Matrix(true, false)] bool down)
+    {
+        PageDrawnBy(Overmerged(right ? int.MaxValue : 0, down ? int.MaxValue : 0, row, column))
+            .Should().Be(PageDrawnBy(Overmerged(right ? 2 - column : 0, down ? 2 - row : 0, row, column)));
+    }
+
+    [Test]
     public void TheCellsTheMergeDoesNotReachAreStillDrawn()
     {
         // So that the comparisons above are between two pages with something on them rather than
@@ -246,10 +255,11 @@ public class TableRenderingTests
     }
 
     /// <summary>
-    ///   A three by three table, every cell with a word in it, whose first cell is merged as far
-    ///   as the caller says - which may be further than the table goes.
+    ///   A three by three table, every cell with a word in it, one of whose cells - the first, unless
+    ///   the caller says which - is merged as far as the caller says, which may be further than the
+    ///   table goes.
     /// </summary>
-    private static Document Overmerged(int right, int down)
+    private static Document Overmerged(int right, int down, int mergedRow = 0, int mergedColumn = 0)
     {
         var document = new Document();
         var table = document.AddSection().AddTable();
@@ -263,8 +273,8 @@ public class TableRenderingTests
             for (var column = 0; column < 3; column++)
                 rows[row][column].AddParagraph("r" + row + "c" + column);
 
-        rows[0][0].MergeRight = right;
-        rows[0][0].MergeDown = down;
+        rows[mergedRow][mergedColumn].MergeRight = right;
+        rows[mergedRow][mergedColumn].MergeDown = down;
 
         return document;
     }

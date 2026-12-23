@@ -89,12 +89,12 @@ public class MergedCellList : List<Cell>
     {
 
       var currentCell = this[index];
-      if (currentCell.Column.Index > cell.Column.Index || currentCell.Column.Index + currentCell.MergeRight < cell.Column.Index)
+      if (currentCell.Column.Index > cell.Column.Index || currentCell.MergedRightColumnIndex < cell.Column.Index)
         continue;
 
-      if (currentCell.Row.Index <= cell.Row.Index && currentCell.Row.Index + currentCell.MergeDown >= cell.Row.Index)
+      if (currentCell.Row.Index <= cell.Row.Index && currentCell.MergedBottomRowIndex >= cell.Row.Index)
         return true;
-      else if (currentCell.Row.Index + currentCell.MergeDown == cell.Row.Index - 1)
+      else if (currentCell.MergedBottomRowIndex == cell.Row.Index - 1)
         return false;
     }
     return false;
@@ -252,9 +252,9 @@ public class MergedCellList : List<Cell>
     {
       var currCell = this[index];
       if (currCell.Column.Index <= cell.Column.Index &&
-          currCell.Column.Index + currCell.MergeRight >= cell.Column.Index &&
+          currCell.MergedRightColumnIndex >= cell.Column.Index &&
           currCell.Row.Index <= cell.Row.Index &&
-          currCell.Row.Index + currCell.MergeDown >= cell.Row.Index)
+          currCell.MergedBottomRowIndex >= cell.Row.Index)
           return currCell;
     }
     return null;
@@ -387,30 +387,30 @@ public class MergedCellList : List<Cell>
     switch (position)
     {
       case NeighborPosition.Bottom:
-        var bottomRowIdx = cell1.Row.Index + cell1.MergeDown + 1;
+        var bottomRowIdx = cell1.MergedBottomRowIndex + 1;
         isNeighbor = cell2.Row.Index == bottomRowIdx &&
                      cell2.Column.Index <= cell1.Column.Index &&
-                     cell2.Column.Index + cell2.MergeRight >= cell1.Column.Index;
+                     cell2.MergedRightColumnIndex >= cell1.Column.Index;
         break;
 
       case NeighborPosition.Left:
         var leftClmIdx = cell1.Column.Index - 1;
         isNeighbor = cell2.Row.Index <= cell1.Row.Index &&
-                     cell2.Row.Index + cell2.MergeDown >= cell1.Row.Index &&
-                     cell2.Column.Index + cell2.MergeRight == leftClmIdx;
+                     cell2.MergedBottomRowIndex >= cell1.Row.Index &&
+                     cell2.MergedRightColumnIndex == leftClmIdx;
         break;
 
       case NeighborPosition.Right:
-        var rightClmIdx = cell1.Column.Index + cell1.MergeRight + 1;
+        var rightClmIdx = cell1.MergedRightColumnIndex + 1;
         isNeighbor = cell2.Row.Index <= cell1.Row.Index &&
-                     cell2.Row.Index + cell2.MergeDown >= cell1.Row.Index &&
+                     cell2.MergedBottomRowIndex >= cell1.Row.Index &&
                      cell2.Column.Index == rightClmIdx;
         break;
 
       case NeighborPosition.Top:
         var topRowIdx = cell1.Row.Index - 1;
-        isNeighbor = cell2.Row.Index + cell2.MergeDown == topRowIdx &&
-                     cell2.Column.Index + cell2.MergeRight >= cell1.Column.Index &&
+        isNeighbor = cell2.MergedBottomRowIndex == topRowIdx &&
+                     cell2.MergedRightColumnIndex >= cell1.Column.Index &&
                      cell2.Column.Index <= cell1.Column.Index;
         break;
     }

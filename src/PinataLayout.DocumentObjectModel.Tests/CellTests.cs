@@ -226,6 +226,25 @@ public class CellTests
     }
 
     [Test]
+    public void AMergeAsLongAsCanBeEndsAtTheEdgeOfTheTableFromEveryCell()
+    {
+        var document = new Document();
+        var table = ThreeByThree(document.AddSection());
+
+        foreach (Row row in table.Rows)
+        {
+            foreach (Cell cell in row.Cells)
+            {
+                cell.MergeRight = int.MaxValue;
+                cell.MergeDown = int.MaxValue;
+
+                cell.MergedRightColumnIndex.Should().Be(2);
+                cell.MergedBottomRowIndex.Should().Be(2);
+            }
+        }
+    }
+
+    [Test]
     public void TheMergeItselfStillReadsBackAsItWasWritten()
     {
         // Because it is what the caller set and what a writer has to put back out again; only the
