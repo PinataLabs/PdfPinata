@@ -634,7 +634,9 @@ internal class ParagraphRenderer : Renderer
             if (lastIndex > 0)
                 word = word[..lastIndex];
 
-            var textStart = formattingArea.X + tabStopPosition - MeasureString(word);
+            // As at a right aligned tab, a number with too much before its separator starts at the tab
+            // rather than over the text before it.
+            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - MeasureString(word));
             var numberWidth = WidthOfJoinedRun(currentLeaf, fittingRect.X);
             // The leaf is only looked at here, and is formatted after the tab like any other. Passed
             // over, its width would be missing from the line.
@@ -646,9 +648,10 @@ internal class ParagraphRenderer : Renderer
 
             // Too long on the right hand side of the tab stop. Beside a shape the line has room below
             // it, and otherwise the number is aligned to the right indent where it fits before it.
+            // A line measured again as it is drawn is broken already, so its tab stays on it.
             var isBesideAShape = fittingRect.Width < formattingArea.Width - Tolerance;
-            notFitting = isBesideAShape || currentXPosition + numberWidth > rightEdge + Tolerance;
-            return notFitting ? currentXPosition : rightEdge - numberWidth;
+            notFitting = phase != Phase.Rendering && (isBesideAShape || currentXPosition + numberWidth > rightEdge + Tolerance);
+            return notFitting ? currentXPosition : Math.Max(currentXPosition, rightEdge - numberWidth);
         }
         currentLeaf = savedLeaf;
         return ProbeAfterRightAlignedTab(tabStopPosition, out notFitting);

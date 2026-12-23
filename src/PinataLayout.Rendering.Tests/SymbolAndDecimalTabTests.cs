@@ -496,6 +496,33 @@ public class SymbolAndDecimalTabTests
     }
 
     [Test]
+    public void ANumberTooLongForItsStopStartsAfterTheTextBeforeTheTab()
+    {
+        var runs = RunsAtADecimalTab(50, paragraph =>
+        {
+            paragraph.AddText("0000");
+            paragraph.AddTab();
+            paragraph.AddText("12345678.5");
+        });
+
+        runs[1].X.Should().BeApproximately(runs[0].Right, 0.05);
+    }
+
+    [Test]
+    public void ANumberThatWouldStartOverTheTextBeforeItsTabGoesToTheNextLine()
+    {
+        // It ends inside the margin when it is lined up on the stop, but starts before the text ends.
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddText(new string('0', 50));
+            paragraph.AddTab();
+            paragraph.AddText("1234.5");
+        });
+
+        runs[1].Y.Should().BeLessThan(runs[0].Y);
+    }
+
+    [Test]
     public void ANumberWiderThanTheBodyIsDrawnOnce()
     {
         var runs = RunsAtADecimalTab(290, paragraph =>
