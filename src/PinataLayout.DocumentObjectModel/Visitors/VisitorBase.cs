@@ -328,16 +328,23 @@ public abstract class VisitorBase : DocumentObjectVisitor
         if (!tabStops.fClearAll)
             InheritTabStops(tabStops, refTabStops);
 
-        for (var i = 0; i < tabStops.Count; i++)
-        {
-            var tabStop = tabStops[i];
-            if (!tabStop.AddTab)
-                tabStops.RemoveObjectAt(i);
-        }
+        DropCancelledTabStops(tabStops);
 
         // The TabStopCollection is complete as it is now.
         // Therefore, it must not inherit anything, i.e.:
         tabStops.fClearAll = true;
+    }
+
+    /// <summary>
+    /// Takes out the tab stops that only block an inherited one, which the layout would set text to.
+    /// </summary>
+    private static void DropCancelledTabStops(TabStops tabStops)
+    {
+        for (var i = tabStops.Count - 1; i >= 0; i--)
+        {
+            if (!tabStops[i].AddTab)
+                tabStops.RemoveObjectAt(i);
+        }
     }
 
     /// <summary>
@@ -593,6 +600,10 @@ public abstract class VisitorBase : DocumentObjectVisitor
             : ParagraphFormatFromHolder(paragraph, currentElementHolder, document);
 
         paragraph.format = AdoptOrFlatten(paragraph.format, format, paragraph);
+
+        // Where nothing it inherits from has tab stops, the cancelled ones are still there.
+        if (paragraph.format.tabStops != null)
+            DropCancelledTabStops(paragraph.format.tabStops);
     }
 
     /// <summary>
