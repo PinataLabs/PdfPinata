@@ -166,6 +166,31 @@ public class InsertedColumnTests
         ContentOf(DdlReader.DocumentFromString(ddl)).Should().Be(content);
     }
 
+    [Test]
+    public void AMergeAsLongAsCanBeStaysSo()
+    {
+        var table = Build(new Document(), 3, -1);
+        table[0, 0].MergeRight = int.MaxValue;
+
+        table.Columns.InsertObject(1, new Column());
+
+        table[0, 0].MergeRight.Should().Be(int.MaxValue);
+    }
+
+    [Test]
+    public void ColumnsATableNoLongerHasDoNotMoveItsCells()
+    {
+        var table = Build(new Document(), 3, -1);
+        var replaced = table.Columns;
+        table.Columns = new Columns("1cm", "2cm", "3cm", "4cm");
+
+        replaced.InsertObject(0, new Column());
+        replaced.RemoveObjectAt(1);
+
+        table.Rows.Cast<Row>().Should().AllSatisfy(row => row.Cells.Count.Should().Be(3));
+        table[0, 0].Elements.Count.Should().Be(1);
+    }
+
     private static void Insert(Table table, int index, Way way)
     {
         var column = new Column { Width = Width(index) };
