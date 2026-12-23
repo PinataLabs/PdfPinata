@@ -165,6 +165,127 @@ public class MergedCellBorderTests
         lines.Should().ContainSingle().Which.Colour.Should().Be("1,0,0");
     }
 
+    [Test]
+    [MatrixDataSource]
+    public void AFarCellSettingASideTakesTheRestFromItsOwnBorders([Matrix(true, false)] bool downwards, [Matrix] FarSetting setting)
+    {
+        var (set, expected) = setting switch
+        {
+            FarSetting.ItsOwnColour => (Of((_, far, _) => far.Borders.Color = Colors.Red), "2 1,0,0"),
+            FarSetting.ItsOwnColourBeforeTheMergedCells => (Of((merged, far, _) =>
+            {
+                far.Borders.Color = Colors.Red;
+                merged.Borders.Color = Colors.Blue;
+            }), "2 1,0,0"),
+            FarSetting.TheMergedCellsSideBeforeItsOwnColour => (Of((merged, far, side) =>
+            {
+                far.Borders.Color = Colors.Red;
+                side(merged).Color = Colors.Blue;
+            }), "2 0,0,1"),
+            FarSetting.TheMergedCellsColourBeforeAnInheritedOne => (Of((merged, far, _) =>
+            {
+                far.Row.Borders.Color = Colors.Red;
+                merged.Borders.Color = Colors.Blue;
+            }), "2 0,0,1"),
+            FarSetting.TheMergedCellsColourWhereTheTableSetsTheSide => (Of((merged, far, _) =>
+            {
+                far.Table.Borders.Right.Width = far.Table.Borders.Bottom.Width = 1;
+                far.Row.Borders.Color = Colors.Red;
+                merged.Borders.Color = Colors.Blue;
+            }), "2 0,0,1"),
+            _ => (Of((_, far, _) => far.Borders.Visible = false), "2 0,0,0")
+        };
+
+        FarEdge(downwards, (merged, far, side) =>
+        {
+            side(far).Width = 2;
+            set(merged, far, side);
+        }).Should().Be(expected);
+
+        static Action<Cell, Cell, Func<Cell, Border>> Of(Action<Cell, Cell, Func<Cell, Border>> action) => action;
+    }
+
+    public enum FarSetting
+    {
+        ItsOwnColour,
+        ItsOwnColourBeforeTheMergedCells,
+        TheMergedCellsSideBeforeItsOwnColour,
+        TheMergedCellsColourBeforeAnInheritedOne,
+        TheMergedCellsColourWhereTheTableSetsTheSide,
+        HidingTheSidesItDoesNotSet
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void AFarCellSettingASidesColourTakesTheWidthFromItsOwnBorders(bool downwards)
+    {
+        FarEdge(downwards, (merged, far, side) =>
+        {
+            far.Borders.Width = 3;
+            side(far).Color = Colors.Red;
+            merged.Borders.Width = 1;
+        }).Should().Be("3 1,0,0");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void AFarCellSettingNothingOnTheSideLeavesItToTheMergedCell(bool downwards)
+    {
+        FarEdge(downwards, (merged, far, side) =>
+        {
+            side(merged).Width = 2;
+            far.Borders.Color = Colors.Red;
+        }).Should().Be("2 0,0,0");
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    public void AHeaderSharedBySectionsDrawsTheFarEdgeAsOneSectionDoes(int sections)
+    {
+        var document = new Document();
+        for (var index = 0; index < sections; index++)
+            document.AddSection().AddParagraph("body");
+        var table = document.Sections[0].Headers.Primary.AddTable();
+        table.AddColumn(ColumnWidth);
+        table.AddColumn(ColumnWidth);
+        table.Borders.Color = Colors.Red;
+        table.AddRow()[0].MergeRight = 1;
+        table[0, 0].Borders.Color = Colors.Blue;
+        table[0, 0].Borders.Right.Width = 2;
+
+        foreach (PdfPinata.Pdf.PdfPage page in Rendered.Of(document).Pages)
+            StrokedLines.Of(page).Should().ContainSingle(line => line.IsVertical && line.Width == 2).Which.Colour.Should().Be("0,0,1");
+    }
+
+    /// <summary>The width and colour of the far edge of a cell merged over another, in a table of the two.</summary>
+    private static string FarEdge(bool downwards, Action<Cell, Cell, Func<Cell, Border>> set)
+    {
+        var document = new Document();
+        var table = document.AddSection().AddTable();
+        table.AddColumn(ColumnWidth);
+        if (!downwards)
+            table.AddColumn(ColumnWidth);
+        table.AddRow();
+        if (downwards)
+            table.AddRow();
+        var merged = table[0, 0];
+        merged.AddParagraph("merged");
+        if (downwards)
+            merged.MergeDown = 1;
+        else
+            merged.MergeRight = 1;
+        set(merged, downwards ? table[1, 0] : table[0, 1], cell => downwards ? cell.Borders.Bottom : cell.Borders.Right);
+
+        var lines = StrokedLines.Of(Rendered.FirstPageOf(document));
+        var edge = downwards
+            ? lines.Where(line => line.IsHorizontal).MinBy(line => line.Y1)
+            : lines.Where(line => line.IsVertical).MaxBy(line => line.X1);
+        return FormattableString.Invariant($"{edge.Width} {edge.Colour}");
+    }
+
     private static Table MergedWithNoBorders(Document document)
     {
         var table = document.AddSection().AddTable();

@@ -70,7 +70,10 @@ public partial class Border : DocumentObject
   /// A side of a table cell that is cleared and sets nothing else draws nothing, and does not remove
   /// the line it shares with its neighbour, which the neighbour's side still draws. To remove that
   /// line, clear both facing sides or hide one as <see cref="Visible"/> describes. Where the row,
-  /// column or table sets the same side, the cleared side still takes those settings and is drawn.
+  /// column or table sets the same side, the cell's cleared side still takes those settings and is drawn.
+  /// A side cleared on a table, column, row or style stays cleared in what inherits it, unless that
+  /// sets something on the same side, or a style, width, colour or visibility on its whole
+  /// <see cref="Borders"/>.
   /// </remarks>
   public void Clear()
   {
@@ -144,6 +147,15 @@ public partial class Border : DocumentObject
   public bool BorderCleared => fClear;
 
   internal bool fClear;
+
+  /// <summary>
+  /// Set while flattening: the clearing is one that is handed down, so nothing inherited after it
+  /// fills the side in. A cell's own clearing does not hold in this way.
+  /// </summary>
+  internal bool holdsClear;
+
+  /// <summary>Whether the border is cleared and sets nothing else, so that nothing of it is drawn.</summary>
+  internal bool IsOnlyCleared => fClear && base.IsNull();
   #endregion
 
   #region Null handling
@@ -169,6 +181,7 @@ public partial class Border : DocumentObject
   {
     base.SetNull();
     fClear = false;
+    holdsClear = false;
   }
   #endregion
 

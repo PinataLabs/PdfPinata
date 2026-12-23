@@ -296,31 +296,35 @@ public abstract class VisitorBase : DocumentObjectVisitor
         borders.diagonalUp = MergedDiagonal(borders.diagonalUp, borders, refBorders.diagonalUp, refBorders);
         borders.diagonalDown = MergedDiagonal(borders.diagonalDown, borders, refBorders.diagonalDown, refBorders);
 
+        // Asked before the borders take what they inherit, which says nothing of what they set.
+        var setsEverySide = borders.visible != null || borders.style != null || !borders.width.IsNull || !borders.color.IsNull;
         FlattenSimpleValues(borders, refBorders);
 
-        if (IsSetOrCleared(refBorders.left))
+        borders.left = MergedSide(borders.left, borders, refBorders.left, setsEverySide);
+        borders.right = MergedSide(borders.right, borders, refBorders.right, setsEverySide);
+        borders.top = MergedSide(borders.top, borders, refBorders.top, setsEverySide);
+        borders.bottom = MergedSide(borders.bottom, borders, refBorders.bottom, setsEverySide);
+    }
+
+    /// <summary>
+    /// A side with every value left unset filled in from the inherited one, and then from what the
+    /// borders say of every side. An inherited side that is only cleared is handed down as it is, to
+    /// borders that say nothing of that side or of every side.
+    /// </summary>
+    private Border MergedSide(Border own, Borders borders, Border inherited, bool setsEverySide)
+    {
+        if (!IsSetOrCleared(inherited) || own is { holdsClear: true, IsOnlyCleared: true })
+            return own;
+
+        own ??= new Border(borders);
+        if (inherited.IsOnlyCleared && (own.IsOnlyCleared || (own.IsNull() && !setsEverySide)))
         {
-            FlattenBorder(borders.Left, refBorders.left);
-            FlattenedBorderFromBorders(borders.left, borders);
+            own.fClear = own.holdsClear = true;
+            return own;
         }
 
-        if (IsSetOrCleared(refBorders.right))
-        {
-            FlattenBorder(borders.Right, refBorders.right);
-            FlattenedBorderFromBorders(borders.right, borders);
-        }
-
-        if (IsSetOrCleared(refBorders.top))
-        {
-            FlattenBorder(borders.Top, refBorders.top);
-            FlattenedBorderFromBorders(borders.top, borders);
-        }
-
-        if (!IsSetOrCleared(refBorders.bottom))
-            return;
-
-        FlattenBorder(borders.Bottom, refBorders.bottom);
-        FlattenedBorderFromBorders(borders.bottom, borders);
+        FlattenBorder(own, inherited);
+        return FlattenedBorderFromBorders(own, borders);
     }
 
     /// <summary>
@@ -848,6 +852,9 @@ public abstract class VisitorBase : DocumentObjectVisitor
     {
         var document = table.Document;
 
+        foreach (Row row in table.Rows)
+            row.Cells.RefuseContentPastTheLastColumn();
+
         if (table.leftPadding.IsNull)
             table.leftPadding = Unit.FromMillimeter(1.2);
         if (table.rightPadding.IsNull)
@@ -862,6 +869,7 @@ public abstract class VisitorBase : DocumentObjectVisitor
         table.format = OwnFormat(table.format, format, table, null);
 
         DropEmptyBorders(table);
+        HoldClearedSides(table);
         GiveFarCellsTheMergedCellsBorders(table);
 
         var columns = table.Columns.Count;
@@ -892,10 +900,46 @@ public abstract class VisitorBase : DocumentObjectVisitor
     }
 
     /// <summary>
+    /// Has a side that a row or a column clears stay cleared in its cells, whatever the table or the
+    /// other of the two sets for that side.
+    /// </summary>
+    private static void HoldClearedSides(Table table)
+    {
+        foreach (Column column in table.Columns)
+        {
+            HoldClearedSides(column.borders);
+            HoldClearedSides(column.format?.borders);
+        }
+
+        foreach (Row row in table.Rows)
+        {
+            HoldClearedSides(row.borders);
+            HoldClearedSides(row.format?.borders);
+        }
+    }
+
+    private static void HoldClearedSides(Borders borders)
+    {
+        if (borders == null)
+            return;
+
+        foreach (var side in new[] { borders.left, borders.right, borders.top, borders.bottom })
+        {
+            if (side is { IsOnlyCleared: true })
+                side.holdsClear = true;
+        }
+    }
+
+    /// <summary>
     /// A cell merged right or down is drawn to the far side of the last cell it covers, with that
     /// cell's right or bottom border. Each setting the far cell leaves unset is filled from the
-    /// merged cell's own border.
+    /// merged cell's own border, and then, where the far cell sets something on that side, from what
+    /// it says of every side and what the merged cell does.
     /// </summary>
+    /// <remarks>
+    /// This goes before anything is inherited, while the far cell's borders still hold only what it
+    /// sets itself: what it inherits does not come before the merged cell's own borders.
+    /// </remarks>
     private void GiveFarCellsTheMergedCellsBorders(Table table)
     {
         for (var idxrow = 0; idxrow < table.Rows.Count; idxrow++)
@@ -903,13 +947,47 @@ public abstract class VisitorBase : DocumentObjectVisitor
             for (var idxclm = 0; idxclm < table.Columns.Count; idxclm++)
             {
                 var cell = table[idxrow, idxclm];
-                if (cell.mergeRight > 0 && cell.borders?.right is { } right && !right.IsNull())
-                    FlattenBorder(table[idxrow, cell.MergedRightColumnIndex].Borders.Right, right);
-
-                if (cell.mergeDown > 0 && cell.borders?.bottom is { } bottom && !bottom.IsNull())
-                    FlattenBorder(table[cell.MergedBottomRowIndex, idxclm].Borders.Bottom, bottom);
+                if (cell.mergeRight > 0)
+                    GiveFarCellTheSide(cell, table[idxrow, cell.MergedRightColumnIndex], borders => borders.right, borders => borders.Right);
+                if (cell.mergeDown > 0)
+                    GiveFarCellTheSide(cell, table[cell.MergedBottomRowIndex, idxclm], borders => borders.bottom, borders => borders.Bottom);
             }
         }
+    }
+
+    /// <param name="cell">The merged cell.</param>
+    /// <param name="farCell">The last cell it covers, which is itself where the merge reaches past the table.</param>
+    /// <param name="sideOf">The side, or null where there is none.</param>
+    /// <param name="madeSideOf">The side, made where there is none.</param>
+    private void GiveFarCellTheSide(Cell cell, Cell farCell, Func<Borders, Border> sideOf, Func<Borders, Border> madeSideOf)
+    {
+        if (farCell == cell)
+            return;
+
+        // Read before the merged cell's side is copied, which may make one.
+        var farSide = farCell.borders == null ? null : sideOf(farCell.borders);
+        if (farSide != null && (farSide.IsNull() || farSide.IsOnlyCleared))
+            farSide = null;
+
+        if (cell.borders != null && sideOf(cell.borders) is { } side && !side.IsNull())
+            FlattenBorder(madeSideOf(farCell.borders ??= new Borders(farCell)), side);
+
+        if (farSide == null)
+            return;
+
+        FillFromEverySide(farSide, farCell.borders);
+        if (cell.borders != null)
+            FillFromEverySide(farSide, cell.borders);
+    }
+
+    private static void FillFromEverySide(Border side, Borders borders)
+    {
+        // Not Visible, which hides only the sides that set nothing.
+        side.style ??= borders.style;
+        if (side.width.IsNull)
+            side.width = borders.width;
+        if (side.color.IsNull)
+            side.color = borders.color;
     }
 
     private void FlattenColumn(Table table, Column column)

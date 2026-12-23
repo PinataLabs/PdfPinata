@@ -199,15 +199,24 @@ public class EmptyBorderSideTests
     [Test]
     public void ClearingTheBottomOfACellMergedDownDrawsWhatClearingItOnAnUnmergedCellDraws()
     {
-        var unmerged = LowestLineSpansOf(Table(table => Arrange(table, table[2, 2])));
+        var bordered = BottomEdgesOf(Table(_ => { }));
+        var unmerged = BottomEdgesOf(Table(table => Arrange(table, table[2, 2])));
 
-        var merged = LowestLineSpansOf(Table(table =>
+        var merged = BottomEdgesOf(Table(table =>
         {
             table[1, 2].MergeDown = 1;
             Arrange(table, table[1, 2]);
         }));
 
-        merged.Should().Equal(unmerged);
+        merged.Should().Be(unmerged).And.Be(bordered - 3);
+
+        // The bottom edge of a table that draws no line there has only the ends of the lines above it.
+        static int BottomEdgesOf(Document document)
+        {
+            var lines = StrokedLines.Of(Rendered.FirstPageOf(document)).ToList();
+            var bottom = lines.Where(line => line.IsVertical).Min(line => Math.Min(line.Y1, line.Y2));
+            return lines.Count(line => line.IsHorizontal && Math.Abs(line.Y1 - bottom) < 2);
+        }
 
         static void Arrange(Table table, Cell cell)
         {

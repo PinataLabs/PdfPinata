@@ -61,6 +61,20 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     return (HeadersFooters)DeepCopy();
   }
 
+  /// <summary>
+  /// Sets the value of the specified member.
+  /// </summary>
+  public override void SetValue(string name, object val)
+  {
+    base.SetValue(name, val);
+    Assigned(val as HeaderFooter);
+  }
+
+  private static HeaderFooter Assigned(HeaderFooter value)
+  {
+    value?.isAssigned = true;
+    return value;
+  }
   #endregion
 
   #region Properties
@@ -82,7 +96,8 @@ public partial class HeadersFooters : DocumentObject, IVisitable
   public bool IsFooter => !IsHeader;
 
   /// <summary>
-  /// Determines whether a particular header or footer exists.
+  /// Determines whether a particular header or footer exists: whether one was assigned, or was asked
+  /// for and given something. Asking for one and leaving it empty does not make it exist.
   /// </summary>
   public bool HasHeaderFooter(HeaderFooterIndex index)
   {
@@ -103,7 +118,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      evenPage = value;
+      evenPage = Assigned(value);
     }
   }
   [DV]
@@ -123,7 +138,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      firstPage = value;
+      firstPage = Assigned(value);
     }
   }
   [DV]
@@ -143,7 +158,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      primary = value;
+      primary = Assigned(value);
     }
   }
   [DV]
@@ -183,16 +198,23 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     if (!visitChildren)
       return;
 
-    if (HasHeaderFooter(HeaderFooterIndex.Primary))
+    if (IsVisitedHere(primary))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)primary).AcceptVisitor(visitor, visitChildren);
-    if (HasHeaderFooter(HeaderFooterIndex.EvenPage))
+    if (IsVisitedHere(evenPage))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)evenPage).AcceptVisitor(visitor, visitChildren);
-    if (HasHeaderFooter(HeaderFooterIndex.FirstPage))
+    if (IsVisitedHere(firstPage))
       // ReSharper disable once ConditionIsAlwaysTrueOrFalse
       ((IVisitable)firstPage).AcceptVisitor(visitor, visitChildren);
   }
+
+  /// <summary>
+  /// Whether the header or footer is this section's own. One taken over from the section before was
+  /// visited there, and a second visit would find what its tables inherited and take it for their own.
+  /// </summary>
+  private bool IsVisitedHere(HeaderFooter headerFooter) =>
+    headerFooter != null && headerFooter.Parent == this && !headerFooter.IsNull();
 
   #endregion
 }

@@ -41,7 +41,9 @@ namespace PinataLayout.DocumentObjectModel.Tables;
 /// </summary>
 /// <remarks>
 /// Removing a column removes its cell, with what is in it, from every row, and a merged cell that
-/// covered the column spans one column fewer.
+/// covered the column spans one column fewer. Inserting a column before another gives every row an
+/// empty cell there, and a merged cell that reaches across the new column spans one column more.
+/// Clearing the columns, or assigning others, leaves the cells as they are.
 /// </remarks>
 public partial class Columns : DocumentObjectCollection, IVisitable
 {
@@ -90,6 +92,36 @@ public partial class Columns : DocumentObjectCollection, IVisitable
     var column = new Column();
     Add(column);
     return column;
+  }
+
+  /// <summary>
+  /// Inserts a column, gives every row an empty cell for it, and widens the merges that reach across
+  /// it.
+  /// </summary>
+  /// <remarks>
+  /// A row whose cells were inserted before the column has enough of them and keeps what it has.
+  /// </remarks>
+  public override void InsertObject(int index, DocumentObject val)
+  {
+    base.InsertObject(index, val);
+
+    if (index == Count - 1 || Table?.rows is not { } rows)
+      return;
+
+    foreach (Row row in rows)
+    {
+      if (row?.cells is not { } cells || cells.Count >= Count)
+        continue;
+
+      for (var position = 0; position < index && position < cells.Count; position++)
+      {
+        if (cells[position] is { } cell && cell.MergeRight >= index - position)
+          cell.MergeRight++;
+      }
+
+      if (index < cells.Count)
+        cells.InsertObject(index, new Cell());
+    }
   }
 
   /// <summary>
