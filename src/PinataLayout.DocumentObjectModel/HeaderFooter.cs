@@ -308,11 +308,25 @@ public partial class HeaderFooter : DocumentObject, IVisitable
     }
 
     /// <summary>
-    /// Determines whether this instance is null (not set).
+    /// Whether this was assigned to its section, by a caller or by a reader of MDDDL, rather than
+    /// made because somebody asked for it. One that is assigned counts even while it is empty: that
+    /// is how a section says it has no header.
     /// </summary>
-    public override bool IsNull()
+    internal bool isAssigned;
+
+    /// <summary>
+    /// Determines whether this instance is null (not set): nobody assigned it, and it holds nothing.
+    /// </summary>
+    public override bool IsNull() =>
+        !isAssigned && (elements == null || elements.Count == 0) && style == null && comment == null && format?.IsNull() != false;
+
+    /// <summary>
+    /// Resets this instance, so that <see cref="IsNull"/> is true afterwards.
+    /// </summary>
+    public override void SetNull()
     {
-        return false;
+        base.SetNull();
+        isAssigned = false;
     }
 
     #endregion

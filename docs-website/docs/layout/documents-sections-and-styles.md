@@ -170,10 +170,12 @@ example as a thumbnail.
   from the SampleApp's own resolver. Your application needs its own; see
   [Fonts](../fonts-and-text/fonts.md).
 - **A section with no header of its own uses the previous section's.** The same is true for each of
-  the three slots. To give a title page no header, make it the first section, or set
-  `DifferentFirstPageHeaderFooter` and leave `FirstPage` empty.
-- **An empty `FirstPage` or `EvenPage` slot is empty, not a fallback.** If you set
-  `DifferentFirstPageHeaderFooter` and add nothing to `FirstPage`, the first page has no header. Filling
+  the three slots, and for footers. Reading a slot does not set it. To give a section no header when
+  an earlier section has one, assign an empty one: `section.Headers.Primary = new HeaderFooter()`.
+  The sections after it have no header either, until one sets its own.
+- **`FirstPage` and `EvenPage` do not fall back to `Primary`.** If you set
+  `DifferentFirstPageHeaderFooter` and neither this section nor an earlier one fills `FirstPage`, the
+  first page has no header. If an earlier section fills it, assign an empty one here. Filling
   `FirstPage` without setting the flag has no effect.
 - **A new `PdfPage` follows the machine's region.** This matters only when you add pages yourself, as
   in the mixing example: a new page is A4 on a metric system and Letter otherwise. Set `page.Size`.

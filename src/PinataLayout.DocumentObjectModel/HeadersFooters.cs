@@ -61,6 +61,20 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     return (HeadersFooters)DeepCopy();
   }
 
+  /// <summary>
+  /// Sets the value of the specified member.
+  /// </summary>
+  public override void SetValue(string name, object val)
+  {
+    base.SetValue(name, val);
+    Assigned(val as HeaderFooter);
+  }
+
+  private static HeaderFooter Assigned(HeaderFooter value)
+  {
+    value?.isAssigned = true;
+    return value;
+  }
   #endregion
 
   #region Properties
@@ -82,7 +96,8 @@ public partial class HeadersFooters : DocumentObject, IVisitable
   public bool IsFooter => !IsHeader;
 
   /// <summary>
-  /// Determines whether a particular header or footer exists.
+  /// Determines whether a particular header or footer exists: whether one was assigned, or was asked
+  /// for and given something. Asking for one and leaving it empty does not make it exist.
   /// </summary>
   public bool HasHeaderFooter(HeaderFooterIndex index)
   {
@@ -103,7 +118,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      evenPage = value;
+      evenPage = Assigned(value);
     }
   }
   [DV]
@@ -123,7 +138,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      firstPage = value;
+      firstPage = Assigned(value);
     }
   }
   [DV]
@@ -143,7 +158,7 @@ public partial class HeadersFooters : DocumentObject, IVisitable
     set
     {
       SetParent(value);
-      primary = value;
+      primary = Assigned(value);
     }
   }
   [DV]
