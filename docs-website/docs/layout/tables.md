@@ -30,6 +30,13 @@ Formatting cascades from the table to the column, the row and the cell. `Table.B
 override them for one row; the cell's own properties override both. A table and each cell can also
 take a `Style`.
 
+Tab stops add up instead. A cell has the stops of the table, its column, its row and its own
+`Format`, and where two of them set a stop at the same position, the cell wins, then the row, then
+the column, then the table. `TabStops.RemoveTabStop(position)` cancels one stop a cell would
+otherwise inherit, and `TabStops.ClearAll()` refuses all of them. A row with a `Style` takes that
+style's stops in place of the column's and the table's, and a cell with a `Style` takes that style's
+stops alone.
+
 ## Heading rows that repeat
 
 Set `Row.HeadingFormat = true` on the rows at the top of the table. When the table runs onto another
