@@ -398,12 +398,16 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
 
         internal bool IsProofed => !ReferenceEquals(Painted(PageRenderingIntent.RelativeColorimetric), Unproofed);
 
-        // Its gray as a press prints it under an intent, where one is proofed. An intent the colour
-        // management has no conversion under is taken for relative colorimetric.
+        // Its gray as a press prints it under an intent, where one is proofed. Relative colorimetric
+        // decides whether one is, for every intent, because the colours are proofed before they get
+        // here where IsProofed is false. It also stands in for an intent that has no conversion.
         internal SKColorFilter Painted(PageRenderingIntent intent)
         {
             if (_printed[(int)intent] is { } made)
                 return made;
+
+            if (intent != PageRenderingIntent.RelativeColorimetric && !IsProofed)
+                return Unproofed;
 
             using var printed = PrintedGrays(colorManagement, intent);
             return _printed[(int)intent] = printed != null ? SKColorFilter.CreateCompose(printed, Unproofed)

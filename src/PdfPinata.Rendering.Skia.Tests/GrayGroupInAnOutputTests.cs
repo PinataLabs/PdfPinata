@@ -312,8 +312,27 @@ public class GrayGroupInAnOutputTests
         ((int)bitmap.GetPixel(10, 10).Green).Should().BeCloseTo(161, 1, "the gray of the light itself is 220");
     }
 
-    /// <summary>A proof that has no conversion of its output's own profile.</summary>
-    private sealed class WithoutItsOwnProfile(PageColorManagement proof) : PageColorManagement
+    // The colours are proofed already where the device says it proofs no grays, under any intent.
+    [Test]
+    public void AGrayGroupIsProofedOnceWhereOnlyItsOwnIntentConvertsTheOutput()
+    {
+        var proof = OptionsOf(Output.ProofWithThePressesBlack).ColorManagement;
+
+        Drawn(new WithoutItsOwnProfile(proof, PageRenderingIntent.RelativeColorimetric))
+            .Should().Be(Drawn(new WithoutItsOwnProfile(proof)));
+
+        static SKColor Drawn(PageColorManagement management)
+        {
+            var document = HandWritten.Page("/AbsoluteColorimetric ri /Fm0 Do", 20, 20, (document, page) =>
+                HandWritten.Resource(document, page, "/XObject", "/Fm0", HandWritten.Stream(document, "0 g 0 0 20 20 re f",
+                    ("/Type", "/XObject"), ("/Subtype", "/Form"), ("/BBox", "[0 0 20 20]"), ("/Group", GroupOf(document, DeviceGray)))));
+            using var bitmap = Saved.Open(Saved.Bytes(document)).Pages[0].ToSKBitmap(new PageRenderOptions { ColorManagement = management });
+            return bitmap.GetPixel(10, 10);
+        }
+    }
+
+    /// <summary>A proof that has no conversion of its output's own profile, under one intent or under any.</summary>
+    private sealed class WithoutItsOwnProfile(PageColorManagement proof, PageRenderingIntent? under = null) : PageColorManagement
     {
         public override PageColorProfile DefaultCmykProfile => proof.DefaultCmykProfile;
 
@@ -322,7 +341,7 @@ public class GrayGroupInAnOutputTests
         public override PageColorManagement Unproofed => proof.Unproofed;
 
         public override PageColorConverter CreateConverter(PageColorProfile source, PageRenderingIntent intent) =>
-            ReferenceEquals(source, OutputProfile) ? null : proof.CreateConverter(source, intent);
+            ReferenceEquals(source, OutputProfile) && intent == (under ?? intent) ? null : proof.CreateConverter(source, intent);
     }
 
     // A mask is not printed, so a press whose black is a dark gray does not let what it hides show.
