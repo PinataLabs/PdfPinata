@@ -592,6 +592,8 @@ internal class ParagraphRenderer : Renderer
     /// </summary>
     private static readonly char[] DecimalSeparators = [',', '.'];
 
+    private static readonly char[] Digits = [.. "0123456789"];
+
     /// <summary>
     /// Probes the paragraph elements after a right aligned tab stop and returns the vertical text position to start at.
     /// </summary>
@@ -627,17 +629,14 @@ internal class ParagraphRenderer : Renderer
             return currentXPosition;
         }
 
-        if (currentLeaf.Current is Text text && IsPlainText(text))
+        // A footnote's mark takes room, so a number after one does not start the tab's text.
+        var number = IsReadThrough(currentLeaf.Current) && currentLeaf.Current is not Footnote ? NextReadLeaf(currentLeaf) : currentLeaf;
+        if (number != null && IsPlainText(number.Current))
         {
-            var word = text.Content;
-            var lastIndex = text.Content.LastIndexOfAny(DecimalSeparators);
-            if (lastIndex > 0)
-                word = word[..lastIndex];
-
             // As at a right aligned tab, a number with too much before its separator starts at the tab
             // rather than over the text before it.
-            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - MeasureString(word));
-            var numberWidth = WidthOfJoinedRun(currentLeaf, fittingRect.X);
+            var numberWidth = WidthOfNumber(number, fittingRect.X, out var widthBeforeSeparator);
+            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - widthBeforeSeparator);
             // The leaf is only looked at here, and is formatted after the tab like any other. Passed
             // over, its width would be missing from the line.
             currentLeaf = savedLeaf;
@@ -658,16 +657,52 @@ internal class ParagraphRenderer : Renderer
     }
 
     /// <summary>
-    /// How wide the leaf and the leaves joined to it are together, because a number set in two runs is
-    /// one word. A run wider than the line counts as far as the first leaf that passes its end.
+    /// How wide the number that starts at the leaf is, sign included and in however many runs it is set,
+    /// and how much of that comes before its last separator: all of it, where it has none. A number wider
+    /// than the line counts as far as the first leaf that passes its end.
     /// </summary>
-    private XUnit WidthOfJoinedRun(ParagraphIterator first, XUnit lineStart)
+    private XUnit WidthOfNumber(ParagraphIterator first, XUnit lineStart, out XUnit widthBeforeSeparator)
     {
         var xPosition = currentXPosition;
         currentXPosition = lineStart;
-        ProbeJoinedRun(first, out var width);
+        XUnit? beforeSeparator = null;
+        var hasDigit = false;
+        ProbeJoinedRun(first, out var width, leaf =>
+        {
+            if (leaf.Current is not Text text)
+                return;
+
+            hasDigit = hasDigit || HasDigit(text);
+            var separator = text.Content.LastIndexOfAny(DecimalSeparators);
+            if (separator >= 0)
+                beforeSeparator = currentXPosition - lineStart + MeasureString(text.Content[..separator]);
+        }, (leaf, next) => !hasDigit && IsWordSplitAtAHyphen(leaf.Current, next.Current) && ReachesADigit(next));
         currentXPosition = xPosition;
+        widthBeforeSeparator = beforeSeparator ?? width;
         return width;
+    }
+
+    private static bool HasDigit(Text text) => text.Content.IndexOfAny(Digits) >= 0;
+
+    /// <summary>
+    /// Whether a digit comes in the word that goes on at the leaf, so that the hyphen before the leaf is
+    /// a sign or belongs to what is written before the number, as in "USD-12.50".
+    /// </summary>
+    private bool ReachesADigit(ParagraphIterator leaf)
+    {
+        while (leaf != null && !IsBlank(leaf.Current))
+        {
+            if (leaf.Current is Text text && HasDigit(text))
+                return true;
+
+            var next = leaf.GetNextLeaf();
+            if (next == null || !IsJoinedTo(leaf, next) && !IsWordSplitAtAHyphen(leaf.Current, next.Current))
+                return false;
+
+            leaf = next;
+        }
+
+        return false;
     }
 
     private void SaveBeforeProbing(out ParagraphIterator paragraphIter, out int blankCount, out XUnit wordsWidth, out XUnit xPosition, out XUnit lineWidth, out XUnit blankWidth)
@@ -2841,7 +2876,12 @@ internal class ParagraphRenderer : Renderer
     /// </summary>
     private FormatResult ProbeJoinedRun(ParagraphIterator first) => ProbeJoinedRun(first, out _);
 
-    private FormatResult ProbeJoinedRun(ParagraphIterator first, out XUnit width)
+    /// <param name="first">The leaf the run starts at.</param>
+    /// <param name="width">How wide the run is, as far as it was formatted.</param>
+    /// <param name="beforeLeaf">Told of each leaf before it is formatted, with the line as far as that leaf.</param>
+    /// <param name="goesOn">Whether the run goes on from one leaf to the next, though the two are not joined.</param>
+    private FormatResult ProbeJoinedRun(ParagraphIterator first, out XUnit width,
+        Action<ParagraphIterator> beforeLeaf = null, Func<ParagraphIterator, ParagraphIterator, bool> goesOn = null)
     {
         width = 0;
         SaveBeforeProbing(out var iter, out var blankCount, out var wordsWidth, out var xPosition, out var lineWidth, out var blankWidth);
@@ -2856,6 +2896,7 @@ internal class ParagraphRenderer : Renderer
             for (var leaf = first; ; leaf = next)
             {
                 currentLeaf = leaf;
+                beforeLeaf?.Invoke(leaf);
                 result = FormatLeaf(leaf.Current);
                 width = currentXPosition - xPosition;
                 if (result == FormatResult.NewLine)
@@ -2864,7 +2905,7 @@ internal class ParagraphRenderer : Renderer
                     break;
 
                 next = leaf.GetNextLeaf();
-                if (next == null || !IsJoinedTo(leaf, next))
+                if (next == null || !IsJoinedTo(leaf, next) && goesOn?.Invoke(leaf, next) != true)
                     break;
             }
         }
