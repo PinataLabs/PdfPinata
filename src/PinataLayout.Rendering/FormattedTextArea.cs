@@ -88,6 +88,9 @@ internal class FormattedTextArea : IAreaProvider
     XUnit inherentWidth = 0;
     foreach (DocumentObject obj in textArea.Elements)
     {
+      if (TopDownFormatter.IsPassedOver(obj))
+        continue;
+
       var renderer = Renderer.Create(gfx, documentRenderer, obj, fieldInfos);
       if (renderer == null)
         continue;
