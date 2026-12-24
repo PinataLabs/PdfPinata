@@ -124,7 +124,7 @@ internal class TopDownFormatter
     private void FormatNextElement(FormattingState state, bool topLevel)
     {
         var docObj = elements[state.Index];
-        var renderer = Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos);
+        var renderer = IsPassedOver(docObj) ? null : Renderer.Create(gfx, documentRenderer, docObj, areaProvider.AreaFieldInfos);
         renderer?.MaxElementHeight = state.MaxHeight; // "Slightly hacked" for legends: see below
 
         if (topLevel)
@@ -211,7 +211,13 @@ internal class TopDownFormatter
     }
 
     /// <summary>
-    /// Passes over an element that has no renderer, registering it first if it is a bookmark.
+    /// Whether an element takes no part in the layout, so that the ones before and after it are
+    /// neighbours: a bookmark, or a table without a cell.
+    /// </summary>
+    private static bool IsPassedOver(DocumentObject docObj) => docObj is BookmarkField or Table { IsEmpty: true };
+
+    /// <summary>
+    /// Passes over an element that is not rendered, registering it first if it is a bookmark.
     /// </summary>
     private void SkipElementWithoutRenderer(FormattingState state, DocumentObject docObj)
     {
@@ -406,12 +412,12 @@ internal class TopDownFormatter
     {
         for (var idx = index; idx < elements.Count; ++idx)
         {
+            if (IsPassedOver(elements[idx]))
+                continue;
+
             var previous = idx == index ? previousFormatInfo : null;
             switch (elements[idx])
             {
-                case BookmarkField:
-                    continue;
-
                 case Paragraph paragraph:
                     return documentRenderer.LeavingListNumberingAlone(() => FitsAnyOf(paragraph, previous, area));
 
@@ -696,13 +702,17 @@ internal class TopDownFormatter
     {
         var elementDistance = layoutInfo.MarginBottom;
         var area = remainingArea;
+        var combined = 0;
         for (var index = idx + 1; index < elements.Count; ++index)
         {
+            var obj = elements[index];
+            if (IsPassedOver(obj))
+                continue;
+
             // Never combine more than MaxCombineElements elements
-            if (index - idx > MaxCombineElements)
+            if (++combined > MaxCombineElements)
                 return false;
 
-            var obj = elements[index];
             var currRenderer = Renderer.Create(gfx, documentRenderer, obj, areaProvider.AreaFieldInfos);
             if (!IsPlacedAfterPreviousElement(currRenderer.InitialLayoutInfo))
                 continue;
