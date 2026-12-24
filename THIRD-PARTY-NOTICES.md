@@ -13,7 +13,7 @@ carries from elsewhere.
 ## Adobe CMap resources
 
 `cid-maps.bin`, which says the CID each code of a predefined CMap means and the character each CID
-of Adobe-Japan1, Adobe-GB1, Adobe-CNS1 and Adobe-Korea1 stands for, is derived from Adobe's
+of Adobe-Japan1, Adobe-GB1, Adobe-CNS1, Adobe-Korea1 and Adobe-KR stands for, is derived from Adobe's
 [cmap-resources](https://github.com/adobe-type-tools/cmap-resources) and
 [mapping-resources-pdf](https://github.com/adobe-type-tools/mapping-resources-pdf). Both are
 released under the BSD 3-Clause licence:

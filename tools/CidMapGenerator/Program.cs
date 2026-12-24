@@ -19,7 +19,9 @@ if (cmapResources == null || mappingResources == null)
     ("CNS1", "Adobe-CNS1-7", ["B5pc", "HKscs-B5", "ETen-B5", "ETenms-B5", "CNS-EUC", "UniCNS-UCS2", "UniCNS-UTF16"]),
     ("Japan1", "Adobe-Japan1-7",
         ["83pv-RKSJ-H", "90ms-RKSJ", "90msp-RKSJ", "90pv-RKSJ-H", "Add-RKSJ", "EUC", "Ext-RKSJ", "", "UniJIS-UCS2", "UniJIS-UCS2-HW", "UniJIS-UTF16"]),
-    ("Korea1", "Adobe-Korea1-2", ["KSC-EUC", "KSCms-UHC", "KSCms-UHC-HW", "KSCpc-EUC-H", "UniKS-UCS2", "UniKS-UTF16"])
+    ("Korea1", "Adobe-Korea1-2", ["KSC-EUC", "KSCms-UHC", "KSCms-UHC-HW", "KSCpc-EUC-H", "UniKS-UCS2", "UniKS-UTF16"]),
+    // ISO 32000-1 Table 118 has no CMap of this one.
+    ("KR", "Adobe-KR-9", [])
 ];
 
 var entries = new List<Entry>();

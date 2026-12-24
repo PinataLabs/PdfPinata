@@ -12,9 +12,9 @@ namespace PdfPinata.Pdf.Rendering;
 /// <para>
 /// A name is bytes, one character to a byte here, so such a name reached the font resolver as
 /// mojibake and found no family. It is decoded by the predefined CMap of the ordering's code page
-/// and the ordering's characters, the data the library already has for composite fonts:
+/// and the characters of that CMap's ordering, the data the library already has for composite fonts:
 /// <c>90ms-RKSJ-H</c> for Adobe-Japan1, <c>GBK-EUC-H</c> for Adobe-GB1, <c>ETenms-B5-H</c> for
-/// Adobe-CNS1 and <c>KSCms-UHC-H</c> for Adobe-Korea1.
+/// Adobe-CNS1 and <c>KSCms-UHC-H</c> for Adobe-Korea1 and Adobe-KR.
 /// </para>
 /// <para>
 /// A font resolver built on <c>FontResolverBase</c> knows a family by its English name, so the
@@ -30,6 +30,7 @@ internal static class LegacyFontNames
         ["GB1"] = "/GBK-EUC-H",
         ["CNS1"] = "/ETenms-B5-H",
         ["Korea1"] = "/KSCms-UHC-H",
+        ["KR"] = "/KSCms-UHC-H",
     };
 
     /// <summary>By the decoded name with its spaces taken out and its full-width Latin letters made ASCII.</summary>
@@ -72,7 +73,7 @@ internal static class LegacyFontNames
     internal static string FamilyOf(string name, string ordering)
     {
         if (!HasHighBytes(name) || ordering == null || !CodePageOf.TryGetValue(ordering, out var codePage)
-            || PredefinedCidMaps.Of(codePage) is not { } cids || PredefinedCidMaps.CharactersOf(ordering) is not { } characters)
+            || PredefinedCidMaps.Of(codePage) is not { } cids || PredefinedCidMaps.CharactersOf(PredefinedCidMaps.OrderingOf(codePage)) is not { } characters)
         {
             return name;
         }

@@ -9,8 +9,8 @@ because where a checked-in binary came from, and whether it may be shipped, is a
 fact about the repository - and this is where somebody asking will look.
 
 cid-maps.bin
-	116605 bytes. sha256
-	8afaa61d55664d06da139a3508e553be04db4002e30a960e95ffbc516ebebb22
+	125158 bytes. sha256
+	46c08735b4e1e649517ca6e13174e16ab12e03c39c72dba7d1b7bb0068261386
 	Derived from two of Adobe's repositories, both under the BSD 3-Clause
 	licence below:
 	https://github.com/adobe-type-tools/cmap-resources
@@ -19,8 +19,8 @@ cid-maps.bin
 		Adobe-GB1-6, Adobe-CNS1-7 and Adobe-Korea1-2
 	https://github.com/adobe-type-tools/mapping-resources-pdf
 		commit 2dd5e53fb74a01718b9dfd448a0d1cce6fff2aa5
-		pdf2unicode/Adobe-Japan1-UCS2, Adobe-GB1-UCS2, Adobe-CNS1-UCS2
-		and Adobe-Korea1-UCS2
+		pdf2unicode/Adobe-Japan1-UCS2, Adobe-GB1-UCS2, Adobe-CNS1-UCS2,
+		Adobe-Korea1-UCS2 and Adobe-KR-UCS2
 	It is a derived work and not a copy: the mappings are kept as runs of
 	numbers, and Adobe's files are not in it.
 

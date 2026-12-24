@@ -1,7 +1,7 @@
 # CidMapGenerator
 
 Writes the data `PdfPinata.Pdf.Rendering.PredefinedCidMaps` reads: the CID each code of a
-predefined CMap means, and the character each CID of Adobe's four CJK orderings stands for. Page
+predefined CMap means, and the character each CID of Adobe's five CJK orderings stands for. Page
 rendering needs both for a composite font whose file names a CMap, or an ordering, and embeds
 neither the CMap nor a font program.
 
@@ -27,7 +27,8 @@ are 23 MB between them. Check each out at the commit below and pass its director
 
 From the first it reads the CMaps of ISO 32000-1 Table 118 out of `Adobe-Japan1-7`, `Adobe-GB1-6`,
 `Adobe-CNS1-7` and `Adobe-Korea1-2`, each with the CMap it names by `usecmap`. From the second it
-reads `pdf2unicode/Adobe-Japan1-UCS2` and its three siblings.
+reads `pdf2unicode/Adobe-Japan1-UCS2` and its four siblings. Adobe-KR is the one ordering with no CMap in
+Table 118, so only its characters are read.
 
 `src/assets/cmap/LICENSE.txt` carries Adobe's notice and the checksum of the file. **Change the
 commits and the checksum there when you regenerate from a later commit**, and the size in
@@ -44,8 +45,8 @@ others.
 
 - **An ordering** is a count and then the character of each CID from 0, each written as its
   difference from one more than the character before, zigzag-coded. A CID with no character is 0.
-  A CID that stands for a sequence, which in all but a handful is a character and its variation
-  selector, is its first character.
+  A CID that stands for a sequence, such as a character and its variation selector, is its first
+  character.
 - **A CMap** is a count of runs and then the runs in order of code. A run is consecutive codes
   that map to consecutive CIDs: how far its first code is past the end of the run before, its
   length less one, and how far its first CID is past where the run before would have gone on to.
