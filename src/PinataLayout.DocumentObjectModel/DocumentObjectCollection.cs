@@ -233,6 +233,15 @@ public abstract class DocumentObjectCollection : DocumentObject, IList, IVisitab
     }
 
     /// <summary>
+    /// Resets this instance: removes all elements from the collection, and resets its own values.
+    /// </summary>
+    public override void SetNull()
+    {
+        Clear();
+        base.SetNull();
+    }
+
+    /// <summary>
     /// Determines whether this instance is null.
     /// </summary>
     public override bool IsNull()

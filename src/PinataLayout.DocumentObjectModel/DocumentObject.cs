@@ -202,12 +202,15 @@ public abstract partial class DocumentObject
   }
 
   /// <summary>
-  /// Sets the given value and sets its parent afterwards.
+  /// Sets the given value and sets its parent afterwards: the object that holds the last part of the
+  /// name, where the name has dots.
   /// </summary>
   public virtual void SetValue(string name, object val)
   {
     Meta.SetValue(this, name, val);
-    (val as DocumentObject)?.parent = this;
+    // A name with dots is passed on to the object that holds the value, which has made itself the parent.
+    if (!name.Contains('.'))
+      (val as DocumentObject)?.parent = this;
   }
 
   /// <summary>

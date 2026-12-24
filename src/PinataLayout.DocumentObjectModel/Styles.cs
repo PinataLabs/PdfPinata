@@ -439,6 +439,16 @@ public partial class Styles : DocumentObjectCollection, IVisitable
         Add(style);
     }
 
+    /// <summary>
+    /// Resets this instance to the built-in styles as they are in a new document, because a document
+    /// cannot do without them. So <see cref="DocumentObject.IsNull()"/> is false afterwards.
+    /// </summary>
+    public override void SetNull()
+    {
+        base.SetNull();
+        SetupStyles();
+    }
+
     #region Internal
     /// <summary>
     /// Converts Styles into DDL.
