@@ -33,6 +33,7 @@
 #endregion
 
 using System;
+using System.Collections.Generic;
 using PinataLayout.DocumentObjectModel.Internals;
 using PinataLayout.DocumentObjectModel.Visitors;
 using PinataLayout.DocumentObjectModel.Resources;
@@ -348,16 +349,64 @@ public sealed partial class Style : DocumentObject, IVisitable
 
         serializer.BeginContent();
 
-        if (!IsNull("ParagraphFormat"))
+        var format = paragraphFormat;
+        if (!IsRootStyle && buildInStyles[Name] is { } builtIn)
+            (format, refFormat) = WithWhatTheReaderFillsIn(builtIn, refFormat);
+
+        if (format != null && !format.IsNull())
         {
-            if (!ParagraphFormat.IsNull("Font"))
-                Font.Serialize(serializer, refFormat?.Font);
+            if (!format.IsNull("Font"))
+                format.Font.Serialize(serializer, refFormat?.Font);
 
             if (Type == StyleType.Paragraph)
-                ParagraphFormat.Serialize(serializer, "ParagraphFormat", refFormat);
+                format.Serialize(serializer, "ParagraphFormat", refFormat);
         }
 
         serializer.EndContent();
+    }
+
+    /// <summary>
+    /// The format to write for a style with the name of a built-in one, and the format to compare it
+    /// with.
+    /// </summary>
+    /// <remarks>
+    /// The reader starts from the built-in style, so a value which that style sets, and which the text
+    /// leaves out, comes back as the built-in one. Such a value is written wherever this style has
+    /// another: also where it only inherits it, and where it is the same as in the base style.
+    /// </remarks>
+    private (ParagraphFormat Format, ParagraphFormat RefFormat) WithWhatTheReaderFillsIn(Style builtIn, ParagraphFormat refFormat)
+    {
+        var format = paragraphFormat?.Clone() ?? new ParagraphFormat();
+        format.parent = this;
+        refFormat = refFormat?.Clone();
+        var bases = new List<ParagraphFormat>();
+        for (var style = GetBaseStyle(); style != null; style = style.GetBaseStyle())
+            bases.Add(style.paragraphFormat);
+
+        SayWhereItDiffers(builtIn.paragraphFormat, format, refFormat, bases);
+        if (builtIn.paragraphFormat?.font is { } font)
+            SayWhereItDiffers(font, format.Font, refFormat?.font, bases.ConvertAll(inherited => inherited?.font));
+        return (format, refFormat);
+    }
+
+    private static void SayWhereItDiffers<T>(T builtIn, T own, T reference, List<T> bases) where T : DocumentObject
+    {
+        if (builtIn == null)
+            return;
+
+        foreach (var value in builtIn.Meta.ValueDescriptors)
+        {
+            if (!value.IsSimpleValue || value.IsNull(builtIn))
+                continue;
+
+            var setBy = value.IsNull(own) ? bases.Find(inherited => inherited != null && !value.IsNull(inherited)) : own;
+            if (setBy == null || Equals(value.GetValue(setBy, GV.ReadOnly), value.GetValue(builtIn, GV.ReadOnly)))
+                continue;
+
+            value.SetValue(own, value.GetValue(setBy, GV.ReadOnly));
+            if (reference != null)
+                value.SetNull(reference);
+        }
     }
 
     /// <summary>
