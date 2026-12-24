@@ -621,6 +621,24 @@ public class SymbolAndDecimalTabTests
         }).Should().BeApproximately(100, 0.1);
     }
 
+    [Test]
+    public void ABookmarkBeforeAFootnoteAndANumberDoesNotMoveThem()
+    {
+        var with = RunsAtADecimalTab(100, paragraph => AddNoteAndNumber(paragraph, true));
+        var without = RunsAtADecimalTab(100, paragraph => AddNoteAndNumber(paragraph, false));
+
+        with.Should().Equal(without);
+
+        static void AddNoteAndNumber(Paragraph paragraph, bool bookmark)
+        {
+            paragraph.AddTab();
+            if (bookmark)
+                paragraph.AddBookmark("one");
+            paragraph.AddFootnote("note");
+            paragraph.AddText("12.50");
+        }
+    }
+
     /// <summary>Every other run is bold, whose digits and stops are as wide as the regular ones.</summary>
     private static void AddRuns(Paragraph paragraph, string runs)
     {

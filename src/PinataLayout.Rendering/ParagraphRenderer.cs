@@ -629,8 +629,11 @@ internal class ParagraphRenderer : Renderer
             return currentXPosition;
         }
 
-        // A footnote's mark takes room, so a number after one does not start the tab's text.
-        var number = IsReadThrough(currentLeaf.Current) && currentLeaf.Current is not Footnote ? NextReadLeaf(currentLeaf) : currentLeaf;
+        // A bookmark before the number takes no room. A footnote's mark does, so it ends the search.
+        var number = currentLeaf;
+        while (number != null && IsReadThrough(number.Current) && number.Current is not Footnote)
+            number = number.GetNextLeaf();
+
         if (number != null && IsPlainText(number.Current))
         {
             // As at a right aligned tab, a number with too much before its separator starts at the tab
