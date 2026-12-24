@@ -214,7 +214,7 @@ internal class TopDownFormatter
     /// Whether an element takes no part in the layout, so that the ones before and after it are
     /// neighbours: a bookmark, or a table without a cell.
     /// </summary>
-    private static bool IsPassedOver(DocumentObject docObj) => docObj is BookmarkField or Table { IsEmpty: true };
+    internal static bool IsPassedOver(DocumentObject docObj) => docObj is BookmarkField or Table { IsEmpty: true };
 
     /// <summary>
     /// Passes over an element that is not rendered, registering it first if it is a bookmark.

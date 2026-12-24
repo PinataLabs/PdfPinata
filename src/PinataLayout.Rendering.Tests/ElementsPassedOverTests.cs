@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
 using PinataLayout.DocumentObjectModel;
+using PinataLayout.DocumentObjectModel.Shapes.Charts;
 using PinataLayout.DocumentObjectModel.Tables;
 using PinataLayout.Rendering.Tests.Helpers;
 using PdfPinata.Pdf;
@@ -48,6 +49,32 @@ public class ElementsPassedOverTests
             if (place != Place.Section)
                 section.AddParagraph("After");
         });
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ItDoesNotWidenAChartsTextArea(
+        [Matrix(Passed.TableWithNoRows, Passed.TableWithNoColumns, Passed.Bookmark)] Passed passed,
+        [Matrix(true, false)] bool alone)
+    {
+        var expected = Charted(null);
+
+        Charted(passed).Should().Be(expected);
+
+        string Charted(Passed? added)
+        {
+            var page = Rendered.FirstPageOf(Built((section, add) =>
+            {
+                var chart = section.AddChart(ChartType.Line);
+                chart.Width = 250;
+                chart.Height = 150;
+                chart.SeriesCollection.AddSeries().Add(1, 2);
+                if (!alone)
+                    chart.LeftArea.AddParagraph("Left");
+                add(chart.LeftArea.Elements);
+            }, added));
+            return string.Concat(page.Contents.Elements.Select((_, i) => page.Contents.Elements.GetDictionary(i)!.Stream.ToString()));
+        }
     }
 
     [Test]
