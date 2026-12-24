@@ -31,6 +31,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using PinataLayout.DocumentObjectModel;
 using PdfPinata.Pdf;
@@ -592,8 +593,6 @@ internal class ParagraphRenderer : Renderer
     /// </summary>
     private static readonly char[] DecimalSeparators = [',', '.'];
 
-    private static readonly char[] Digits = [.. "0123456789"];
-
     /// <summary>
     /// Probes the paragraph elements after a right aligned tab stop and returns the vertical text position to start at.
     /// </summary>
@@ -664,34 +663,61 @@ internal class ParagraphRenderer : Renderer
     /// and how much of that comes before its last separator: all of it, where it has none. A number wider
     /// than the line counts as far as the first leaf that passes its end.
     /// </summary>
+    /// <remarks>
+    /// The separator is the last one with a digit after it, so that a full stop after the number is not
+    /// taken for it, and otherwise the last one there is. A hyphen after a digit ends the number, though
+    /// what follows in another run may be joined to it and counts towards the width.
+    /// </remarks>
     private XUnit WidthOfNumber(ParagraphIterator first, XUnit lineStart, out XUnit widthBeforeSeparator)
     {
         var xPosition = currentXPosition;
         currentXPosition = lineStart;
-        XUnit? beforeSeparator = null;
+        XUnit? beforeDigits = null;
+        XUnit? beforeLast = null;
+        XUnit? end = null;
         var hasDigit = false;
+        var endsInSeparator = false;
         ProbeJoinedRun(first, out var width, leaf =>
         {
-            if (leaf.Current is not Text text)
+            if (end != null || leaf.Current is not Text { Content.Length: > 0 } text)
                 return;
 
+            var content = text.Content;
+            var start = currentXPosition - lineStart;
+            if (endsInSeparator && char.IsDigit(content[0]))
+                beforeDigits = beforeLast;
+
+            var last = content.LastIndexOfAny(DecimalSeparators);
+            if (last >= 0)
+                beforeLast = start + MeasureString(content[..last]);
+
+            for (var index = last; index >= 0; index = index == 0 ? -1 : content.LastIndexOfAny(DecimalSeparators, index - 1))
+            {
+                if (index + 1 == content.Length || !char.IsDigit(content[index + 1]))
+                    continue;
+
+                beforeDigits = start + MeasureString(content[..index]);
+                break;
+            }
+
+            endsInSeparator = last == content.Length - 1;
             hasDigit = hasDigit || HasDigit(text);
-            var separator = text.Content.LastIndexOfAny(DecimalSeparators);
-            if (separator >= 0)
-                beforeSeparator = currentXPosition - lineStart + MeasureString(text.Content[..separator]);
-        }, (leaf, next) => !hasDigit && IsWordSplitAtAHyphen(leaf.Current, next.Current) && ReachesADigit(next));
+            if (hasDigit && content[^1] == '-')
+                end = start + MeasureString(content);
+        }, (leaf, next) => !hasDigit && IsWordSplitAtAHyphen(leaf.Current, next.Current) && StartsWithANumber(next));
         currentXPosition = xPosition;
-        widthBeforeSeparator = beforeSeparator ?? width;
+        widthBeforeSeparator = beforeDigits ?? beforeLast ?? end ?? width;
         return width;
     }
 
-    private static bool HasDigit(Text text) => text.Content.IndexOfAny(Digits) >= 0;
+    private static bool HasDigit(Text text) => text.Content.Any(char.IsDigit);
 
     /// <summary>
-    /// Whether a digit comes in the word that goes on at the leaf, so that the hyphen before the leaf is
-    /// a sign or belongs to what is written before the number, as in "USD-12.50".
+    /// Whether a digit comes at the leaf before the next hyphen, but for hyphens at its start, so that the
+    /// hyphen before the leaf is a sign or stands between the number and what is written before it, as in
+    /// "USD-12.50". In "SKU-AB-12" the first hyphen is neither.
     /// </summary>
-    private bool ReachesADigit(ParagraphIterator leaf)
+    private bool StartsWithANumber(ParagraphIterator leaf)
     {
         while (leaf != null && !IsBlank(leaf.Current))
         {
@@ -699,7 +725,8 @@ internal class ParagraphRenderer : Renderer
                 return true;
 
             var next = leaf.GetNextLeaf();
-            if (next == null || !IsJoinedTo(leaf, next) && !IsWordSplitAtAHyphen(leaf.Current, next.Current))
+            if (next == null || !IsJoinedTo(leaf, next) &&
+                !(leaf.Current is Text { Content: "-" } && IsWordSplitAtAHyphen(leaf.Current, next.Current)))
                 return false;
 
             leaf = next;

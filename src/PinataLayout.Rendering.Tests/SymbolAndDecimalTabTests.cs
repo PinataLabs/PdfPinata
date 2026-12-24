@@ -598,6 +598,7 @@ public class SymbolAndDecimalTabTests
     [Arguments("1234.5|0")]
     [Arguments("-|1234.50")]
     [Arguments("-12|34|.50")]
+    [Arguments("1234|.|50")]
     public void TheLastSeparatorOfTheWholeNumberStandsAtTheStop(string runs)
     {
         SeparatorAtADecimalTab(100, paragraph =>
@@ -619,6 +620,26 @@ public class SymbolAndDecimalTabTests
             paragraph.AddBookmark("two");
             paragraph.AddText(number);
         }).Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>Punctuation, or a second number, in another run is not the separator of this one.</summary>
+    [Test]
+    [Arguments("12.50|.", 2 * 5.56)]
+    [Arguments("12.50|,", 2 * 5.56)]
+    [Arguments("12.50.", 2 * 5.56)]
+    [Arguments("12|.", 2 * 5.56)]
+    [Arguments("12.", 2 * 5.56)]
+    [Arguments("1.5-|2.5", 5.56)]
+    [Arguments("10-|20.5", 2 * 5.56 + 3.33)]
+    public void TheNumberIsLinedUpOnItsOwnSeparator(string text, double before)
+    {
+        var runs = Glyphs.PlacedOn(Rendered.FirstPageOf(ADocumentWithADecimalTab(100, paragraph =>
+        {
+            paragraph.AddTab();
+            AddRuns(paragraph, text);
+        }, null)));
+
+        runs[0].X.Should().BeApproximately(BodyLeft + 100 - before, 0.1);
     }
 
     [Test]
@@ -694,6 +715,7 @@ public class SymbolAndDecimalTabTests
     [Arguments("- 12.50", 3.33)]
     [Arguments("-", 3.33)]
     [Arguments("U-U", 7.22 + 3.33)]
+    [Arguments("U-D-12", 7.22 + 3.33)]
     [Arguments("1234", 4 * 5.56)]
     [Arguments("-1234", 3.33 + 4 * 5.56)]
     public void WhatIsNotOneNumberStartsTheWidthOfItsFirstPieceBeforeTheStop(string text, double before)
