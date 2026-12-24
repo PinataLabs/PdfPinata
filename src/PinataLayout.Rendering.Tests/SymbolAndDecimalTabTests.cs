@@ -386,7 +386,14 @@ public class SymbolAndDecimalTabTests
 
     /// <summary>The runs drawn, left to right and top down, of a line with a number at a decimal tab.</summary>
     private static System.Collections.Generic.List<(double X, double Y, double Right)> RunsAtADecimalTab(
-        double stop, System.Action<Paragraph> fill, System.Action<ParagraphFormat> format = null)
+        double stop, System.Action<Paragraph> fill, System.Action<ParagraphFormat> format = null) =>
+    [
+        .. Glyphs.PlacedOn(Rendered.FirstPageOf(ADocumentWithADecimalTab(stop, fill, format)))
+            .Select(run => (run.X, run.Y, run.X + run.Run.Sum(WidthOfGlyph)))
+    ];
+
+    private static Document ADocumentWithADecimalTab(
+        double stop, System.Action<Paragraph> fill, System.Action<ParagraphFormat> format)
     {
         var document = new Document();
         document.Styles[StyleNames.Normal]!.Font.Size = 10;
@@ -397,12 +404,7 @@ public class SymbolAndDecimalTabTests
         paragraph.Format.TabStops.AddTabStop(Unit.FromPoint(stop), TabAlignment.Decimal);
         format?.Invoke(paragraph.Format);
         fill(paragraph);
-
-        return
-        [
-            .. Glyphs.PlacedOn(Rendered.FirstPageOf(document))
-                .Select(run => (run.X, run.Y, run.X + run.Run.Sum(WidthOfGlyph)))
-        ];
+        return document;
     }
 
     /// <summary>Digits are all as wide as one another, and so is everything else these tests measure to an edge.</summary>
@@ -546,6 +548,185 @@ public class SymbolAndDecimalTabTests
         });
 
         runs[^1].Right.Should().BeApproximately(BodyRight, 0.1);
+    }
+
+    /// <summary>Where the last separator drawn stands in the body, the pieces of the number being adjacent.</summary>
+    private static double SeparatorAtADecimalTab(double stop, System.Action<Paragraph> fill)
+    {
+        var document = ADocumentWithADecimalTab(stop, fill, null);
+        var runs = Glyphs.PlacedOn(Rendered.FirstPageOf(document));
+        runs.Select(run => run.Y).Distinct().Should().ContainSingle("the number stays on one line");
+        for (var i = 1; i < runs.Count; i++)
+            runs[i].X.Should().BeApproximately(runs[i - 1].X + runs[i - 1].Run.Sum(WidthOfNumberGlyph), 0.1);
+
+        var (x, _, glyphs) = runs.Last(run => run.Run.Any(IsSeparator));
+        var before = glyphs.ToList().FindLastIndex(glyph => IsSeparator(glyph));
+        return x + glyphs.Take(before).Sum(WidthOfNumberGlyph) - BodyLeft;
+    }
+
+    private static readonly int Point = Glyphs.For(".")[0];
+    private static readonly int Comma = Glyphs.For(",")[0];
+    private static readonly int Hyphen = Glyphs.For("-")[0];
+    private static readonly int Bracket = Glyphs.For("(")[0];
+    private static readonly int Minus = Glyphs.For("\u2212")[0];
+    private static readonly int LetterU = Glyphs.For("U")[0];
+    private static readonly int LetterS = Glyphs.For("S")[0];
+    private static readonly int LetterD = Glyphs.For("D")[0];
+
+    private static bool IsSeparator(int glyph) => glyph == Point || glyph == Comma;
+
+    private static double WidthOfNumberGlyph(int glyph) =>
+        IsSeparator(glyph) ? 2.78 :
+        glyph == Hyphen || glyph == Bracket ? 3.33 :
+        glyph == Minus ? 5.84 :
+        glyph == LetterU || glyph == LetterD ? 7.22 :
+        glyph == LetterS ? 6.67 : 5.56;
+
+    [Test]
+    [Arguments("1234.50")]
+    [Arguments("-1234.50")]
+    [Arguments("--12.50")]
+    [Arguments("-1,234.50")]
+    [Arguments("\u22121234.50")]
+    [Arguments("(1234.50)")]
+    [Arguments("USD-12.50")]
+    [Arguments(".50")]
+    [Arguments("-.50")]
+    [Arguments("12|34.50")]
+    [Arguments("1234|.50")]
+    [Arguments("1,234|.50")]
+    [Arguments("1234.5|0")]
+    [Arguments("-|1234.50")]
+    [Arguments("-12|34|.50")]
+    [Arguments("1234|.|50")]
+    public void TheLastSeparatorOfTheWholeNumberStandsAtTheStop(string runs)
+    {
+        SeparatorAtADecimalTab(100, paragraph =>
+        {
+            paragraph.AddTab();
+            AddRuns(paragraph, runs);
+        }).Should().BeApproximately(100, 0.1);
+    }
+
+    [Test]
+    [Arguments("1234.50")]
+    [Arguments("-1234.50")]
+    public void ABookmarkBeforeTheNumberDoesNotMoveIt(string number)
+    {
+        SeparatorAtADecimalTab(100, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddBookmark("one");
+            paragraph.AddBookmark("two");
+            paragraph.AddText(number);
+        }).Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>Punctuation, or a second number, in another run is not the separator of this one.</summary>
+    [Test]
+    [Arguments("12.50|.", 2 * 5.56)]
+    [Arguments("12.50|,", 2 * 5.56)]
+    [Arguments("12.50.", 2 * 5.56)]
+    [Arguments("12|.", 2 * 5.56)]
+    [Arguments("12.", 2 * 5.56)]
+    [Arguments("1.5-|2.5", 5.56)]
+    [Arguments("10-|20.5", 2 * 5.56 + 3.33)]
+    public void TheNumberIsLinedUpOnItsOwnSeparator(string text, double before)
+    {
+        var runs = Glyphs.PlacedOn(Rendered.FirstPageOf(ADocumentWithADecimalTab(100, paragraph =>
+        {
+            paragraph.AddTab();
+            AddRuns(paragraph, text);
+        }, null)));
+
+        runs[0].X.Should().BeApproximately(BodyLeft + 100 - before, 0.1);
+    }
+
+    [Test]
+    public void ABookmarkBeforeAFootnoteAndANumberDoesNotMoveThem()
+    {
+        var with = RunsAtADecimalTab(100, paragraph => AddNoteAndNumber(paragraph, true));
+        var without = RunsAtADecimalTab(100, paragraph => AddNoteAndNumber(paragraph, false));
+
+        with.Should().Equal(without);
+
+        static void AddNoteAndNumber(Paragraph paragraph, bool bookmark)
+        {
+            paragraph.AddTab();
+            if (bookmark)
+                paragraph.AddBookmark("one");
+            paragraph.AddFootnote("note");
+            paragraph.AddText("12.50");
+        }
+    }
+
+    /// <summary>Every other run is bold, whose digits and stops are as wide as the regular ones.</summary>
+    private static void AddRuns(Paragraph paragraph, string runs)
+    {
+        var bold = false;
+        foreach (var run in runs.Split('|'))
+        {
+            if (bold)
+                paragraph.AddFormattedText(run, TextFormat.Bold);
+            else
+                paragraph.AddText(run);
+            bold = !bold;
+        }
+    }
+
+    [Test]
+    [Arguments(270)]
+    [Arguments(290)]
+    [Arguments(299)]
+    public void ANegativeNumberWhoseDecimalsPassTheMarginIsMovedLeftWhole(double stop)
+    {
+        var runs = RunsAtADecimalTab(stop, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText("-1234.5012");
+        });
+
+        runs.Should().HaveCount(2, "the minus is drawn on its own");
+        runs[1].Y.Should().Be(runs[0].Y);
+        runs[1].X.Should().BeApproximately(runs[0].X + 3.33, 0.1);
+        runs[1].Right.Should().BeApproximately(System.Math.Min(BodyRight, BodyLeft + stop + 2.78 + 4 * 5.56), 0.1);
+    }
+
+    [Test]
+    public void ANegativeNumberWithNoRoomLeftOnTheLineGoesToTheNextWhole()
+    {
+        var runs = RunsAtADecimalTab(290, paragraph =>
+        {
+            paragraph.AddText(new string('0', 48));
+            paragraph.AddTab();
+            paragraph.AddText("-1234.5012");
+        });
+
+        runs.Should().HaveCount(3);
+        runs[1].Y.Should().BeLessThan(runs[0].Y);
+        runs[2].Y.Should().Be(runs[1].Y);
+    }
+
+    /// <summary>A hyphen after a digit ends the number, and one with no digit after it is not a sign.</summary>
+    [Test]
+    [Arguments("1.5-2.5", 1 * 5.56)]
+    [Arguments("10-20", 2 * 5.56 + 3.33)]
+    [Arguments("-10-20", 3.33 + 2 * 5.56 + 3.33)]
+    [Arguments("- 12.50", 3.33)]
+    [Arguments("-", 3.33)]
+    [Arguments("U-U", 7.22 + 3.33)]
+    [Arguments("U-D-12", 7.22 + 3.33)]
+    [Arguments("1234", 4 * 5.56)]
+    [Arguments("-1234", 3.33 + 4 * 5.56)]
+    public void WhatIsNotOneNumberStartsTheWidthOfItsFirstPieceBeforeTheStop(string text, double before)
+    {
+        var runs = RunsAtADecimalTab(100, paragraph =>
+        {
+            paragraph.AddTab();
+            paragraph.AddText(text);
+        });
+
+        runs[0].X.Should().BeApproximately(BodyLeft + 100 - before, 0.1);
     }
 
     [Test]

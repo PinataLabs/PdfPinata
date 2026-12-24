@@ -31,6 +31,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using PinataLayout.DocumentObjectModel;
 using PdfPinata.Pdf;
@@ -627,17 +628,17 @@ internal class ParagraphRenderer : Renderer
             return currentXPosition;
         }
 
-        if (currentLeaf.Current is Text text && IsPlainText(text))
-        {
-            var word = text.Content;
-            var lastIndex = text.Content.LastIndexOfAny(DecimalSeparators);
-            if (lastIndex > 0)
-                word = word[..lastIndex];
+        // A bookmark before the number takes no room. A footnote's mark does, so it ends the search.
+        var number = currentLeaf;
+        while (number != null && IsReadThrough(number.Current) && number.Current is not Footnote)
+            number = number.GetNextLeaf();
 
+        if (number != null && IsPlainText(number.Current))
+        {
             // As at a right aligned tab, a number with too much before its separator starts at the tab
             // rather than over the text before it.
-            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - MeasureString(word));
-            var numberWidth = WidthOfJoinedRun(currentLeaf, fittingRect.X);
+            var numberWidth = WidthOfNumber(number, fittingRect.X, out var widthBeforeSeparator);
+            var textStart = Math.Max(currentXPosition, formattingArea.X + tabStopPosition - widthBeforeSeparator);
             // The leaf is only looked at here, and is formatted after the tab like any other. Passed
             // over, its width would be missing from the line.
             currentLeaf = savedLeaf;
@@ -658,16 +659,80 @@ internal class ParagraphRenderer : Renderer
     }
 
     /// <summary>
-    /// How wide the leaf and the leaves joined to it are together, because a number set in two runs is
-    /// one word. A run wider than the line counts as far as the first leaf that passes its end.
+    /// How wide the number that starts at the leaf is, sign included and in however many runs it is set,
+    /// and how much of that comes before its last separator: all of it, where it has none. A number wider
+    /// than the line counts as far as the first leaf that passes its end.
     /// </summary>
-    private XUnit WidthOfJoinedRun(ParagraphIterator first, XUnit lineStart)
+    /// <remarks>
+    /// The separator is the last one with a digit after it, so that a full stop after the number is not
+    /// taken for it, and otherwise the last one there is. A hyphen after a digit ends the number, though
+    /// what follows in another run may be joined to it and counts towards the width.
+    /// </remarks>
+    private XUnit WidthOfNumber(ParagraphIterator first, XUnit lineStart, out XUnit widthBeforeSeparator)
     {
         var xPosition = currentXPosition;
         currentXPosition = lineStart;
-        ProbeJoinedRun(first, out var width);
+        XUnit? beforeDigits = null;
+        XUnit? beforeLast = null;
+        XUnit? end = null;
+        var hasDigit = false;
+        var endsInSeparator = false;
+        ProbeJoinedRun(first, out var width, leaf =>
+        {
+            if (end != null || leaf.Current is not Text { Content.Length: > 0 } text)
+                return;
+
+            var content = text.Content;
+            var start = currentXPosition - lineStart;
+            if (endsInSeparator && char.IsDigit(content[0]))
+                beforeDigits = beforeLast;
+
+            var last = content.LastIndexOfAny(DecimalSeparators);
+            if (last >= 0)
+                beforeLast = start + MeasureString(content[..last]);
+
+            for (var index = last; index >= 0; index = index == 0 ? -1 : content.LastIndexOfAny(DecimalSeparators, index - 1))
+            {
+                if (index + 1 == content.Length || !char.IsDigit(content[index + 1]))
+                    continue;
+
+                beforeDigits = start + MeasureString(content[..index]);
+                break;
+            }
+
+            endsInSeparator = last == content.Length - 1;
+            hasDigit = hasDigit || HasDigit(text);
+            if (hasDigit && content[^1] == '-')
+                end = start + MeasureString(content);
+        }, (leaf, next) => !hasDigit && IsWordSplitAtAHyphen(leaf.Current, next.Current) && StartsWithANumber(next));
         currentXPosition = xPosition;
+        widthBeforeSeparator = beforeDigits ?? beforeLast ?? end ?? width;
         return width;
+    }
+
+    private static bool HasDigit(Text text) => text.Content.Any(char.IsDigit);
+
+    /// <summary>
+    /// Whether a digit comes at the leaf before the next hyphen, but for hyphens at its start, so that the
+    /// hyphen before the leaf is a sign or stands between the number and what is written before it, as in
+    /// "USD-12.50". In "SKU-AB-12" the first hyphen is neither.
+    /// </summary>
+    private bool StartsWithANumber(ParagraphIterator leaf)
+    {
+        while (leaf != null && !IsBlank(leaf.Current))
+        {
+            if (leaf.Current is Text text && HasDigit(text))
+                return true;
+
+            var next = leaf.GetNextLeaf();
+            if (next == null || !IsJoinedTo(leaf, next) &&
+                !(leaf.Current is Text { Content: "-" } && IsWordSplitAtAHyphen(leaf.Current, next.Current)))
+                return false;
+
+            leaf = next;
+        }
+
+        return false;
     }
 
     private void SaveBeforeProbing(out ParagraphIterator paragraphIter, out int blankCount, out XUnit wordsWidth, out XUnit xPosition, out XUnit lineWidth, out XUnit blankWidth)
@@ -2841,7 +2906,12 @@ internal class ParagraphRenderer : Renderer
     /// </summary>
     private FormatResult ProbeJoinedRun(ParagraphIterator first) => ProbeJoinedRun(first, out _);
 
-    private FormatResult ProbeJoinedRun(ParagraphIterator first, out XUnit width)
+    /// <param name="first">The leaf the run starts at.</param>
+    /// <param name="width">How wide the run is, as far as it was formatted.</param>
+    /// <param name="beforeLeaf">Told of each leaf before it is formatted, with the line as far as that leaf.</param>
+    /// <param name="goesOn">Whether the run goes on from one leaf to the next, though the two are not joined.</param>
+    private FormatResult ProbeJoinedRun(ParagraphIterator first, out XUnit width,
+        Action<ParagraphIterator> beforeLeaf = null, Func<ParagraphIterator, ParagraphIterator, bool> goesOn = null)
     {
         width = 0;
         SaveBeforeProbing(out var iter, out var blankCount, out var wordsWidth, out var xPosition, out var lineWidth, out var blankWidth);
@@ -2856,6 +2926,7 @@ internal class ParagraphRenderer : Renderer
             for (var leaf = first; ; leaf = next)
             {
                 currentLeaf = leaf;
+                beforeLeaf?.Invoke(leaf);
                 result = FormatLeaf(leaf.Current);
                 width = currentXPosition - xPosition;
                 if (result == FormatResult.NewLine)
@@ -2864,7 +2935,7 @@ internal class ParagraphRenderer : Renderer
                     break;
 
                 next = leaf.GetNextLeaf();
-                if (next == null || !IsJoinedTo(leaf, next))
+                if (next == null || !IsJoinedTo(leaf, next) && goesOn?.Invoke(leaf, next) != true)
                     break;
             }
         }
