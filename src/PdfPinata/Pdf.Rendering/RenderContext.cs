@@ -170,6 +170,9 @@ internal sealed class RenderContext
     /// <summary>What decodes JPX images, or null for a render that draws none.</summary>
     internal PageJpxDecoder JpxDecoder { get; init; }
 
+    /// <summary>What answers a CMYK JPEG's inks before the device is asked, or null.</summary>
+    internal PageJpegInkDecoder JpegInkDecoder { get; init; }
+
 
     /// <summary>What reads the content in place of drawing it, or null for a render.</summary>
     internal ContentObserver Observer { get; init; }

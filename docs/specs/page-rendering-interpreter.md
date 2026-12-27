@@ -109,7 +109,7 @@ in step.
   `PageImage` is what `DrawImage` is handed and no device is ever to draw inks. `GuardedDevice`
   and the recorder of a pattern's cell pass the question on, as they do `DecodeImage`. `SKCodec`
   has no way to hand back the four inks, and the last paragraph of the next point says how
-  `SkiaPageDevice` gets them.
+  `SkiaPageDevice` gets them. A render given a `PageJpegInkDecoder` asks it before the device (#495).
 - **From a device that answers no stored samples, a JPEG's colours come back with any Adobe
   inversion undone.** That is the codec's convention, and `DecodeImage` states it. What follows
   is what the core does with a JPEG of four components where `DecodeComponents` answered null. A JPEG of four components with an Adobe `APP14` marker stores its

@@ -1,4 +1,5 @@
 using System;
+using PdfPinata.Internal;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -6,6 +7,30 @@ internal static partial class PageImages
 {
     private sealed partial class ImageReader
     {
+        /// <summary>
+        /// The samples of a JPEG of four components as they are stored: from the render's
+        /// <see cref="PageJpegInkDecoder"/> where it has one that answers, and else from the
+        /// device. Null when neither answers.
+        /// </summary>
+        private PageImageComponents DecodeStoredSamples(byte[] jpeg)
+        {
+            if (context.JpegInkDecoder is { } decoder)
+            {
+                try
+                {
+                    if (decoder.Decode(jpeg, MaximumSamples) is { } samples)
+                        return samples;
+                }
+                catch (Exception ex) when (!Unrecoverable.Is(ex))
+                {
+                    Report(PageRenderProblem.UnsupportedImage,
+                        $"The JPEG ink decoder failed, and the device is asked for the inks in its place: {ex.Message}");
+                }
+            }
+
+            return device.DecodeComponents(PageImageCodec.Jpeg, jpeg);
+        }
+
         /// <summary>
         /// Reports a <c>/ColorTransform</c> that says otherwise than the JPEG's own markers, which
         /// are all the device is handed and all it decodes by.

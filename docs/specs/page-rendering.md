@@ -377,25 +377,41 @@ base class does, the image is drawn from `DecodeImage`'s RGB with the reports it
   Ghostscript and PDFium to draw it differently once the file has a YCCK marker. Applying it
   would make the page differ from every renderer this library is measured against and from
   Chrome's. Acrobat could not be run.
-- **ImagePastel 3.0.0 cannot answer the samples, and its main branch since can (#495).** 3.0.0's
-  JPEG decoder decodes into pixel types alone and turns CMYK and YCCK to RGB itself.
-  `JpegRawDecoder`, which answers the components after the transform out of YCbCr or YCCK and
-  before any to RGB, was merged there the day after 3.0.0 was published, and no published version
-  has it yet. A build of its main branch (0d0944cc) was measured against Ghostscript's
-  `/DCTDecode` filter on ten files of 256 by 256, a smooth picture and one of noise, baseline,
-  progressive and YCCK, none subsampled:
+- **`JpegInkDecoder` reads the samples themselves, and is opt-in (#495).** `PageRenderOptions`
+  and `PageRendering.Render` take a `PageJpegInkDecoder`, a seam like the JPX one.
+  `PdfPinata.Rendering.ImagePastel` supplies `JpegInkDecoder`, over ImagePastel's
+  `JpegRawDecoder`, which arrived in 3.1.0, so that package's range starts there. It is asked
+  before the device, and only where `NeedsStoredSamples` says the device would be asked. Where it
+  answers null the device is asked. Where it throws, that is reported as `UnsupportedImage` and
+  the device is asked. An Adobe transform of 1 on four components is such a file: libjpeg-turbo
+  takes it for YCCK and `JpegRawDecoder` refuses it.
+
+  3.1.0 was measured against Ghostscript's `/DCTDecode` filter on files of 256 by 256, a smooth
+  picture and one of noise, none subsampled:
 
   | samples from | equal to Ghostscript's | furthest | mean |
   |---|---|---|---|
-  | the two flattened copies, as now, not YCCK | 50.5 to 52.6% | 1 | 0.474 to 0.495 |
-  | `JpegRawDecoder`, not YCCK | 97.9 to 98.3% | 1 | 0.017 to 0.021 |
-  | the two flattened copies, as now, YCCK | 51.6 and 52.8% | 2 | 0.484 and 0.472 |
-  | `JpegRawDecoder`, YCCK | 96.5 and 97.0% | 3 | 0.041 and 0.034 |
+  | the two flattened copies, not YCCK | 51.0 and 51.7% | 1 | 0.490 and 0.483 |
+  | `JpegInkDecoder`, not YCCK | 97.9 and 98.0% | 1 | 0.021 and 0.020 |
+  | the two flattened copies, YCCK | 50.7 and 51.5% | 2 | 0.493 and 0.485 |
+  | `JpegInkDecoder`, YCCK | 96.5 and 97.2% | 3 | 0.041 and 0.030 |
 
-  So it would make a sample far more often right, and still not always: its inverse DCT is in
-  floating point. It would come in through `PageRenderOptions`, as JPX does. Its
-  `SmoothUpsampling` would have to be on for a subsampled file, because libjpeg-turbo smooths
-  those and it repeats samples without.
+  It is not always equal, because its inverse DCT is in floating point. On the 16 by 16 test
+  files every sample of the four that are not YCCK is equal.
+- **A subsampled file is smoothed, and Ghostscript does not smooth it.** libjpeg-turbo, which the
+  device decodes with, interpolates a component stored at half size, and Ghostscript's filter
+  repeats its samples. `JpegInkDecoder` sets `SmoothUpsampling`, so that asking for exact inks
+  does not also change how these JPEGs look beside the page's others. The cost is distance from
+  Ghostscript: on a YCCK file with its chroma halved both ways, 39.0% of the smooth picture's
+  samples and 26.8% of the noise's are equal with smoothing, and 97.2 and 96.4% without it. With
+  smoothing it is at most 4 levels from the device's reading, and without it up to 93.
+- **A baseline file cut short is not an error to `JpegRawDecoder`**, so there is no report and the
+  device is not asked. The samples that are missing come out as 128, where the device answered 0
+  for the file tried, and the device reports nothing either.
+- **An `APP14` segment of another vendor after the Adobe one hides the Adobe one** from
+  `JpegRawDecoder` 3.1.0, so a YCCK file with both is read as CMYK and nothing is reported.
+  libjpeg keeps the Adobe one. It is PinataLabs/ImagePastel#561, and no real file with both has
+  been seen.
 
 What `CmykJpegFidelityTests` measured, at 72 DPI, a sample to a pixel, against Ghostscript with
 FOGRA39. The picture is the DeviceCMYK image's above, stored four ways: with an Adobe marker and
@@ -413,6 +429,11 @@ over the threshold in the right-hand column of numbers.
 | a table for each component, no marker and YCCK, baseline and progressive alike, default profile | 112.1 not drawn, 128.9 | 0.363, 0.309 |
 | no marker, `/ColorTransform 1`, default profile | 0.514 | 0.514 |
 | seven of the first eight with no colour management | 16.9 to 106.3 | 16.7 to 19.6 |
+
+With `JpegInkDecoder` the first row's four files measure 0.135, 0.148, 0.135 and 0.150, and the
+four with a table for each component 0.108 and 0.082. A colour key of `[238 255 0 255 0 255 0 255]`
+on the file with no marker, whose fifteenth column stores a cyan of exactly 238, measures 11.579
+from the device's reading, which has 237 there and paints the column, and 0.113 with the decoder.
 
 The last row's three files whose `/Decode` the markers ask for are drawn from the device's RGB
 again, and measure 16.908, 19.576 and 19.611, as they did before #482.
@@ -855,11 +876,11 @@ state in force where it is painted (ISO 32000-1 8.7.3.1).
 - **The inks of a CMYK JPEG from a device that answers RGB alone.** `SkiaPageDevice` answers
   them. A device that does not override `DecodeComponents` draws such a JPEG as it was, and in a
   managed space the render reports `UnsupportedFeature`.
-- **A sample of a CMYK JPEG exact to the level.** It is within one, so a colour key whose edge is
-  a sample's own value can fall either side of it. `SKCodec` cannot be made to give the colours
-  exactly ("The inks of a CMYK JPEG" says why). ImagePastel's `JpegRawDecoder` would be exact
-  far more often, though further out at worst in a YCCK file, and waits for a published version
-  that has it.
+- **A sample of a CMYK JPEG exact to the level, with no `JpegInkDecoder`.** It is within one or
+  two, so a colour key whose edge is a sample's own value can fall either side of it. `SKCodec`
+  cannot be made to give the colours exactly ("The inks of a CMYK JPEG" says why). With the
+  decoder most samples of a file that is not subsampled are exact, and the furthest measured is
+  3 levels out, in a YCCK file. A subsampled component is interpolated.
 - **`/ColorTransform 1` on a JPEG of four components with no Adobe marker.** It is not applied,
   as Ghostscript, MuPDF and PDFium do not apply it, and is reported.
 - **A large image into an output of tables whose greys do not rise all the way**, a printer's RGB
@@ -1863,7 +1884,7 @@ above was waived for the first release: it ships as a pre-release, with the gaps
 named in the FAQ, and its API is experimental.
 
 **`PdfPinata.Rendering.ImagePastel` is in both lists too** (#472). It depends on
-`PinataLabs.ImagePastel` `[3.0.0,4.0.0)`: one major, as the ImageSharp backends bind theirs, so a new
+`PinataLabs.ImagePastel` `[3.1.0,4.0.0)`: one major, as the ImageSharp backends bind theirs, so a new
 major is never taken by a routine update. MinVer versions every package here in lockstep, and a
 stable package may not depend on a pre-release, so the work was built against the pre-release
 2.2.0-alpha.100 and joined the lists when 3.0.0 shipped stable. The ICC API it calls,
@@ -1878,11 +1899,6 @@ have since been done, some of them in part. What is left is tracked by an issue 
   (item 13). An isolated group or a page whose `/CS` is DeviceCMYK is composed in RGB and
   reported with the subject `/CS`. `page-rendering-interpreter.md`, "What was left out" under
   Transparency, has what it would take and what it was measured to buy.
-- **The rest of the CMYK JPEG (#495).** Its inks are drawn, and so is a file that uses all four
-  quantisation table identifiers (item 14). What it leaves: samples exact to the level, which
-  `SKCodec` cannot give and a published ImagePastel with `JpegRawDecoder` would give far more often, and
-  `/ColorTransform 1` on a file of four components with no marker, left unapplied as Ghostscript,
-  MuPDF and PDFium leave it (item 14, "The inks of a CMYK JPEG" and "What was left out").
 - **An output space other than sRGB (#496).** Colour management converts to sRGB, and the device
   paints it (item 14, "What was left out").
 - **The rest of JPX (#497).** It is built and opt-in (item 15). What it leaves: CIELab and vendor

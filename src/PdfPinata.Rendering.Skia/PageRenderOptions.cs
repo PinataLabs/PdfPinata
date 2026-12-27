@@ -66,6 +66,15 @@ public sealed class PageRenderOptions
     /// </summary>
     public PageJpxDecoder JpxDecoder { get; init; }
 
+    /// <summary>
+    /// What reads the inks a CMYK JPEG stores: <c>JpegInkDecoder.Default</c> of the
+    /// PdfPinata.Rendering.ImagePastel package, or a caller's own. Null, the default, leaves the
+    /// device to work them out, to within one or two levels of 255. It is asked only where the
+    /// inks are needed: for a colour profile, colorants, a colour key, or a <c>/Decode</c> other
+    /// than the one the JPEG's markers ask for.
+    /// </summary>
+    public PageJpegInkDecoder JpegInkDecoder { get; init; }
+
     /// <summary>Whether edges are smoothed. On by default.</summary>
     public bool AntiAlias { get; init; } = true;
 }
