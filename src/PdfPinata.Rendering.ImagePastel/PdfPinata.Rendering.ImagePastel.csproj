@@ -5,11 +5,11 @@
     <!-- Ship the XML documentation alongside the assembly. Set per project for the reason
          PdfPinata.Rendering.Skia's project file gives. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>ICC colour management and JPEG 2000 decoding for PdfPinata's page rendering, by PinataLabs.ImagePastel: ICCBased colour, DeviceCMYK and a document's output intent drawn through their profiles, and JPX images drawn at all.
+    <Description>ICC colour management, JPEG 2000 decoding and exact CMYK JPEG inks for PdfPinata's page rendering, by PinataLabs.ImagePastel: ICCBased colour, DeviceCMYK and a document's output intent drawn through their profiles, JPX images drawn at all, and a CMYK JPEG drawn from the inks it stores.
 
 Needs no PdfPinata backend registered, and no native code. Carries the FOGRA39L coated profile as what DeviceCMYK means where a document does not say.</Description>
-    <summary>ICC colour management and JPEG 2000 images for rendering PDF pages</summary>
-    <PackageTags>pdf;render;icc;color-management;cmyk;jpeg2000;jpx</PackageTags>
+    <summary>ICC colour management, JPEG 2000 images and CMYK JPEG inks for rendering PDF pages</summary>
+    <PackageTags>pdf;render;icc;color-management;cmyk;jpeg2000;jpx;jpeg</PackageTags>
     <IsTrimmable>true</IsTrimmable>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">true</IsAotCompatible>
@@ -21,7 +21,7 @@ Needs no PdfPinata backend registered, and no native code. Carries the FOGRA39L 
   <ItemGroup>
     <!-- Bound to one major, as the ImageSharp backends are, so that a 4.x is never taken by a
          routine update. -->
-    <PackageReference Include="PinataLabs.ImagePastel" Version="[3.0.0,4.0.0)" />
+    <PackageReference Include="PinataLabs.ImagePastel" Version="[3.1.0,4.0.0)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -234,7 +234,7 @@ public static class SkiaPageRendering
                 SkiaPageDevice.GraysOf(options.ColorManagement));
             return PageRendering.Render(page, device, view, annotations: options.Annotations,
                 optionalContent: options.OptionalContent, colorManagement: options.ColorManagement,
-                jpxDecoder: options.JpxDecoder);
+                jpxDecoder: options.JpxDecoder, jpegInkDecoder: options.JpegInkDecoder);
         }
         finally
         {

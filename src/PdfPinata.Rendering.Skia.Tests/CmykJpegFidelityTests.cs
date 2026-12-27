@@ -38,6 +38,11 @@ public class CmykJpegFidelityTests
 
     private static readonly PageRenderOptions Managed = new() { ColorManagement = IccColorManagement.Default };
 
+    private static readonly PageRenderOptions ManagedWithExactInks = new()
+    {
+        ColorManagement = IccColorManagement.Default, JpegInkDecoder = JpegInkDecoder.Default
+    };
+
     private static readonly PageRenderOptions WithNoDefaultCmyk = new() { ColorManagement = new IccColorManagement(null) };
 
     private static PdfDocument Page(string jpeg, string decode = null, Func<PdfDocument, PdfItem> space = null,
@@ -79,6 +84,24 @@ public class CmykJpegFidelityTests
     {
         Fidelity.Of(Page(jpeg, decode), nameof(TheInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, Managed)
             .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
+    // The same files from the inks the decoder answers. Measured 0.135, 0.148, 0.135, 0.150, 0.108,
+    // 0.082, 0.108 and 0.082, and nothing over the threshold. From the device's reading every one of
+    // the eight is past this tolerance, from 0.309 to 0.514.
+    [Test]
+    [Arguments("cmyk-inks-adobe", null)]
+    [Arguments("cmyk-inks-ycck", null)]
+    [Arguments("cmyk-inks-nomarker", null)]
+    [Arguments("cmyk-inverted-ycck", Inverting)]
+    [Arguments("cmyk-fourtables-nomarker", null)]
+    [Arguments("cmyk-fourtables-ycck", null)]
+    [Arguments("cmyk-fourtables-progressive-nomarker", null)]
+    [Arguments("cmyk-fourtables-progressive-ycck", null)]
+    public void TheDecodersInksGoThroughTheDefaultCmykProfile(string jpeg, string decode)
+    {
+        Fidelity.Of(Page(jpeg, decode), nameof(TheDecodersInksGoThroughTheDefaultCmykProfile) + "-" + jpeg, ManagedWithExactInks)
+            .ShouldBeWithin(meanChannelDifference: 0.25, shareOverThreshold: 0);
     }
 
     // As a press prints them, that press being FOGRA39 in a file of other bytes. Measured 0.518 and 0.458.
@@ -149,6 +172,22 @@ public class CmykJpegFidelityTests
             .ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
     }
 
+    // Cyan is 238 in the fifteenth column, the edge of this key, and the device reads it there as
+    // 237, so it paints a column Ghostscript leaves open: measured 11.579, a sixteenth of
+    // the pixels over the threshold. With the decoder's inks, 0.113 and none.
+    [Test]
+    public void AColourKeyWhoseEdgeIsASamplesOwnValueNeedsTheDecodersInks()
+    {
+        const string key = "[238 255 0 255 0 255 0 255]";
+        var name = nameof(AColourKeyWhoseEdgeIsASamplesOwnValueNeedsTheDecodersInks);
+
+        var fromTheDevice = Fidelity.Of(Page("cmyk-inks-nomarker", colourKey: key), name + "-device", Managed);
+        var fromTheDecoder = Fidelity.Of(Page("cmyk-inks-nomarker", colourKey: key), name, ManagedWithExactInks);
+
+        fromTheDevice.ShareOverThreshold.Should().BeGreaterThan(0.05);
+        fromTheDecoder.ShouldBeWithin(meanChannelDifference: 1, shareOverThreshold: 0);
+    }
+
     // Measured 0.514, as the default profile measures: it is the same profile.
     [Test]
     public void TheInksGoThroughAProfileTheImageNames()
@@ -209,6 +248,34 @@ public class CmykJpegFidelityTests
         var result = Saved.Reopened(document).Pages[0].Render(canvas, Managed);
 
         result.Diagnostics.Should().BeEmpty();
+    }
+
+    // An Adobe transform of 1, YCbCr, says nothing of four components: the decoder refuses the
+    // file, and it is drawn as with no decoder.
+    [Test]
+    public void AJpegTheInkDecoderRefusesIsDrawnAsWithNone()
+    {
+        var document = Page("cmyk-inks-nomarker", edit: WithYCbCrMarker);
+        var bytes = Saved.Bytes(document);
+        using var without = new SKBitmap(16, 16);
+        using var with = new SKBitmap(16, 16);
+        using var withoutCanvas = new SKCanvas(without);
+        using var withCanvas = new SKCanvas(with);
+
+        var baseline = Saved.Open(bytes).Pages[0].Render(withoutCanvas, Managed);
+        var result = Saved.Open(bytes).Pages[0].Render(withCanvas, ManagedWithExactInks);
+
+        with.Bytes.Should().Equal(without.Bytes);
+        baseline.Diagnostics.Should().BeEmpty();
+        result.Diagnostics.Should().ContainSingle()
+            .Which.Problem.Should().Be(PageRenderProblem.UnsupportedImage);
+    }
+
+    private static byte[] WithYCbCrMarker(byte[] jpeg)
+    {
+        var marked = WithYcckMarker(jpeg);
+        marked[17] = 1;
+        return marked;
     }
 
     // The file with an Adobe marker saying its samples are in YCCK, put straight after its start.

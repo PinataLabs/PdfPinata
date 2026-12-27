@@ -156,7 +156,8 @@ public abstract class PageDevice
     /// means: a colour profile, colorants, a colour key, or a <c>/Decode</c> other than the one
     /// the JPEG's markers ask for. Where it answers, <see cref="DecodeImage"/> is not asked. Where
     /// it answers null, the image is drawn from <see cref="DecodeImage"/>'s RGB with the limits
-    /// that member's remarks set out.
+    /// that member's remarks set out. A render given a <see cref="PageJpegInkDecoder"/> asks it
+    /// first, and this member only where it answered nothing.
     /// </para>
     /// </remarks>
     /// <param name="codec">What <paramref name="data"/> is encoded as.</param>

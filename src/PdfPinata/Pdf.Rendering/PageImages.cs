@@ -21,7 +21,8 @@ namespace PdfPinata.Pdf.Rendering;
 /// <c>/Mask</c> and the <c>/SMask</c> applied. A <c>/DCTDecode</c> stream is handed to
 /// <see cref="PageDevice.DecodeImage"/>, because this library carries no imaging dependency. What
 /// the device answers is RGB already, and goes through the same masks as any other image. One of
-/// four components whose RGB is not what its file means is asked of
+/// four components whose RGB is not what its file means is asked of the render's
+/// <see cref="PageJpegInkDecoder"/>, where it has one, and of
 /// <see cref="PageDevice.DecodeComponents"/> first, whose answer is the samples as they are stored
 /// and is coloured here. An image's colour space is resolved through
 /// <see cref="ColorSpaces.Resolve(PdfItem, ResourceScope, RenderContext)"/>.
@@ -168,7 +169,7 @@ internal static partial class PageImages
 
             byte[] rgba;
             if (codec == Codec.Jpeg && space.ComponentCount == 4 && NeedsStoredSamples(image, space, data)
-                && device.DecodeComponents(PageImageCodec.Jpeg, data) is { } stored)
+                && DecodeStoredSamples(data) is { } stored)
             {
                 rgba = ReadJpegAsStored(image, stored, space, ref width, ref height);
             }
@@ -950,7 +951,7 @@ internal static partial class PageImages
         }
 
         /// <summary>
-        /// A JPEG of four components from the samples the device answered as they are stored:
+        /// A JPEG of four components from its samples as they are stored:
         /// coloured as any other image of 8 bits is, so that its <c>/Decode</c>, its colour key
         /// and its colour space all apply. Its size is the JPEG's own.
         /// </summary>

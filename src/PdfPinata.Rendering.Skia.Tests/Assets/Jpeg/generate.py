@@ -97,6 +97,10 @@ write("cmyk-inks-nomarker", inks, "/ColorTransform 0 /NoMarker true")
 # What Photoshop writes: every ink inverted, in YCCK. A PDF draws it with /Decode [1 0 1 0 1 0 1 0].
 write("cmyk-inverted-ycck", 255 - inks, "/ColorTransform 1")
 
+# The two chroma components at half the width and half the height, which a decoder has to bring
+# back up to size.
+write("cmyk-inks-subsampled-ycck", inks, "/ColorTransform 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]")
+
 # Each component under a quantisation table of its own, so that the four identifiers a JPEG has
 # are all taken: with no marker, and in YCCK.
 with_four_tables("cmyk-fourtables-nomarker", "cmyk-inks-nomarker")

@@ -179,8 +179,9 @@ as the file says:
   vendor-specific colour box is not read, and the next box in the file is used.
 - A transparency group or a page that asks to be blended in CMYK is blended in RGB.
 - A CMYK JPEG with no Adobe marker is read as CMYK even where its `/ColorTransform` is 1, as
-  Ghostscript, MuPDF and PDFium read it. A CMYK JPEG's samples are read to within one level, so a
-  colour key whose edge is a sample's own value can fall either side of it.
+  Ghostscript, MuPDF and PDFium read it.
+- A CMYK JPEG's samples are read to within one or two levels, so a colour key whose edge is a
+  sample's own value can fall either side of it, unless a JPEG ink decoder is given (see below).
 
 Each of these is tracked as an issue on GitHub.
 
@@ -210,6 +211,13 @@ package. The same `PdfPinata.Rendering.ImagePastel` package supplies one:
 `page.ToSKBitmap(new PageRenderOptions { JpxDecoder = JpxDecoder.Default })`. It is a separate
 option from colour management, so a page can have its JPX images without having its colours
 converted, or both.
+
+That package can also read the inks of a CMYK JPEG as the file stores them, where a render would
+otherwise work them out from RGB:
+`page.ToSKBitmap(new PageRenderOptions { JpegInkDecoder = JpegInkDecoder.Default })`. Most samples
+are then exact, unless the file stores some inks at a lower resolution, when those are
+interpolated. It is asked only where the inks are needed, such as for a colour profile or a colour
+key.
 
 A font the file does not embed is drawn in the face `GlobalFontSettings.FontResolver` serves for
 it: Arial for Helvetica, Times New Roman for Times, Courier New for Courier, and Symbol and

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
@@ -14,6 +15,7 @@ namespace PdfPinata.Test.Interpreter;
 /// (<see cref="PageDevice.DecodeComponents"/>): that its <c>/Decode</c>, its colour key and its
 /// colour space apply to them as to any image's, that a device answering none is drawn from its
 /// RGB as before, and that an image whose RGB is exact is drawn from it and not asked for them.
+/// A render's <see cref="PageJpegInkDecoder"/> answers them before the device is asked.
 /// </summary>
 public class JpegComponentTests
 {
@@ -38,7 +40,8 @@ public class JpegComponentTests
     /// <summary>A page drawing a JPEG in <paramref name="space"/>, saved and read back and drawn onto <paramref name="device"/>.</summary>
     private static Drawn DrawnJpeg(RecordingDevice device, string space = "/DeviceCMYK",
         PageColorManagement colorManagement = null, Action<PdfDocument, PdfDictionary> also = null,
-        string content = DrawIm1, byte[] jpeg = null, params (string Key, object Value)[] more)
+        string content = DrawIm1, byte[] jpeg = null, PageJpegInkDecoder inks = null,
+        params (string Key, object Value)[] more)
     {
         var page = Drawn.SavedPageOf(content, (document, resources) =>
         {
@@ -50,7 +53,7 @@ public class JpegComponentTests
             Drawn.Add(document, resources, "/XObject", "/Im1", image);
             also?.Invoke(document, resources);
         });
-        return new Drawn(PageRendering.Render(page, device, colorManagement: colorManagement), device);
+        return new Drawn(PageRendering.Render(page, device, colorManagement: colorManagement, jpegInkDecoder: inks), device);
     }
 
     private static byte[] PixelsOf(Drawn drawn) => drawn.Device.Images.Single().Image.Data.ToArray();
@@ -313,6 +316,95 @@ public class JpegComponentTests
     }
 
     [Test]
+    public void TheSamplesOfTheRendersInkDecoderAreDrawnAndTheDeviceIsNotAsked()
+    {
+        var asked = new List<(byte[] Data, long MaximumSamples)>();
+        var decoder = new FakeInkDecoder((data, maximumSamples) =>
+        {
+            asked.Add((data.ToArray(), maximumSamples));
+            return PageImageComponents.FromFourComponents(2, 1, new byte[] { 255, 0, 0, 0, 0, 0, 0, 255 });
+        });
+        var device = new RecordingDevice
+        {
+            Jpeg = NotAsked,
+            JpegComponents = _ => throw new InvalidOperationException("Not to be asked.")
+        };
+
+        var drawn = DrawnJpeg(device, inks: decoder);
+
+        PixelsOf(drawn).Should().Equal(0, 255, 255, 255, 0, 0, 0, 255);
+        var (data, maximum) = asked.Should().ContainSingle().Subject;
+        data.Should().Equal(AdobeJpeg);
+        maximum.Should().Be(1L << 28);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AnInkDecoderThatDeclinesLeavesTheSamplesToTheDevice()
+    {
+        var drawn = DrawnJpeg(Answering(1, 255, 0, 0, 0), inks: new FakeInkDecoder((_, _) => null));
+
+        PixelsOf(drawn).Should().Equal(0, 255, 255, 255);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
+    public void AnInkDecoderThatThrowsIsReportedAndTheSamplesAreTheDevices()
+    {
+        var drawn = DrawnJpeg(Answering(1, 255, 0, 0, 0),
+            inks: new FakeInkDecoder((_, _) => throw new InvalidOperationException("No inks.")));
+
+        PixelsOf(drawn).Should().Equal(0, 255, 255, 255);
+        drawn.Problems.Should().Equal("UnsupportedImage /Im1");
+        drawn.Result.Diagnostics.Single().Message.Should().Contain("No inks.");
+    }
+
+    [Test]
+    public void AnInkDecoderIsNotAskedForAJpegWhoseRgbIsExact()
+    {
+        var asked = 0;
+        var device = new RecordingDevice { Jpeg = _ => PageImage.FromRgba32(1, 1, new byte[] { 10, 20, 30, 255 }) };
+
+        var drawn = DrawnJpeg(device, jpeg: Jpeg, inks: new FakeInkDecoder((_, _) =>
+        {
+            asked++;
+            return null;
+        }));
+
+        PixelsOf(drawn).Should().Equal(10, 20, 30, 255);
+        asked.Should().Be(0);
+    }
+
+    [Test]
+    public void AnInkDecodersSamplesPastTheMostDrawnAreReportedAndNotDrawn()
+    {
+        const int Width = (1 << 14) + 1, Height = 1 << 14;
+        var device = new RecordingDevice { Jpeg = NotAsked };
+
+        var drawn = DrawnJpeg(device, inks: new FakeInkDecoder((_, _) =>
+            PageImageComponents.FromFourComponents(Width, Height, new Unbacked().Claim(Width * Height * 4))));
+
+        drawn.Device.Images.Should().BeEmpty();
+        drawn.Problems.Should().Equal("LimitReached /Im1");
+    }
+
+    [Test]
+    public void AJpegInATilingCellIsAskedOfTheRendersInkDecoder()
+    {
+        var decoder = new FakeInkDecoder((_, _) => PageImageComponents.FromFourComponents(1, 1, new byte[] { 255, 0, 0, 0 }));
+
+        var drawn = DrawnJpeg(new RecordingDevice { Jpeg = NotAsked }, inks: decoder,
+            content: "/Pattern cs /T0 scn 0 0 30 30 re f", also: (document, resources) =>
+                Drawn.Add(document, resources, "/Pattern", "/T0",
+                    TilingPatternTests.Tiling(document, "q 8 0 0 8 0 0 cm /Im1 Do Q")));
+
+        var cell = new RecordingDevice();
+        drawn.Device.Fills.Single().ShaderAs<PageTiling>().Cell.Replay(cell, XMatrix.Identity).Should().BeTrue();
+        cell.Images.Single().Image.Data.ToArray().Should().Equal(0, 255, 255, 255);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test]
     public void StoredSamplesSayWhatTheyAreMadeOf()
     {
         var data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
@@ -363,6 +455,11 @@ public class JpegComponentTests
 
         public override PageImage DecodeImage(PageImageCodec codec, ReadOnlyMemory<byte> data) =>
             PageImage.FromRgba32(1, 1, new byte[] { 10, 20, 30, 255 });
+    }
+
+    private sealed class FakeInkDecoder(Func<ReadOnlyMemory<byte>, long, PageImageComponents> decode) : PageJpegInkDecoder
+    {
+        public override PageImageComponents Decode(ReadOnlyMemory<byte> data, long maximumSamples) => decode(data, maximumSamples);
     }
 
     /// <summary>Memory of a length it has no bytes for.</summary>

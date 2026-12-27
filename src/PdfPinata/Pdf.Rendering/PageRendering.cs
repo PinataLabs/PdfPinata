@@ -49,6 +49,10 @@ public static class PageRendering
     /// image dictionary's colour space and masks to what it answers. Null, the default, leaves
     /// every JPX image out of the page and reports it as <see cref="PageRenderProblem.UnsupportedImage"/>.
     /// </param>
+    /// <param name="jpegInkDecoder">
+    /// What answers the inks of a CMYK JPEG as they are stored, or null. It is asked before
+    /// <see cref="PageDevice.DecodeComponents"/>. Null, the default, asks the device alone.
+    /// </param>
     /// <returns>What was left out of the page, and why. Never null.</returns>
     /// <remarks>
     /// <para>
@@ -74,7 +78,7 @@ public static class PageRendering
     public static PageRenderResult Render(PdfPage page, PageDevice device, PageView view = null,
         Func<PdfDictionary, PageGlyphSource> glyphSources = null, bool annotations = true,
         PageOptionalContent optionalContent = null, PageColorManagement colorManagement = null,
-        PageJpxDecoder jpxDecoder = null)
+        PageJpxDecoder jpxDecoder = null, PageJpegInkDecoder jpegInkDecoder = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(device);
@@ -87,7 +91,8 @@ public static class PageRendering
         fonts.BeginPage();
         var colors = colorManagement == null ? null
             : page.Owner?.RenderColorCacheFor(colorManagement) ?? new RenderColorCache(colorManagement, null);
-        var interpreter = new ContentInterpreter(page, device, view, fonts, glyphSources, optionalContent, colors, jpxDecoder);
+        var interpreter = new ContentInterpreter(page, device, view, fonts, glyphSources, optionalContent, colors, jpxDecoder,
+            jpegInkDecoder);
         try
         {
             interpreter.RunPage(page, annotations);

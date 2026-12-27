@@ -279,7 +279,7 @@ in and under which rendering intent, and the object does the arithmetic.
 DeviceCMYK means where a document names no CMYK output intent
 (`THIRD-PARTY-NOTICES.md` in that project carries the profile's zlib/libpng notice, and it has to
 stay in the package). The core references no engine and neither does `PdfPinata.Rendering.Skia`.
-**The package is in both `PACKAGES` lists**, and binds ImagePastel to one major, `[3.0.0,4.0.0)`,
+**The package is in both `PACKAGES` lists**, and binds ImagePastel to one major, `[3.1.0,4.0.0)`,
 as the ImageSharp backends bind theirs, so a new major is never taken by a routine update.
 
 **The fidelity tests hand Ghostscript the same FOGRA39 file**, because its own default for
@@ -302,6 +302,13 @@ profile. The test images are written by `src/PdfPinata.Rendering.Skia.Tests/Asse
 Ghostscript ignores a `/ColorSpace` that overrides a JP2 file's colour box, so the fidelity test of
 that compares with the same inks drawn from a raw codestream: `docs/specs/page-rendering.md`,
 item 15, has that and the measurements.
+
+**The exact inks of a CMYK JPEG are opt-in too.** `PageRenderOptions.JpegInkDecoder`, or the
+`jpegInkDecoder` argument, takes a `PageJpegInkDecoder`, which is asked before the device's
+`DecodeComponents` and only where that would be asked. If it declines or throws, the device is asked.
+`PdfPinata.Rendering.ImagePastel`'s `JpegInkDecoder` sets `SmoothUpsampling` because the device
+smooths; Ghostscript repeats samples, so **a subsampled CMYK JPEG differs from Ghostscript on
+purpose**. `docs/specs/page-rendering.md`, "The inks of a CMYK JPEG", has the measurements.
 
 **Page rendering reads an embedded TrueType font program itself, and an embedded CFF or Type 1
 one through `PinataLabs.Typography`'s `FontProgram`.** `EmbeddedFontProgramGlyphSource` keeps the
