@@ -677,7 +677,7 @@ internal static partial class PageImages
                     {
                         var key = 0UL;
                         for (var component = 0; component < count; component++)
-                            key = key << samples.BitsPerComponent | (ulong)raw[component];
+                            key = key << samples.BitsPerComponent | (uint)raw[component];
 
                         if (!tintColourCache.TryGetValue(key, out var rgb))
                         {
@@ -1066,6 +1066,11 @@ internal static partial class PageImages
         /// counts: beyond either, the mask is made the size of the image and the loss of its detail
         /// is reported as <see cref="PageRenderProblem.LimitReached"/>.
         /// </remarks>
+        /// <param name="image">The image XObject, which names its mask.</param>
+        /// <param name="rgba">The image's samples, four bytes each. Their alpha may be written over.</param>
+        /// <param name="width">The width of the image in samples.</param>
+        /// <param name="height">The height of the image in samples.</param>
+        /// <param name="space">The colour space of the image, which a soft mask's <c>/Matte</c> is in.</param>
         /// <param name="hasOpacity">Whether the samples already hold an alpha that is the image's own opacity.</param>
         private PageImage Masked(PdfDictionary image, byte[] rgba, int width, int height, RenderColorSpace space,
             bool hasOpacity = false)
