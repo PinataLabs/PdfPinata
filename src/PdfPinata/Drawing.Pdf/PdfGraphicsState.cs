@@ -841,17 +841,20 @@ internal sealed class PdfGraphicsState : ICloneable
 
     #region Blend mode
 
-    public XBlendMode RealizedBlendMode { get; private set; }
+    // Null in a form that has written none, where the mode is whatever the form is drawn in.
+    public XBlendMode? RealizedBlendMode =>
+        _realizedBlendMode ?? (_renderer.Form == null ? XBlendMode.Normal : null);
+
+    private XBlendMode? _realizedBlendMode;
 
     public void RealizeBlendMode()
     {
-        var mode = _renderer.Gfx.BlendMode;
-        if (mode == RealizedBlendMode || _renderer.Owner.Version < 14)
+        if (_renderer.Gfx.AssignedBlendMode is not { } mode || mode == RealizedBlendMode || _renderer.Owner.Version < 14)
             return;
 
         var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateBlendMode(mode);
         _renderer.AppendFormatString("{0} gs\n", _renderer.Resources.AddExtGState(extGState));
-        RealizedBlendMode = mode;
+        _realizedBlendMode = mode;
 
         if (mode != XBlendMode.Normal)
             _renderer.Page?.TransparencyUsed = true;

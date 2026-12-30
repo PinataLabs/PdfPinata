@@ -134,6 +134,25 @@ public sealed class BlendModeRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    public void NormalAskedForInsideAFormOverridesTheModeTheFormIsDrawnIn()
+    {
+        var page = Rasterize("normal_inside_form", (document, gfx) =>
+        {
+            var form = new XForm(document, XUnit.FromPoint(200), XUnit.FromPoint(200));
+            using (var inside = XGraphics.FromForm(form))
+            {
+                inside.BlendMode = XBlendMode.Normal;
+                inside.DrawRectangle(new XSolidBrush(Above), 0, 0, 200, 200);
+            }
+
+            gfx.BlendMode = XBlendMode.Multiply;
+            gfx.DrawImage(form, Shape.X, Shape.Y);
+        });
+
+        Expect(Within(page, Shape), Above);
+    }
+
+    [Test, GoldenImage]
     public void AGradientIsBlended()
     {
         var page = Rasterize("gradient", gfx =>

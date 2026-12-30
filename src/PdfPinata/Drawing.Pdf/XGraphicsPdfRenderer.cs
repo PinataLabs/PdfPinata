@@ -1861,7 +1861,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         // Text knockout, on by default, stops the glyphs of one text object blending with each
         // other, so a string drawn in a blend mode, or next after one, has a text object to itself.
-        if (_gfx.BlendMode != XBlendMode.Normal || _gfxState.RealizedBlendMode != XBlendMode.Normal)
+        if (_gfx.AssignedBlendMode != null
+            && (_gfx.BlendMode != XBlendMode.Normal || _gfxState.RealizedBlendMode != XBlendMode.Normal))
             BeginGraphicMode();
 
         _gfxState.RealizeBlendMode();

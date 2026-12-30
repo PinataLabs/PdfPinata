@@ -1818,7 +1818,8 @@ public sealed class XGraphics : IDisposable
     /// its own, so two overlapping objects drawn in one mode blend with each other too. The glyphs
     /// of one string do not. A form drawn in a mode blends each object in it rather than the form
     /// as a whole, unless the form sets a mode itself or, as an imported page can, declares a
-    /// transparency group.
+    /// transparency group. Strings drawn in a form that sets no mode do not blend with each other,
+    /// whatever mode the form is drawn in.
     /// </para>
     /// <para>
     /// A blend mode is transparency. A document claiming PDF/A-1 that uses one other than
@@ -1829,7 +1830,7 @@ public sealed class XGraphics : IDisposable
     /// <exception cref="ArgumentException">The value is not a member of <see cref="XBlendMode"/>.</exception>
     public XBlendMode BlendMode
     {
-        get => _blendMode;
+        get => _blendMode ?? XBlendMode.Normal;
         set
         {
             if (!Enum.IsDefined(value))
@@ -1838,7 +1839,11 @@ public sealed class XGraphics : IDisposable
         }
     }
 
-    private XBlendMode _blendMode;
+    private XBlendMode? _blendMode;
+
+    // Null until the caller sets one. A form inherits the mode it is drawn in, so inside one
+    // Normal asked for and Normal never mentioned are written differently.
+    internal XBlendMode? AssignedBlendMode => _blendMode;
 
     #endregion
 
