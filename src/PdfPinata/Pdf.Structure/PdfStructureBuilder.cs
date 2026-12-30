@@ -121,15 +121,19 @@ public sealed class PdfStructureBuilder
     /// because nothing was drawn. Removing one from the middle would renumber every mark after it,
     /// and the numbers are already in the content stream.
     /// </remarks>
-    internal void RemoveLastMarkedContent(PdfPage page, PdfStructureElement element, PdfFormXObject form = null)
+    /// <returns>
+    /// Whether the identifier was taken back. False leaves the tree naming the mark, so the mark
+    /// has to stay in the content stream.
+    /// </returns>
+    internal bool RemoveLastMarkedContent(PdfPage page, PdfStructureElement element, PdfFormXObject form = null)
     {
         var stream = (PdfDictionary)form ?? page;
         if (!_streams.TryGetValue(stream, out var marks) || marks.Elements.Count == 0)
-            return;
+            return false;
 
         var last = marks.Elements.Count - 1;
         if (!ReferenceEquals(marks.Elements[last], element))
-            return;
+            return false;
 
         // Both or neither. The index into the page's marks is the identifier, so removing that entry
         // is what makes the next sequence reuse the number - but taking it out while the element
@@ -137,7 +141,7 @@ public sealed class PdfStructureBuilder
         // The element is asked first, and told which number to look for rather than told to drop
         // whatever it has last.
         if (!element.RemoveLastMarkedContent(last))
-            return;
+            return false;
 
         marks.Elements.RemoveAt(last);
 
@@ -148,6 +152,8 @@ public sealed class PdfStructureBuilder
             _streams.Remove(form);
             form.Elements.Remove(PdfFormXObject.Keys.StructParents);
         }
+
+        return true;
     }
 
     /// <summary>

@@ -1741,7 +1741,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// Where the sequence held nothing when the first of those forms opened, everything in its
     /// scope so far was drawn in the forms. It is then taken back, whoever opened it, and the
     /// element starts in the form. Left in place it would keep the element's replacement text,
-    /// away from the glyphs the text stands for.
+    /// away from the glyphs the text stands for. The tree is asked first and the sequence stays
+    /// when the tree will not let the mark go, as it will not once the element has gained a child.
     /// </para>
     /// </remarks>
     internal void SuspendMarkedContent()
@@ -1767,8 +1768,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             content = redirection.OuterContent;
         }
 
-        if (formsSince.Peek().Redirection.OpenedInASequenceHoldingNothing)
-            TakeBack(suspended);
+        if (formsSince.Peek().Redirection.OpenedInASequenceHoldingNothing
+            && Owner.Structure.RemoveLastMarkedContent(Page, suspended.Element, suspended.Form))
+            Unwrite(suspended);
         else
             suspended.Content.Append("EMC\n");
 
@@ -1784,13 +1786,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// Removes a sequence that marks nothing, and gives back its identifier and the replacement
-    /// text it carried, or the tree would name a mark the content stream does not hold.
+    /// Removes the opening operator of a sequence that marks nothing, and lets the element's next
+    /// sequence carry the replacement text this one did.
     /// </summary>
-    private void TakeBack(OpenSequence sequence)
+    private void Unwrite(OpenSequence sequence)
     {
         sequence.Content.Remove(sequence.Start, sequence.OpeningLength);
-        Owner.Structure.RemoveLastMarkedContent(Page, sequence.Element, sequence.Form);
         if (sequence.DeclaresActualText)
             _gfx.ActualTextWasTakenBack(sequence.Element);
     }
@@ -1847,9 +1848,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginGraphicMode();
 
         if (sequence.RemovableIfEmpty && sequence.HoldsNothing)
-            TakeBack(sequence);
+        {
+            Owner.Structure.RemoveLastMarkedContent(Page, sequence.Element, sequence.Form);
+            Unwrite(sequence);
+        }
         else
+        {
             _content.Append("EMC\n");
+        }
     }
 
     /// <summary>

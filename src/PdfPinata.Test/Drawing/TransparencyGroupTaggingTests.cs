@@ -444,6 +444,32 @@ public class TransparencyGroupTaggingTests
         EveryMarkLeadsBackToItsElement(saved);
     }
 
+    // The paragraph's sequence on the page holds nothing and would be taken back, but the paragraph
+    // has gained a child since, so the tree will not let the mark go. The operator has to stay
+    // then, or the tree names a mark the page does not hold.
+    [Test]
+    public void ASequenceTheTreeWillNotLetGoKeepsItsOperator()
+    {
+        var saved = Drawn((gfx, document) =>
+        {
+            var paragraph = document.Structure.CreateElement(PdfTag.P);
+
+            using (gfx.BeginMarkedContent(paragraph))
+            using (gfx.BeginTransparencyGroup(Bounds, 0.5))
+            using (gfx.BeginMarkedContent(document.Structure.CreateElement(PdfTag.Span, paragraph)))
+                Say(gfx, "child");
+        });
+
+        var page = saved.Pages[0];
+        var onThePage = ItemsOf(saved).Where(item => item.Stream == null).ToList();
+        var content = Latin1(PageContent.Of(page));
+
+        onThePage.Should().ContainSingle();
+        Occurrences(content, "BDC").Should().Be(1);
+        Occurrences(content, "EMC").Should().Be(1);
+        EveryMarkLeadsBackToItsElement(saved);
+    }
+
     [Test]
     public void ADocumentWithTaggedTextInAGroupMayClaimPdfUa()
     {

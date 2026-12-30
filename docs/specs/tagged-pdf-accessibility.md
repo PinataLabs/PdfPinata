@@ -408,7 +408,8 @@ At that moment three things happen, in `XGraphicsPdfRenderer.SuspendMarkedConten
 1. The sequence open around the group ends where it is. That is in the outer content, which is not
    the content being written. If it held nothing when the group opened, it is taken back instead,
    whoever opened it: everything in its scope so far was drawn in the group, and the element starts
-   there.
+   there. The tree is asked first. If it will not let the mark go, as it will not once the element
+   has gained a child element, the sequence stays and is ended.
 2. What each form in between has drawn so far becomes a sequence of the same element in that form,
    outermost first. A form that has drawn nothing gets none.
 3. After each form is painted, the element goes on outside it in a new sequence, which is taken back
@@ -426,7 +427,8 @@ extractor would read nothing for the word. Taking the empty sequence back gives 
 it, so the first sequence in the group carries it. A sequence counts as holding nothing by what it
 held when the group opened, because opening a group may write a `q` or a `cm` into it afterwards.
 `ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it. Outside a group nothing
-changes: a sequence the caller opened and left empty before a nested scope still keeps the text.
+changes: a sequence the caller opened and left empty before a nested scope still keeps the text
+(#692), and a resumed sequence is still removed from the content before the tree is asked (#691).
 
 **Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
 none after it.** Nothing would be left to close one on the page.
