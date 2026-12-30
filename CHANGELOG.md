@@ -8,10 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Drawing
+### Drawing & Graphics
 
 #### Added
 
+- **A gradient brush takes a list of colour stops.** `XLinearGradientBrush` and `XRadialGradientBrush` had two colours each. Both now also take a list of `XGradientStop`, a colour and an offset from 0 to 1, of any length from two. Two stops at one offset make a hard edge, and the end colours are held where the stops stop short of 0 or 1, as CSS holds them. Offsets outside 0 to 1, offsets that go backwards and a list of fewer than two stops are refused. In a list of more than two stops every colour must be opaque. The gradient is written as a stitching function (`/FunctionType 3`). The two-colour constructors, and a list of two stops at 0 and 1, write what was written before. (#663)
 - **`XGraphics.BlendMode` sets how what is drawn is mixed with what is beneath it.** `XBlendMode` has the sixteen modes of ISO 32000-1 11.3.5, `Multiply`, `Screen` and `Difference` among them, and `Normal`, the default. The mode applies to fills, strokes, text, images and forms, and `Restore` and `EndContainer` put it back. Each string drawn in a mode has a text object of its own, so two overlapping strings blend with each other as two shapes do. A document claiming PDF/A-1 that uses a mode is refused when saved, with the mode named. As with the alpha of a colour, no mode is written to a document of a version before PDF 1.4. A document that sets none is written as before. (#666)
 - **`XGraphics.BeginTransparencyGroup` draws several things as one and fades them once.** Everything drawn until the returned scope is disposed goes into a transparency group, which is then painted at one opacity. Two overlapping shapes in a group at half opacity show no darker overlap, where two shapes with half-transparent brushes do. The scope takes the group's bounds, its opacity and whether it is isolated. You draw on the same `XGraphics` in the same coordinates, and the scope restores the graphics state when it ends. The group is painted in the blend mode, clip and transform in force when the scope opened. Scopes nest, and work on an `XForm`. Marked content cannot be opened inside a group yet. A document claiming PDF/A-1 that draws a group is refused when saved. A document that draws none is written as before. (#667)
 

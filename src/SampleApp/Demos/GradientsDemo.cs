@@ -8,7 +8,8 @@ namespace SampleApp.Demos;
 
 /// <summary>
 ///   Linear and radial gradient brushes: where a gradient starts and stops, what is painted past
-///   its ends, and how a transform of its own moves and stretches it.
+///   its ends, how a transform of its own moves and stretches it, and how a list of colour stops
+///   takes it through more than two colours.
 /// </summary>
 internal sealed class GradientsDemo : PdfDemo
 {
@@ -16,17 +17,19 @@ internal sealed class GradientsDemo : PdfDemo
 
     public override string Name => "Gradients";
 
-    public override string Summary => "Radial and linear gradients, extended past their ends and transformed.";
+    public override string Summary => "Radial and linear gradients, extended, transformed, and through lists of colour stops.";
 
     public override IReadOnlyList<string> Shows => [
         "XRadialGradientBrush with one centre, and with two for an off-centre highlight",
         "ExtendRight carrying the outer colour to the corners, ExtendLeft filling the inner circle",
         "The same ExtendLeft and ExtendRight on an XLinearGradientBrush",
         "A brush's own Transform: a radial gradient stretched to an ellipse, a linear one turned",
-        "A radial gradient that fades to transparent over the drawing beneath it"
+        "A radial gradient that fades to transparent over the drawing beneath it",
+        "Linear and radial brushes through a list of XGradientStop, on the second page",
+        "Two stops at one offset for a hard edge, and end colours held where the stops stop short"
     ];
 
-    public override int PageCount => 1;
+    public override int PageCount => 2;
 
     protected override PdfDocument Build(DemoContext context)
     {
@@ -199,6 +202,67 @@ internal sealed class GradientsDemo : PdfDemo
             var brush = new XRadialGradientBrush(new XPoint(0, 0), 0, 40, XColors.LightYellow, XColors.DarkOrange);
             gfx.DrawEllipse(brush, -40, -40, 80, 80);
             gfx.Restore(state);
+        });
+
+        // ----- lists of colour stops -----
+
+        gfx = XGraphics.FromPdfPage(document.AddPage());
+        gfx.DrawString("Colour stops", heading, XBrushes.Black, new XPoint(50, 60));
+
+        // docs:begin stops
+        XGradientStop[] sunset =
+        [
+            new(XColors.MidnightBlue, 0), new(XColors.Crimson, 0.55),
+            new(XColors.Orange, 0.8), new(XColors.Gold, 1)
+        ];
+
+        Panel(0, 0, "Linear, four stops", r =>
+        {
+            var brush = new XLinearGradientBrush(r, sunset, XLinearGradientMode.Vertical);
+            gfx.DrawRectangle(brush, r);
+        });
+
+        Panel(1, 0, "Radial, four stops", r =>
+        {
+            var brush = new XRadialGradientBrush(Middle(r), 0, 55, sunset);
+            gfx.DrawEllipse(brush, Middle(r).X - 55, Middle(r).Y - 55, 110, 110);
+        });
+        // docs:end stops
+
+        // docs:begin hard-edge
+        Panel(2, 0, "Hard edges", r =>
+        {
+            // Two stops at one offset: the colour changes there with no blend.
+            XGradientStop[] flag =
+            [
+                new(XColors.Navy, 0), new(XColors.Navy, 0.35), new(XColors.White, 0.35),
+                new(XColors.White, 0.65), new(XColors.Firebrick, 0.65), new(XColors.Firebrick, 1)
+            ];
+            gfx.DrawRectangle(new XLinearGradientBrush(r, flag, XLinearGradientMode.Horizontal), r);
+        });
+        // docs:end hard-edge
+
+        // docs:begin stop-gap
+        Panel(0, 1, "Stops short of the ends", r =>
+        {
+            // The first colour is held from 0 to 0.3, and the last from 0.7 to 1.
+            XGradientStop[] middle = [new(XColors.Teal, 0.3), new(XColors.Coral, 0.7)];
+            gfx.DrawRectangle(new XLinearGradientBrush(r, middle, XLinearGradientMode.Horizontal), r);
+        });
+        // docs:end stop-gap
+
+        Panel(1, 1, "Radial rings", r =>
+        {
+            var stops = new List<XGradientStop>();
+            for (var ring = 0; ring < 6; ring++)
+            {
+                var colour = ring % 2 == 0 ? XColors.SteelBlue : XColors.LightSteelBlue;
+                stops.Add(new XGradientStop(colour, ring / 6.0));
+                stops.Add(new XGradientStop(colour, (ring + 1) / 6.0));
+            }
+
+            var brush = new XRadialGradientBrush(Middle(r), 0, 55, stops);
+            gfx.DrawEllipse(brush, Middle(r).X - 55, Middle(r).Y - 55, 110, 110);
         });
         #endregion
 
