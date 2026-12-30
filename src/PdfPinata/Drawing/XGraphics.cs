@@ -1818,8 +1818,8 @@ public sealed class XGraphics : IDisposable
     /// its own, so two overlapping objects drawn in one mode blend with each other too. The glyphs
     /// of one string do not. A form drawn in a mode blends each object in it rather than the form
     /// as a whole, unless the form sets a mode itself or, as an imported page can, declares a
-    /// transparency group. Strings drawn in a form that sets no mode do not blend with each other,
-    /// whatever mode the form is drawn in.
+    /// transparency group. In a form that sets no mode, strings drawn one straight after another do not
+    /// blend with each other, whatever mode the form is drawn in; set the mode inside the form if they must.
     /// </para>
     /// <para>
     /// A blend mode is transparency. A document claiming PDF/A-1 that uses one other than
