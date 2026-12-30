@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Drawing
+
+#### Fixed
+
+- **Text is drawn at the advances its shaper answered.** `DrawString` measured a line with a shaper's advances but drew it with the font's own glyph widths, so with a `TextShaper` registered kerning was measured and not drawn: aligned text, underlines and the text following sat slightly off. Such a run is now written as a `TJ` array carrying the difference. A document drawn with no shaper registered is unchanged. (#670)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
