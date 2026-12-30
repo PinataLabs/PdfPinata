@@ -11,12 +11,13 @@ internal sealed class GroupOpacityDemo : PdfDemo
 
     public override string Name => "GroupOpacity";
 
-    public override string Summary => "A drawing faded as one thing, beside the same drawing faded piece by piece.";
+    public override string Summary => "A drawing faded as one thing, beside the same drawing faded piece by piece, and drawings shown through a mask.";
 
     public override IReadOnlyList<string> Shows => [
         "XGraphics.BeginTransparencyGroup: shapes and text composed first, then painted once at half opacity",
         "The same shapes with half-transparent brushes, where every overlap shows",
-        "A blend mode inside an isolated group and inside one that is not"
+        "A blend mode inside an isolated group and inside one that is not",
+        "XGraphics.BeginSoftMask and ApplySoftMask: a gradient and a word recorded as masks, and drawings shown through them"
     ];
 
     public override int PageCount => 1;
@@ -30,6 +31,7 @@ internal sealed class GroupOpacityDemo : PdfDemo
         var heading = new XFont("Liberation Sans", 26, XFontStyle.Bold);
         var label = new XFont("Liberation Sans", 10);
         var word = new XFont("Liberation Sans", 40, XFontStyle.Bold);
+        var stencil = new XFont("Liberation Sans", 72, XFontStyle.Bold);
 
         using var gfx = XGraphics.FromPdfPage(document.AddPage());
         gfx.DrawString("Group opacity", heading, XBrushes.Black, new XPoint(50, 60));
@@ -79,6 +81,39 @@ internal sealed class GroupOpacityDemo : PdfDemo
             new XRect(isolated.X, isolated.Bottom + 4, isolated.Width, 12), XStringFormats.Center);
         gfx.DrawString("Multiply inside a group that is not isolated", label, XBrushes.Black,
             new XRect(joined.X, joined.Bottom + 4, joined.Width, 12), XStringFormats.Center);
+
+        var faded = new XRect(50, 550, 240, 160);
+        var lettered = new XRect(305, 550, 240, 160);
+        Stripes(faded);
+        Stripes(lettered);
+
+        // docs:begin mask
+        // A luminosity mask shows what is drawn through it where the mask is light.
+        XSoftMask fade;
+        using (gfx.BeginSoftMask(faded, XSoftMaskKind.Luminosity, out fade))
+            gfx.DrawRectangle(new XLinearGradientBrush(faded, XColors.White, XColors.Black,
+                XLinearGradientMode.Horizontal), faded);
+
+        using (gfx.ApplySoftMask(fade))
+        {
+            gfx.DrawEllipse(XBrushes.Crimson, faded.X + 20, faded.Y + 15, 130, 130);
+            gfx.DrawEllipse(XBrushes.RoyalBlue, faded.X + 90, faded.Y + 15, 130, 130);
+        }
+
+        // An alpha mask shows it where something was drawn, whatever its colour.
+        XSoftMask letters;
+        using (gfx.BeginSoftMask(lettered, XSoftMaskKind.Alpha, out letters))
+            gfx.DrawString("MASK", stencil, XBrushes.Black, lettered, XStringFormats.Center);
+
+        using (gfx.ApplySoftMask(letters))
+            gfx.DrawRectangle(new XLinearGradientBrush(lettered, XColors.Crimson, XColors.RoyalBlue,
+                XLinearGradientMode.Horizontal), lettered);
+        // docs:end mask
+
+        gfx.DrawString("Circles through a mask that fades to black", label, XBrushes.Black,
+            new XRect(faded.X, faded.Bottom + 4, faded.Width, 12), XStringFormats.Center);
+        gfx.DrawString("A gradient through a mask drawn as a word", label, XBrushes.Black,
+            new XRect(lettered.X, lettered.Bottom + 4, lettered.Width, 12), XStringFormats.Center);
 
         void Multiplied(XRect cell)
         {

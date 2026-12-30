@@ -53,16 +53,8 @@ internal static class PdfGradientSoftMask
         var alphaPattern = new PdfShadingPattern(document);
         alphaPattern.SetupFromBrush(brush, patternMatrix, renderer, PdfShadingChannel.Alpha);
 
-        var form = MaskForm(document, alphaPattern, patternMatrix, renderer);
-        document._irefTable.Add(form);
-
-        var mask = new PdfSoftMask(document);
-        mask.Elements.SetName(PdfSoftMask.Keys.S, "/Luminosity");
-        mask.Elements.SetReference(PdfSoftMask.Keys.G, form);
-        document._irefTable.Add(mask);
-
-        var extGState = new PdfExtGState(document) { SoftMask = mask };
-        return extGState;
+        return PdfExtGState.ForSoftMask(MaskForm(document, alphaPattern, patternMatrix, renderer),
+            XSoftMaskKind.Luminosity);
     }
 
     /// <summary>

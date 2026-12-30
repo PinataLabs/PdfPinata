@@ -96,6 +96,29 @@ internal sealed class PdfGraphicsState : ICloneable
         }
     }
 
+    /// <summary>
+    /// Ghostscript draws the group of a soft mask in the graphics state in force where the mask
+    /// is set, and a mask is set wherever it is applied: after other drawing, or on another page.
+    /// So the group can count on no parameter it has not written itself, and each one here has
+    /// the value that makes its first use write it. As a transparency group it does start in the
+    /// blend mode Normal, with both alpha constants 1 and no soft mask (ISO 32000-1 11.6.6).
+    /// </summary>
+    public PdfGraphicsState CloneForSoftMask() => new(_renderer)
+    {
+        RealizedCtm = RealizedCtm,
+        UnrealizedCtm = UnrealizedCtm,
+        EffectiveCtm = EffectiveCtm,
+        InverseEffectiveCtm = InverseEffectiveCtm,
+        WorldTransform = WorldTransform,
+        _realizedBlendMode = XBlendMode.Normal,
+        _inheritsStrokeColor = true,
+        RealizedRenderingMode = -1,
+        RealizedCharSpace = double.NaN,
+        _realizedWordSpace = double.NaN,
+        _realizedTextRise = double.NaN,
+        _realizedHorizontalScaling = double.NaN
+    };
+
     internal int Level;
 
     /// <summary>
@@ -131,6 +154,7 @@ internal sealed class PdfGraphicsState : ICloneable
     /// inherits the caller's stroke colour rather than starting in black.
     /// </remarks>
     private XColor? _realizedStrokeColor;
+    private bool _inheritsStrokeColor;
     private bool _realizedStrokeOverPrint;
 
     public void RealizePen(XPen pen, PdfColorMode colorMode)
@@ -302,7 +326,7 @@ internal sealed class PdfGraphicsState : ICloneable
         // XObject has no default: it inherits the stroke colour in force where it is drawn, so
         // inside one nothing written yet means the colour is unknown and has to be written (#333).
         return _realizedStrokePattern
-            || (_realizedStrokeColor == null && _renderer.Form != null)
+            || (_realizedStrokeColor == null && (_renderer.Form != null || _inheritsStrokeColor))
             || _realizedStrokeColor?.Spot != null
             || (_realizedStrokeColor ?? XColor.Empty).Rgb != color.Rgb;
     }

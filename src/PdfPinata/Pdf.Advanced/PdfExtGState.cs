@@ -28,6 +28,7 @@
 #endregion
 
 using System.Globalization;
+using PdfPinata.Drawing;
 
 namespace PdfPinata.Pdf.Advanced;
 
@@ -164,6 +165,20 @@ public sealed class PdfExtGState : PdfDictionary
     public PdfSoftMask SoftMask
     {
         set => Elements.SetReference(Keys.SMask, value);
+    }
+
+    internal static PdfExtGState ForSoftMask(PdfFormXObject group, XSoftMaskKind kind)
+    {
+        var document = group.Owner;
+        if (group.Reference == null)
+            document._irefTable.Add(group);
+
+        var mask = new PdfSoftMask(document);
+        mask.Elements.SetName(PdfSoftMask.Keys.S, kind == XSoftMaskKind.Luminosity ? "/Luminosity" : "/Alpha");
+        mask.Elements.SetReference(PdfSoftMask.Keys.G, group);
+        document._irefTable.Add(mask);
+
+        return new PdfExtGState(document) { SoftMask = mask };
     }
 
     internal string Key { get; private set; }

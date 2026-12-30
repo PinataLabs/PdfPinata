@@ -5,8 +5,8 @@ namespace PdfPinata.Drawing.Pdf;
 /// </summary>
 /// <remarks>
 /// A property of the redirection, because the answer depends on what its form is for and on
-/// nothing else. A form that is not content of the page, as the recording of a soft mask is not,
-/// is neither of these two.
+/// nothing else. The members are in order of strictness: a redirection opened inside another
+/// takes the later of the two answers.
 /// </remarks>
 internal enum RedirectedMarks
 {
@@ -20,5 +20,11 @@ internal enum RedirectedMarks
     /// Left out, with nothing added to the structure tree. For a form that is never painted, so
     /// that no element is left pointing at content no page shows.
     /// </summary>
-    Dropped
+    Dropped,
+
+    /// <summary>
+    /// An error, which <see cref="XGraphics"/> reports. For a form that is not content of any
+    /// page, as the recording of a soft mask is not: it says where content shows.
+    /// </summary>
+    Refused
 }

@@ -2850,6 +2850,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         /// </summary>
         public bool OpenedInASequenceHoldingNothing;
 
+        /// <summary>
+        /// Whether the page painted with transparency before the redirection. What is drawn into
+        /// the form is not on the page until the form is painted, and may never be.
+        /// </summary>
+        public bool OuterTransparencyUsed;
+
+        /// <summary>
+        /// How much of the content the redirection wrote for itself. Content no longer than this
+        /// holds nothing the caller drew, and the form is written empty.
+        /// </summary>
+        public int OpeningLength;
+
         /// <summary>What the form is for, called once the outer content is being written again.</summary>
         public Action<PdfFormXObject> Completed;
     }
@@ -2861,6 +2873,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <see cref="RedirectedMarks.Tagged"/> on the page itself.
     /// </summary>
     internal RedirectedMarks RedirectedMarks => _redirection?.Marks ?? RedirectedMarks.Tagged;
+
+    // A form inside one that is not content is not content either, and a form inside one that
+    // is never painted is never painted.
+    private static RedirectedMarks Stricter(RedirectedMarks outer, RedirectedMarks inner) =>
+        outer > inner ? outer : inner;
 
     /// <summary>
     /// The matrix from the view space the realized transform is measured in to the space of the
@@ -2879,11 +2896,22 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <param name="bounds">The form's bounding box, in the caller's coordinates.</param>
     /// <param name="marks">
     /// What becomes of marked content opened in the form. It has no default, so that whatever
-    /// redirects has to say. A redirection inside one whose marks are dropped drops them too.
+    /// redirects has to say. A redirection inside another takes the stricter answer of the two.
     /// </param>
     /// <param name="completed">What to do with the form once it holds its content.</param>
     internal void BeginRedirect(InternalGraphicsState state, XRect bounds, RedirectedMarks marks,
-        Action<PdfFormXObject> completed)
+        Action<PdfFormXObject> completed) =>
+        BeginRedirect(state, () =>
+        {
+            var corner = WorldToView(bounds.TopLeft);
+            var opposite = WorldToView(bounds.BottomRight);
+            return new PdfRectangle(
+                Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+                Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y));
+        }, marks, completed);
+
+    private void BeginRedirect(InternalGraphicsState state, Func<PdfRectangle> boxInRealizedUserSpace,
+        RedirectedMarks marks, Action<PdfFormXObject> completed)
     {
         var openedInASequenceHoldingNothing =
             _openSequence is { HoldsNothing: true } open && open.Content == _content;
@@ -2893,11 +2921,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         RealizeTransform();
 
         var form = new PdfFormXObject(Owner);
-        var corner = WorldToView(bounds.TopLeft);
-        var opposite = WorldToView(bounds.BottomRight);
-        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, new PdfRectangle(
-            Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
-            Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y)));
+        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, boxInRealizedUserSpace());
 
         _gfxState.InternalState = state;
         _gfxStateStack.Push(_gfxState);
@@ -2911,8 +2935,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             StateFloor = _gfxStateStack.Count,
             ArtifactFloor = _artifactStarts.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
-            Marks = _redirection?.Marks == RedirectedMarks.Dropped ? RedirectedMarks.Dropped : marks,
+            Marks = Stricter(RedirectedMarks, marks),
             OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
+            OuterTransparencyUsed = Page?.TransparencyUsed ?? false,
             Completed = completed
         };
 
@@ -2954,13 +2979,15 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         while (_gfxStateStack.Count > redirection.StateFloor)
             RestoreState();
 
-        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(_content.ToString()),
+        var drawn = _content.Length > redirection.OpeningLength ? _content.ToString() : "";
+        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(drawn),
             Owner.Options.CompressContentStreams);
 
         _gfxState = _gfxStateStack.Pop();
         _content = redirection.OuterContent;
         _clipLevel = redirection.OuterClipLevel;
         _redirection = redirection.Outer;
+        Page?.TransparencyUsed = redirection.OuterTransparencyUsed;
 
         redirection.Completed(redirection.Form);
 
@@ -2983,13 +3010,15 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         });
     }
 
-    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated)
+    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated,
+        SoftMaskGroup mask = null)
     {
         var name = Resources.AddForm(form);
 
         if (Owner.Version < 14)
         {
             Append(name + " Do\n");
+            Page?.NoteTransparencyOf(form);
             return;
         }
 
@@ -3001,10 +3030,146 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _gfxState.RealizeBlendMode(blendMode);
         _gfxState.RealizeNoSoftMask();
 
+        Append("q\n");
+        if (mask != null)
+            AppendSoftMask(mask);
+
         var alpha = Resources.AddExtGState(Owner.ExtGStateTable.GetExtGStateNonStroke(opacity, false));
-        Append("q\n" + alpha + " gs\n" + name + " Do\nQ\n");
+        Append(alpha + " gs\n" + name + " Do\nQ\n");
 
         Page?.TransparencyUsed = true;
+    }
+
+    #endregion
+
+    #region Soft masks
+
+    internal void BeginSoftMask(InternalGraphicsState state, XRect bounds, XSoftMask mask)
+    {
+        var hasArea = bounds.Width > 0 && bounds.Height > 0;
+        BeginRedirect(state, bounds, RedirectedMarks.Refused, form =>
+        {
+            if (Owner.Version >= 14)
+                form.Elements[PdfFormXObject.Keys.Group] = SoftMaskGroupAttributes(mask.Kind);
+
+            mask.EndRecording(new SoftMaskGroup(form, mask.Kind, UserToTopLeftPoints,
+                hidesEverything: !hasArea || form.Stream.Length == 0));
+        });
+        ClipRedirectionToItsBox();
+
+        var level = _gfxState.Level;
+        _gfxState = _gfxState.CloneForSoftMask();
+        _gfxState.Level = level;
+    }
+
+    /// <summary>
+    /// Ghostscript clips the group of a soft mask to the upright box round its /BBox where the
+    /// box is turned against the space the mask is set in, so what a recording drew outside its
+    /// bounds showed there. A clip written into the content is honoured turned.
+    /// </summary>
+    private void ClipRedirectionToItsBox()
+    {
+        const string format = Config.SignificantFigures3;
+        var box = _redirection.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox);
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\nW n\n",
+            box.X1, box.Y1, box.Width, box.Height);
+        _redirection.OpeningLength = _content.Length;
+    }
+
+    /// <summary>
+    /// A group whose luminosity is read has no parent to take a colour space from and has to name
+    /// its own (ISO 32000-1 Table 147): the device space of the document's colour mode, which is
+    /// the space the content is written in.
+    /// </summary>
+    private PdfTransparencyGroupAttributes SoftMaskGroupAttributes(XSoftMaskKind kind)
+    {
+        var group = new PdfTransparencyGroupAttributes(Owner);
+        if (kind == XSoftMaskKind.Luminosity)
+            group.Elements.SetName(PdfTransparencyGroupAttributes.Keys.CS,
+                ColorMode == PdfColorMode.Cmyk ? "/DeviceCMYK" : "/DeviceRGB");
+
+        return group;
+    }
+
+    /// <summary>
+    /// The masked content is bounded by the mask's own box, because nothing shows outside a
+    /// mask's box (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    internal void BeginSoftMaskedGroup(InternalGraphicsState state, XSoftMask mask, bool isolated)
+    {
+        if (mask.Group is not { } group)
+            throw new InvalidOperationException(
+                "The soft mask was recorded on a graphics object that only measures, so it holds "
+                + "nothing to mask with. Record it on a page or form of the document it is applied in.");
+
+        if (!ReferenceEquals(group.Form.Owner, Owner))
+            throw new InvalidOperationException(
+                "The soft mask was recorded in another document. A mask can be applied on any page "
+                + "or form of the document it was recorded in, and has to be recorded again for another.");
+
+        // Asked once, here. Marks opened in the form are tagged only if it will be painted, and
+        // the version may be set again before the scope ends.
+        var hidden = group.HidesEverything && Owner.Version >= 14;
+        BeginRedirect(state,
+            () => new PdfRectangle(XRect.Transform(
+                group.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox).ToXRect(), ToUserSpace(group))),
+            hidden ? RedirectedMarks.Dropped : RedirectedMarks.Tagged,
+            form =>
+            {
+                if (!hidden && form.Stream.Length > 0)
+                    PaintTransparencyGroup(form, state.BlendMode, 1, isolated, group);
+            });
+    }
+
+    /// <summary>
+    /// A reader fixes where a mask lies by the transform in force at the gs that sets it, not by
+    /// the one in force where something is painted through it (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    private void AppendSoftMask(SoftMaskGroup mask)
+    {
+        var state = Resources.AddExtGState(mask.GraphicsState);
+        var toUser = ToUserSpace(mask);
+        if (toUser.IsIdentity)
+        {
+            Append(state + " gs\n");
+            return;
+        }
+
+        var back = toUser;
+        back.Invert();
+        AppendTransform(toUser);
+        Append(state + " gs\n");
+        AppendTransform(back);
+    }
+
+    private void AppendTransform(XMatrix matrix)
+    {
+        const string format = Config.SignificantFigures7;
+        var cm = matrix.GetElements();
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format
+            + "} {5:" + format + "} cm\n", cm[0], cm[1], cm[2], cm[3], cm[4], cm[5]);
+    }
+
+    private XMatrix ToUserSpace(SoftMaskGroup mask)
+    {
+        var userToTopLeftPoints = UserToTopLeftPoints;
+        if (userToTopLeftPoints == mask.ToTopLeftPoints)
+            return new XMatrix();
+
+        userToTopLeftPoints.Invert();
+        var toUser = mask.ToTopLeftPoints;
+        toUser.Append(userToTopLeftPoints);
+        return toUser;
+    }
+
+    private XMatrix UserToTopLeftPoints
+    {
+        get
+        {
+            var matrix = _gfxState.EffectiveCtm;
+            matrix.Append(new XMatrix(DefaultViewMatrix.M11, 0, 0, -DefaultViewMatrix.M22, 0, PageHeightPt));
+            return matrix;
+        }
     }
 
     #endregion
