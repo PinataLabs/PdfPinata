@@ -202,11 +202,6 @@ internal class FontDescriptor
     public int LineSpacing { get; protected set; }
 
 
-    internal static string ComputeKey(XFont font)
-    {
-        return font.GlyphTypeface.Key;
-    }
-
     internal static string ComputeKey(string name, XFontStyle style)
     {
         return ComputeKey(name,

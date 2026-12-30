@@ -293,6 +293,34 @@ internal sealed class TrueTypeGlyphs
         return renamed;
     }
 
+    public byte[] WithFamilyName(string family)
+    {
+        var renamed = (byte[])_bytes.Clone();
+        var name = _tables["name"];
+        var count = U16(name + 2);
+        var storage = name + U16(name + 4);
+
+        for (var idx = 0; idx < count; idx++)
+        {
+            var record = name + 6 + idx * 12;
+            var nameId = U16(record + 6);
+            if (nameId != 1 && nameId != 4)
+                continue;
+
+            if (U16(record) != 3 || U16(record + 2) != 1)
+                throw new InvalidOperationException("only a Windows Unicode name is rewritten");
+
+            var encoded = System.Text.Encoding.BigEndianUnicode.GetBytes(family);
+            if (encoded.Length > U16(record + 8))
+                throw new InvalidOperationException("'" + family + "' is longer than the name it replaces");
+
+            encoded.CopyTo(renamed, storage + U16(record + 10));
+            renamed[record + 8] = (byte)(encoded.Length >> 8);
+            renamed[record + 9] = (byte)encoded.Length;
+        }
+        return renamed;
+    }
+
     /// <summary>
     ///   A copy in which <paramref name="character"/>'s glyph advances <paramref name="advance"/>
     ///   font units, and which still calls itself by every name the original does. Only the one

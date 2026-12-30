@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fonts & Text
+
+#### Added
+
+- **A font face can be made from bytes and drawn with, and the font resolver is not asked.** `XFontFace.FromBytes(bytes, faceIndex)` reads a TrueType or OpenType font program, with TrueType or PostScript (CFF) outlines, or one face of a collection, and `new XFont(face, emSize)` draws and measures with exactly those bytes. A style and PDF options are taken as the other constructors take them, and a weight or slant the face lacks is simulated. `GlobalFontSettings.FontResolver` is neither read nor changed, so a library that brings its own fonts can draw where no resolver is set, and the application can still set one afterwards. A face is held by the code that made it and by nothing else. Two faces that call themselves the same family are two fonts, in one document or in two, and neither is answered for the resolver's family of that name. A face nothing refers to is collected, and its bytes with it. A document embeds one program for a face however many fonts are made from it; two faces made from equal bytes are embedded twice. Text shaping and font fallback apply as they do to any font. `XGraphicsPath.AddString` refuses the family of such a font with `NotSupportedException`, because a glyph outline provider is handed a family name. Bytes that are not a font program, a WOFF or WOFF2 file, a program missing a table the library reads, and a face index a collection does not have are each refused with a message that says which. (#669)
+
+#### Changed
+
+- **A text shaper lets go of a face when its font is gone.** `TypographyTextShaper` and `HarfBuzzTextShaper` kept one parsed copy of a face per `ShapingFont.Key` for as long as the shaper lived, which for a registered shaper is the life of the process. Each copy is now held against the font's bytes and released with them, so a shaper shown faces made from bytes does not grow. Shaping is unchanged. A shaper of your own that keeps what it parses by `ShapingFont.Key` still shapes correctly, and the remarks on `ShapingFont.Key` say how to hold it the same way. (#669)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
