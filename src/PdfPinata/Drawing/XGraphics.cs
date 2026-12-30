@@ -1549,6 +1549,13 @@ public sealed class XGraphics : IDisposable
     }
 
     /// <summary>
+    /// Lets the element's next sequence carry its <c>/ActualText</c>, because the one that carried
+    /// it was taken back unwritten.
+    /// </summary>
+    internal void ActualTextWasTakenBack(PdfStructure.PdfStructureElement element) =>
+        _actualTextEmitted.Remove(element);
+
+    /// <summary>
     /// Which elements have already had their own <c>/ActualText</c> written inline this page. See
     /// <see cref="ActualTextForThisSequence"/>.
     /// </summary>

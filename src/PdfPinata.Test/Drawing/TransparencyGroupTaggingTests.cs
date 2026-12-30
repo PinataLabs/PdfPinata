@@ -192,7 +192,9 @@ public class TransparencyGroupTaggingTests
         outer.Elements.ContainsKey("/StructParents").Should().BeFalse("it has no mark of its own");
         inner.Elements.ContainsKey("/StructParents").Should().BeTrue();
         ContentOf(outer).Should().NotContain("BDC");
-        Reading(saved).Should().Equal("Sect page: ", "P group: deep");
+        Latin1(PageContent.Of(page)).Should().NotContain("BDC",
+            "the section drew nothing before the groups, so its sequence on the page is taken back");
+        Reading(saved).Should().Equal("P group: deep");
         EveryMarkLeadsBackToItsElement(saved);
         ParentTreeKeys(saved).Should().Equal(
             page.Elements.GetInteger("/StructParents"), inner.Elements.GetInteger("/StructParents"));
@@ -410,6 +412,36 @@ public class TransparencyGroupTaggingTests
 
         group.Elements.GetDictionary("/Resources").Elements.ContainsKey("/Properties").Should().BeFalse();
         PdfTextExtractor.ExtractRuns(page).Single().ActualText.Should().Be("whole");
+    }
+
+    // The element's sequence on the page holds nothing: everything in its scope was drawn in the
+    // group. Left there, it would keep the replacement text, and the sequence in the group that
+    // holds the glyphs would say they stand for nothing.
+    [Test]
+    public void ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup()
+    {
+        var saved = Drawn((gfx, document) =>
+        {
+            var word = document.Structure.CreateElement(PdfTag.Span);
+            word.ActualText = "whole";
+
+            using (gfx.BeginMarkedContent(word))
+            using (gfx.BeginTransparencyGroup(Bounds, 0.5))
+            {
+                Say(gfx, "who-");
+                using (gfx.BeginMarkedContent(PdfTag.Span))
+                    Say(gfx, " and ");
+                Say(gfx, "le");
+            }
+        });
+
+        var page = saved.Pages[0];
+
+        PdfTextExtractor.ExtractRuns(page).Select(run => run.ActualText).Should().Equal("whole", null, "");
+        Latin1(PageContent.Of(page)).Should().NotContain("BDC",
+            "the sequence that held nothing is taken back, not left holding the replacement text");
+        Reading(saved).Should().Equal("Span group: who-", "Span group:  and ", "Span group: le");
+        EveryMarkLeadsBackToItsElement(saved);
     }
 
     [Test]

@@ -406,7 +406,9 @@ At that moment three things happen, in `XGraphicsPdfRenderer.SuspendMarkedConten
 `EndRedirect`:
 
 1. The sequence open around the group ends where it is. That is in the outer content, which is not
-   the content being written.
+   the content being written. If it held nothing when the group opened, it is taken back instead,
+   whoever opened it: everything in its scope so far was drawn in the group, and the element starts
+   there.
 2. What each form in between has drawn so far becomes a sequence of the same element in that form,
    outermost first. A form that has drawn nothing gets none.
 3. After each form is painted, the element goes on outside it in a new sequence, which is taken back
@@ -416,6 +418,15 @@ So one structural sequence at most is open across the page and every form. The r
 `OpenSequence`: the element, the form, the content and where it began. The renderer also hands out
 the identifiers now, because it is what knows which stream is being written. `XGraphics` keeps the
 stack of elements.
+
+**An element's `/ActualText` stays with what it draws.** The replacement text is written on the
+element's first sequence and an empty string on every later one. A sequence left empty on the page
+would keep the text while the glyphs it stands for sat in the group under an empty string, and an
+extractor would read nothing for the word. Taking the empty sequence back gives the text back with
+it, so the first sequence in the group carries it. A sequence counts as holding nothing by what it
+held when the group opened, because opening a group may write a `q` or a `cm` into it afterwards.
+`ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it. Outside a group nothing
+changes: a sequence the caller opened and left empty before a nested scope still keeps the text.
 
 **Reading order is the order the scopes were opened in**, across page, group and page. A content
 item is added to its element when its sequence opens, so the tree needs no sorting.

@@ -1657,7 +1657,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// and is closed immediately, and an empty pair of operators there would put a content item into
     /// the tree covering no content at all. A sequence the caller opened is never taken back, empty
     /// or not - it is the caller's statement that something on the page belongs to that element, and
-    /// silently dropping it is how an unopened scope comes to look like a balanced one.
+    /// silently dropping it is how an unopened scope comes to look like a balanced one. The one
+    /// exception is <see cref="SuspendMarkedContent"/>, where the statement goes on in a form.
     /// </param>
     internal void BeginMarkedContent(PdfStructureElement element, bool removableIfEmpty = false)
     {
@@ -1666,8 +1667,10 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         var form = _redirection?.Form;
         var mcid = Owner.Structure.AddMarkedContent(Page, element, form);
-        _openSequence = new OpenSequence(element, form, _content, removableIfEmpty ? _content.Length : null);
-        _content.Append(BeginningOfSequence(element, mcid));
+        var opening = BeginningOfSequence(element, mcid, out var declaresActualText);
+        _openSequence = new OpenSequence(element, form, _content, _content.Length, opening.Length,
+            removableIfEmpty, declaresActualText);
+        _content.Append(opening);
     }
 
     /// <summary>
@@ -1677,10 +1680,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// tree back to the element, then reads the same replacement a reader of the structure tree
     /// does. The element keeps its own <c>/ActualText</c> as well.
     /// </summary>
-    private string BeginningOfSequence(PdfStructureElement element, int mcid)
+    /// <param name="element">The element the sequence belongs to.</param>
+    /// <param name="mcid">The identifier of the sequence in its content stream.</param>
+    /// <param name="declaresActualText">
+    /// Whether this is the one sequence that carries the element's replacement text, and not an
+    /// empty one that says a later sequence stands for nothing more.
+    /// </param>
+    private string BeginningOfSequence(PdfStructureElement element, int mcid, out bool declaresActualText)
     {
         var opening = new StringBuilder(element.Tag.Name).Append(" <</MCID ").Append(mcid);
-        if (_gfx.ActualTextForThisSequence(element) is { } actualText)
+        var actualText = _gfx.ActualTextForThisSequence(element);
+        declaresActualText = !string.IsNullOrEmpty(actualText);
+        if (actualText != null)
         {
             // Null for the security handler: a string inside a content stream is not encrypted on
             // its own, because the stream around it already is - the same reasoning the ligature
@@ -1699,12 +1710,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <param name="Element">The element the sequence belongs to.</param>
     /// <param name="Form">The form whose content it was opened in, or null for the page's own.</param>
     /// <param name="Content">The content it was opened in, which need not be the one being written.</param>
-    /// <param name="RemovableFrom">
-    /// Where in <paramref name="Content"/> it began, for one that is taken back if nothing is
-    /// drawn inside it. Null for one that is written either way.
+    /// <param name="Start">Where in <paramref name="Content"/> its opening operator begins.</param>
+    /// <param name="OpeningLength">How long the opening operator is.</param>
+    /// <param name="RemovableIfEmpty">Whether it is taken back if nothing is drawn inside it.</param>
+    /// <param name="DeclaresActualText">
+    /// Whether it carries the element's replacement text, which taking it back has to give back.
     /// </param>
     private sealed record OpenSequence(PdfStructureElement Element, PdfFormXObject Form, StringBuilder Content,
-        int? RemovableFrom);
+        int Start, int OpeningLength, bool RemovableIfEmpty, bool DeclaresActualText)
+    {
+        /// <summary>Whether nothing has been written to the content since the sequence opened.</summary>
+        public bool HoldsNothing => Content.Length == Start + OpeningLength;
+    }
 
     private OpenSequence _openSequence;
 
@@ -1718,6 +1735,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// marks of its own may not be painted inside a sequence (ISO 32000-1 14.7.4.2), so the
     /// sequence ends where it is and the element takes what those forms have drawn so far.
     /// <see cref="EndRedirect"/> opens the element's next sequence after each form is painted.
+    /// <para>
+    /// Where the sequence held nothing when the first of those forms opened, everything in its
+    /// scope so far was drawn in the forms. It is then taken back, whoever opened it, and the
+    /// element starts in the form. Left in place it would keep the element's replacement text,
+    /// away from the glyphs the text stands for.
+    /// </para>
     /// </remarks>
     internal void SuspendMarkedContent()
     {
@@ -1725,35 +1748,49 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (suspended == null)
             return;
 
-        EndMarkedContent();
-        if (suspended.Content != _content)
-            MarkWhatFormsHaveDrawn(suspended);
-    }
+        if (suspended.Content == _content)
+        {
+            EndMarkedContent();
+            return;
+        }
 
-    /// <summary>
-    /// Makes what each form opened since a sequence has drawn so far a sequence of the same
-    /// element in the form itself: outermost first, which is the order it was drawn in.
-    /// </summary>
-    private void MarkWhatFormsHaveDrawn(OpenSequence since)
-    {
+        _openSequence = null;
         BeginGraphicMode();
 
-        var drawnInto = new Stack<(PdfFormXObject Form, StringBuilder Content)>();
+        var formsSince = new Stack<(Redirection Redirection, StringBuilder Content)>();
         var content = _content;
-        for (var redirection = _redirection; content != since.Content; redirection = redirection.Outer)
+        for (var redirection = _redirection; content != suspended.Content; redirection = redirection.Outer)
         {
-            drawnInto.Push((redirection.Form, content));
+            formsSince.Push((redirection, content));
             content = redirection.OuterContent;
         }
 
-        foreach (var (form, drawn) in drawnInto)
+        if (formsSince.Peek().Redirection.OpenedInASequenceHoldingNothing)
+            TakeBack(suspended);
+        else
+            suspended.Content.Append("EMC\n");
+
+        // Outermost first, which is the order it was drawn in.
+        foreach (var (redirection, drawn) in formsSince)
         {
             if (drawn.Length == 0)
                 continue;
 
-            var mcid = Owner.Structure.AddMarkedContent(Page, since.Element, form);
-            drawn.Insert(0, BeginningOfSequence(since.Element, mcid)).Append("EMC\n");
+            var mcid = Owner.Structure.AddMarkedContent(Page, suspended.Element, redirection.Form);
+            drawn.Insert(0, BeginningOfSequence(suspended.Element, mcid, out _)).Append("EMC\n");
         }
+    }
+
+    /// <summary>
+    /// Removes a sequence that marks nothing, and gives back its identifier and the replacement
+    /// text it carried, or the tree would name a mark the content stream does not hold.
+    /// </summary>
+    private void TakeBack(OpenSequence sequence)
+    {
+        sequence.Content.Remove(sequence.Start, sequence.OpeningLength);
+        Owner.Structure.RemoveLastMarkedContent(Page, sequence.Element, sequence.Form);
+        if (sequence.DeclaresActualText)
+            _gfx.ActualTextWasTakenBack(sequence.Element);
     }
 
     /// <summary>
@@ -1794,9 +1831,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// Closes the open structural sequence in the content it was opened in, or removes it when
-    /// nothing was drawn inside it, and then gives its identifier back, or the tree would name
-    /// marks the content stream does not hold.
+    /// Closes the open structural sequence, which is in the content being written, or takes it
+    /// back when it may be and nothing was drawn inside it.
     /// </summary>
     internal void EndMarkedContent()
     {
@@ -1805,27 +1841,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             return;
 
         _openSequence = null;
+        BeginPage();
+        BeginGraphicMode();
 
-        // Content that is not the one being written was left in graphic mode when the drawing
-        // was sent elsewhere.
-        if (sequence.Content == _content)
-        {
-            BeginPage();
-            BeginGraphicMode();
-        }
-
-        if (sequence.RemovableFrom is { } start)
-        {
-            var opened = sequence.Content.ToString(start, sequence.Content.Length - start);
-            if (opened.IndexOf("BDC\n", StringComparison.Ordinal) == opened.Length - 4)
-            {
-                sequence.Content.Length = start;
-                Owner.Structure.RemoveLastMarkedContent(Page, sequence.Element, sequence.Form);
-                return;
-            }
-        }
-
-        sequence.Content.Append("EMC\n");
+        if (sequence.RemovableIfEmpty && sequence.HoldsNothing)
+            TakeBack(sequence);
+        else
+            _content.Append("EMC\n");
     }
 
     /// <summary>
@@ -2794,6 +2816,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         /// <summary>What becomes of marked content opened while the form receives the drawing.</summary>
         public RedirectedMarks Marks;
 
+        /// <summary>
+        /// Whether a structural sequence was open in the outer content with nothing in it yet.
+        /// Only state operators are written there while the form is open, so it still marks
+        /// nothing when the form's own marks suspend it.
+        /// </summary>
+        public bool OpenedInASequenceHoldingNothing;
+
         /// <summary>What the form is for, called once the outer content is being written again.</summary>
         public Action<PdfFormXObject> Completed;
     }
@@ -2829,6 +2858,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal void BeginRedirect(InternalGraphicsState state, XRect bounds, RedirectedMarks marks,
         Action<PdfFormXObject> completed)
     {
+        var openedInASequenceHoldingNothing =
+            _openSequence is { HoldsNothing: true } open && open.Content == _content;
+
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
@@ -2852,6 +2884,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             StateFloor = _gfxStateStack.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
             Marks = _redirection?.Marks == RedirectedMarks.Dropped ? RedirectedMarks.Dropped : marks,
+            OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
             Completed = completed
         };
 
