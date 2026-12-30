@@ -30,6 +30,9 @@
 
 // ReSharper disable RedundantNameQualifier because it is required for hybrid build
 
+using System;
+using System.Collections.Generic;
+
 namespace PdfPinata.Drawing;
 
 /// <summary>
@@ -65,6 +68,49 @@ public sealed class XRadialGradientBrush : XBaseGradientBrush
         Center2 = center;
         R1 = r1;
         R2 = r2;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XRadialGradientBrush"/> class that runs through
+    /// a list of colour stops from one circle to another.
+    /// </summary>
+    /// <param name="center1">The centre of the circle at offset 0.</param>
+    /// <param name="center2">The centre of the circle at offset 1.</param>
+    /// <param name="r1">The radius of the circle at offset 0.</param>
+    /// <param name="r2">The radius of the circle at offset 1.</param>
+    /// <param name="stops">
+    /// Two or more stops, in the order of their offsets. The list is copied. Before the first stop
+    /// the gradient holds the first colour, and after the last stop it holds the last colour. Two
+    /// stops at one offset make a hard edge. In a list of more than two stops every colour must be
+    /// opaque.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// There are fewer than two stops, an offset is less than the one before it, or a list of more
+    /// than two stops holds a colour that is not opaque.
+    /// </exception>
+    public XRadialGradientBrush(XPoint center1, XPoint center2, double r1, double r2, IEnumerable<XGradientStop> stops) : base(stops)
+    {
+        Center1 = center1;
+        Center2 = center2;
+        R1 = r1;
+        R2 = r2;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XRadialGradientBrush"/> class that runs through
+    /// a list of colour stops between two circles about one centre.
+    /// </summary>
+    /// <param name="center">The centre of both circles.</param>
+    /// <param name="r1">The radius of the circle at offset 0.</param>
+    /// <param name="r2">The radius of the circle at offset 1.</param>
+    /// <param name="stops">
+    /// The stops, as described on
+    /// <see cref="XRadialGradientBrush(XPoint,XPoint,double,double,IEnumerable{XGradientStop})"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">The stops are refused.</exception>
+    public XRadialGradientBrush(XPoint center, double r1, double r2, IEnumerable<XGradientStop> stops)
+        : this(center, center, r1, r2, stops)
+    {
     }
 
     internal XPoint Center1, Center2;
