@@ -97,10 +97,11 @@ public sealed class XFontFace
     /// </para>
     /// <para>
     /// <b>What is not.</b> No glyph's outline is checked, PostScript (CFF) outlines are not subset
-    /// in trial, and no layout table (<c>GSUB</c>, <c>GPOS</c>, <c>GDEF</c>) is read at all. So a
-    /// program damaged there is made into a face, and can fail later: where a document drawn with
-    /// it is saved and its PostScript outlines are subset, or where a registered text shaper reads
-    /// its layout tables.
+    /// in trial, and no layout table (<c>GSUB</c>, <c>GPOS</c>, <c>GDEF</c>) is read at all. Nor is
+    /// it checked that every character the <c>cmap</c> table maps is mapped to a glyph the program
+    /// has. So a program damaged there is made into a face, and can fail later: where a document is
+    /// saved that draws such a character, with outlines of either kind, or whose PostScript outlines
+    /// are subset, or where a registered text shaper reads its layout tables.
     /// </para>
     /// <para>
     /// <b>A font from a source that is not trusted.</b> Being made into a face says the program
