@@ -49,6 +49,20 @@ internal abstract class ContentObserver
     internal virtual void EndMarkedContent()
     {
     }
+
+    /// <summary>
+    /// A <c>Do</c> of a form XObject, before its content is read. What is reported until the
+    /// matching <see cref="EndForm"/> is in that form's content stream, or in a form it draws.
+    /// </summary>
+    /// <param name="form">The form XObject.</param>
+    internal virtual void BeginForm(PdfDictionary form)
+    {
+    }
+
+    /// <summary>The end of the content of the innermost form <see cref="BeginForm"/> opened.</summary>
+    internal virtual void EndForm()
+    {
+    }
 }
 
 /// <summary>What one show-text operator showed, and where.</summary>

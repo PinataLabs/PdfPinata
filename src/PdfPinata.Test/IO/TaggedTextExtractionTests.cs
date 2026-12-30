@@ -264,6 +264,49 @@ public class TaggedTextExtractionTests
         run.MarkedContentId.Should().Be(9999);
     }
 
+    // An identifier is unique within one content stream (ISO 32000-1 14.7.4.2), and a form with
+    // marks of its own numbers them from zero as the page does. The marks are written into the
+    // form by hand, so that this does not depend on anything that draws them there.
+    [Test]
+    public void ARunSaysWhichFormItsIdentifierIsNumberedIn()
+    {
+        var document = Reader.Open(new MemoryStream(Draw(gfx =>
+        {
+            using (gfx.BeginMarkedContent(PdfTag.H1))
+                gfx.DrawString("on the page", Font, XBrushes.Black, 40, 100);
+
+            using (gfx.BeginTransparencyGroup(new XRect(0, 0, 300, 300)))
+                gfx.DrawString("in the form", Font, XBrushes.Black, 40, 140);
+
+            using (gfx.BeginMarkedContent(PdfTag.P))
+            using (gfx.BeginTransparencyGroup(new XRect(0, 0, 300, 300)))
+                gfx.DrawString("in a form with no marks", Font, XBrushes.Black, 40, 180);
+        })), PdfDocumentOpenMode.Modify);
+
+        var forms = document.Pages[0].Elements.GetDictionary("/Resources").Elements.GetDictionary("/XObject");
+        var marked = forms.Elements.GetDictionary(forms.Elements.KeyNames[0].Value);
+        var bytes = Encoding.Latin1.GetBytes(
+            "/P <</MCID 0>> BDC\n" + Encoding.Latin1.GetString(marked.Stream.UnfilteredValue) + "EMC\n");
+        marked.Stream.Value = bytes;
+        marked.Elements.Remove("/Filter");
+        marked.Elements.SetInteger("/Length", bytes.Length);
+
+        var page = Reopen(Saved.Bytes(document));
+        forms = page.Elements.GetDictionary("/Resources").Elements.GetDictionary("/XObject");
+        marked = forms.Elements.GetDictionary(forms.Elements.KeyNames[0].Value);
+        var runs = PdfTextExtractor.ExtractRuns(page).ToDictionary(run => run.Text);
+
+        runs["on the page"].MarkedContentId.Should().Be(0);
+        runs["on the page"].MarkedContentStream.Should().BeNull("the sequence is in the page's own content");
+
+        runs["in the form"].MarkedContentId.Should().Be(0, "the form counts its marks from zero as the page does");
+        runs["in the form"].MarkedContentStream.Should().BeSameAs(marked);
+
+        runs["in a form with no marks"].MarkedContentId.Should().Be(1);
+        runs["in a form with no marks"].MarkedContentStream.Should().BeNull(
+            "the run is in a form, and the sequence that marks it is the page's");
+    }
+
     private static XFont Font => new("Arial", 12);
 
     /// <summary>

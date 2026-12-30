@@ -14,8 +14,8 @@ namespace PdfPinata.Pdf.Extraction;
 public sealed class PdfTextRun
 {
     internal PdfTextRun(string text, XPoint origin, double width, double fontSize, string fontName,
-        PdfTag? tag, string actualText, int? markedContentId, object actualTextScope, bool isArtifact,
-        bool isVertical)
+        PdfTag? tag, string actualText, int? markedContentId, PdfDictionary markedContentStream,
+        object actualTextScope, bool isArtifact, bool isVertical)
     {
         Text = text;
         Origin = origin;
@@ -25,6 +25,7 @@ public sealed class PdfTextRun
         Tag = tag;
         ActualText = actualText;
         MarkedContentId = markedContentId;
+        MarkedContentStream = markedContentStream;
         ActualTextScope = actualTextScope;
         IsArtifact = isArtifact;
         IsVertical = isVertical;
@@ -100,9 +101,25 @@ public sealed class PdfTextRun
     /// <summary>
     /// The <c>/MCID</c> of the innermost marked-content sequence this run was drawn inside, or null
     /// when that sequence carries none or there is no such sequence. The join key between this run
-    /// and the structure element it belongs to, for a caller reading the structure tree by hand.
+    /// and the structure element it belongs to, for a caller reading the structure tree by hand,
+    /// together with <see cref="MarkedContentStream"/>: an identifier is unique within one content
+    /// stream and no further.
     /// </summary>
     public int? MarkedContentId { get; }
+
+    /// <summary>
+    /// The form XObject whose content holds the sequence <see cref="MarkedContentId"/> names, or
+    /// null when that sequence is in the page's own content or there is no identifier.
+    /// </summary>
+    /// <remarks>
+    /// A form numbers its marks from zero as a page does, so the identifier alone does not say
+    /// which sequence is meant once a page draws a form that has marks of its own. A transparency
+    /// group with tagged text in it is such a form. The structure tree names its sequence by a
+    /// marked-content reference whose <c>/Stm</c> is this form, and the parent tree files it under
+    /// the form's <c>/StructParents</c>. A run in a form that has no marks, drawn inside a
+    /// sequence of the page, belongs to that sequence, so this is null.
+    /// </remarks>
+    public PdfDictionary MarkedContentStream { get; }
 
     /// <summary>
     /// The marked-content sequence <see cref="ActualText"/> was read from, or null when it is null.
