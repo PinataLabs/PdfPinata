@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Drawing & Graphics
+
+#### Added
+
+- **A gradient brush takes a list of colour stops.** `XLinearGradientBrush` and `XRadialGradientBrush` had two colours each. Both now also take a list of `XGradientStop`, a colour and an offset from 0 to 1, of any length from two. Two stops at one offset make a hard edge, and the end colours are held where the stops stop short of 0 or 1, as CSS holds them. Offsets outside 0 to 1, offsets that go backwards and a list of fewer than two stops are refused. In a list of more than two stops every colour must be opaque. The gradient is written as a stitching function (`/FunctionType 3`). The two-colour constructors, and a list of two stops at 0 and 1, write what was written before. (#663)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
