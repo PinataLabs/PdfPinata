@@ -1,3 +1,4 @@
+using System;
 using PdfPinata.Drawing;
 using PdfPinata.Drawing.Pdf;
 using PdfPinata.Pdf.Internal;
@@ -32,7 +33,7 @@ namespace PdfPinata.Pdf.Advanced;
 internal static class PdfGradientSoftMask
 {
     /// <summary>
-    /// The extended graphics state that masks a gradient by its own alpha, or null where both of
+    /// The extended graphics state that masks a gradient by its own alpha, or null where all of
     /// the brush's colours are opaque and there is nothing to mask.
     /// </summary>
     /// <param name="brush">The gradient being painted.</param>
@@ -65,12 +66,12 @@ internal static class PdfGradientSoftMask
     }
 
     /// <summary>
-    /// Whether either of the brush's colours is short of fully opaque. Where neither is, not one
+    /// Whether any of the brush's colours is short of fully opaque. Where none is, not one
     /// byte of the document differs from what the library wrote before soft masks existed.
     /// </summary>
     internal static bool NeedsMask(XBaseGradientBrush brush)
     {
-        return brush.Color1.A < 1 || brush.Color2.A < 1;
+        return Array.Exists(brush.Stops, stop => stop.Color.A < 1);
     }
 
     /// <summary>
