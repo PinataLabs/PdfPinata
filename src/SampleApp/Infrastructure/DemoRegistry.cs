@@ -31,6 +31,7 @@ public static class DemoRegistry
         new VectorsDemo(),
         new GradientsDemo(),
         new BlendModesDemo(),
+        new GroupOpacityDemo(),
         new BarcodesDemo(),
         new LayoutDemo(),
         new TablesDemo(),

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using PdfPinata.Drawing;
 using PdfPinata.Fonts.OpenType;
 using PdfPinata.Pdf;
@@ -36,13 +37,16 @@ internal static class FontFallbackResolution
     private static ConcurrentDictionary<(string Face, int CodePoint, XFontStyle Style), string> _decided
         = new();
 
+    private static ConditionalWeakTable<XGlyphTypeface, ConcurrentDictionary<(int CodePoint, XFontStyle Style), string>>
+        _decidedForFacesFromBytes = new();
+
     // Resolved fonts, so that the same fallback is the same object every time and a caller can
     // tell two adjacent characters want the same face by reference.
     private static ConcurrentDictionary<(string Family, double Size, XFontStyle Style, PdfFontEncoding Encoding), XFont> _fonts
         = new();
 
     /// <summary>Whether anything is registered to fall back to.</summary>
-    internal static bool Enabled => GlobalFontSettings.FontFallback != null;
+    internal static bool Enabled => GlobalFontSettings.FontFallback != null && GlobalFontSettings.IsFontResolverSet;
 
     /// <summary>
     /// Throws away what has been worked out so far, because the policy that produced it has been
@@ -51,6 +55,7 @@ internal static class FontFallbackResolution
     internal static void Forget()
     {
         _decided = new ConcurrentDictionary<(string, int, XFontStyle), string>();
+        _decidedForFacesFromBytes = new ConditionalWeakTable<XGlyphTypeface, ConcurrentDictionary<(int, XFontStyle), string>>();
         _fonts = new ConcurrentDictionary<(string, double, XFontStyle, PdfFontEncoding), XFont>();
     }
 
@@ -84,11 +89,19 @@ internal static class FontFallbackResolution
         if (fallback == null || requested == null || descriptor == null)
             return null;
 
-        var key = (descriptor.FontName, codePoint, requested.Style);
-        if (!_decided.TryGetValue(key, out var family))
+        string family;
+        if (requested.Face == null)
         {
-            family = Decide(fallback, codePoint, requested, descriptor);
-            _decided[key] = family;
+            var key = (descriptor.FontName, codePoint, requested.Style);
+            if (!_decided.TryGetValue(key, out family))
+                _decided[key] = family = Decide(fallback, codePoint, requested, descriptor);
+        }
+        else
+        {
+            var decided = _decidedForFacesFromBytes.GetValue(requested.GlyphTypeface, static _ => new());
+            var key = (codePoint, requested.Style);
+            if (!decided.TryGetValue(key, out family))
+                decided[key] = family = Decide(fallback, codePoint, requested, descriptor);
         }
 
         if (family == null)

@@ -39,6 +39,7 @@ using PdfPinata.Internal;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Structure;
 
 // ReSharper disable RedundantNameQualifier
 // ReSharper disable CompareOfFloatsByEqualityOperator
@@ -84,6 +85,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void Close()
     {
+        // Nothing is left to close a sequence opened now, so an element whose scope the caller
+        // left open in a form does not go on outside it.
+        while (_redirection != null)
+            EndRedirect(resumeMarkedContent: false);
+
         if (Page != null)
         {
             var content2 = Page.RenderContent;
@@ -406,33 +412,53 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (s.Length == 0)
             return;
 
-        var lineSpace = font.GetHeight();
         // Measured through the same format the text is drawn with: alignment and the underline and
-        // strikeout rules below are all placed from this width.
+        // strikeout rules are all placed from this width.
         var width = _gfx.MeasureString(s, font, format).Width;
+
+        // The descriptor is the one the measuring path uses, from the same cache,
+        // because measuring and drawing shaping the string differently is the one thing that must
+        // not happen.
+        ShapedText shaped = null;
+        if (font.Unicode)
+        {
+            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
+            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        }
+
+        DrawShapedText(s, shaped, font, pen, brush, rect, format, width);
+    }
+
+    internal void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    {
+        var width = run.WidthAt(font.Size) + run.Glyphs.Count * FontHelper.BoldSimulationSpacing(font);
+
+        DrawShapedText(text, ShapedText.Of(run, font, text.Length), font, null, brush,
+            new XRect(origin.X, origin.Y, 0, 0), XStringFormats.Default, width);
+    }
+
+    /// <summary>
+    /// Everything about drawing a line of text that follows the shaping of it. The clusters of
+    /// <c>shaped</c> index into <c>s</c>, and <c>shaped</c> is null for a font that is not encoded
+    /// as Unicode.
+    /// </summary>
+    private void DrawShapedText(string s, ShapedText shaped, XFont font, XPen pen, XBrush brush, XRect rect,
+        XStringFormat format, double width)
+    {
+        var lineSpace = font.GetHeight();
 
         var italicSimulation = (font.GlyphTypeface.StyleSimulations & XStyleSimulations.ItalicSimulation) != 0;
         var boldSimulation = FontHelper.BoldSimulationOf(font);
         var underline = DecorationOf(format.Underline, font.Style, XFontStyle.Underline);
         var strikeout = DecorationOf(format.Strikeout, font.Style, XFontStyle.Strikeout);
 
-        // Shaped before the font is realized rather than after, because what the text state has to
-        // be set up for depends on every face the string is drawn with and not only on the one that
-        // was asked for. A face with no bold file has its boldness simulated by stroking, and a
-        // string that fell back may be part simulated and part not - so the stroking colour and
-        // width have to be ready if any segment needs them, and only the mode and spacing then vary
-        // per segment. The stroke width is the first simulating face's, since one string has one
-        // stroke. The descriptor is the one the measuring path uses, from the same cache,
-        // because measuring and drawing shaping the string differently is the one thing that must
-        // not happen.
-        ShapedText shaped = null;
+        // A face with no bold file has its boldness simulated by stroking, and a string that fell
+        // back may be part simulated and part not - so the stroking colour and width have to be
+        // ready if any segment needs them, and only the mode and spacing then vary per segment. The
+        // stroke width is the first simulating face's, since one string has one stroke.
         var anySimulation = boldSimulation;
-        if (font.Unicode)
-        {
-            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
-            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        if (shaped != null)
             anySimulation ??= FirstSegmentBoldSimulation(shaped);
-        }
 
         // Identical to boldSimulation whenever the string is all one face, which is every string
         // that needed no fallback - so the common path realizes exactly what it always did.
@@ -1688,50 +1714,178 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// is written by <c>EndPage</c> after the <c>EMC</c>. The two pairs would cross rather than
     /// nest, which is not allowed. Every <c>Realize</c> overload orders it this way already.
     /// </para>
+    /// <para>
+    /// The identifier is handed out here, because it counts within one content stream and this is
+    /// what knows which is being written: the page's own, or the form of a redirection, which the
+    /// structure tree then names with the mark (ISO 32000-1 14.7.4.2).
+    /// </para>
     /// </remarks>
-    /// <param name="tag">The structure type of the element the sequence belongs to.</param>
-    /// <param name="mcid">The identifier this sequence is known by within the page.</param>
+    /// <param name="element">The element the sequence belongs to.</param>
     /// <param name="removableIfEmpty">
     /// Whether the sequence may be taken back again if nothing is drawn inside it. True only for one
     /// resumed around a nested sequence: a paragraph whose last leaf is a link resumes after the link
     /// and is closed immediately, and an empty pair of operators there would put a content item into
     /// the tree covering no content at all. A sequence the caller opened is never taken back, empty
     /// or not - it is the caller's statement that something on the page belongs to that element, and
-    /// silently dropping it is how an unopened scope comes to look like a balanced one.
+    /// silently dropping it is how an unopened scope comes to look like a balanced one. The one
+    /// exception is <see cref="SuspendMarkedContent"/>, where the statement goes on in a form.
     /// </param>
-    /// <param name="actualText">
-    /// What the element's own <c>/ActualText</c> says its marks really spell, or null when the
-    /// element declares none. Written beside <c>/MCID</c> in the same properties dictionary, so that
-    /// a page-scoped reader of the content stream alone - one that never resolves the parent tree
-    /// back to the element - reads the same replacement a reader of the structure tree does. The
-    /// element keeps its own <c>/ActualText</c> as well; this is additional, not instead.
-    /// </param>
-    internal void BeginMarkedContent(string tag, int mcid, bool removableIfEmpty = false,
-        string actualText = null)
+    internal void BeginMarkedContent(PdfStructureElement element, bool removableIfEmpty = false) =>
+        BeginSequence(new PdfContentStretch(element), removableIfEmpty);
+
+    /// <summary>
+    /// Opens a sequence of a stretch in the content being written: its first, or its next where
+    /// a form came between and the stretch goes on in other content.
+    /// </summary>
+    private void BeginSequence(PdfContentStretch stretch, bool removableIfEmpty)
     {
         BeginPage();
         BeginGraphicMode();
-        _markedContentStarts.Push(removableIfEmpty ? _content.Length : NotRemovable);
-        _content.Append(tag).Append(" <</MCID ").Append(mcid);
+
+        var form = _redirection?.Form;
+        var mcid = Owner.Structure.AddMarkedContent(Page, stretch, form);
+        var opening = BeginningOfSequence(stretch.Element, mcid, out var declaresActualText);
+        _openSequence = new OpenSequence(stretch, mcid, form, _content, _content.Length, opening.Length,
+            removableIfEmpty, declaresActualText);
+        _content.Append(opening);
+    }
+
+    /// <summary>
+    /// The operator that opens a sequence of an element, with the element's own
+    /// <c>/ActualText</c> beside <c>/MCID</c> where <see cref="XGraphics"/> says this sequence is
+    /// the one to carry it. A reader of the content stream alone, which never resolves the parent
+    /// tree back to the element, then reads the same replacement a reader of the structure tree
+    /// does. The element keeps its own <c>/ActualText</c> as well.
+    /// </summary>
+    /// <param name="element">The element the sequence belongs to.</param>
+    /// <param name="mcid">The identifier of the sequence in its content stream.</param>
+    /// <param name="declaresActualText">
+    /// Whether this is the one sequence that carries the element's replacement text, and not an
+    /// empty one that says a later sequence stands for nothing more.
+    /// </param>
+    private string BeginningOfSequence(PdfStructureElement element, int mcid, out bool declaresActualText)
+    {
+        var opening = new StringBuilder(element.Tag.Name).Append(" <</MCID ").Append(mcid);
+        var actualText = _gfx.ActualTextForThisSequence(element);
+        declaresActualText = !string.IsNullOrEmpty(actualText);
         if (actualText != null)
         {
             // Null for the security handler: a string inside a content stream is not encrypted on
             // its own, because the stream around it already is - the same reasoning the ligature
             // path beside this one uses for the same call.
-            _content.Append(" /ActualText ")
+            opening.Append(" /ActualText ")
                 .Append(PdfEncoders.ToStringLiteral(actualText, PdfStringEncoding.Unicode, null));
         }
 
-        _content.Append(">> BDC\n");
+        return opening.Append(">> BDC\n").ToString();
     }
 
     /// <summary>
-    /// Where in the content stream each open structural sequence began, or <see cref="NotRemovable"/>
-    /// for one that is to be written whether or not anything is drawn inside it.
+    /// The structural sequence that is open. There is never more than one, in the page's content
+    /// and every form's together, because one is suspended before another opens.
     /// </summary>
-    private readonly Stack<int> _markedContentStarts = new();
+    /// <param name="Stretch">
+    /// The stretch of its element's content the sequence is part of. A sequence that goes on
+    /// from this one in other content is part of the same stretch.
+    /// </param>
+    /// <param name="Mcid">Its identifier in the content it was opened in.</param>
+    /// <param name="Form">The form whose content it was opened in, or null for the page's own.</param>
+    /// <param name="Content">The content it was opened in, which need not be the one being written.</param>
+    /// <param name="Start">Where in <paramref name="Content"/> its opening operator begins.</param>
+    /// <param name="OpeningLength">How long the opening operator is.</param>
+    /// <param name="RemovableIfEmpty">Whether it is taken back if nothing is drawn inside it.</param>
+    /// <param name="DeclaresActualText">
+    /// Whether it carries the element's replacement text, which taking it back has to give back.
+    /// </param>
+    private sealed record OpenSequence(PdfContentStretch Stretch, int Mcid, PdfFormXObject Form,
+        StringBuilder Content, int Start, int OpeningLength, bool RemovableIfEmpty, bool DeclaresActualText)
+    {
+        public PdfStructureElement Element => Stretch.Element;
 
-    private const int NotRemovable = -1;
+        /// <summary>Whether nothing has been written to the content since the sequence opened.</summary>
+        public bool HoldsNothing => Content.Length == Start + OpeningLength;
+    }
+
+    private OpenSequence _openSequence;
+
+    /// <summary>
+    /// Ends the open structural sequence because another one is about to open, so that no content
+    /// lies inside two of them.
+    /// </summary>
+    /// <remarks>
+    /// The open sequence may be in content outside the form being written. Each form opened since
+    /// was then going to be painted inside it and belong to its element whole. A form that holds
+    /// marks of its own may not be painted inside a sequence (ISO 32000-1 14.7.4.2), so the
+    /// sequence ends where it is and what those forms have drawn so far becomes a sequence in
+    /// each. They are the same stretch of the element's content, so their content items stand
+    /// with the suspended one, before any kid the element has gained while it was open.
+    /// <see cref="EndRedirect"/> opens the element's next sequence after each form is painted.
+    /// <para>
+    /// Where the sequence held nothing when the first of those forms opened, everything in its
+    /// scope so far was drawn in the forms. It is then taken back, whoever opened it, and the
+    /// stretch starts in the form. Left in place it would keep the element's replacement text,
+    /// away from the glyphs the text stands for.
+    /// </para>
+    /// </remarks>
+    internal void SuspendMarkedContent()
+    {
+        var suspended = _openSequence;
+        if (suspended == null)
+            return;
+
+        if (suspended.Content == _content)
+        {
+            EndMarkedContent();
+            return;
+        }
+
+        _openSequence = null;
+        BeginGraphicMode();
+
+        var formsSince = new Stack<(Redirection Redirection, StringBuilder Content)>();
+        var innermost = _redirection;
+        var content = _content;
+        while (content != suspended.Content)
+        {
+            formsSince.Push((innermost, content));
+            content = innermost.OuterContent;
+            innermost = innermost.Outer;
+        }
+
+        if (!(formsSince.Peek().Redirection.OpenedInASequenceHoldingNothing && TakeBack(suspended)))
+            suspended.Content.Append("EMC\n");
+
+        // Outermost first, which is the order it was drawn in.
+        foreach (var (redirection, drawn) in formsSince)
+        {
+            if (drawn.Length == 0)
+                continue;
+
+            var mcid = Owner.Structure.AddMarkedContent(Page, suspended.Stretch, redirection.Form);
+            drawn.Insert(0, BeginningOfSequence(suspended.Element, mcid, out _)).Append("EMC\n");
+        }
+    }
+
+    /// <summary>
+    /// Takes back a sequence that marks nothing: its content item and identifier from the tree,
+    /// then its opening operator from the content, and lets the element's next sequence carry the
+    /// replacement text this one did.
+    /// </summary>
+    /// <returns>
+    /// False when the tree keeps the mark. The operator is then still in the content, where the
+    /// tree says it is, and the sequence has to be ended like any other.
+    /// </returns>
+    private bool TakeBack(OpenSequence sequence)
+    {
+        if (!Owner.Structure.RemoveMarkedContent(Page, sequence.Stretch, sequence.Mcid, sequence.Form))
+            return false;
+
+        sequence.Content.Remove(sequence.Start, sequence.OpeningLength);
+        if (sequence.DeclaresActualText)
+            _gfx.ActualTextWasTakenBack(sequence.Element);
+
+        return true;
+    }
 
     /// <summary>
     /// Opens an artifact sequence: content that is on the page but is not part of what the page
@@ -1771,37 +1925,21 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// Closes the innermost marked-content sequence.
+    /// Closes the open structural sequence, which is in the content being written, or takes it
+    /// back when it may be and nothing was drawn inside it.
     /// </summary>
-    /// <summary>
-    /// Closes the innermost structural sequence, or removes it when nothing was drawn inside it.
-    /// </summary>
-    /// <returns>
-    /// True when an <c>EMC</c> was written, false when the sequence was taken back instead. The
-    /// caller needs to know because a sequence that was never written cannot have been the one a
-    /// suspended parent is resuming after.
-    /// </returns>
-    internal bool EndMarkedContent()
+    internal void EndMarkedContent()
     {
+        var sequence = _openSequence;
+        if (sequence == null)
+            return;
+
+        _openSequence = null;
         BeginPage();
         BeginGraphicMode();
 
-        if (_markedContentStarts.Count > 0)
-        {
-            var start = _markedContentStarts.Pop();
-            if (start != NotRemovable)
-            {
-                var opened = _content.ToString(start, _content.Length - start);
-                if (opened.IndexOf("BDC\n", StringComparison.Ordinal) == opened.Length - 4)
-                {
-                    _content.Length = start;
-                    return false;
-                }
-            }
-        }
-
-        _content.Append("EMC\n");
-        return true;
+        if (!(sequence.RemovableIfEmpty && sequence.HoldsNothing && TakeBack(sequence)))
+            _content.Append("EMC\n");
     }
 
     /// <summary>
@@ -2310,28 +2448,32 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             ? format.WordSpacing
             : 0;
 
-        var (displacedSideways, displacedUpwards) = DisplacementsIn(shaped, from, to);
+        var descriptor = font.Descriptor;
+        var (displacedSideways, displacedUpwards) = DisplacementsIn(run, descriptor, from, to);
 
         if (wordSpacing == 0 && !displacedSideways && !displacedUpwards)
             return GlyphRunToHexString(glyphs.Substring(from, to - from)) + " Tj";
 
         if (!displacedUpwards || fontSize <= 0)
-            return ShownGlyphs(text, run, glyphs, fontSize, wordSpacing, from, to);
+            return ShownGlyphs(text, run, descriptor, glyphs, fontSize, wordSpacing, from, to);
 
         // Where the graphics state already has the rise, and where it has to be left.
-        return RaisedOperators(text, run, glyphs, fontSize, wordSpacing, from, to, format.TextRise);
+        return RaisedOperators(text, run, descriptor, glyphs, fontSize, wordSpacing, from, to, format.TextRise);
     }
 
     /// <summary>
-    /// Whether any of glyphs <paramref name="from"/> up to <paramref name="to"/> is displaced
-    /// sideways, and whether any is displaced upwards.
+    /// Whether any of glyphs <paramref name="from"/> up to <paramref name="to"/> needs the pen
+    /// moved sideways, for an offset or an advance of its own, and whether any is displaced upwards.
     /// </summary>
-    private static (bool Sideways, bool Upwards) DisplacementsIn(IReadOnlyList<ShapedGlyph> shaped, int from, int to)
+    private static (bool Sideways, bool Upwards) DisplacementsIn(ShapedRun run, OpenTypeDescriptor descriptor,
+        int from, int to)
     {
+        var shaped = run.Glyphs;
         bool displacedSideways = false, displacedUpwards = false;
         for (var idx = from; idx < to; idx++)
         {
-            displacedSideways |= shaped[idx].OffsetX != 0;
+            displacedSideways |= shaped[idx].OffsetX != 0
+                                 || AdvanceBeyondWidth(shaped[idx], run.UnitsPerEm, descriptor) != 0;
             displacedUpwards |= shaped[idx].OffsetY != 0;
         }
         return (displacedSideways, displacedUpwards);
@@ -2342,8 +2484,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// shaper raised or lowered: grouped by rise, each group shown after a "Ts" that sets it, and
     /// the rise put back to <paramref name="baseline"/> at the end.
     /// </summary>
-    private static string RaisedOperators(string text, ShapedRun run, string glyphs, double fontSize,
-        double wordSpacing, int from, int to, double baseline)
+    private static string RaisedOperators(string text, ShapedRun run, OpenTypeDescriptor descriptor, string glyphs,
+        double fontSize, double wordSpacing, int from, int to, double baseline)
     {
         var shaped = run.Glyphs;
         var parts = new StringBuilder();
@@ -2367,7 +2509,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
                 realized = rise;
             }
 
-            parts.Append(ShownGlyphs(text, run, glyphs, fontSize, wordSpacing, start, end));
+            parts.Append(ShownGlyphs(text, run, descriptor, glyphs, fontSize, wordSpacing, start, end));
             parts.Append('\n');
             start = end;
         }
@@ -2392,8 +2534,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// Glyphs <paramref name="from"/> up to <paramref name="to"/>, as a Tj if nothing has to be
     /// displaced between them and as a TJ array if something does.
     /// </summary>
-    private static string ShownGlyphs(string text, ShapedRun run, string glyphs, double fontSize,
-        double wordSpacing, int from, int to)
+    private static string ShownGlyphs(string text, ShapedRun run, OpenTypeDescriptor descriptor, string glyphs,
+        double fontSize, double wordSpacing, int from, int to)
     {
         var shaped = run.Glyphs;
         var emUnits = 1000.0 / run.UnitsPerEm;
@@ -2431,6 +2573,17 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             }
 
             var after = MoveAfterGlyph(text, shaped, idx, sideways, wordAdjustment);
+            var beyond = AdvanceBeyondWidth(shaped[idx], run.UnitsPerEm, descriptor);
+            if (beyond != 0)
+            {
+                after -= beyond;
+
+                // A shaper that kerns by offset and advance together cancels the two, and what is
+                // left of the subtraction is not worth a "0" in the array.
+                if (Math.Abs(after) < 0.0005)
+                    after = 0;
+            }
+
             if (after == 0)
                 continue;
 
@@ -2450,6 +2603,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         }
 
         return ClosedTJ(tj);
+    }
+
+    /// <summary>
+    /// How much further than the glyph's width in <c>/W</c> the pen has to move for the glyph to
+    /// advance as the run says, in thousandths of the font size: kerning, or a caller's letter
+    /// spacing or justification.
+    /// </summary>
+    private static double AdvanceBeyondWidth(ShapedGlyph glyph, int unitsPerEm, OpenTypeDescriptor descriptor)
+    {
+        // Rounded as the /W figure is, so that a glyph advancing by its own width writes nothing at all.
+        var advance = Math.Round(glyph.Advance * 1000.0 / unitsPerEm, OpenTypeDescriptor.PdfWidthDecimals);
+        return advance - descriptor.GlyphIndexToPdfWidth(glyph.GlyphId);
     }
 
     /// <summary>
@@ -2607,6 +2772,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         get
         {
+            if (_redirection != null)
+                return _redirection.Form.Resources;
             return Page != null ? Page.Resources : Form.Resources;
         }
     }
@@ -2616,6 +2783,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetFontName(XFont font, out PdfFont pdfFont)
     {
+        if (_redirection != null)
+        {
+            pdfFont = Owner.FontTable.GetFont(font);
+            return Resources.AddFont(pdfFont);
+        }
+
         return Page != null ? Page.GetFontName(font, out pdfFont) : Form.GetFontName(font, out pdfFont);
     }
 
@@ -2624,6 +2797,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetImageName(XImage image)
     {
+        if (_redirection != null)
+        {
+            var pdfImage = Owner.ImageTable.GetImage(image);
+            Page?.NoteTransparencyOf(pdfImage);
+            return Resources.AddImage(pdfImage);
+        }
+
         return Page != null ? Page.GetImageName(image) : Form.GetImageName(image);
     }
 
@@ -2632,6 +2812,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetFormName(XForm form)
     {
+        if (_redirection != null)
+        {
+            var pdfForm = Owner.FormTable.GetForm(form);
+            Page?.NoteTransparencyOf(pdfForm);
+            return Resources.AddForm(pdfForm);
+        }
+
         return Page != null ? Page.GetFormName(form) : Form.GetFormName(form);
     }
 
@@ -2639,7 +2826,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal XForm Form;
     internal PdfColorMode ColorMode;
     private XGraphics _gfx;
-    private readonly StringBuilder _content;
+
+    /// <summary>
+    /// The content being written: the page's or form's own, or a redirection's while one is open.
+    /// </summary>
+    private StringBuilder _content;
 
     /// <summary>
     /// The q/Q nesting level is 0.
@@ -2708,7 +2899,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _gfxState = top;
 
         PdfGraphicsState Pop() =>
-            _gfxStateStack.Count != 0
+            _gfxStateStack.Count > (_redirection?.StateFloor ?? 0)
                 ? _gfxStateStack.Pop()
                 : throw new InvalidOperationException(
                     "The two graphics state stacks are out of sync: the state being restored was " +
@@ -2725,6 +2916,374 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// The graphical state stack.
     /// </summary>
     private readonly Stack<PdfGraphicsState> _gfxStateStack = new();
+
+    #endregion
+
+    #region Redirection
+
+    /// <summary>
+    /// A stretch of drawing that goes to a form XObject of its own rather than to the page or form
+    /// this renderer was made for: its content, the resources that content names, and the q and Q
+    /// that have to balance within it.
+    /// </summary>
+    /// <remarks>
+    /// The form's space is the user space in force where the redirection opened. So it has no
+    /// /Matrix, it is painted with no cm in front of it, and every coordinate written into it is
+    /// the one the page would have been given. Its /BBox is the caller's rectangle exactly, under
+    /// any transform, because a rectangle of the caller's is upright in that space.
+    /// </remarks>
+    private sealed class Redirection
+    {
+        public PdfFormXObject Form;
+
+        /// <summary>The redirection this one opened inside, or null.</summary>
+        public Redirection Outer;
+
+        public StringBuilder OuterContent;
+        public int OuterClipLevel;
+
+        /// <summary>
+        /// How many states were on the stack once the outer one had been pushed. Nothing at or
+        /// below it was saved in this content stream, so no Q written here may reach it.
+        /// </summary>
+        public int StateFloor;
+
+        /// <summary>How many artifact sequences were open when the form began, all outside it.</summary>
+        public int ArtifactFloor;
+
+        public XMatrix ViewToForm;
+
+        /// <summary>What becomes of marked content opened while the form receives the drawing.</summary>
+        public RedirectedMarks Marks;
+
+        /// <summary>
+        /// Whether a structural sequence was open in the outer content with nothing in it yet.
+        /// Only state operators are written there while the form is open, so it still marks
+        /// nothing when the form's own marks suspend it.
+        /// </summary>
+        public bool OpenedInASequenceHoldingNothing;
+
+        /// <summary>
+        /// Whether the page painted with transparency before the redirection. What is drawn into
+        /// the form is not on the page until the form is painted, and may never be.
+        /// </summary>
+        public bool OuterTransparencyUsed;
+
+        /// <summary>
+        /// How much of the content the redirection wrote for itself. Content no longer than this
+        /// holds nothing the caller drew, and the form is written empty.
+        /// </summary>
+        public int OpeningLength;
+
+        /// <summary>What the form is for, called once the outer content is being written again.</summary>
+        public Action<PdfFormXObject> Completed;
+    }
+
+    private Redirection _redirection;
+
+    /// <summary>
+    /// What becomes of marked content opened where the drawing now goes:
+    /// <see cref="RedirectedMarks.Tagged"/> on the page itself.
+    /// </summary>
+    internal RedirectedMarks RedirectedMarks => _redirection?.Marks ?? RedirectedMarks.Tagged;
+
+    // A form inside one that is not content is not content either, and a form inside one that
+    // is never painted is never painted.
+    private static RedirectedMarks Stricter(RedirectedMarks outer, RedirectedMarks inner) =>
+        outer > inner ? outer : inner;
+
+    /// <summary>
+    /// The matrix from the view space the realized transform is measured in to the space of the
+    /// content stream being written. A pattern's matrix ends in it.
+    /// </summary>
+    internal XMatrix ViewToContentStream => _redirection?.ViewToForm ?? DefaultViewMatrix;
+
+    /// <summary>
+    /// Sends everything drawn from here on to a form XObject bounded by
+    /// <paramref name="bounds"/>, until <see cref="EndRedirect"/>.
+    /// </summary>
+    /// <param name="state">
+    /// The state <see cref="XGraphics"/> pushed for the scope, which the state in force here is
+    /// linked to as <see cref="Save"/> links one.
+    /// </param>
+    /// <param name="bounds">The form's bounding box, in the caller's coordinates.</param>
+    /// <param name="marks">
+    /// What becomes of marked content opened in the form. It has no default, so that whatever
+    /// redirects has to say. A redirection inside another takes the stricter answer of the two.
+    /// </param>
+    /// <param name="completed">What to do with the form once it holds its content.</param>
+    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, RedirectedMarks marks,
+        Action<PdfFormXObject> completed) =>
+        BeginRedirect(state, () =>
+        {
+            var corner = WorldToView(bounds.TopLeft);
+            var opposite = WorldToView(bounds.BottomRight);
+            return new PdfRectangle(
+                Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+                Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y));
+        }, marks, completed);
+
+    private void BeginRedirect(InternalGraphicsState state, Func<PdfRectangle> boxInRealizedUserSpace,
+        RedirectedMarks marks, Action<PdfFormXObject> completed)
+    {
+        var openedInASequenceHoldingNothing =
+            _openSequence is { HoldsNothing: true } open && open.Content == _content;
+
+        BeginPage();
+        BeginGraphicMode();
+        RealizeTransform();
+
+        var form = new PdfFormXObject(Owner);
+        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, boxInRealizedUserSpace());
+
+        _gfxState.InternalState = state;
+        _gfxStateStack.Push(_gfxState);
+
+        _redirection = new Redirection
+        {
+            Form = form,
+            Outer = _redirection,
+            OuterContent = _content,
+            OuterClipLevel = _clipLevel,
+            StateFloor = _gfxStateStack.Count,
+            ArtifactFloor = _artifactStarts.Count,
+            ViewToForm = _gfxState.InverseEffectiveCtm,
+            Marks = Stricter(RedirectedMarks, marks),
+            OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
+            OuterTransparencyUsed = Page?.TransparencyUsed ?? false,
+            Completed = completed
+        };
+
+        _gfxState = _gfxState.CloneForTransparencyGroup();
+        _gfxState.Level = _gfxStateStack.Count;
+        _content = new StringBuilder();
+        _clipLevel = 0;
+    }
+
+    /// <summary>
+    /// Ends the innermost redirection: closes what was left open in its content, goes back to
+    /// writing the outer content in the outer state, and hands the form over. Does nothing when
+    /// no redirection is open.
+    /// </summary>
+    /// <param name="resumeMarkedContent">
+    /// Whether an element with a sequence open in the form goes on in a new one after the form is
+    /// painted.
+    /// </param>
+    internal void EndRedirect(bool resumeMarkedContent = true)
+    {
+        var redirection = _redirection;
+        if (redirection == null)
+            return;
+
+        BeginGraphicMode();
+
+        while (_artifactStarts.Count > redirection.ArtifactFloor)
+            EndArtifact();
+
+        // A sequence open in this form is its element's share of the form, opened after a mark
+        // of the form's own closed. The element goes on outside, after the form is painted: the
+        // Do that paints a form holding marks may not lie inside a sequence (ISO 32000-1 14.7.4.2).
+        // It is the same stretch going on, so its item stands with the form's, not after a kid
+        // the element gained in the form.
+        var resumed = _openSequence is { } open && open.Content == _content ? open.Stretch : null;
+        if (resumed != null)
+            EndMarkedContent();
+
+        while (_gfxStateStack.Count > redirection.StateFloor)
+            RestoreState();
+
+        var drawn = _content.Length > redirection.OpeningLength ? _content.ToString() : "";
+        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(drawn),
+            Owner.Options.CompressContentStreams);
+
+        _gfxState = _gfxStateStack.Pop();
+        _content = redirection.OuterContent;
+        _clipLevel = redirection.OuterClipLevel;
+        _redirection = redirection.Outer;
+        Page?.TransparencyUsed = redirection.OuterTransparencyUsed;
+
+        redirection.Completed(redirection.Form);
+
+        if (resumed != null && resumeMarkedContent)
+            BeginSequence(resumed, removableIfEmpty: true);
+    }
+
+    /// <summary>
+    /// Redirects what is drawn until <see cref="EndRedirect"/> to a transparency group, which is
+    /// then painted once, at <paramref name="opacity"/>, in the blend mode, clip and transform in
+    /// force here.
+    /// </summary>
+    internal void BeginTransparencyGroup(InternalGraphicsState state, XRect bounds, double opacity, bool isolated)
+    {
+        var hasArea = bounds.Width > 0 && bounds.Height > 0;
+        BeginRedirect(state, bounds, hasArea ? RedirectedMarks.Tagged : RedirectedMarks.Dropped, form =>
+        {
+            if (hasArea && form.Stream.Length > 0)
+                PaintTransparencyGroup(form, state.BlendMode, opacity, isolated);
+        });
+    }
+
+    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated,
+        SoftMaskGroup mask = null)
+    {
+        var name = Resources.AddForm(form);
+
+        if (Owner.Version < 14)
+        {
+            Append(name + " Do\n");
+            Page?.NoteTransparencyOf(form);
+            return;
+        }
+
+        var group = new PdfTransparencyGroupAttributes(Owner);
+        if (isolated)
+            group.Elements.SetBoolean(PdfTransparencyGroupAttributes.Keys.I, true);
+        form.Elements[PdfFormXObject.Keys.Group] = group;
+
+        _gfxState.RealizeBlendMode(blendMode);
+        _gfxState.RealizeNoSoftMask();
+
+        Append("q\n");
+        if (mask != null)
+            AppendSoftMask(mask);
+
+        var alpha = Resources.AddExtGState(Owner.ExtGStateTable.GetExtGStateNonStroke(opacity, false));
+        Append(alpha + " gs\n" + name + " Do\nQ\n");
+
+        Page?.TransparencyUsed = true;
+    }
+
+    #endregion
+
+    #region Soft masks
+
+    internal void BeginSoftMask(InternalGraphicsState state, XRect bounds, XSoftMask mask)
+    {
+        var hasArea = bounds.Width > 0 && bounds.Height > 0;
+        BeginRedirect(state, bounds, RedirectedMarks.Refused, form =>
+        {
+            if (Owner.Version >= 14)
+                form.Elements[PdfFormXObject.Keys.Group] = SoftMaskGroupAttributes(mask.Kind);
+
+            mask.EndRecording(new SoftMaskGroup(form, mask.Kind, UserToTopLeftPoints,
+                hidesEverything: !hasArea || form.Stream.Length == 0));
+        });
+        ClipRedirectionToItsBox();
+
+        var level = _gfxState.Level;
+        _gfxState = _gfxState.CloneForSoftMask();
+        _gfxState.Level = level;
+    }
+
+    /// <summary>
+    /// Ghostscript clips the group of a soft mask to the upright box round its /BBox where the
+    /// box is turned against the space the mask is set in, so what a recording drew outside its
+    /// bounds showed there. A clip written into the content is honoured turned.
+    /// </summary>
+    private void ClipRedirectionToItsBox()
+    {
+        const string format = Config.SignificantFigures3;
+        var box = _redirection.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox);
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\nW n\n",
+            box.X1, box.Y1, box.Width, box.Height);
+        _redirection.OpeningLength = _content.Length;
+    }
+
+    /// <summary>
+    /// A group whose luminosity is read has no parent to take a colour space from and has to name
+    /// its own (ISO 32000-1 Table 147): the device space of the document's colour mode, which is
+    /// the space the content is written in.
+    /// </summary>
+    private PdfTransparencyGroupAttributes SoftMaskGroupAttributes(XSoftMaskKind kind)
+    {
+        var group = new PdfTransparencyGroupAttributes(Owner);
+        if (kind == XSoftMaskKind.Luminosity)
+            group.Elements.SetName(PdfTransparencyGroupAttributes.Keys.CS,
+                ColorMode == PdfColorMode.Cmyk ? "/DeviceCMYK" : "/DeviceRGB");
+
+        return group;
+    }
+
+    /// <summary>
+    /// The masked content is bounded by the mask's own box, because nothing shows outside a
+    /// mask's box (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    internal void BeginSoftMaskedGroup(InternalGraphicsState state, XSoftMask mask, bool isolated)
+    {
+        if (mask.Group is not { } group)
+            throw new InvalidOperationException(
+                "The soft mask was recorded on a graphics object that only measures, so it holds "
+                + "nothing to mask with. Record it on a page or form of the document it is applied in.");
+
+        if (!ReferenceEquals(group.Form.Owner, Owner))
+            throw new InvalidOperationException(
+                "The soft mask was recorded in another document. A mask can be applied on any page "
+                + "or form of the document it was recorded in, and has to be recorded again for another.");
+
+        // Asked once, here. Marks opened in the form are tagged only if it will be painted, and
+        // the version may be set again before the scope ends.
+        var hidden = group.HidesEverything && Owner.Version >= 14;
+        BeginRedirect(state,
+            () => new PdfRectangle(XRect.Transform(
+                group.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox).ToXRect(), ToUserSpace(group))),
+            hidden ? RedirectedMarks.Dropped : RedirectedMarks.Tagged,
+            form =>
+            {
+                if (!hidden && form.Stream.Length > 0)
+                    PaintTransparencyGroup(form, state.BlendMode, 1, isolated, group);
+            });
+    }
+
+    /// <summary>
+    /// A reader fixes where a mask lies by the transform in force at the gs that sets it, not by
+    /// the one in force where something is painted through it (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    private void AppendSoftMask(SoftMaskGroup mask)
+    {
+        var state = Resources.AddExtGState(mask.GraphicsState);
+        var toUser = ToUserSpace(mask);
+        if (toUser.IsIdentity)
+        {
+            Append(state + " gs\n");
+            return;
+        }
+
+        var back = toUser;
+        back.Invert();
+        AppendTransform(toUser);
+        Append(state + " gs\n");
+        AppendTransform(back);
+    }
+
+    private void AppendTransform(XMatrix matrix)
+    {
+        const string format = Config.SignificantFigures7;
+        var cm = matrix.GetElements();
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format
+            + "} {5:" + format + "} cm\n", cm[0], cm[1], cm[2], cm[3], cm[4], cm[5]);
+    }
+
+    private XMatrix ToUserSpace(SoftMaskGroup mask)
+    {
+        var userToTopLeftPoints = UserToTopLeftPoints;
+        if (userToTopLeftPoints == mask.ToTopLeftPoints)
+            return new XMatrix();
+
+        userToTopLeftPoints.Invert();
+        var toUser = mask.ToTopLeftPoints;
+        toUser.Append(userToTopLeftPoints);
+        return toUser;
+    }
+
+    private XMatrix UserToTopLeftPoints
+    {
+        get
+        {
+            var matrix = _gfxState.EffectiveCtm;
+            matrix.Append(new XMatrix(DefaultViewMatrix.M11, 0, 0, -DefaultViewMatrix.M22, 0, PageHeightPt));
+            return matrix;
+        }
+    }
 
     #endregion
 

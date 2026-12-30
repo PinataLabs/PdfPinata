@@ -86,6 +86,12 @@ internal class InternalGraphicsState
     public XBlendMode? BlendMode { get; set; }
 
     /// <summary>
+    /// True for the state a scope pushes when it sends drawing somewhere else, as a transparency
+    /// group does.
+    /// </summary>
+    public bool IsScopeBoundary { get; init; }
+
+    /// <summary>
     /// Called after this instanced was pushed on the internal graphics stack.
     /// </summary>
     #pragma warning disable CA1822 // An instance hook paired with Popped that GraphicsStateStack calls on each state it pushes; static would mean changing that caller too.

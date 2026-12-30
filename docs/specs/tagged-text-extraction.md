@@ -8,6 +8,7 @@ what shipped; this one is for what it does not yet do.
 |---|---|---|
 | 1 | The extractor reads `BDC`, `BMC` and `EMC`, inline and named property lists | done |
 | 2 | `PdfTextRun.Tag`, `.ActualText`, `.MarkedContentId` — which sequence a run was drawn inside | done |
+| 2b | `PdfTextRun.MarkedContentStream` — the form the identifier is numbered in, null for the page (#671) | done |
 | 3 | `ExtractText` skips `/Artifact` runs and prefers a sequence's `/ActualText`, once per sequence | done |
 | 4 | Malformed marked content degrades rather than aborts; a depth cap of 1024 | done |
 | 5 | A document with no marked content extracts byte-for-byte as before | done, pinned |

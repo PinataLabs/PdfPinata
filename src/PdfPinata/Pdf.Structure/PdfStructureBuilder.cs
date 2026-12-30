@@ -22,16 +22,16 @@ namespace PdfPinata.Pdf.Structure;
 public sealed class PdfStructureBuilder
 {
     private readonly PdfDocument _document;
-    private readonly Dictionary<PdfPage, PageMarks> _pages = new();
+    private readonly Dictionary<PdfDictionary, StreamMarks> _streams = new();
     private readonly List<KeyValuePair<int, PdfStructureElement>> _annotations = [];
 
     /// <summary>
     /// The next key to hand out in the parent tree.
     /// </summary>
     /// <remarks>
-    /// One counter for pages and annotations both, because they share the tree and their keys have
-    /// to be distinct: a page's key resolves to the array of elements its marks belong to, while an
-    /// annotation's resolves straight to its own element. Handing an annotation the page's key —
+    /// One counter for pages, forms and annotations, because they share the tree and their keys have
+    /// to be distinct: a page's or a form's key resolves to the array of elements its marks belong
+    /// to, while an annotation's resolves straight to its own element. Handing an annotation the page's key —
     /// which is what deriving keys from the page count did — points a reader at an array where it
     /// expects an element, so the annotation's place in the structure cannot be found at all.
     /// </remarks>
@@ -72,14 +72,30 @@ public sealed class PdfStructureBuilder
     }
 
     /// <summary>
-    /// Allocates the next marked-content identifier for a page and records which element it belongs
-    /// to. The identifier is an index into that page's run of the parent tree, so it counts from
-    /// zero on every page rather than across the document.
+    /// Allocates the next marked-content identifier for a content stream and records which element
+    /// it belongs to. The identifier is an index into that stream's run of the parent tree, so it
+    /// counts from zero in every stream rather than across the document.
     /// </summary>
-    internal int AddMarkedContent(PdfPage page, PdfStructureElement element)
+    /// <param name="page">The page the mark is drawn on.</param>
+    /// <param name="stretch">
+    /// The stretch of its element's content the mark is part of, which says where among the
+    /// element's kids the content item goes.
+    /// </param>
+    /// <param name="form">
+    /// The form whose content holds the mark, or null for the page's own content. It has to be
+    /// painted on <paramref name="page"/>, once, and not inside a sequence that is itself a
+    /// content item: ISO 32000-1 14.7.4.2 lets a form's content join the tree as a whole or mark
+    /// by mark, and never both.
+    /// </param>
+    internal int AddMarkedContent(PdfPage page, PdfContentStretch stretch, PdfFormXObject form = null)
     {
-        var mcid = AllocateMarkedContent(page, element);
-        element.AddMarkedContent(page, mcid);
+        // Whichever stream the mark is in. A page whose only marks are in a form is still a page
+        // of a tagged document, which PdfUaValidator holds to its /StructParents and /Tabs.
+        RegisterPage(page);
+
+        var marks = form == null ? MarksOf(page) : MarksOf(form);
+        var mcid = marks.Add(stretch.Element);
+        stretch.Add(stretch.Element.ContentItem(page, mcid, form));
         return mcid;
     }
 
@@ -94,38 +110,57 @@ public sealed class PdfStructureBuilder
     /// </remarks>
     internal int AllocateMarkedContent(PdfPage page, PdfStructureElement element)
     {
-        var marks = MarksOf(page);
-        var mcid = marks.Elements.Count;
-        marks.Elements.Add(element);
-        return mcid;
+        return MarksOf(page).Add(element);
     }
 
     /// <summary>
-    /// Takes back the identifier handed out last for this page, because the sequence it named was
-    /// removed from the content stream without ever holding anything.
+    /// Takes back a marked-content identifier and the content item that names it, because the
+    /// sequence was removed from the content stream without ever holding anything.
     /// </summary>
     /// <remarks>
-    /// Safe only for the identifier handed out last, which is all this is ever asked for: a sequence
-    /// is taken back the moment it is found to be empty, and nothing can have been tagged in between
-    /// because nothing was drawn. Removing one from the middle would renumber every mark after it,
-    /// and the numbers are already in the content stream.
+    /// Only the identifier handed out last in its content stream can go. Removing one from the
+    /// middle would renumber every mark after it, and those numbers are already in the content
+    /// stream. A sequence is taken back when it is found to be empty and nothing was drawn in
+    /// between, so it is the last unless something numbered a mark there without drawing one,
+    /// as flattening a form field does.
+    /// <para>
+    /// The content item is the stretch's own and is found wherever it stands among the element's
+    /// kids. An element that has gained a child element or an annotation since the sequence
+    /// opened has that last, and the item still has to go: left behind it names a mark that is
+    /// not in the content, a hole a reader following it falls into.
+    /// </para>
     /// </remarks>
-    internal void RemoveLastMarkedContent(PdfPage page, PdfStructureElement element)
+    /// <returns>
+    /// Whether the identifier was taken back. False changes nothing and leaves the tree naming
+    /// the mark, so the mark has to stay in the content stream.
+    /// </returns>
+    internal bool RemoveMarkedContent(PdfPage page, PdfContentStretch stretch, int mcid, PdfFormXObject form = null)
     {
-        if (!_pages.TryGetValue(page, out var marks) || marks.Elements.Count == 0)
-            return;
+        var stream = (PdfDictionary)form ?? page;
+        if (!_streams.TryGetValue(stream, out var marks))
+            return false;
 
         var last = marks.Elements.Count - 1;
-        if (!ReferenceEquals(marks.Elements[last], element))
-            return;
+        if (mcid != last)
+            return false;
 
-        // Both or neither. The index into the page's marks is the identifier, so removing that entry
-        // is what makes the next sequence reuse the number - but taking it out while the element
-        // still names it would leave the element pointing at a mark that has become somebody else's.
-        // The element is asked first, and told which number to look for rather than told to drop
-        // whatever it has last.
-        if (element.RemoveLastMarkedContent(last))
-            marks.Elements.RemoveAt(last);
+        // Both or neither: the index into the stream's marks is the identifier, so the next
+        // sequence reuses the number, and an element still naming it would then point at a mark
+        // that has become somebody else's.
+        if (!stretch.TakeBackLast())
+            return false;
+
+        marks.Elements.RemoveAt(last);
+
+        // A page stays in the tree once it is there, marked or not. A form is there for its marks
+        // alone, and one left with none is a form like any other again.
+        if (form != null && marks.Elements.Count == 0)
+        {
+            _streams.Remove(form);
+            form.Elements.Remove(PdfFormXObject.Keys.StructParents);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -177,13 +212,13 @@ public sealed class PdfStructureBuilder
         _annotations.RemoveAll(pair => forgotten.Contains(pair.Key));
     }
 
-    private PageMarks MarksOf(PdfPage page)
+    private StreamMarks MarksOf(PdfPage page)
     {
-        if (_pages.TryGetValue(page, out var marks))
+        if (_streams.TryGetValue(page, out var marks))
             return marks;
 
-        marks = new PageMarks(_nextParentKey++);
-        _pages[page] = marks;
+        marks = new StreamMarks(_nextParentKey++);
+        _streams[page] = marks;
         page.Elements.SetInteger(PdfPage.Keys.StructParents, marks.StructParents);
 
         // Written for every tagged page rather than only for one claiming PDF/UA, because it is a
@@ -194,13 +229,30 @@ public sealed class PdfStructureBuilder
         return marks;
     }
 
+    private StreamMarks MarksOf(PdfFormXObject form)
+    {
+        if (_streams.TryGetValue(form, out var marks))
+            return marks;
+
+        marks = new StreamMarks(_nextParentKey++);
+        _streams[form] = marks;
+        form.Elements.SetInteger(PdfFormXObject.Keys.StructParents, marks.StructParents);
+
+        // A marked-content reference names the form by an indirect reference, so it needs one
+        // before the form is ever painted.
+        if (form.Reference == null)
+            _document._irefTable.Add(form);
+
+        return marks;
+    }
+
     /// <summary>
     /// Hangs the tree off the catalog and fills in the parent tree. Called while the document is
     /// preparing to be saved, because elements may be added until then.
     /// </summary>
     internal void PrepareForSave()
     {
-        foreach (var pair in _pages)
+        foreach (var pair in _streams)
         {
             var elements = new PdfArray(_document);
             foreach (var element in pair.Value.Elements)
@@ -386,15 +438,22 @@ public sealed class PdfStructureBuilder
     private const int MaxTreeDepth = 256;
 
     /// <summary>
-    /// What one page contributes to the parent tree: the key it is filed under, and the elements
-    /// its marks belong to, in identifier order.
+    /// What one content stream, a page's own or a form's, contributes to the parent tree: the key
+    /// it is filed under, and the elements its marks belong to, in identifier order.
     /// </summary>
-    private sealed class PageMarks
+    private sealed class StreamMarks
     {
-        public PageMarks(int structParents) => StructParents = structParents;
+        public StreamMarks(int structParents) => StructParents = structParents;
 
         public int StructParents { get; }
 
         public List<PdfStructureElement> Elements { get; } = [];
+
+        /// <summary>Files the next mark under an element and answers its identifier.</summary>
+        public int Add(PdfStructureElement element)
+        {
+            Elements.Add(element);
+            return Elements.Count - 1;
+        }
     }
 }

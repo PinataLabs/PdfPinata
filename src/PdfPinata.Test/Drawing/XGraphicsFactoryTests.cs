@@ -296,6 +296,18 @@ public class XGraphicsFactoryTests
             .Should().Throw<ArgumentNullException>();
     }
 
+    [Test]
+    public void ASurfaceOverARendererOfTheCallersOwnCannotDrawATransparencyGroup()
+    {
+        var gfx = XGraphics.FromRenderer(new SilentRenderer(),
+            new XSize(200, 200), XGraphicsUnit.Point, XPageDirection.Downwards);
+
+        var opening = () => gfx.BeginTransparencyGroup(new XRect(0, 0, 100, 100), 0.5);
+
+        opening.Should().Throw<InvalidOperationException>().WithMessage("*PDF page or form*");
+        ((Action)gfx.Restore).Should().Throw<InvalidOperationException>("the refused scope saved nothing");
+    }
+
     // ----- the space transformer ---------------------------------------------------------------------
 
     /// <summary>
