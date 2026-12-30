@@ -1429,6 +1429,7 @@ public sealed class XGraphics : IDisposable
     /// </param>
     public IDisposable BeginMarkedContent(PdfStructure.PdfTag tag, string alternateText = null)
     {
+        RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
         var page = renderer.Page
             ?? throw new InvalidOperationException(
@@ -1480,6 +1481,7 @@ public sealed class XGraphics : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
 
+        RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
         var page = renderer.Page
             ?? throw new InvalidOperationException(
@@ -1558,6 +1560,7 @@ public sealed class XGraphics : IDisposable
     /// </remarks>
     public IDisposable BeginArtifact()
     {
+        RefuseInsideTransparencyGroup("An artifact");
         PdfRenderer("Artifacts can only be written to a PDF page.").BeginArtifact();
         return new MarkedContentScope(this, false);
     }
@@ -1592,6 +1595,20 @@ public sealed class XGraphics : IDisposable
     private Drawing.Pdf.XGraphicsPdfRenderer PdfRenderer(string message) =>
         _renderer as Drawing.Pdf.XGraphicsPdfRenderer
         ?? throw new InvalidOperationException(message);
+
+    /// <summary>
+    /// Refuses a marked-content sequence opened inside a transparency group. The group's content
+    /// is a form XObject, and marks in a form reach the structure tree only through an entry of
+    /// the form's own that nothing writes yet, so the marks would name content no reader can find.
+    /// </summary>
+    private void RefuseInsideTransparencyGroup(string what)
+    {
+        if (_gsStack.HasScope)
+            throw new InvalidOperationException(
+                what + " cannot be opened inside a transparency group, because content drawn in a "
+                + "group cannot be tagged yet. Open the group inside the marked content instead: "
+                + "everything the group draws then belongs to that element.");
+    }
 
     /// <summary>
     /// Closes a structural sequence, and gives its identifier back when the renderer found it empty
@@ -1647,6 +1664,11 @@ public sealed class XGraphics : IDisposable
             if (_closed)
                 return;
 
+            if (_gfx._gsStack.HasScope)
+                throw new InvalidOperationException(
+                    "A transparency group opened inside this marked-content scope is still open. "
+                    + "Dispose the group first.");
+
             _closed = true;
             var renderer = (Drawing.Pdf.XGraphicsPdfRenderer)_gfx._renderer;
 
@@ -1701,6 +1723,7 @@ public sealed class XGraphics : IDisposable
     public void Restore(XGraphicsState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        RefuseToLeaveTransparencyGroup(state.InternalState);
         _gsStack.Restore(state.InternalState);
         _transform = state.InternalState.Transform;
         _blendMode = state.InternalState.BlendMode;
@@ -1714,7 +1737,7 @@ public sealed class XGraphics : IDisposable
     /// </summary>
     public void Restore()
     {
-        if (_gsStack.Count == 0)
+        if (_gsStack.Count == 0 || _gsStack.Current.IsScopeBoundary)
             throw new InvalidOperationException("Cannot restore without preceding save operation.");
         Restore(_gsStack.Current.State);
     }
@@ -1779,6 +1802,7 @@ public sealed class XGraphics : IDisposable
     {
         ArgumentNullException.ThrowIfNull(container);
 
+        RefuseToLeaveTransparencyGroup(container.InternalState);
         _gsStack.Restore(container.InternalState);
         _transform = container.InternalState.Transform;
         _blendMode = container.InternalState.BlendMode;
@@ -1792,6 +1816,133 @@ public sealed class XGraphics : IDisposable
     /// increased and each call of Restore or EndContainer decreased the value by 1.
     /// </summary>
     public int GraphicsStateLevel => _gsStack.Count;
+
+    #endregion
+
+    // --------------------------------------------------------------------------------------------
+
+    #region Transparency groups
+
+    /// <summary>
+    /// Draws everything until the returned scope is disposed as one transparency group, which is
+    /// composed first and then painted once, at one opacity.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// using (gfx.BeginTransparencyGroup(new XRect(40, 40, 200, 120), 0.5))
+    /// {
+    ///     gfx.DrawEllipse(XBrushes.Red, 40, 40, 120, 120);
+    ///     gfx.DrawEllipse(XBrushes.Blue, 120, 40, 120, 120);
+    /// }
+    /// </code>
+    /// <para>
+    /// Two shapes each drawn with a half-transparent brush show darker where they overlap. Drawn
+    /// in a group at half opacity they do not: the group is complete before any of it is faded.
+    /// </para>
+    /// <para>
+    /// The same <see cref="XGraphics"/> is drawn on inside the scope, in the same coordinates,
+    /// under whatever transform was in force when the scope opened. The scope saves the graphics
+    /// state as <see cref="Save"/> does and disposing it restores that state, so a transform, a
+    /// clip or a blend mode set inside ends with the scope, and a state saved inside and not
+    /// restored is closed with it. A state saved before the scope opened cannot be restored until
+    /// the scope is disposed.
+    /// </para>
+    /// <para>
+    /// The group as a whole is painted in the blend mode, through the clip and under the
+    /// transform in force when the scope opened. Inside, drawing starts afresh, as ISO 32000-1
+    /// 11.6.6 has a group start: <see cref="BlendMode"/> reads <see cref="XBlendMode.Normal"/>,
+    /// and the alpha of a brush or pen used before the scope does not carry in. Scopes nest.
+    /// </para>
+    /// <para>
+    /// Marked content and artifacts cannot be opened inside a group. A group opened inside a
+    /// marked-content scope belongs to that scope's element as a whole. Links and other
+    /// annotations are placed on the page as they are outside a group.
+    /// </para>
+    /// <para>
+    /// A group is transparency whatever its opacity. A document claiming PDF/A-1 that draws one
+    /// is refused when saved. It needs PDF 1.4: in a document of an earlier version the content is
+    /// drawn at full opacity and not as a group. An <see cref="XGraphics"/> disposed with a scope
+    /// still open closes the scope first, and what was drawn in it is painted.
+    /// </para>
+    /// </remarks>
+    /// <param name="bounds">
+    /// The rectangle the group occupies, in the coordinates the drawing methods take. What is
+    /// drawn outside it is clipped away. One with no width or no height shows nothing.
+    /// </param>
+    /// <param name="opacity">
+    /// How opaque the group is painted, from 0, not at all, to 1, fully.
+    /// </param>
+    /// <param name="isolated">
+    /// Whether the group is composed on its own, against nothing, before it is painted. An
+    /// isolated group is what CSS <c>opacity</c> makes. In one that is not, a blend mode used
+    /// inside mixes with what is already on the page beneath the group. The two differ only when
+    /// a blend mode other than <see cref="XBlendMode.Normal"/> is used inside.
+    /// </param>
+    /// <returns>The scope. Disposing it ends the group and paints it.</returns>
+    /// <exception cref="ArgumentException">A coordinate of <paramref name="bounds"/> is not a finite number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="opacity"/> is not between 0 and 1.</exception>
+    /// <exception cref="InvalidOperationException">This object draws to a renderer that is not the library's own.</exception>
+    public IDisposable BeginTransparencyGroup(XRect bounds, double opacity = 1, bool isolated = true)
+    {
+        if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) || !double.IsFinite(bounds.Width)
+            || !double.IsFinite(bounds.Height))
+            throw new ArgumentException("The bounds of a transparency group must be finite numbers.", nameof(bounds));
+
+        if (!(opacity >= 0 && opacity <= 1))
+            throw new ArgumentOutOfRangeException(nameof(opacity), opacity,
+                "The opacity of a transparency group is a number from 0 to 1.");
+
+        var state = new InternalGraphicsState { Transform = _transform, BlendMode = _blendMode, IsScopeBoundary = true };
+
+        if (_renderer is XGraphicsPdfRenderer renderer)
+            renderer.BeginTransparencyGroup(state, bounds, opacity, isolated);
+        else if (_renderer != null)
+            throw new InvalidOperationException("A transparency group can only be drawn to a PDF page or form.");
+
+        _gsStack.Push(state);
+        _blendMode = null;
+
+        return new TransparencyGroupScope(this, state);
+    }
+
+    /// <summary>
+    /// Ends a transparency group when it is disposed, and refuses to when that would end another
+    /// one opened inside it.
+    /// </summary>
+    private sealed class TransparencyGroupScope(XGraphics gfx, InternalGraphicsState state) : IDisposable
+    {
+        private bool _closed;
+
+        public void Dispose()
+        {
+            if (_closed || gfx._disposed)
+                return;
+
+            if (gfx._gsStack.HasScopeAbove(state))
+                throw new InvalidOperationException(
+                    "A transparency group opened inside this one is still open. Dispose the inner group first.");
+
+            _closed = true;
+            gfx._gsStack.Restore(state);
+            gfx._transform = state.Transform;
+            gfx._blendMode = state.BlendMode;
+
+            (gfx._renderer as XGraphicsPdfRenderer)?.EndRedirect();
+        }
+    }
+
+    /// <summary>
+    /// Refuses to restore a state saved before a transparency group that is still open. The
+    /// restore would write the Q that ends the state into the group's content, while the q it
+    /// answers is in the page's.
+    /// </summary>
+    private void RefuseToLeaveTransparencyGroup(InternalGraphicsState state)
+    {
+        if (_gsStack.HasScopeAbove(state))
+            throw new InvalidOperationException(
+                "The graphics state was saved before a transparency group that is still open, and "
+                + "cannot be restored inside it. Dispose the group first.");
+    }
 
     #endregion
 

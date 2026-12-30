@@ -71,6 +71,38 @@ internal class GraphicsStateStack
         return count;
     }
 
+    public bool HasScope
+    {
+        get
+        {
+            foreach (var pushed in _stack)
+            {
+                if (pushed.IsScopeBoundary)
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a scope opened after the state was pushed is still open, so that restoring the
+    /// state would close the scope from underneath. False for a state that is not on the stack,
+    /// which <see cref="Restore"/> refuses in its own words.
+    /// </summary>
+    public bool HasScopeAbove(InternalGraphicsState state)
+    {
+        var scopeSeen = false;
+        foreach (var pushed in _stack)
+        {
+            if (pushed == state)
+                return scopeSeen;
+            scopeSeen |= pushed.IsScopeBoundary;
+        }
+
+        return false;
+    }
+
     public InternalGraphicsState Current
     {
         get

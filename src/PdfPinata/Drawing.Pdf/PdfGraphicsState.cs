@@ -64,6 +64,38 @@ internal sealed class PdfGraphicsState : ICloneable
         return Clone();
     }
 
+    /// <summary>
+    /// The state the content of a transparency group painted from this state starts in.
+    /// </summary>
+    /// <remarks>
+    /// A form XObject inherits the graphics state in force where it is painted, and a transparency
+    /// group then starts with the blend mode Normal, both alpha constants 1 and no soft mask
+    /// (ISO 32000-1 11.6.6). So everything realized here is still true inside the group but those
+    /// three, and a state made new would be wrong about the rest: it would take the text rendering
+    /// mode, the spacings and the line width to be at their defaults when the group has the page's.
+    /// The font is forgotten as well, because the name it was selected by belongs to the resource
+    /// dictionary of the stream it was written to.
+    /// </remarks>
+    public PdfGraphicsState CloneForTransparencyGroup()
+    {
+        var state = Clone();
+        state._realizedBlendMode = XBlendMode.Normal;
+        state._realizedSoftMask = false;
+        state._realizedStrokeColor = Opaque(_realizedStrokeColor);
+        state._realizedFillColor = Opaque(_realizedFillColor);
+        state._realizedFontName = string.Empty;
+        return state;
+
+        static XColor? Opaque(XColor? realized)
+        {
+            if (realized is not { } color)
+                return null;
+
+            color.A = 1;
+            return color;
+        }
+    }
+
     internal int Level;
 
     /// <summary>
@@ -503,16 +535,18 @@ internal sealed class PdfGraphicsState : ICloneable
     private void RealizeGradientPattern(XBaseGradientBrush gradientBrush, bool isForPen)
     {
         Debug.Assert(UnrealizedCtm.IsIdentity, "Must realize ctm first.");
-        var matrix = _renderer.DefaultViewMatrix;
-        matrix.Prepend(EffectiveCtm);
+        var patternMatrix = _renderer.ViewToContentStream;
+        patternMatrix.Prepend(EffectiveCtm);
         var pattern = new PdfShadingPattern(_renderer.Owner);
-        pattern.SetupFromBrush(gradientBrush, matrix, _renderer);
+        pattern.SetupFromBrush(gradientBrush, patternMatrix, _renderer);
         var name = _renderer.Resources.AddPattern(pattern);
 
         // A shading carries colour and no alpha, so a gradient between translucent
         // colours is painted under a mask built from the same geometry. A gradient whose
         // colours are both opaque takes this branch and writes nothing.
-        RealizeGradientSoftMask(PdfGradientSoftMask.ForBrush(gradientBrush, matrix, _renderer));
+        var softMaskMatrix = _renderer.DefaultViewMatrix;
+        softMaskMatrix.Prepend(EffectiveCtm);
+        RealizeGradientSoftMask(PdfGradientSoftMask.ForBrush(gradientBrush, softMaskMatrix, _renderer));
 
         if (isForPen)
         {
@@ -543,6 +577,11 @@ internal sealed class PdfGraphicsState : ICloneable
     /// q/Q pair takes it off on its own; within one level it has to be taken off by hand.
     /// </remarks>
     private bool _realizedSoftMask;
+
+    /// <summary>
+    /// Takes off the soft mask a gradient left in force.
+    /// </summary>
+    internal void RealizeNoSoftMask() => RealizeGradientSoftMask(null);
 
     /// <summary>
     /// Puts a gradient's soft mask into force, or takes the one in force off.
@@ -847,9 +886,12 @@ internal sealed class PdfGraphicsState : ICloneable
 
     private XBlendMode? _realizedBlendMode;
 
-    public void RealizeBlendMode()
+    public void RealizeBlendMode() => RealizeBlendMode(_renderer.Gfx.AssignedBlendMode);
+
+    /// <param name="assigned">The mode the caller set, or null where none was ever set.</param>
+    public void RealizeBlendMode(XBlendMode? assigned)
     {
-        if (_renderer.Gfx.AssignedBlendMode is not { } mode || mode == RealizedBlendMode || _renderer.Owner.Version < 14)
+        if (assigned is not { } mode || mode == RealizedBlendMode || _renderer.Owner.Version < 14)
             return;
 
         var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateBlendMode(mode);

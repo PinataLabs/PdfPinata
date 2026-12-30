@@ -84,6 +84,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void Close()
     {
+        while (_redirection != null)
+            EndRedirect();
+
         if (Page != null)
         {
             var content2 = Page.RenderContent;
@@ -2541,6 +2544,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         get
         {
+            if (_redirection != null)
+                return _redirection.Form.Resources;
             return Page != null ? Page.Resources : Form.Resources;
         }
     }
@@ -2550,6 +2555,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetFontName(XFont font, out PdfFont pdfFont)
     {
+        if (_redirection != null)
+        {
+            pdfFont = Owner.FontTable.GetFont(font);
+            return Resources.AddFont(pdfFont);
+        }
+
         return Page != null ? Page.GetFontName(font, out pdfFont) : Form.GetFontName(font, out pdfFont);
     }
 
@@ -2558,6 +2569,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetImageName(XImage image)
     {
+        if (_redirection != null)
+        {
+            var pdfImage = Owner.ImageTable.GetImage(image);
+            Page?.NoteTransparencyOf(pdfImage);
+            return Resources.AddImage(pdfImage);
+        }
+
         return Page != null ? Page.GetImageName(image) : Form.GetImageName(image);
     }
 
@@ -2566,6 +2584,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </summary>
     internal string GetFormName(XForm form)
     {
+        if (_redirection != null)
+        {
+            var pdfForm = Owner.FormTable.GetForm(form);
+            Page?.NoteTransparencyOf(pdfForm);
+            return Resources.AddForm(pdfForm);
+        }
+
         return Page != null ? Page.GetFormName(form) : Form.GetFormName(form);
     }
 
@@ -2573,7 +2598,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal XForm Form;
     internal PdfColorMode ColorMode;
     private XGraphics _gfx;
-    private readonly StringBuilder _content;
+
+    /// <summary>
+    /// The content being written: the page's or form's own, or a redirection's while one is open.
+    /// </summary>
+    private StringBuilder _content;
 
     /// <summary>
     /// The q/Q nesting level is 0.
@@ -2642,7 +2671,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _gfxState = top;
 
         PdfGraphicsState Pop() =>
-            _gfxStateStack.Count != 0
+            _gfxStateStack.Count > (_redirection?.StateFloor ?? 0)
                 ? _gfxStateStack.Pop()
                 : throw new InvalidOperationException(
                     "The two graphics state stacks are out of sync: the state being restored was " +
@@ -2659,6 +2688,159 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// The graphical state stack.
     /// </summary>
     private readonly Stack<PdfGraphicsState> _gfxStateStack = new();
+
+    #endregion
+
+    #region Redirection
+
+    /// <summary>
+    /// A stretch of drawing that goes to a form XObject of its own rather than to the page or form
+    /// this renderer was made for: its content, the resources that content names, and the q and Q
+    /// that have to balance within it.
+    /// </summary>
+    /// <remarks>
+    /// The form's space is the user space in force where the redirection opened. So it has no
+    /// /Matrix, it is painted with no cm in front of it, and every coordinate written into it is
+    /// the one the page would have been given. Its /BBox is the caller's rectangle exactly, under
+    /// any transform, because a rectangle of the caller's is upright in that space.
+    /// </remarks>
+    private sealed class Redirection
+    {
+        public PdfFormXObject Form;
+
+        /// <summary>The redirection this one opened inside, or null.</summary>
+        public Redirection Outer;
+
+        public StringBuilder OuterContent;
+        public int OuterClipLevel;
+
+        /// <summary>
+        /// How many states were on the stack once the outer one had been pushed. Nothing at or
+        /// below it was saved in this content stream, so no Q written here may reach it.
+        /// </summary>
+        public int StateFloor;
+
+        public XMatrix ViewToForm;
+
+        /// <summary>What the form is for, called once the outer content is being written again.</summary>
+        public Action<PdfFormXObject> Completed;
+    }
+
+    private Redirection _redirection;
+
+    /// <summary>
+    /// The matrix from the view space the realized transform is measured in to the space of the
+    /// content stream being written. A pattern's matrix ends in it.
+    /// </summary>
+    internal XMatrix ViewToContentStream => _redirection?.ViewToForm ?? DefaultViewMatrix;
+
+    /// <summary>
+    /// Sends everything drawn from here on to a form XObject bounded by
+    /// <paramref name="bounds"/>, until <see cref="EndRedirect"/>.
+    /// </summary>
+    /// <param name="state">
+    /// The state <see cref="XGraphics"/> pushed for the scope, which the state in force here is
+    /// linked to as <see cref="Save"/> links one.
+    /// </param>
+    /// <param name="bounds">The form's bounding box, in the caller's coordinates.</param>
+    /// <param name="completed">What to do with the form once it holds its content.</param>
+    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, Action<PdfFormXObject> completed)
+    {
+        BeginPage();
+        BeginGraphicMode();
+        RealizeTransform();
+
+        var form = new PdfFormXObject(Owner);
+        var corner = WorldToView(bounds.TopLeft);
+        var opposite = WorldToView(bounds.BottomRight);
+        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, new PdfRectangle(
+            Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+            Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y)));
+
+        _gfxState.InternalState = state;
+        _gfxStateStack.Push(_gfxState);
+
+        _redirection = new Redirection
+        {
+            Form = form,
+            Outer = _redirection,
+            OuterContent = _content,
+            OuterClipLevel = _clipLevel,
+            StateFloor = _gfxStateStack.Count,
+            ViewToForm = _gfxState.InverseEffectiveCtm,
+            Completed = completed
+        };
+
+        _gfxState = _gfxState.CloneForTransparencyGroup();
+        _gfxState.Level = _gfxStateStack.Count;
+        _content = new StringBuilder();
+        _clipLevel = 0;
+    }
+
+    /// <summary>
+    /// Ends the innermost redirection: closes what was left open in its content, goes back to
+    /// writing the outer content in the outer state, and hands the form over. Does nothing when
+    /// no redirection is open.
+    /// </summary>
+    internal void EndRedirect()
+    {
+        var redirection = _redirection;
+        if (redirection == null)
+            return;
+
+        BeginGraphicMode();
+        while (_gfxStateStack.Count > redirection.StateFloor)
+            RestoreState();
+
+        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(_content.ToString()),
+            Owner.Options.CompressContentStreams);
+
+        _gfxState = _gfxStateStack.Pop();
+        _content = redirection.OuterContent;
+        _clipLevel = redirection.OuterClipLevel;
+        _redirection = redirection.Outer;
+
+        redirection.Completed(redirection.Form);
+    }
+
+    /// <summary>
+    /// Redirects what is drawn until <see cref="EndRedirect"/> to a transparency group, which is
+    /// then painted once, at <paramref name="opacity"/>, in the blend mode, clip and transform in
+    /// force here.
+    /// </summary>
+    internal void BeginTransparencyGroup(InternalGraphicsState state, XRect bounds, double opacity, bool isolated)
+    {
+        var hasArea = bounds.Width > 0 && bounds.Height > 0;
+        BeginRedirect(state, bounds, form =>
+        {
+            if (hasArea && form.Stream.Length > 0)
+                PaintTransparencyGroup(form, state.BlendMode, opacity, isolated);
+        });
+    }
+
+    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated)
+    {
+        var name = Resources.AddForm(form);
+
+        if (Owner.Version < 14)
+        {
+            Append(name + " Do\n");
+            return;
+        }
+
+        var group = new PdfTransparencyGroupAttributes(Owner);
+        if (isolated)
+            group.Elements.SetBoolean(PdfTransparencyGroupAttributes.Keys.I, true);
+        form.Elements[PdfFormXObject.Keys.Group] = group;
+
+        _gfxState.RealizeBlendMode(blendMode);
+        _gfxState.RealizeNoSoftMask();
+
+        var alpha = Resources.AddExtGState(Owner.ExtGStateTable.GetExtGStateNonStroke(opacity, false));
+        Append("q\n" + alpha + " gs\n" + name + " Do\nQ\n");
+
+        Page?.TransparencyUsed = true;
+    }
 
     #endregion
 
