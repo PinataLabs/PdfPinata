@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Drawing
 
+#### Added
+
+- **`XGraphics.DrawShapedRun` draws glyphs that have already been shaped.** It takes a `ShapedRun`, the text its clusters index into, an `XFont`, a brush and the point the baseline starts at, and writes what `DrawString` writes after shaping: the glyphs, the subset, the widths, `/ToUnicode` and `/ActualText`. The run is drawn as given, with no filtering, fallback, reshaping or reordering, and its advances are honoured, so letter spacing and justification are changes to them. A glyph the face does not have, a cluster outside the text, a units per em that is not the face's and a font encoded as WinAnsi each throw an `ArgumentException`. (#670)
+
 #### Fixed
 
 - **Text is drawn at the advances its shaper answered.** `DrawString` measured a line with a shaper's advances but drew it with the font's own glyph widths, so with a `TextShaper` registered kerning was measured and not drawn: aligned text, underlines and the text following sat slightly off. Such a run is now written as a `TJ` array carrying the difference. A document drawn with no shaper registered is unchanged. (#670)

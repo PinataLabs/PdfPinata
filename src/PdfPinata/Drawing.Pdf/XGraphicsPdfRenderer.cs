@@ -406,33 +406,53 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (s.Length == 0)
             return;
 
-        var lineSpace = font.GetHeight();
         // Measured through the same format the text is drawn with: alignment and the underline and
-        // strikeout rules below are all placed from this width.
+        // strikeout rules are all placed from this width.
         var width = _gfx.MeasureString(s, font, format).Width;
+
+        // The descriptor is the one the measuring path uses, from the same cache,
+        // because measuring and drawing shaping the string differently is the one thing that must
+        // not happen.
+        ShapedText shaped = null;
+        if (font.Unicode)
+        {
+            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
+            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        }
+
+        DrawShapedText(s, shaped, font, pen, brush, rect, format, width);
+    }
+
+    internal void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    {
+        var width = run.WidthAt(font.Size) + run.Glyphs.Count * FontHelper.BoldSimulationSpacing(font);
+
+        DrawShapedText(text, ShapedText.Of(run, font, text.Length), font, null, brush,
+            new XRect(origin.X, origin.Y, 0, 0), XStringFormats.Default, width);
+    }
+
+    /// <summary>
+    /// Everything about drawing a line of text that follows the shaping of it. The clusters of
+    /// <c>shaped</c> index into <c>s</c>, and <c>shaped</c> is null for a font that is not encoded
+    /// as Unicode.
+    /// </summary>
+    private void DrawShapedText(string s, ShapedText shaped, XFont font, XPen pen, XBrush brush, XRect rect,
+        XStringFormat format, double width)
+    {
+        var lineSpace = font.GetHeight();
 
         var italicSimulation = (font.GlyphTypeface.StyleSimulations & XStyleSimulations.ItalicSimulation) != 0;
         var boldSimulation = FontHelper.BoldSimulationOf(font);
         var underline = DecorationOf(format.Underline, font.Style, XFontStyle.Underline);
         var strikeout = DecorationOf(format.Strikeout, font.Style, XFontStyle.Strikeout);
 
-        // Shaped before the font is realized rather than after, because what the text state has to
-        // be set up for depends on every face the string is drawn with and not only on the one that
-        // was asked for. A face with no bold file has its boldness simulated by stroking, and a
-        // string that fell back may be part simulated and part not - so the stroking colour and
-        // width have to be ready if any segment needs them, and only the mode and spacing then vary
-        // per segment. The stroke width is the first simulating face's, since one string has one
-        // stroke. The descriptor is the one the measuring path uses, from the same cache,
-        // because measuring and drawing shaping the string differently is the one thing that must
-        // not happen.
-        ShapedText shaped = null;
+        // A face with no bold file has its boldness simulated by stroking, and a string that fell
+        // back may be part simulated and part not - so the stroking colour and width have to be
+        // ready if any segment needs them, and only the mode and spacing then vary per segment. The
+        // stroke width is the first simulating face's, since one string has one stroke.
         var anySimulation = boldSimulation;
-        if (font.Unicode)
-        {
-            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
-            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        if (shaped != null)
             anySimulation ??= FirstSegmentBoldSimulation(shaped);
-        }
 
         // Identical to boldSimulation whenever the string is all one face, which is every string
         // that needed no fallback - so the common path realizes exactly what it always did.
