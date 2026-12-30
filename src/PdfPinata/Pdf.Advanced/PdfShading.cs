@@ -290,13 +290,12 @@ public sealed class PdfShading : PdfDictionary
         return colorMode != PdfColorMode.Cmyk ? "/DeviceRGB" : "/DeviceCMYK";
     }
 
-    // Stops whose offsets round to the same number of this many places are at one offset.
-    private const int OffsetDecimals = 5;
+    // Offsets are counted in this many steps from 0 to 1, and stops at one step are at one offset.
+    private const int OffsetSteps = 100_000;
 
     // A hard edge at offset 0 or 1 leaves the outer colour, which an extended end carries on, no
-    // stretch of the domain. It is given this much: half of the last of those places, so that no
-    // other bound can land on it, and written with one place more.
-    private const double EndSliver = 0.000005;
+    // stretch of the domain. It is given half a step, so that no other bound can land on it.
+    private const double EndSliver = 0.5 / OffsetSteps;
 
     /// <summary>
     /// The function that carries one of the gradient's channels through its stops: one ramp where
@@ -350,23 +349,25 @@ public sealed class PdfShading : PdfDictionary
     /// </summary>
     private static List<(double Start, XColor From, XColor To)> Ramps(XGradientStop[] stops)
     {
-        var knots = new List<(double Offset, XColor Arriving, XColor Leaving)>(stops.Length + 2);
+        var knots = new List<(int Step, XColor Arriving, XColor Leaving)>(stops.Length + 2);
 
-        void Add(double offset, XColor color)
+        static int StepOf(XGradientStop stop) => (int)Math.Round(stop.Offset * OffsetSteps);
+
+        void Add(int step, XColor color)
         {
-            if (knots.Count > 0 && knots[^1].Offset == offset)
-                knots[^1] = (offset, knots[^1].Arriving, color);
+            if (knots.Count > 0 && knots[^1].Step == step)
+                knots[^1] = (step, knots[^1].Arriving, color);
             else
-                knots.Add((offset, color, color));
+                knots.Add((step, color, color));
         }
 
         // CSS holds the end colours across whatever the stops leave of 0 to 1.
-        if (Math.Round(stops[0].Offset, OffsetDecimals) > 0)
+        if (StepOf(stops[0]) > 0)
             Add(0, stops[0].Color);
         foreach (var stop in stops)
-            Add(Math.Round(stop.Offset, OffsetDecimals), stop.Color);
-        if (knots[^1].Offset < 1)
-            Add(1, stops[^1].Color);
+            Add(StepOf(stop), stop.Color);
+        if (knots[^1].Step < OffsetSteps)
+            Add(OffsetSteps, stops[^1].Color);
 
         var ramps = new List<(double Start, XColor From, XColor To)>(knots.Count + 1);
         var first = knots[0];
@@ -381,7 +382,7 @@ public sealed class PdfShading : PdfDictionary
         for (var index = 1; index < knots.Count; index++)
         {
             ramps.Add((start, knots[index - 1].Leaving, knots[index].Arriving));
-            start = knots[index].Offset;
+            start = (double)knots[index].Step / OffsetSteps;
         }
 
         if (last.Arriving != last.Leaving)
