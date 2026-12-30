@@ -353,7 +353,7 @@ public sealed class SoftMaskRenderingTests : IDisposable
 
         // Shorter than the page the mask was recorded on, so the same place measured from the
         // top is a different one measured from the bottom, where PDF measures from.
-        var shorter = document.AddPage();
+        var shorter = APage(document);
         shorter.Height = XUnit.FromPoint(500);
         using (var gfx = XGraphics.FromPdfPage(shorter))
         {
@@ -363,7 +363,7 @@ public sealed class SoftMaskRenderingTests : IDisposable
         }
 
         const double millimetres = 25.4 / 72;
-        using (var gfx = XGraphics.FromPdfPage(document.AddPage(), XGraphicsUnit.Millimeter))
+        using (var gfx = XGraphics.FromPdfPage(APage(document), XGraphicsUnit.Millimeter))
         {
             gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop.X * millimetres, Backdrop.Y * millimetres,
                 Backdrop.Width * millimetres, Backdrop.Height * millimetres);
@@ -568,7 +568,7 @@ public sealed class SoftMaskRenderingTests : IDisposable
         var document = new PdfDocument();
         foreach (var masked in new[] { false, true })
         {
-            var page = document.AddPage();
+            var page = APage(document);
             page.Rotate = 90;
             using var gfx = XGraphics.FromPdfPage(page);
             gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop);
@@ -599,7 +599,7 @@ public sealed class SoftMaskRenderingTests : IDisposable
 
         var document = new PdfDocument();
         document.Options.ColorMode = PdfColorMode.Cmyk;
-        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+        using (var gfx = XGraphics.FromPdfPage(APage(document)))
         {
             gfx.DrawRectangle(XBrushes.White, Backdrop);
             var mask = Record(gfx, Area, XSoftMaskKind.Luminosity, () =>
@@ -647,9 +647,20 @@ public sealed class SoftMaskRenderingTests : IDisposable
 
     private static XGraphics OnANewPage(PdfDocument document)
     {
-        var gfx = XGraphics.FromPdfPage(document.AddPage());
+        var gfx = XGraphics.FromPdfPage(APage(document));
         gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop);
         return gfx;
+    }
+
+    /// <summary>
+    ///   A page of the size <see cref="PageInk"/> reads pixels on. A new page is A4 or Letter by the
+    ///   region of the machine.
+    /// </summary>
+    private static PdfPage APage(PdfDocument document)
+    {
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+        return page;
     }
 
     private IMagickImage<byte> Rasterize(string name, Action<XGraphics> draw) =>
