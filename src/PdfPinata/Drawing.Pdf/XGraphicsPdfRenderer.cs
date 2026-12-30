@@ -2722,6 +2722,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         public XMatrix ViewToForm;
 
+        /// <summary>
+        /// Whether the page painted with transparency before the redirection. What is drawn into
+        /// the form is not on the page until the form is painted, and may never be.
+        /// </summary>
+        public bool OuterTransparencyUsed;
+
         /// <summary>What the form is for, called once the outer content is being written again.</summary>
         public Action<PdfFormXObject> Completed;
     }
@@ -2775,6 +2781,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             OuterClipLevel = _clipLevel,
             StateFloor = _gfxStateStack.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
+            OuterTransparencyUsed = Page?.TransparencyUsed ?? false,
             Completed = completed
         };
 
@@ -2806,6 +2813,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _content = redirection.OuterContent;
         _clipLevel = redirection.OuterClipLevel;
         _redirection = redirection.Outer;
+        Page?.TransparencyUsed = redirection.OuterTransparencyUsed;
 
         redirection.Completed(redirection.Form);
     }
@@ -2833,6 +2841,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (Owner.Version < 14)
         {
             Append(name + " Do\n");
+            Page?.NoteTransparencyOf(form);
             return;
         }
 

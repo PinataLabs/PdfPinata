@@ -2070,7 +2070,7 @@ public sealed class XGraphics : IDisposable
     /// <para>
     /// A soft mask is transparency. A document claiming PDF/A-1 that applies one is refused when
     /// saved. It needs PDF 1.4: in a document of an earlier version the content is drawn with no
-    /// mask.
+    /// mask, and still only inside the bounds the mask was recorded with.
     /// </para>
     /// </remarks>
     /// <param name="mask">

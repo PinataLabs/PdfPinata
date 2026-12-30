@@ -226,7 +226,7 @@ public class SoftMaskTests
         var recorded = Saved(gfx =>
         {
             using (gfx.BeginSoftMask(Bounds, XSoftMaskKind.Luminosity, out _))
-                gfx.DrawRectangle(XBrushes.White, 0, 0, 50, 50);
+                gfx.DrawRectangle(new XSolidBrush(XColor.FromArgb(128, 255, 255, 255)), 0, 0, 50, 50);
 
             gfx.DrawRectangle(XBrushes.Red, 0, 0, 10, 10);
         }, out var recordedPage);
@@ -267,7 +267,7 @@ public class SoftMaskTests
                 gfx.DrawRectangle(XBrushes.White, 0, 0, 50, 50);
 
             using (gfx.ApplySoftMask(blank))
-                gfx.DrawRectangle(XBrushes.Blue, 0, 0, 50, 50);
+                gfx.DrawRectangle(new XSolidBrush(XColor.FromArgb(128, 0, 0, 255)), 0, 0, 50, 50);
             using (gfx.ApplySoftMask(flat))
                 gfx.DrawRectangle(XBrushes.Blue, 0, 0, 50, 50);
 
@@ -275,6 +275,7 @@ public class SoftMaskTests
         }, out var hiddenPage);
 
         Latin1(PageContent.Of(hiddenPage)).Should().Be(Latin1(PageContent.Of(neverPage)));
+        hiddenPage.Elements.ContainsKey("/Group").Should().Be(neverPage.Elements.ContainsKey("/Group"));
     }
 
     [Test]
@@ -421,6 +422,27 @@ public class SoftMaskTests
 
         Latin1(PageContent.Of(page)).Should().Contain(" Do").And.NotContain(" gs");
         page.Resources.Elements.ContainsKey("/ExtGState").Should().BeFalse();
+    }
+
+    [Test]
+    public void InADocumentOfAVersionBeforeTransparencyAnImportedPageWithAlphaDrawnInsideTheScopeGivesThePageItsGroup()
+    {
+        var translucent = new MemoryStream(Saved(
+            gfx => gfx.DrawRectangle(new XSolidBrush(XColor.FromArgb(128, 255, 0, 0)), 0, 0, 10, 10), out _));
+
+        var document = new PdfDocument { Version = 13 };
+        var page = document.AddPage();
+        using (var gfx = XGraphics.FromPdfPage(page))
+        {
+            var mask = Recorded(gfx);
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawImage(XPdfForm.FromStream(translucent), 0, 0);
+        }
+
+        using var stream = new MemoryStream();
+        document.Save(stream, false);
+
+        page.Elements.ContainsKey("/Group").Should().BeTrue("the imported page drawn on the page itself gives it one too");
     }
 
     [Test]

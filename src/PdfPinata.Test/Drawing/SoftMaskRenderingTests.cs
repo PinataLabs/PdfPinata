@@ -495,6 +495,22 @@ public sealed class SoftMaskRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    public void InADocumentOfAVersionBeforeTransparencyTheContentIsDrawnUnmaskedInsideTheBoundsOfTheMask()
+    {
+        var page = Rasterize("version_13", (document, gfx) =>
+        {
+            document.Version = 13;
+            var mask = Record(gfx, Area, XSoftMaskKind.Luminosity, () => gfx.DrawRectangle(XBrushes.Black, Area));
+
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawRectangle(Paint, Backdrop);
+        });
+
+        Expect(Within(page, Area), Above);
+        Expect(At(page, 75, 75), Beneath, "outside the bounds of the mask");
+    }
+
+    [Test, GoldenImage]
     public void AnImageAndAStrokeAreRecordedAsAMask()
     {
         using var pixels = new MagickImage(MagickColors.White, 8, 8);
