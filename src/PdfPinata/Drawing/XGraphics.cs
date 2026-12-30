@@ -29,6 +29,7 @@
 
 using System;
 using System.Collections.Generic;
+using PdfPinata.Fonts;
 using PdfPinata.Internal;
 using PdfPinata.Pdf;
 using PdfPinata.Drawing.Pdf;
@@ -1250,6 +1251,127 @@ public sealed class XGraphics : IDisposable
 
         if (_renderer != null)
             _renderer.DrawString(text, font, pen, brush, layoutRectangle, format);
+    }
+
+    // ----- DrawShapedRun ------------------------------------------------------------------------
+
+    /// <summary>
+    /// Draws glyphs that have already been shaped, filled with <paramref name="brush"/>, with the
+    /// baseline of the first one starting at <paramref name="origin"/>.
+    /// </summary>
+    /// <param name="run">The glyphs, in the order they are drawn from left to right.</param>
+    /// <param name="text">
+    /// The text the run was shaped from, which its <see cref="ShapedGlyph.Cluster"/> indices point
+    /// into. It is what the glyphs are recorded as standing for, for text copied or searched from the
+    /// document. A cluster drawn with several glyphs is recorded once for each of them, so its
+    /// characters can repeat when copied.
+    /// </param>
+    /// <param name="font">
+    /// The font the glyph identifiers belong to. It has to be encoded as
+    /// <see cref="PdfFontEncoding.Unicode"/>, which is the default.
+    /// </param>
+    /// <param name="brush">What the glyphs, and any underline or strikeout, are painted with.</param>
+    /// <param name="origin">Where the baseline starts.</param>
+    /// <remarks>
+    /// <para>
+    /// This is <c>DrawString</c> without the shaping: the run is drawn exactly as given. No
+    /// character is filtered out of <paramref name="text"/>, no other font is substituted for a
+    /// missing glyph, nothing is reshaped and nothing is reordered, so neither
+    /// <see cref="GlobalFontSettings.TextShaper"/> nor <see cref="GlobalFontSettings.FontFallback"/>
+    /// is asked. A string of several scripts, directions or fonts is one call per run, each placed by
+    /// the caller.
+    /// </para>
+    /// <para>
+    /// The pen moves by each glyph's <see cref="ShapedGlyph.Advance"/>, whatever width the font
+    /// gives the glyph, so letter spacing and justification are changes to the advances. A viewer
+    /// reads spaces from the gaps between glyphs, so wide letter spacing can make it read a space
+    /// inside a word.
+    /// </para>
+    /// <para>
+    /// The clusters are expected to ascend for a run of direction
+    /// <see cref="XTextDirection.LeftToRight"/> and to descend for one of
+    /// <see cref="XTextDirection.RightToLeft"/>, the lowest of them to cover the start of
+    /// <paramref name="text"/>, and none to point into the middle of a surrogate pair. None of that is
+    /// checked: a run that breaks it has its glyphs drawn right and the text copied out of it wrong.
+    /// </para>
+    /// <para>
+    /// <see cref="ShapedRun.UnitsPerEm"/> has to be the font's own, which is
+    /// <see cref="XFontMetrics.UnitsPerEm"/> of <see cref="XFont.Metrics"/>. A run that differs was
+    /// shaped against another face, so it is refused rather than scaled.
+    /// </para>
+    /// <para>
+    /// <see cref="XFontStyle.Underline"/> and <see cref="XFontStyle.Strikeout"/> rule a single line
+    /// as long as the run's advances, plus the bold spacing where bold is simulated. A simulated italic
+    /// leans the glyphs. A simulated bold strokes
+    /// them and adds its own character spacing after each, so the run is drawn wider than
+    /// <see cref="ShapedRun.WidthAt"/> says, as <c>DrawString</c> draws it.
+    /// </para>
+    /// <para>An empty run draws nothing.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// A glyph identifier is not one of the font's, a cluster lies outside
+    /// <paramref name="text"/>, an advance or offset is not a finite number, the run's units per em
+    /// are not the font's, or the font is not encoded as Unicode.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The surface is neither a PDF page, a form nor a measure context.
+    /// </exception>
+    public void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(font);
+        ArgumentNullException.ThrowIfNull(brush);
+        EnsureDrawable(run, text, font);
+
+        if (run.Glyphs.Count == 0 || _renderer == null)
+            return;
+
+        PdfRenderer("A shaped run can only be drawn on a PDF page or a form.")
+            .DrawShapedRun(run, text, font, brush, origin);
+    }
+
+    private static void EnsureDrawable(ShapedRun run, string text, XFont font)
+    {
+        if (!font.Unicode)
+        {
+            throw new ArgumentException(
+                "A font encoded as WinAnsi is written by character code and cannot name a glyph. Make the "
+                + "font with XPdfFontOptions of PdfFontEncoding.Unicode.", nameof(font));
+        }
+
+        if (run.UnitsPerEm != font.UnitsPerEm)
+        {
+            throw new ArgumentException(
+                $"The run has {run.UnitsPerEm} design units per em and the face of '{font.Name}' has "
+                + $"{font.UnitsPerEm}. Shape the run against the face it is drawn with.", nameof(run));
+        }
+
+        var glyphCount = font.Descriptor.FontFace.maxp.numGlyphs;
+        for (var idx = 0; idx < run.Glyphs.Count; idx++)
+        {
+            var glyph = run.Glyphs[idx];
+            if (glyph.GlyphId >= glyphCount)
+            {
+                throw new ArgumentException(
+                    $"Glyph {idx} of the run has glyph ID {glyph.GlyphId}, but the face of '{font.Name}' "
+                    + $"has {glyphCount} glyphs, numbered from 0.", nameof(run));
+            }
+
+            if (glyph.Cluster < 0 || glyph.Cluster >= text.Length)
+            {
+                throw new ArgumentException(
+                    $"Glyph {idx} of the run has cluster {glyph.Cluster}, which is outside the text of "
+                    + $"length {text.Length}.", nameof(run));
+            }
+
+            if (!double.IsFinite(glyph.Advance) || !double.IsFinite(glyph.OffsetX) || !double.IsFinite(glyph.OffsetY))
+            {
+                throw new ArgumentException(
+                    $"Glyph {idx} of the run has an advance or an offset that is not a finite number.",
+                    nameof(run));
+            }
+        }
     }
 
     // ----- MeasureString ------------------------------------------------------------------------

@@ -5,6 +5,7 @@ using PinataLayout.DocumentObjectModel.Internals;
 using PinataLayout.DocumentObjectModel.IO;
 using PinataLayout.DocumentObjectModel.Tables;
 using PinataLayout.Rendering;
+using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Skia;
@@ -40,6 +41,8 @@ public static class Program
     {
         Console.WriteLine("PinataLayout AOT smoke test");
 
+        CheckFaceFromBytesBeforeAnyResolverIsSet();
+
         // Neither PdfPinata nor PinataLayout ships a font or imaging backend. The fonts are the
         // app's own, served from memory, so that the document renders from nothing the machine has
         // installed - the only way it can render in a browser.
@@ -63,6 +66,38 @@ public static class Program
 
         Console.WriteLine("All checks passed.");
         return 0;
+    }
+
+    private static void CheckFaceFromBytesBeforeAnyResolverIsSet()
+    {
+        const string what = "a face from bytes draws with no font resolver set";
+        try
+        {
+            Check("no font resolver is set yet", !PdfPinata.Fonts.GlobalFontSettings.IsFontResolverSet);
+
+            using var font = typeof(Program).Assembly.GetManifestResourceStream("Fonts.LiberationSans-Regular.ttf")
+                             ?? throw new InvalidOperationException("The Regular face is not embedded.");
+            using var bytes = new MemoryStream();
+            font.CopyTo(bytes);
+            var face = XFontFace.FromBytes(bytes.ToArray());
+
+            var document = new PdfDocument();
+            using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+            {
+                gfx.DrawString("Drawn with a face made from bytes.", new XFont(face, 12), XBrushes.Black, 40, 60);
+                gfx.DrawString("And its bold, simulated.", new XFont(face, 12, XFontStyle.Bold), XBrushes.Black, 40, 80);
+            }
+
+            using var buffer = new MemoryStream();
+            document.Save(buffer, false);
+
+            Check(what, System.Text.Encoding.Latin1.GetString(buffer.ToArray()).Contains("+Liberation#20Sans"));
+            Check("and leaves the resolver unset", !PdfPinata.Fonts.GlobalFontSettings.IsFontResolverSet);
+        }
+        catch (Exception ex)
+        {
+            Check($"{what} ({ex.GetType().Name}: {ex.Message})", false);
+        }
     }
 
     private static PdfPinata.Utils.InMemoryFontResolver EmbeddedFonts()

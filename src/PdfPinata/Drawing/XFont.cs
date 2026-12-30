@@ -80,6 +80,69 @@ public sealed class XFont
         Initialize();
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XFont"/> class that draws with a face made
+    /// from bytes. The font resolver is not asked, and need not be set.
+    /// </summary>
+    /// <param name="face">The face to draw with.</param>
+    /// <param name="emSize">The em size.</param>
+    /// <remarks>
+    /// The font is encoded as Unicode. <see cref="GlobalFontSettings.DefaultFontEncoding"/> is not
+    /// read, because reading it fixes it for the process.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="face"/> is null.</exception>
+    public XFont(XFontFace face, double emSize)
+        : this(face, emSize, XFontStyle.Regular, XPdfFontOptions.UnicodeDefault)
+    { }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XFont"/> class that draws with a face made
+    /// from bytes, in a style. The font resolver is not asked, and need not be set.
+    /// </summary>
+    /// <param name="face">The face to draw with.</param>
+    /// <param name="emSize">The em size.</param>
+    /// <param name="style">
+    /// The font style. Bold or italic that the face itself is not is simulated, by stroking or by
+    /// skewing. Neither can be taken away: a bold face asked for in regular is drawn as it is.
+    /// </param>
+    /// <remarks>
+    /// The font is encoded as Unicode. <see cref="GlobalFontSettings.DefaultFontEncoding"/> is not
+    /// read, because reading it fixes it for the process.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="face"/> is null.</exception>
+    public XFont(XFontFace face, double emSize, XFontStyle style)
+        : this(face, emSize, style, XPdfFontOptions.UnicodeDefault)
+    { }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XFont"/> class that draws with a face made
+    /// from bytes, in a style and with PDF options. The font resolver is not asked, and need not
+    /// be set.
+    /// </summary>
+    /// <param name="face">The face to draw with.</param>
+    /// <param name="emSize">The em size.</param>
+    /// <param name="style">
+    /// The font style. Bold or italic that the face itself is not is simulated, by stroking or by
+    /// skewing. Neither can be taken away: a bold face asked for in regular is drawn as it is.
+    /// </param>
+    /// <param name="pdfOptions">
+    /// How the font is encoded in a PDF. Null is <see cref="XPdfFontOptions.WinAnsiDefault"/>, as
+    /// it is for a font made from a family name.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="face"/> is null.</exception>
+    public XFont(XFontFace face, double emSize, XFontStyle style, XPdfFontOptions pdfOptions)
+    {
+        ArgumentNullException.ThrowIfNull(face);
+
+        Face = face;
+        FamilyName = face.FamilyName;
+        Size = emSize;
+        Style = style;
+        _pdfOptions = pdfOptions;
+        _glyphTypeface = face.TypefaceFor(style);
+        CreateDescriptorAndInitializeFontMetrics();
+    }
+
     internal XFont(string familyName, double emSize, XFontStyle style, XPdfFontOptions pdfOptions, XStyleSimulations styleSimulations)
     {
         FamilyName = familyName;
@@ -255,6 +318,8 @@ public sealed class XFont
     internal XGlyphTypeface GlyphTypeface => _glyphTypeface;
 
     private XGlyphTypeface _glyphTypeface;
+
+    internal XFontFace Face { get; }
 
     /// <summary>
     /// This font as a <see cref="T:PdfPinata.Fonts.ITextShaper"/> is shown it: the resolved

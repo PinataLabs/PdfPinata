@@ -135,6 +135,9 @@ internal sealed class PdfFontTable : PdfResourceTable
     /// </summary>
     internal static string ComputeKey(XFont font)
     {
+        if (font.Face != null)
+            return font.Face.Key + font.Unicode;
+
         var glyphTypeface = font.GlyphTypeface;
         var key = glyphTypeface.Fontface.FullFaceName.ToLowerInvariant() +
                   "/" + glyphTypeface.FontSource.Key.ToString(CultureInfo.InvariantCulture) +

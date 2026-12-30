@@ -69,6 +69,8 @@ internal class FontFamilyInternal
         finally { Lock.ExitFontFactory(); }
     }
 
+    internal static FontFamilyInternal Unshared(string familyName) => new(familyName);
+
     /// <summary>
     /// Gets the family name this family was originally created with.
     /// </summary>
