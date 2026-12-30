@@ -218,8 +218,9 @@ blend mode is used inside the group:
 ```csharp demo=GroupOpacity snippet=isolated
 ```
 
-Scopes nest. Marked content and artifacts cannot be opened inside a group. A group opened inside
-`BeginMarkedContent` belongs to that element as a whole. A group is transparency, so a document
+Scopes nest. Marked content and artifacts can be opened inside a group, and the structure tree
+reads what they mark as it would with no group there. A group with no marks in it, opened inside
+`BeginMarkedContent`, belongs to that element as a whole. A group is transparency, so a document
 claiming PDF/A-1 that draws one is refused when saved.
 
 ## Soft masks
@@ -247,9 +248,11 @@ once through the mask. So the scope behaves as `BeginTransparencyGroup` does, an
 `isolated` argument. The mask ends with the scope: nothing drawn afterwards is masked. Scopes nest,
 and content inside two masks shows only where both let it.
 
-Marked content and artifacts cannot be opened while a mask is recorded, because a mask is not
-content. A soft mask is transparency, so a document claiming PDF/A-1 that applies one is refused
-when saved.
+Marked content and artifacts can be opened inside `ApplySoftMask`, as inside a group. They cannot
+be opened while a mask is recorded, because a mask is not content: it says where content shows.
+That holds in a group or an applied mask opened in the recording too. Mark the content that the
+mask is applied to. A soft mask is transparency, so a document claiming PDF/A-1 that applies one
+is refused when saved.
 
 ## Clipping
 

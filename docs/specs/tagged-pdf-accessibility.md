@@ -369,7 +369,9 @@ Two things there are easy to get wrong and both were got wrong first:
 
 `XGraphics.BeginTransparencyGroup` sends what is drawn to a form XObject. `BeginMarkedContent` and
 `BeginArtifact` work inside it (#671), so a layout engine that fades an element as a whole can still
-say what the element is.
+say what the element is. `ApplySoftMask` sends what is drawn to a form in the same way, and
+everything below about a group is true of an applied mask too. "Soft masks", further down, has what
+differs.
 
 ```csharp
 using (gfx.BeginMarkedContent(PdfTag.Paragraph))
@@ -449,9 +451,10 @@ only when the link's scope opens: "read " then came after the link, and the tree
 terms read first." veraPDF passes such a file. The stretch finds a kid by which object it is and
 never by where it stood, so nothing added to the element meanwhile moves it.
 
-`TransparencyGroupReadingOrderTests` holds the rule: each case is drawn with its groups and without
-them and has to read the same, and so do 250 seeded random drawings of nested scopes, elements made
-ahead of their scopes, annotations, artifacts, saved states and groups in groups.
+`TransparencyGroupReadingOrderTests` holds the rule: each case is drawn with groups, with applied
+masks and with neither, and has to read the same each time. So do 250 seeded random drawings of
+nested scopes, elements made ahead of their scopes, annotations, artifacts, saved states, groups
+and applied masks in one another, and masks recorded on the way.
 
 **A sequence that is taken back gives its content item back wherever the item stands.** After a
 nested scope closes, the outer element's next sequence opens and is taken back if nothing is drawn
@@ -460,10 +463,12 @@ answered. An element given a child in between, a paragraph given a link by `Crea
 the item while the page lost the sequence: the tree named a mark that was not there (#691). That
 happens without any group, and a group made it easier to reach. The item is now the stretch's own
 and is found among the kids, and the tree is asked before the operator is removed. The tree keeps a
-mark in one case: its identifier is no longer the last handed out in its content stream, which
-flattening a form field between the two can cause. Removing it would renumber a mark that is
-already written, so the sequence stays, empty. A document with no group is written as before
-except where it held such a stray item.
+mark in two cases. Its identifier is no longer the last handed out in its content stream, which
+flattening a form field between the two can cause: removing it would renumber a mark that is
+already written. Or its content item is no longer among the element's kids, because the caller took
+it out of `/K`: the stretch has nothing of its own left to give back. In both the sequence stays,
+empty. A document with no group is written as before except where it held stray items: they are
+gone, and each identifier after one is lower by the number of them before it on its page.
 
 **An element's `/ActualText` goes into the group with what it draws when its sequence on the page
 is empty.** The replacement text is written on the element's first sequence and an empty string on
@@ -475,9 +480,9 @@ may write a `q` or a `cm` into it afterwards.
 `ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it.
 
 **That is as far as it goes: empty means no byte written.** A sequence that holds a state operator
-and no glyph is not empty, stays where it is and keeps the text. A `Save`, a clip or a group that
-draws nothing between the scope and the group that holds the nested mark does that, and so does a
-transform set before a group nested in the first. The element still carries its `/ActualText` in
+and no glyph is not empty, stays where it is and keeps the text. A `Save`, a clip, a group that
+draws nothing or a mask recorded between the scope and the group that holds the nested mark does
+that, and so does a transform set before a group nested in the first. The element still carries its `/ActualText` in
 the tree, so a reader of the tree is right. A reader of the content stream alone, `PdfTextExtractor`
 among them, finds the text on a sequence with no glyphs and an empty string on the glyphs, and reads
 nothing for the word. It is the defect of #692, where a sequence the caller opened and left empty
@@ -491,20 +496,28 @@ are the form's. A scope left open on the page itself is still left unended, as i
 (#693).
 
 **What becomes of marks is a property of the redirection.** `BeginRedirect` takes a
-`RedirectedMarks` and has no default for it. `Tagged` is a group. `Dropped` is a group with no
-area, which is never painted: a scope opened in it does nothing, so it leaves no element, no content
-item and no parent tree entry. A redirection inside a dropped one is dropped too. A form that is not
-content at all, such as the recording of a soft mask, has to add a member and refuse, and cannot
-compile without choosing.
+`RedirectedMarks` and has no default for it, so whatever redirects cannot compile without choosing.
+`Tagged` is a form painted once as content of the page. `Dropped` is a form that is never painted:
+a scope opened in it does nothing, so it leaves no element, no content item and no parent tree
+entry. `Refused` is a form that is not content at all, and `XGraphics` throws. The three are in
+order of strictness, and a redirection opened inside another takes the stricter answer of the two.
+
+| Redirection | Marks | Why |
+|---|---|---|
+| `BeginTransparencyGroup` | `Tagged` | Content of the page, painted once. |
+| The same with no width or no height | `Dropped` | Never painted. |
+| `ApplySoftMask` | `Tagged` | Content of the page, painted once, through the mask. |
+| The same with a mask that hides everything, from PDF 1.4 | `Dropped` | Never painted. |
+| `BeginSoftMask` | `Refused` | A mask is not content: it says where content shows. |
 
 **An artifact in a group is written in the group and joins nothing.** Marked content is refused in a
-group while an artifact is open, whether the artifact is inside the group or around it, because
-nothing inside an artifact is content. Outside a group `XGraphics` does not check this, as before;
+group or an applied mask while an artifact is open, whether the artifact is inside the scope or
+around it, because nothing inside an artifact is content. Outside a group `XGraphics` does not check this, as before;
 PinataLayout's tagger does.
 
-**Scopes close in the order they opened.** A group cannot be closed while a scope or an artifact
-opened inside it is open, and a scope cannot be closed while a group opened inside it is open. Both
-throw and say which to dispose first.
+**Scopes close in the order they opened.** A group or a soft mask scope cannot be closed while a
+scope or an artifact opened inside it is open, and a scope cannot be closed while a group or a soft
+mask scope opened inside it is open. Both throw and say which to dispose first.
 
 **A form left with no marks is a form like any other.** When its last sequence is taken back, the
 builder forgets the form and removes its `/StructParents`. Its key is not used again, which
@@ -518,6 +531,44 @@ The pair is the key into the tree. `PdfTextExtractor` learns the form from two n
 The readers of the tree were checked. `PdfUaValidator`, `PdfStructureAnnotationRemover` and
 `PdfStructureFlattenTagger` tell a marked-content reference by its `/Type` and needed no change.
 `PdfPage.Resize` refuses a tagged document as before.
+
+### Soft masks
+
+`BeginSoftMask` and `ApplySoftMask` (#668) are two more redirections, and they answer differently.
+
+**What is drawn through an applied mask is tagged as a group's content is.** `ApplySoftMask`
+composes its content as a transparency group and paints it once, through the mask. So its form
+holds marks, has a `/StructParents`, and is named by `/Stm`, by the same code. The mask is set
+between the `q` and `Q` that hold the `Do`, with a `cm` either side of the `gs` where the mask was
+recorded under another transform. All of that is written where the group's `Do` is written, after
+the sequence open around the scope has ended and before the element's next one opens, so none of it
+lies in a sequence when the form holds marks.
+`TheMaskIsSetAndItsContentPaintedOutsideEverySequenceWhenTheContentHoldsMarks` pins it.
+
+**A mask that hides everything decides once whether its content is painted.** A mask with nothing
+recorded in it, or with no area, hides what it is applied to. From PDF 1.4 that content is not
+painted, and its marks are `Dropped`. Before PDF 1.4 there is no mask, the content is painted with
+none, and its marks are `Tagged`. The version is read when the scope opens and the answer is kept
+for when it ends: `PdfDocument.Version` can be set in between, and an answer read twice could paint
+content whose marks were dropped, or keep marks for content that is not painted. A version set
+after the scope has ended changes neither, because the page already says what was painted.
+
+**While a mask is recorded, a mark is refused at any depth.** A group or an applied mask opened in a
+recording is part of the mask, and the stricter answer reaches it by the rule above: the refusal is
+the renderer's `RedirectedMarks`, and `XGraphics` asks it, where #668 kept a flag on the graphics
+state stack. Both overloads of `BeginMarkedContent` and `BeginArtifact` throw, open nothing, and
+the recording goes on. This is criterion 6 of #671.
+
+**A recording takes nothing from the element open around it.** Its form is not painted where it is
+recorded, so the element's sequence is not ended for it, and since no mark can open in it, nothing
+it holds is ever wrapped as a sequence of that element. That is also why the clip a recording
+writes at the start of its own content, counted in `Redirection.OpeningLength`, never meets the
+sequence `SuspendMarkedContent` puts at the start of a form: that method only reaches forms a mark
+has opened in. A recording does leave a state operator in the sequence it was begun in, which is
+the `/ActualText` limit above.
+
+`SoftMaskTaggingTests` has the cases, and the reading order of a drawing through applied masks is
+held by `TransparencyGroupReadingOrderTests` with the groups.
 
 The proof is in two places. `TransparencyGroupTaggingTests` saves each case, reopens it and joins the
 tree to the extractor's runs through `/Stm`. The corpus document `pdfua-1-tagged-group` passes all

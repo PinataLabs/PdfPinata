@@ -443,8 +443,8 @@ internal static class Corpus
     }
 
     /// <summary>
-    /// A page drawn by hand whose tagged text is partly inside transparency groups, claiming
-    /// PDF/UA-1.
+    /// A page drawn by hand whose tagged text is partly inside transparency groups and partly
+    /// drawn through a soft mask, claiming PDF/UA-1.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -462,11 +462,17 @@ internal static class Corpus
     /// group either side of the span, and goes on again on the page. And the heading's second
     /// word is a group with no marks, which belongs to the heading whole.
     /// </para>
+    /// <para>
+    /// The last paragraph does the same through a soft mask. What is drawn through an applied
+    /// mask is a form painted once, as a group is, so its marks are named the same way. The mask
+    /// is recorded while the paragraph is open and holds a gradient that no element names,
+    /// because a mask is not content: whether a validator agrees is the other thing this is for.
+    /// </para>
     /// </remarks>
     private static byte[] TaggedGroups()
     {
         var document = new PdfDocument();
-        document.Info.Title = "Conformance corpus: tagged text in transparency groups";
+        document.Info.Title = "Conformance corpus: tagged text in transparency groups and through a soft mask";
         document.Info.Author = "PdfPinata conformance corpus";
         document.Structure.Language = "en-GB";
         document.Options.UAConformance = PdfUAConformance.PdfUA1;
@@ -475,6 +481,7 @@ internal static class Corpus
         var heading = document.Structure.CreateElement(PdfTag.H1, root);
         var notice = document.Structure.CreateElement(PdfTag.P, root);
         var terms = document.Structure.CreateElement(PdfTag.P, root);
+        var address = document.Structure.CreateElement(PdfTag.P, root);
         var font = new XFont("Arial", 12);
 
         using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
@@ -511,6 +518,27 @@ internal static class Corpus
                 }
 
                 gfx.DrawString("Write to us to change it.", font, XBrushes.Black, 50, 240);
+            }
+
+            using (gfx.BeginMarkedContent(address))
+            {
+                gfx.DrawString("Our address", font, XBrushes.Black, 50, 290);
+
+                var fading = new XRect(40, 300, 400, 30);
+                XSoftMask fade;
+                using (gfx.BeginSoftMask(fading, XSoftMaskKind.Luminosity, out fade))
+                    gfx.DrawRectangle(new XLinearGradientBrush(fading, XColors.White, XColors.Gray,
+                        XLinearGradientMode.Horizontal), fading);
+
+                using (gfx.ApplySoftMask(fade))
+                {
+                    gfx.DrawString("is on the back,", font, XBrushes.Black, 50, 320);
+                    using (gfx.BeginMarkedContent(PdfTag.Span))
+                        gfx.DrawString("with our opening hours,", font, XBrushes.Black, 140, 320);
+                    gfx.DrawString("and has not changed.", font, XBrushes.Black, 280, 320);
+                }
+
+                gfx.DrawString("Keep this notice.", font, XBrushes.Black, 50, 350);
             }
         }
 

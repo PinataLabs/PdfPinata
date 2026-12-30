@@ -16,20 +16,21 @@ using TUnit.Core;
 namespace PdfPinata.Test.Drawing;
 
 /// <summary>
-///   The order the structure tree reads in when a transparency group comes between an element
-///   and what it draws. One rule covers it: a drawing reads as the same drawing reads with its
-///   groups taken out. A group changes how a thing is painted and never where it stands in the
-///   document, so each test draws twice, with groups and without, and compares what the tree
-///   says. The file is saved and read back first.
+///   The order the structure tree reads in when a transparency group or an applied soft mask
+///   comes between an element and what it draws. One rule covers it: a drawing reads as the same
+///   drawing reads with those scopes taken out. Either changes how a thing is painted and never
+///   where it stands in the document, so each test draws three times, with groups, with applied
+///   masks and with neither, and compares what the tree says. The file is saved and read back
+///   first.
 /// </summary>
 public class TransparencyGroupReadingOrderTests
 {
-    private static readonly XRect Bounds = new(0, 0, 600, 850);
+    internal static readonly XRect Bounds = new(0, 0, 600, 850);
 
     [Test]
     public void TextDrawnInAGroupBeforeAChildMadeThereIsReadBeforeThatChild()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -52,7 +53,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void TextDrawnInAGroupIsReadBeforeAChildMadeBeforeTheGroup()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -76,7 +77,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void TextAnElementDrawsOnlyInAGroupIsReadBeforeAChildMadeBeforeTheGroup()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var heading = document.Structure.CreateElement(PdfTag.H1);
             using (gfx.BeginMarkedContent(heading))
@@ -101,7 +102,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void TextDrawnInAGroupIsReadBeforeAnAnnotationJoinedThere()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var link = document.Structure.CreateElement(PdfTag.Link);
             using (gfx.BeginMarkedContent(link))
@@ -125,7 +126,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void WhatAnElementGoesOnToDrawAfterAGroupIsReadBeforeAChildMadeInTheGroup()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -152,7 +153,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void TextInAGroupInsideAGroupIsReadWhereItWasDrawn()
     {
-        var reading = ReadingWithAndWithoutGroups((gfx, document, group) =>
+        var reading = ReadingWithAndWithoutScopes((gfx, document, group) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -186,7 +187,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void ASequenceLeftEmptyAfterAGroupIsTakenBackFromTheTreeAsFromThePage()
     {
-        var saved = Drawn(Bounds, (gfx, document, group) =>
+        var saved = Drawn(Scope.Group, (gfx, document, group) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -211,7 +212,7 @@ public class TransparencyGroupReadingOrderTests
     [Test]
     public void ASequenceResumedOnThePageAndLeftEmptyIsTakenBackFromTheTreeAsFromThePage()
     {
-        var saved = Drawn(null, (gfx, document, _) =>
+        var saved = Drawn(Scope.None, (gfx, document, _) =>
         {
             var paragraph = document.Structure.CreateElement(PdfTag.P);
             using (gfx.BeginMarkedContent(paragraph))
@@ -268,9 +269,11 @@ public class TransparencyGroupReadingOrderTests
 
     // Seeded, so a failure names a drawing that can be made again. Each seed is one random
     // drawing of nested scopes, elements made ahead of their scopes, annotations, artifacts,
-    // saved states and groups in groups, on one page or two.
+    // saved states, and groups and applied masks in one another, on one page or two. A mask is
+    // recorded here and there as well, in an open element or outside one. What it records is no
+    // content, so the drawing without scopes leaves it out.
     [Test]
-    public void ARandomDrawingReadsWithItsGroupsAsItReadsWithoutThem()
+    public void ARandomDrawingReadsWithItsGroupsAndMasksAsItReadsWithoutThem()
     {
         var failures = new List<string>();
         for (var seed = 0; seed < 250; seed++)
@@ -285,35 +288,66 @@ public class TransparencyGroupReadingOrderTests
     }
 
     /// <summary>
-    ///   Draws twice, once with <c>group()</c> opening a transparency group and once with it
-    ///   opening nothing, checks both files and that they read the same, and answers that reading.
+    ///   Draws three times, with <c>group()</c> opening a transparency group, applying a soft
+    ///   mask and opening nothing, checks each file and that they read the same, and answers that
+    ///   reading.
     /// </summary>
-    private static string ReadingWithAndWithoutGroups(Action<XGraphics, PdfDocument, Func<IDisposable>> draw)
+    private static string ReadingWithAndWithoutScopes(Action<XGraphics, PdfDocument, Func<IDisposable>> draw)
     {
-        var grouped = Drawn(Bounds, draw);
-        var flat = Drawn(null, draw);
-
-        TheTreeNamesTheMarksInTheContentAndNoOther(grouped);
+        var flat = Drawn(Scope.None, draw);
         TheTreeNamesTheMarksInTheContentAndNoOther(flat);
-        FormsOf(grouped.Pages[0]).Should().NotBeEmpty("the drawing is meant to hold a group");
+        var reading = TreeText(flat);
 
-        var reading = TreeText(grouped);
-        reading.Should().Be(TreeText(flat), "a group does not move what is drawn in it to another place in the document");
+        foreach (var scope in (Scope[])[Scope.Group, Scope.Mask])
+        {
+            var scoped = Drawn(scope, draw);
+
+            TheTreeNamesTheMarksInTheContentAndNoOther(scoped);
+            FormsOf(scoped.Pages[0]).Should().NotBeEmpty("the drawing is meant to hold a {0}", scope);
+            TreeText(scoped).Should().Be(reading, "a {0} does not move what is drawn in it to another place in the document", scope);
+        }
+
         return reading;
     }
 
-    private static PdfDocument Drawn(XRect? groupBounds, Action<XGraphics, PdfDocument, Func<IDisposable>> draw)
+    /// <summary>What <c>group()</c> opens in a drawing.</summary>
+    private enum Scope
+    {
+        None,
+        Group,
+        Mask
+    }
+
+    private static PdfDocument Drawn(Scope scope, Action<XGraphics, PdfDocument, Func<IDisposable>> draw)
     {
         var document = new PdfDocument();
         using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
-            draw(gfx, document, () => groupBounds == null ? null : gfx.BeginTransparencyGroup(groupBounds.Value, 0.5));
+        {
+            var mask = scope == Scope.Mask ? Recorded(gfx) : null;
+            draw(gfx, document, () => scope switch
+            {
+                Scope.Group => gfx.BeginTransparencyGroup(Bounds, 0.5),
+                Scope.Mask => gfx.ApplySoftMask(mask),
+                _ => null
+            });
+        }
 
         return Saved.Open(Saved.Bytes(document));
     }
 
+    /// <summary>A mask that shows everything inside <see cref="Bounds"/>.</summary>
+    internal static XSoftMask Recorded(XGraphics gfx)
+    {
+        using (gfx.BeginSoftMask(Bounds, XSoftMaskKind.Luminosity, out var mask))
+        {
+            gfx.DrawRectangle(XBrushes.White, Bounds);
+            return mask;
+        }
+    }
+
     private static readonly XFont Font = new("Arial", 9);
 
-    private static void Say(XGraphics gfx, string text) => gfx.DrawString(text, Font, XBrushes.Black, 20, 40);
+    internal static void Say(XGraphics gfx, string text) => gfx.DrawString(text, Font, XBrushes.Black, 20, 40);
 
     /// <summary>
     ///   The document as its structure tree reads: each element as its type and, in brackets, its
@@ -321,7 +355,7 @@ public class TransparencyGroupReadingOrderTests
     ///   how many items a stretch of text is cut into is not what it says. An annotation is
     ///   <c>@</c> and its <c>/Contents</c>. An item that marks no text is left out.
     /// </summary>
-    private static string TreeText(PdfDocument document)
+    internal static string TreeText(PdfDocument document)
     {
         var runs = Enumerable.Range(0, document.PageCount).Select(index => document.Pages[index])
             .ToDictionary(page => (PdfDictionary)page, page => PdfTextExtractor.ExtractRuns(page));
@@ -388,7 +422,7 @@ public class TransparencyGroupReadingOrderTests
     ///   the page and its forms are the same marks: none the tree names is missing from the
     ///   content, none in the content is missing from the tree, and none is named twice.
     /// </summary>
-    private static void TheTreeNamesTheMarksInTheContentAndNoOther(PdfDocument document)
+    internal static void TheTreeNamesTheMarksInTheContentAndNoOther(PdfDocument document)
     {
         var written = new List<string>();
         for (var index = 0; index < document.PageCount; index++)
@@ -430,7 +464,7 @@ public class TransparencyGroupReadingOrderTests
         static string Name(PdfDictionary stream, int mcid) => $"{stream.Reference.ObjectNumber:D6} {mcid:D4}";
     }
 
-    private static List<int> MarksIn(string content) =>
+    internal static List<int> MarksIn(string content) =>
         [..Regex.Matches(content, @"/MCID (\d+)").Select(match => int.Parse(match.Groups[1].Value))];
 
     private static IEnumerable<PdfDictionary> FormsUnder(PdfDictionary pageOrForm)
@@ -443,7 +477,7 @@ public class TransparencyGroupReadingOrderTests
         }
     }
 
-    private static PdfDictionary[] FormsOf(PdfDictionary pageOrForm)
+    internal static PdfDictionary[] FormsOf(PdfDictionary pageOrForm)
     {
         var xObjects = pageOrForm.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/XObject");
         return xObjects == null
@@ -456,7 +490,7 @@ public class TransparencyGroupReadingOrderTests
 
     /// <summary>
     ///   One drawing made from a seed, twice over: every choice comes from the seed and none from
-    ///   whether groups are opened, so the two drawings differ in their groups alone.
+    ///   whether groups and masks are opened, so the two drawings differ in those scopes alone.
     /// </summary>
     private sealed class RandomDrawing
     {
@@ -467,6 +501,7 @@ public class TransparencyGroupReadingOrderTests
         private readonly List<PdfStructureElement> _made = [];
         private readonly Stack<PdfStructureElement> _open = new();
         private XGraphics _gfx;
+        private XSoftMask _mask;
         private int _words;
         private int _annotations;
         private int _openArtifacts;
@@ -531,10 +566,12 @@ public class TransparencyGroupReadingOrderTests
             var choice = depth > 6 ? 0 : _random.Next(100);
             var mayMark = _openArtifacts == 0;
 
-            if (choice < 30)
+            if (choice < 26)
                 Text();
-            else if (choice < 48)
+            else if (choice < 44)
                 Group(depth);
+            else if (choice < 48)
+                Recording();
             else if (choice < 72 && mayMark)
                 Mark(depth);
             else if (choice < 78)
@@ -558,12 +595,86 @@ public class TransparencyGroupReadingOrderTests
 
         private void Group(int depth)
         {
+            var masked = _random.Next(3) == 0;
             var opacity = _random.Next(3) == 0 ? 1 : 0.5;
             var isolated = _random.Next(2) == 0;
-            _steps.Add("group{");
-            using (_withGroups ? _gfx.BeginTransparencyGroup(Bounds, opacity, isolated) : null)
+            _steps.Add(masked ? "mask{" : "group{");
+            using (!_withGroups ? null
+                : masked ? _gfx.ApplySoftMask(Mask(), isolated)
+                : _gfx.BeginTransparencyGroup(Bounds, opacity, isolated))
                 Body(depth);
             _steps.Add("}");
+        }
+
+        // One mask for the document, recorded where it is first wanted: on the page, in a group
+        // or in another recording.
+        private XSoftMask Mask() => _mask ??= Recorded(_gfx);
+
+        // What a recording holds comes from a sequence of its own, so that the drawing without
+        // scopes, which skips it, makes every later choice as the drawing with them does.
+        private void Recording()
+        {
+            var recorded = new Random(_random.Next());
+            _steps.Add("record;");
+            if (!_withGroups)
+                return;
+
+            using (_gfx.BeginSoftMask(Bounds, XSoftMaskKind.Alpha, out _))
+                Record(recorded, 0);
+        }
+
+        private void Record(Random recorded, int depth)
+        {
+            for (var steps = recorded.Next(1, 5); steps > 0; steps--)
+            {
+                switch (depth > 2 ? 0 : recorded.Next(5))
+                {
+                    case 0:
+                        Say(_gfx, "masked ");
+                        break;
+
+                    case 1:
+                        using (_gfx.BeginTransparencyGroup(Bounds, 0.5))
+                            Record(recorded, depth + 1);
+                        break;
+
+                    case 2:
+                        using (_gfx.ApplySoftMask(Mask()))
+                            Record(recorded, depth + 1);
+                        break;
+
+                    case 3:
+                        using (_gfx.BeginSoftMask(Bounds, XSoftMaskKind.Luminosity, out _))
+                            Record(recorded, depth + 1);
+                        break;
+
+                    default:
+                        MarksAreRefused();
+                        break;
+                }
+            }
+        }
+
+        // With an element the drawing already has, so that the attempt adds none to the tree.
+        private void MarksAreRefused()
+        {
+            List<Action> attempts = [() => _gfx.BeginMarkedContent(PdfTag.P), () => _gfx.BeginArtifact()];
+            if (_made.Count > 0)
+                attempts.Add(() => _gfx.BeginMarkedContent(_made[0]));
+
+            foreach (var attempt in attempts)
+            {
+                try
+                {
+                    attempt();
+                }
+                catch (InvalidOperationException refusal) when (refusal.Message.Contains("soft mask is being recorded"))
+                {
+                    continue;
+                }
+
+                throw new InvalidOperationException("A mark was opened while a soft mask was recorded.");
+            }
         }
 
         private void Mark(int depth)
