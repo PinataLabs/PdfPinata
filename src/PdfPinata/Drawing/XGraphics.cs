@@ -1423,7 +1423,7 @@ public sealed class XGraphics : IDisposable
     /// neither is what a PDF/UA validator objects to first.
     /// <para>
     /// A scope may be opened inside <see cref="BeginTransparencyGroup"/>, and what it marks is
-    /// read where the scope was opened, among the scopes around the group. See the remarks there.
+    /// read as it would be with no group there. See the remarks there.
     /// </para>
     /// </remarks>
     /// <param name="tag">What the content is.</param>
@@ -1444,10 +1444,6 @@ public sealed class XGraphics : IDisposable
 
         var parent = _markedContent.Count > 0 ? _markedContent.Peek() : null;
 
-        // Suspended before the child element is created, not after. Closing the parent may take its
-        // last content item back, and what "last" means has to be the identifier this sequence was
-        // opened with rather than whatever the parent's kids happen to end with - creating the child
-        // first puts the child element there instead.
         renderer.SuspendMarkedContent();
 
         var element = page.Owner.Structure.CreateElement(tag, parent);
@@ -1854,9 +1850,9 @@ public sealed class XGraphics : IDisposable
     /// and the alpha of a brush or pen used before the scope does not carry in. Scopes nest.
     /// </para>
     /// <para>
-    /// Marked content and artifacts can be opened inside a group, on a page. What a scope opened
-    /// inside marks is read where the scope was opened, among the scopes around the group, and
-    /// an element may have content inside the group and outside it. A group that has no marked
+    /// Marked content and artifacts can be opened inside a group, on a page. The structure tree
+    /// reads what is drawn inside as it would read it with no group there, and an element may
+    /// have content inside the group and outside it. A group that has no marked
     /// content inside it and is opened inside a marked-content scope belongs to that scope's
     /// element as a whole. A scope opened inside a group has to be disposed before the group.
     /// Marked content cannot be opened inside a group while an artifact is open, inside the

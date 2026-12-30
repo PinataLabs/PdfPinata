@@ -121,7 +121,7 @@ than a few calls scattered through the renderers.
 
 **That forced a fix in Stage A's plumbing.** An element pointing at marks on two pages cannot use a
 bare integer in `/K`, which is read against the element's own `/Pg` and so can only ever mean one page.
-`PdfStructureElement.AddMarkedContent` now switches to a marked-content reference — `<</Type /MCR /Pg …
+`PdfStructureElement.ContentItem` now switches to a marked-content reference — `<</Type /MCR /Pg …
 /MCID …>>` — the moment a second page turns up. Stage A never hit this because a hand-tagged scope
 opens and closes on one page; nothing automatic can avoid it.
 
@@ -408,36 +408,87 @@ At that moment three things happen, in `XGraphicsPdfRenderer.SuspendMarkedConten
 1. The sequence open around the group ends where it is. That is in the outer content, which is not
    the content being written. If it held nothing when the group opened, it is taken back instead,
    whoever opened it: everything in its scope so far was drawn in the group, and the element starts
-   there. The tree is asked first. If it will not let the mark go, as it will not once the element
-   has gained a child element, the sequence stays and is ended.
+   there. The tree is asked first, and the sequence stays and is ended if the tree keeps the mark.
 2. What each form in between has drawn so far becomes a sequence of the same element in that form,
    outermost first. A form that has drawn nothing gets none.
 3. After each form is painted, the element goes on outside it in a new sequence, which is taken back
    if nothing is drawn in it.
 
 So one structural sequence at most is open across the page and every form. The renderer keeps it as
-`OpenSequence`: the element, the form, the content and where it began. The renderer also hands out
-the identifiers now, because it is what knows which stream is being written. `XGraphics` keeps the
-stack of elements.
+`OpenSequence`: the stretch it is part of, its identifier, the form, the content and where it began.
+The renderer also hands out the identifiers now, because it is what knows which stream is being
+written. `XGraphics` keeps the stack of elements.
 
-**An element's `/ActualText` stays with what it draws.** The replacement text is written on the
-element's first sequence and an empty string on every later one. A sequence left empty on the page
-would keep the text while the glyphs it stands for sat in the group under an empty string, and an
-extractor would read nothing for the word. Taking the empty sequence back gives the text back with
-it, so the first sequence in the group carries it. A sequence counts as holding nothing by what it
-held when the group opened, because opening a group may write a `q` or a `cm` into it afterwards.
-`ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it. Outside a group nothing
-changes: a sequence the caller opened and left empty before a nested scope still keeps the text
-(#692), and a resumed sequence is still removed from the content before the tree is asked (#691).
+**A drawing reads as it would with its groups taken out.** A group changes how a thing is painted
+and never where it stands in the document. What an element draws from where its scope opens, or
+goes on after a nested scope, to the next nested scope is one *stretch*, a `PdfContentStretch`. On a
+page alone a stretch is one sequence and one content item, added last among the element's kids when
+it opens. A group cuts a stretch into several sequences: on the page, in the form, on the page
+again. Steps 2 and 3 above add to the stretch that is open when they happen, so its content items
+stand together where its first was added, each right after the one before. A child element or an
+annotation the element gains while the stretch is open therefore reads after all of it:
+
+```csharp
+using (gfx.BeginMarkedContent(paragraph))
+{
+    gfx.DrawString("Please ", font, brush, 40, 60);
+    using (gfx.BeginTransparencyGroup(bounds, 0.5))
+    {
+        gfx.DrawString("read ", font, brush, 80, 60);
+        var link = document.Structure.CreateElement(PdfTag.Link, paragraph);
+        using (gfx.BeginMarkedContent(link))
+            gfx.DrawString("the terms", font, brush, 110, 60);
+        gfx.DrawString(" first.", font, brush, 170, 60);
+    }
+}
+```
+
+The paragraph's kids are the item on the page, the item in the form for "read ", the link, and the
+item for " first.". As first written, each item was added last when its sequence opened, which is
+only when the link's scope opens: "read " then came after the link, and the tree read "Please the
+terms read first." veraPDF passes such a file. The stretch finds a kid by which object it is and
+never by where it stood, so nothing added to the element meanwhile moves it.
+
+`TransparencyGroupReadingOrderTests` holds the rule: each case is drawn with its groups and without
+them and has to read the same, and so do 250 seeded random drawings of nested scopes, elements made
+ahead of their scopes, annotations, artifacts, saved states and groups in groups.
+
+**A sequence that is taken back gives its content item back wherever the item stands.** After a
+nested scope closes, the outer element's next sequence opens and is taken back if nothing is drawn
+in it. The element used to be asked for its last kid only, and the operator was removed whatever it
+answered. An element given a child in between, a paragraph given a link by `CreateElement`, kept
+the item while the page lost the sequence: the tree named a mark that was not there (#691). That
+happens without any group, and a group made it easier to reach. The item is now the stretch's own
+and is found among the kids, and the tree is asked before the operator is removed. The tree keeps a
+mark in one case: its identifier is no longer the last handed out in its content stream, which
+flattening a form field between the two can cause. Removing it would renumber a mark that is
+already written, so the sequence stays, empty. A document with no group is written as before
+except where it held such a stray item.
+
+**An element's `/ActualText` goes into the group with what it draws when its sequence on the page
+is empty.** The replacement text is written on the element's first sequence and an empty string on
+every later one. A sequence left empty on the page would keep the text while the glyphs it stands
+for sat in the group under an empty string, and an extractor would read nothing for the word. Taking
+the empty sequence back gives the text back with it, so the first sequence in the group carries it.
+A sequence counts as holding nothing by what it held when the group opened, because opening a group
+may write a `q` or a `cm` into it afterwards.
+`ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it.
+
+**That is as far as it goes: empty means no byte written.** A sequence that holds a state operator
+and no glyph is not empty, stays where it is and keeps the text. A `Save`, a clip or a group that
+draws nothing between the scope and the group that holds the nested mark does that, and so does a
+transform set before a group nested in the first. The element still carries its `/ActualText` in
+the tree, so a reader of the tree is right. A reader of the content stream alone, `PdfTextExtractor`
+among them, finds the text on a sequence with no glyphs and an empty string on the glyphs, and reads
+nothing for the word. It is the defect of #692, where a sequence the caller opened and left empty
+before a nested scope keeps the text on the page with no group at all. Telling a state operator from
+a mark needs the content read back, and #692 is where that is decided.
 
 **Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
 none after it.** Nothing would be left to close one on the page. An artifact left open in the group
 is ended there too, and one open around the group is not: `Redirection.ArtifactFloor` says which
 are the form's. A scope left open on the page itself is still left unended, as it was before groups
 (#693).
-
-**Reading order is the order the scopes were opened in**, across page, group and page. A content
-item is added to its element when its sequence opens, so the tree needs no sorting.
 
 **What becomes of marks is a property of the redirection.** `BeginRedirect` takes a
 `RedirectedMarks` and has no default for it. `Tagged` is a group. `Dropped` is a group with no

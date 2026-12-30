@@ -444,11 +444,11 @@ public class TransparencyGroupTaggingTests
         EveryMarkLeadsBackToItsElement(saved);
     }
 
-    // The paragraph's sequence on the page holds nothing and would be taken back, but the paragraph
-    // has gained a child since, so the tree will not let the mark go. The operator has to stay
-    // then, or the tree names a mark the page does not hold.
+    // The paragraph's sequence on the page holds nothing and is taken back. The paragraph has
+    // gained a child since it opened, so its content item is no longer the last of its kids. The
+    // tree has to let the item go all the same, or it names a mark the page does not hold.
     [Test]
-    public void ASequenceTheTreeWillNotLetGoKeepsItsOperator()
+    public void ASequenceThatHeldNothingIsTakenBackThoughItsElementHasGainedAChild()
     {
         var saved = Drawn((gfx, document) =>
         {
@@ -460,13 +460,9 @@ public class TransparencyGroupTaggingTests
                 Say(gfx, "child");
         });
 
-        var page = saved.Pages[0];
-        var onThePage = ItemsOf(saved).Where(item => item.Stream == null).ToList();
-        var content = Latin1(PageContent.Of(page));
-
-        onThePage.Should().ContainSingle();
-        Occurrences(content, "BDC").Should().Be(1);
-        Occurrences(content, "EMC").Should().Be(1);
+        ItemsOf(saved).Should().OnlyContain(item => item.Stream != null);
+        Latin1(PageContent.Of(saved.Pages[0])).Should().NotContain("BDC");
+        Reading(saved).Should().Equal("Span group: child");
         EveryMarkLeadsBackToItsElement(saved);
     }
 

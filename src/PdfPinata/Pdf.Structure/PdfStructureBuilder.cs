@@ -77,22 +77,25 @@ public sealed class PdfStructureBuilder
     /// counts from zero in every stream rather than across the document.
     /// </summary>
     /// <param name="page">The page the mark is drawn on.</param>
-    /// <param name="element">The element the mark belongs to.</param>
+    /// <param name="stretch">
+    /// The stretch of its element's content the mark is part of, which says where among the
+    /// element's kids the content item goes.
+    /// </param>
     /// <param name="form">
     /// The form whose content holds the mark, or null for the page's own content. It has to be
     /// painted on <paramref name="page"/>, once, and not inside a sequence that is itself a
     /// content item: ISO 32000-1 14.7.4.2 lets a form's content join the tree as a whole or mark
     /// by mark, and never both.
     /// </param>
-    internal int AddMarkedContent(PdfPage page, PdfStructureElement element, PdfFormXObject form = null)
+    internal int AddMarkedContent(PdfPage page, PdfContentStretch stretch, PdfFormXObject form = null)
     {
         // Whichever stream the mark is in. A page whose only marks are in a form is still a page
         // of a tagged document, which PdfUaValidator holds to its /StructParents and /Tabs.
         RegisterPage(page);
 
         var marks = form == null ? MarksOf(page) : MarksOf(form);
-        var mcid = marks.Add(element);
-        element.AddMarkedContent(page, mcid, form);
+        var mcid = marks.Add(stretch.Element);
+        stretch.Add(stretch.Element.ContentItem(page, mcid, form));
         return mcid;
     }
 
@@ -111,36 +114,40 @@ public sealed class PdfStructureBuilder
     }
 
     /// <summary>
-    /// Takes back the identifier handed out last for this page, or for <paramref name="form"/>
-    /// where there is one, because the sequence it named was removed from the content stream
-    /// without ever holding anything.
+    /// Takes back a marked-content identifier and the content item that names it, because the
+    /// sequence was removed from the content stream without ever holding anything.
     /// </summary>
     /// <remarks>
-    /// Safe only for the identifier handed out last, which is all this is ever asked for: a sequence
-    /// is taken back the moment it is found to be empty, and nothing can have been tagged in between
-    /// because nothing was drawn. Removing one from the middle would renumber every mark after it,
-    /// and the numbers are already in the content stream.
+    /// Only the identifier handed out last in its content stream can go. Removing one from the
+    /// middle would renumber every mark after it, and those numbers are already in the content
+    /// stream. A sequence is taken back when it is found to be empty and nothing was drawn in
+    /// between, so it is the last unless something numbered a mark there without drawing one,
+    /// as flattening a form field does.
+    /// <para>
+    /// The content item is the stretch's own and is found wherever it stands among the element's
+    /// kids. An element that has gained a child element or an annotation since the sequence
+    /// opened has that last, and the item still has to go: left behind it names a mark that is
+    /// not in the content, a hole a reader following it falls into.
+    /// </para>
     /// </remarks>
     /// <returns>
-    /// Whether the identifier was taken back. False leaves the tree naming the mark, so the mark
-    /// has to stay in the content stream.
+    /// Whether the identifier was taken back. False changes nothing and leaves the tree naming
+    /// the mark, so the mark has to stay in the content stream.
     /// </returns>
-    internal bool RemoveLastMarkedContent(PdfPage page, PdfStructureElement element, PdfFormXObject form = null)
+    internal bool RemoveMarkedContent(PdfPage page, PdfContentStretch stretch, int mcid, PdfFormXObject form = null)
     {
         var stream = (PdfDictionary)form ?? page;
-        if (!_streams.TryGetValue(stream, out var marks) || marks.Elements.Count == 0)
+        if (!_streams.TryGetValue(stream, out var marks))
             return false;
 
         var last = marks.Elements.Count - 1;
-        if (!ReferenceEquals(marks.Elements[last], element))
+        if (mcid != last)
             return false;
 
-        // Both or neither. The index into the page's marks is the identifier, so removing that entry
-        // is what makes the next sequence reuse the number - but taking it out while the element
-        // still names it would leave the element pointing at a mark that has become somebody else's.
-        // The element is asked first, and told which number to look for rather than told to drop
-        // whatever it has last.
-        if (!element.RemoveLastMarkedContent(last))
+        // Both or neither: the index into the stream's marks is the identifier, so the next
+        // sequence reuses the number, and an element still naming it would then point at a mark
+        // that has become somebody else's.
+        if (!stretch.TakeBackLast())
             return false;
 
         marks.Elements.RemoveAt(last);
