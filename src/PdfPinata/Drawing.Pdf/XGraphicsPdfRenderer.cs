@@ -1831,6 +1831,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
+        _gfxState.RealizeBlendMode();
 
         if (pen != null)
             _gfxState.RealizePen(pen, ColorMode); // page.document.Options.ColorMode);
@@ -1857,6 +1858,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         BeginPage();
         RealizeTransform();
+
+        // Text knockout, on by default, stops the glyphs of one text object blending with each
+        // other, so a string drawn in a blend mode, or next after one, has a text object to itself.
+        if (_gfx.BlendMode != XBlendMode.Normal || _gfxState.RealizedBlendMode != XBlendMode.Normal)
+            BeginGraphicMode();
+
+        _gfxState.RealizeBlendMode();
         BeginTextMode();
         _gfxState.RealizeFont(font, brush, pen, boldSimulation, format);
     }
@@ -2470,6 +2478,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
+        _gfxState.RealizeBlendMode();
 
         // The transparency set for a brush also applies to images. Set opacity to 100% so image will be drawn without transparency.
         _gfxState.RealizeNonStrokeTransparency(1, ColorMode);

@@ -83,6 +83,8 @@ internal class InternalGraphicsState
     /// </summary>
     public XMatrix Transform { get; set; }
 
+    public XBlendMode BlendMode { get; set; }
+
     /// <summary>
     /// Called after this instanced was pushed on the internal graphics stack.
     /// </summary>

@@ -839,6 +839,26 @@ internal sealed class PdfGraphicsState : ICloneable
 
     #endregion
 
+    #region Blend mode
+
+    public XBlendMode RealizedBlendMode { get; private set; }
+
+    public void RealizeBlendMode()
+    {
+        var mode = _renderer.Gfx.BlendMode;
+        if (mode == RealizedBlendMode || _renderer.Owner.Version < 14)
+            return;
+
+        var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateBlendMode(mode);
+        _renderer.AppendFormatString("{0} gs\n", _renderer.Resources.AddExtGState(extGState));
+        RealizedBlendMode = mode;
+
+        if (mode != XBlendMode.Normal)
+            _renderer.Page?.TransparencyUsed = true;
+    }
+
+    #endregion
+
     #region Transformation
 
     /// <summary>

@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Drawing
+
+#### Added
+
+- **`XGraphics.BlendMode` sets how what is drawn is mixed with what is beneath it.** `XBlendMode` has the sixteen modes of ISO 32000-1 11.3.5, `Multiply`, `Screen` and `Difference` among them, and `Normal`, the default. The mode applies to fills, strokes, text, images and forms, and `Restore` and `EndContainer` put it back. Each string drawn in a mode has a text object of its own, so two overlapping strings blend with each other as two shapes do. A document claiming PDF/A-1 that uses a mode is refused when saved, with the mode named. As with the alpha of a colour, no mode is written to a document of a version before PDF 1.4. A document that sets none is written as before. (#666)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
