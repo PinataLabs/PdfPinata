@@ -29,22 +29,47 @@
 
 
 
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
 // ReSharper disable RedundantNameQualifier because it is required for hybrid build
 namespace PdfPinata.Drawing;
 
-/// <summary>The state two-colour gradient brushes have in common: the colour at each end.</summary>
+/// <summary>The state gradient brushes have in common: the colour stops and the transform.</summary>
 public class XBaseGradientBrush : XBrush
 {
     /// <summary>Initializes a new gradient brush running between the two given colours.</summary>
     protected XBaseGradientBrush(XColor color1, XColor color2)
     {
-        Color1 = color1;
-        Color2 = color2;
+        Stops = [new XGradientStop(color1, 0), new XGradientStop(color2, 1)];
+    }
 
+    private protected XBaseGradientBrush(IEnumerable<XGradientStop> stops)
+    {
+        ArgumentNullException.ThrowIfNull(stops);
+        Stops = [..stops];
+
+        if (Stops.Length < 2)
+            throw new ArgumentException(
+                $"A gradient needs at least two stops, and the list has {Stops.Length}.", nameof(stops));
+
+        for (var index = 1; index < Stops.Length; index++)
+        {
+            if (Stops[index].Offset < Stops[index - 1].Offset)
+                throw new ArgumentException(string.Format(CultureInfo.InvariantCulture,
+                    "The offsets of a gradient's stops go backwards: stop {0} is at {1}, after {2}.",
+                    index, Stops[index].Offset, Stops[index - 1].Offset), nameof(stops));
+        }
+
+        if (Stops.Length > 2 && Array.Exists(Stops, stop => stop.Color.A < 1))
+            throw new ArgumentException(
+                "Alpha is supported in a gradient of two stops only. In a longer list every colour must be opaque.",
+                nameof(stops));
     }
 
     /// <summary>
-    /// Gets or sets whether the gradient goes on past its start in its first colour.
+    /// Gets or sets whether the gradient goes on past its start in its first stop's colour.
     /// </summary>
     /// <remarks>
     /// The start is the first point of an <see cref="XLinearGradientBrush"/>, or the first circle
@@ -56,13 +81,13 @@ public class XBaseGradientBrush : XBrush
     public bool ExtendLeft { get; set; }
 
     /// <summary>
-    /// Gets or sets whether the gradient goes on past its end in its second colour.
+    /// Gets or sets whether the gradient goes on past its end in its last stop's colour.
     /// </summary>
     /// <remarks>
     /// The end is the second point of an <see cref="XLinearGradientBrush"/>, or the second circle
     /// of an <see cref="XRadialGradientBrush"/>. Left false, nothing is painted beyond it, so a
     /// radial gradient filling a rectangle leaves the corners outside its outer circle unpainted;
-    /// set it to give them the second colour.
+    /// set it to give them the last stop's colour.
     /// </remarks>
     public bool ExtendRight { get; set; }
 
@@ -149,7 +174,7 @@ public class XBaseGradientBrush : XBrush
         Matrix = new XMatrix();
     }
 
-    internal XColor Color1, Color2;
+    internal readonly XGradientStop[] Stops;
     internal XMatrix Matrix;
 
 }

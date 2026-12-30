@@ -28,6 +28,9 @@
 #endregion
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using PdfPinata.Drawing;
 using PdfPinata.Drawing.Pdf;
 using PdfPinata.Pdf.Internal;
@@ -106,9 +109,6 @@ public sealed class PdfShading : PdfDictionary
         ArgumentNullException.ThrowIfNull(brush);
 
         var colorMode = _document.Options.ColorMode;
-        var color1 = ColorSpaceHelper.EnsureColorMode(colorMode, brush.Color1);
-        var color2 = ColorSpaceHelper.EnsureColorMode(colorMode, brush.Color2);
-
         Elements[Keys.ShadingType] = new PdfInteger(3);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -136,7 +136,7 @@ public sealed class PdfShading : PdfDictionary
 
         const string format = Config.SignificantFigures3;
         Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format + "} {5:" + format + "}]", p1.X, p1.Y, r1, p2.X, p2.Y, r2);
-        Elements[Keys.Function] = RampFunction(color1, color2, colorMode, channel);
+        Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
         SetExtend(brush);
 
         return shadingToView;
@@ -158,9 +158,6 @@ public sealed class PdfShading : PdfDictionary
         ArgumentNullException.ThrowIfNull(brush);
 
         var colorMode = _document.Options.ColorMode;
-        var color1 = ColorSpaceHelper.EnsureColorMode(colorMode, brush.Color1);
-        var color2 = ColorSpaceHelper.EnsureColorMode(colorMode, brush.Color2);
-
         Elements[Keys.ShadingType] = new PdfInteger(2);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -227,7 +224,7 @@ public sealed class PdfShading : PdfDictionary
 
         const string format = Config.SignificantFigures3;
         Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "}]", x1, y1, x2, y2);
-        Elements[Keys.Function] = RampFunction(color1, color2, colorMode, channel);
+        Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
         SetExtend(brush);
 
         return shadingToView;
@@ -293,9 +290,17 @@ public sealed class PdfShading : PdfDictionary
         return colorMode != PdfColorMode.Cmyk ? "/DeviceRGB" : "/DeviceCMYK";
     }
 
+    // Stops whose offsets round to the same number of this many places are at one offset.
+    private const int OffsetDecimals = 5;
+
+    // A hard edge at offset 0 or 1 leaves the outer colour, which an extended end carries on, no
+    // stretch of the domain. It is given this much: half of the last of those places, so that no
+    // other bound can land on it, and written with one place more.
+    private const double EndSliver = 0.000005;
+
     /// <summary>
-    /// The exponential interpolation function that carries one of the gradient's two ramps
-    /// between its two stops.
+    /// The function that carries one of the gradient's channels through its stops: one ramp where
+    /// there is one to draw, and otherwise a stitching function of a ramp between each pair.
     /// </summary>
     /// <remarks>
     /// The geometry - the shading type and the coordinates - is written by the caller and is the
@@ -303,10 +308,98 @@ public sealed class PdfShading : PdfDictionary
     /// alpha ramp that followed a different axis from the colour it masks would fade the gradient
     /// out in the wrong direction.
     /// </remarks>
+    private static PdfDictionary GradientFunction(XGradientStop[] stops, PdfColorMode colorMode,
+        PdfShadingChannel channel)
+    {
+        var ramps = Ramps(stops);
+        if (ramps.Count == 1)
+            return RampFunction(ramps[0].From, ramps[0].To, colorMode, channel);
+
+        var functions = new PdfArray();
+        var bounds = new StringBuilder("[");
+        var encode = new StringBuilder("[");
+        for (var index = 0; index < ramps.Count; index++)
+        {
+            functions.Elements.Add(RampFunction(ramps[index].From, ramps[index].To, colorMode, channel));
+            if (index > 0)
+            {
+                if (index > 1)
+                    bounds.Append(' ');
+                bounds.Append(ramps[index].Start.ToString("0.######", CultureInfo.InvariantCulture));
+                encode.Append(' ');
+            }
+            encode.Append("0 1");
+        }
+
+        return new PdfDictionary
+        {
+            Elements =
+            {
+                ["/FunctionType"] = new PdfInteger(3),
+                ["/Functions"] = functions,
+                ["/Bounds"] = new PdfLiteral(bounds.Append(']').ToString()),
+                ["/Encode"] = new PdfLiteral(encode.Append(']').ToString()),
+                ["/Domain"] = new PdfLiteral("[0 1]")
+            }
+        };
+    }
+
+    /// <summary>
+    /// The stretches of 0 to 1 the stops divide a gradient into. None of them is empty, because
+    /// the <c>/Bounds</c> of a stitching function increase (ISO 32000-1 7.10.4).
+    /// </summary>
+    private static List<(double Start, XColor From, XColor To)> Ramps(XGradientStop[] stops)
+    {
+        var knots = new List<(double Offset, XColor Arriving, XColor Leaving)>(stops.Length + 2);
+
+        void Add(double offset, XColor color)
+        {
+            if (knots.Count > 0 && knots[^1].Offset == offset)
+                knots[^1] = (offset, knots[^1].Arriving, color);
+            else
+                knots.Add((offset, color, color));
+        }
+
+        // CSS holds the end colours across whatever the stops leave of 0 to 1.
+        if (Math.Round(stops[0].Offset, OffsetDecimals) > 0)
+            Add(0, stops[0].Color);
+        foreach (var stop in stops)
+            Add(Math.Round(stop.Offset, OffsetDecimals), stop.Color);
+        if (knots[^1].Offset < 1)
+            Add(1, stops[^1].Color);
+
+        var ramps = new List<(double Start, XColor From, XColor To)>(knots.Count + 1);
+        var first = knots[0];
+        var last = knots[^1];
+        var start = 0.0;
+        if (first.Arriving != first.Leaving)
+        {
+            ramps.Add((0, first.Arriving, first.Arriving));
+            start = EndSliver;
+        }
+
+        for (var index = 1; index < knots.Count; index++)
+        {
+            ramps.Add((start, knots[index - 1].Leaving, knots[index].Arriving));
+            start = knots[index].Offset;
+        }
+
+        if (last.Arriving != last.Leaving)
+            ramps.Add((1 - EndSliver, last.Leaving, last.Leaving));
+
+        return ramps;
+    }
+
+    /// <summary>
+    /// The exponential interpolation function that carries a channel from one colour to another.
+    /// </summary>
     private static PdfDictionary RampFunction(XColor color1, XColor color2, PdfColorMode colorMode,
         PdfShadingChannel channel)
     {
         const string format = Config.SignificantFigures3;
+
+        color1 = ColorSpaceHelper.EnsureColorMode(colorMode, color1);
+        color2 = ColorSpaceHelper.EnsureColorMode(colorMode, color2);
 
         PdfItem c0, c1;
         if (channel == PdfShadingChannel.Alpha)

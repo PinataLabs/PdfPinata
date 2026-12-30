@@ -1,10 +1,10 @@
 ---
 title: Gradients
-description: Fill shapes with linear and radial gradients, extend them past their ends, and move or stretch them with a transform of their own.
+description: Fill shapes with linear and radial gradients through two or more colours, extend them past their ends, and move or stretch them with a transform of their own.
 demos: [Gradients]
 ---
 
-A gradient brush blends between two colours. `XLinearGradientBrush` blends along a line, and
+A gradient brush blends between colours. `XLinearGradientBrush` blends along a line, and
 `XRadialGradientBrush` blends outwards from one circle to another. Use a gradient brush anywhere a
 brush goes: to fill a shape, a path or text, or as the brush of an `XPen`. Both brushes are in the
 core `PdfPinata` package and need no backend.
@@ -33,6 +33,32 @@ the centre of the second to make a highlight, as on a lit sphere:
 
 Keep the first circle inside the second. If it is not, the shape of the blend becomes a cone, which
 is correct PDF but seldom what you want.
+
+## Colour stops
+
+To go through more than two colours, give either brush a list of `XGradientStop` in place of the two
+colours. Each stop is a colour and an offset from 0, the start of the gradient, to 1, its end:
+
+```csharp demo=Gradients snippet=stops
+```
+
+A list has two or more stops, in the order of their offsets. The brush copies the list. An offset
+outside 0 to 1, an offset less than the one before it, and a list of one stop are refused with an
+exception.
+
+Two stops at one offset make a hard edge:
+
+```csharp demo=Gradients snippet=hard-edge
+```
+
+If the first offset is more than 0, the first colour is held from the start of the gradient to that
+offset. If the last offset is less than 1, the last colour is held to the end. CSS does the same:
+
+```csharp demo=Gradients snippet=stop-gap
+```
+
+A list of two stops at offsets 0 and 1 writes what the two colours write. Offsets are rounded to
+five decimal places, and two stops that round to the same value make a hard edge.
 
 ## Extending past the ends
 
@@ -81,7 +107,7 @@ that point to the origin first and back afterwards, as the example does.
 
 ## Transparency
 
-Either colour of a gradient can have an alpha. The gradient then blends from one transparency to the
+In a gradient of two colours, or a list of two stops, either colour can have an alpha. The gradient then blends from one transparency to the
 other, as well as from one colour to the other:
 
 ```csharp demo=Gradients snippet=radial-fade
@@ -92,8 +118,8 @@ A gradient with transparency is drawn through a soft mask, which PDF/A-1 does no
 
 ## Things to know
 
-- **Only two colours.** A gradient blends between two colours. For more colour stops, draw several
-  gradients next to each other, or nest radial gradients with matching radii.
+- **Alpha needs a list of two.** A list of more than two stops takes opaque colours only, and the
+  brush refuses it otherwise.
 - **Unpainted means unpainted.** Without `ExtendLeft` or `ExtendRight`, the parts of the shape past
   the gradient's ends show what was on the page before, not white.
 - **The same brush can fill many shapes.** The gradient's coordinates are the coordinates you draw

@@ -28,6 +28,7 @@
 #endregion
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 
 // ReSharper disable RedundantNameQualifier because it is required for hybrid build
@@ -53,6 +54,50 @@ public sealed class XLinearGradientBrush : XBaseGradientBrush
     /// Initializes a new instance of the <see cref="XLinearGradientBrush"/> class.
     /// </summary>
     public XLinearGradientBrush(XRect rect, XColor color1, XColor color2, XLinearGradientMode linearGradientMode) : base(color1, color2)
+    {
+        SetRect(rect, linearGradientMode);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XLinearGradientBrush"/> class that runs through
+    /// a list of colour stops along the line from one point to another.
+    /// </summary>
+    /// <param name="point1">The point at offset 0.</param>
+    /// <param name="point2">The point at offset 1.</param>
+    /// <param name="stops">
+    /// Two or more stops, in the order of their offsets. The list is copied. Before the first stop
+    /// the gradient holds the first colour, and after the last stop it holds the last colour. Two
+    /// stops at one offset make a hard edge. In a list of more than two stops every colour must be
+    /// opaque.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// There are fewer than two stops, an offset is less than the one before it, or a list of more
+    /// than two stops holds a colour that is not opaque.
+    /// </exception>
+    public XLinearGradientBrush(XPoint point1, XPoint point2, IEnumerable<XGradientStop> stops) : base(stops)
+    {
+        Point1 = point1;
+        Point2 = point2;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XLinearGradientBrush"/> class that runs through
+    /// a list of colour stops across a rectangle.
+    /// </summary>
+    /// <param name="rect">The rectangle whose edges or corners are at offsets 0 and 1.</param>
+    /// <param name="stops">
+    /// The stops, as described on <see cref="XLinearGradientBrush(XPoint,XPoint,IEnumerable{XGradientStop})"/>.
+    /// </param>
+    /// <param name="linearGradientMode">The direction the gradient runs in.</param>
+    /// <exception cref="ArgumentException">
+    /// The rectangle has no width or no height, or the stops are refused.
+    /// </exception>
+    public XLinearGradientBrush(XRect rect, IEnumerable<XGradientStop> stops, XLinearGradientMode linearGradientMode) : base(stops)
+    {
+        SetRect(rect, linearGradientMode);
+    }
+
+    private void SetRect(XRect rect, XLinearGradientMode linearGradientMode)
     {
         if (!Enum.IsDefined(linearGradientMode))
             throw new InvalidEnumArgumentException(nameof(linearGradientMode), (int)linearGradientMode, typeof(XLinearGradientMode));
