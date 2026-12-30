@@ -61,11 +61,6 @@ public class XBaseGradientBrush : XBrush
                     "The offsets of a gradient's stops go backwards: stop {0} is at {1}, after {2}.",
                     index, Stops[index].Offset, Stops[index - 1].Offset), nameof(stops));
         }
-
-        if (Stops.Length > 2 && Array.Exists(Stops, stop => stop.Color.A < 1))
-            throw new ArgumentException(
-                "Alpha is supported in a gradient of two stops only. In a longer list every colour must be opaque.",
-                nameof(stops));
     }
 
     /// <summary>

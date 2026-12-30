@@ -146,6 +146,120 @@ public sealed class GradientStopRenderingTests : IDisposable
         ColourAlong(page, 350).Should().Be((0, 0, 0));
     }
 
+    private static readonly XGradientStop[] Fading =
+    [
+        new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Lime), 0.3), new(XColors.Blue, 0.6),
+        new(XColor.FromArgb(64, XColors.Black), 1)
+    ];
+
+    private static readonly XColor Backdrop = XColors.Yellow;
+
+    [Test, GoldenImage]
+    public void ALinearGradientIsAsOpaqueAsItsStopsSayOverWhatIsUnderIt()
+    {
+        var page = RasterizeOverBackdrop("fading_linear", gfx => gfx.DrawRectangle(Along(Fading), Band));
+
+        ShouldMatchStopsOverBackdrop(Fading, offset => At(page, Left + Math.Clamp(offset * Length, 1, Length - 1), Band.Y + 20));
+    }
+
+    [Test, GoldenImage]
+    public void ARadialGradientIsAsOpaqueAsItsStopsSayOverWhatIsUnderIt()
+    {
+        var page = RasterizeOverBackdrop("fading_radial", gfx => gfx.DrawEllipse(
+            new XRadialGradientBrush(Centre, 0, Radius, Fading),
+            Centre.X - Radius, Centre.Y - Radius, 2 * Radius, 2 * Radius));
+
+        ShouldMatchStopsOverBackdrop(Fading, offset => At(page, Centre.X + Math.Clamp(offset * Radius, 0, Radius - 1.5), Centre.Y));
+    }
+
+    [Test, GoldenImage]
+    public void TwoStopsAtOneOffsetDrawAHardEdgeInTheAlphaAlone()
+    {
+        var page = RasterizeOverBackdrop("fading_hard_edge", gfx => gfx.DrawRectangle(Along(
+        [
+            new(XColors.Blue, 0), new(XColors.Blue, 0.5),
+            new(XColor.FromArgb(0, XColors.Blue), 0.5), new(XColor.FromArgb(0, XColors.Blue), 1)
+        ]), Band));
+
+        ColourAlong(page, 199).Should().Be((0, 0, 255));
+        ColourAlong(page, 201).Should().Be((255, 255, 0));
+    }
+
+    [Test, GoldenImage]
+    public void TheEndAlphasAreHeldAcrossWhatTheStopsDoNotCover()
+    {
+        var page = RasterizeOverBackdrop("fading_held_ends", gfx => gfx.DrawRectangle(Along(
+        [
+            new(XColor.FromArgb(0, XColors.Blue), 0.25), new(XColors.Blue, 0.5),
+            new(XColor.FromArgb(128, XColors.Blue), 0.75)
+        ]), Band));
+
+        ColourAlong(page, 2).Should().Be((255, 255, 0));
+        ColourAlong(page, 98).Should().Be((255, 255, 0));
+        ShouldBeNear(ColourAlong(page, 200), (0, 0, 255));
+        ShouldBeNear(ColourAlong(page, 302), (127, 127, 128));
+        ShouldBeNear(ColourAlong(page, 398), (127, 127, 128));
+    }
+
+    [Test, GoldenImage]
+    public void AHardEdgeAtEitherEndKeepsTheOuterAlphaForTheExtendedEnd()
+    {
+        var page = RasterizeOverBackdrop("fading_edge_at_ends", gfx => gfx.DrawRectangle(
+            new XLinearGradientBrush(new XPoint(200, 0), new XPoint(400, 0), (XGradientStop[])
+            [
+                new(XColor.FromArgb(0, XColors.Blue), 0), new(XColors.Blue, 0), new(XColors.Blue, 1),
+                new(XColor.FromArgb(128, XColors.Blue), 1)
+            ])
+            {
+                ExtendLeft = true,
+                ExtendRight = true
+            }, Band));
+
+        ColourAlong(page, 50).Should().Be((255, 255, 0), "before the start is the first stop's alpha");
+        ShouldBeNear(ColourAlong(page, 102), (0, 0, 255));
+        ShouldBeNear(ColourAlong(page, 298), (0, 0, 255));
+        ShouldBeNear(ColourAlong(page, 350), (127, 127, 128));
+    }
+
+    [Test, GoldenImage]
+    public void ATransparentStopKeepsItsColourOnTheWayToIt()
+    {
+        var page = Rasterize("toward_transparent_black", gfx => gfx.DrawRectangle(Along(
+        [
+            new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Black), 1)
+        ]), Band));
+
+        ShouldBeNear(ColourAlong(page, 200), (191, 128, 128));
+    }
+
+    private static void ShouldMatchStopsOverBackdrop(XGradientStop[] stops, Func<double, IMagickColor<byte>> at)
+    {
+        for (var index = 0; index < stops.Length; index++)
+        {
+            ShouldBeNear(Rgb(at(stops[index].Offset)), Over(stops[index].Color, stops[index].Color, 0));
+            if (index > 0)
+                ShouldBeNear(Rgb(at((stops[index - 1].Offset + stops[index].Offset) / 2)),
+                    Over(stops[index - 1].Color, stops[index].Color, 0.5));
+        }
+    }
+
+    private static (int R, int G, int B) Over(XColor from, XColor to, double t)
+    {
+        double Mix(double a, double b) => a + (b - a) * t;
+        var alpha = Mix(from.A, to.A);
+        int Channel(int a, int b, int under) => (int)Math.Round(alpha * Mix(a, b) + (1 - alpha) * under);
+
+        return (Channel(from.R, to.R, Backdrop.R), Channel(from.G, to.G, Backdrop.G),
+            Channel(from.B, to.B, Backdrop.B));
+    }
+
+    private IMagickImage<byte> RasterizeOverBackdrop(string name, Action<XGraphics> draw) =>
+        Rasterize(name, gfx =>
+        {
+            gfx.DrawRectangle(new XSolidBrush(Backdrop), 0, 0, 595, 842);
+            draw(gfx);
+        });
+
     private static XLinearGradientBrush Along(XGradientStop[] stops) =>
         new(new XPoint(Left, 0), new XPoint(Left + Length, 0), stops);
 

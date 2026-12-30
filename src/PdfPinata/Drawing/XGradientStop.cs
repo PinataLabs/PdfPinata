@@ -4,7 +4,9 @@ namespace PdfPinata.Drawing;
 
 /// <summary>A colour and the place along a gradient where it is that colour.</summary>
 /// <remarks>
-/// A stop's alpha may be less than 1 only in a list of two stops.
+/// The colour and the alpha are each interpolated between stops, and not premultiplied as CSS does
+/// it, so a fade to transparent black darkens on the way: give the transparent stop the colour of
+/// its neighbour to fade without that.
 /// </remarks>
 public readonly record struct XGradientStop
 {

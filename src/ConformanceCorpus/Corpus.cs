@@ -102,6 +102,11 @@ internal static class Corpus
                 // these three pages do not have in common.
                 var translucent = new XSolidBrush(XColor.FromArgb(128, 0, 0, 160));
                 gfx.DrawRectangle(translucent, 150, 170, 200, 60);
+
+                var fading = new XRect(50, 290, 370, 30);
+                gfx.DrawRectangle(new XLinearGradientBrush(fading, (XGradientStop[])
+                    [new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Lime), 0.5), new(XColors.Blue, 1)],
+                    XLinearGradientMode.Horizontal), fading);
             }
         }
 
