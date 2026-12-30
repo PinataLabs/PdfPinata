@@ -68,27 +68,27 @@ internal static class PdfGradientSoftMask
 
     /// <summary>
     /// The transparency group whose luminance is read as the alpha: a grey form painting the
-    /// alpha shading across the whole page.
+    /// alpha shading across the whole page, or across the whole box of the scope drawn in.
     /// </summary>
     /// <remarks>
-    /// The bounding box is the page rather than the shape being filled. A box larger than it
-    /// needs to be costs a reader time and costs correctness nothing, and the shape is not always
-    /// known where the brush is realized; narrowing it is an optimisation for another day.
+    /// The bounding box is the page or the scope rather than the shape being filled. A box larger
+    /// than it needs to be costs a reader time and costs correctness nothing, and the shape is not
+    /// always known where the brush is realized; narrowing it is an optimisation for another day.
     /// <para>
     /// The form's matrix undoes the transform in force where the mask is applied, because the
-    /// group is evaluated under that transform while a pattern is anchored to the page. Without
-    /// it a gradient drawn through a rotation or a scale would be masked by a ramp that had been
-    /// rotated or scaled twice.
+    /// group is evaluated under that transform while a pattern is anchored to the content stream.
+    /// Without it a gradient drawn through a rotation or a scale would be masked by a ramp that had
+    /// been rotated or scaled twice.
     /// </para>
     /// </remarks>
     private static PdfFormXObject MaskForm(PdfDocument document, PdfShadingPattern alphaPattern,
         XMatrix patternMatrix, XGraphicsPdfRenderer renderer)
     {
-        var box = renderer.StoredPageSize;
+        var box = renderer.ContentStreamBox;
 
         var form = new PdfFormXObject(document);
         form.Elements.SetInteger("/FormType", 1);
-        form.Elements.SetRectangle("/BBox", new PdfRectangle(new XPoint(0, 0), new XPoint(box.Width, box.Height)));
+        form.Elements.SetRectangle("/BBox", new PdfRectangle(box));
 
         var undoRealizedTransform = renderer.RealizedTransformOf(patternMatrix);
         undoRealizedTransform.Invert();
@@ -100,7 +100,8 @@ internal static class PdfGradientSoftMask
 
         var name = form.Resources.AddPattern(alphaPattern);
         form.CreateStream(PdfEncoders.RawEncoding.GetBytes(
-            PdfEncoders.Format("/Pattern cs\n{0} scn\n0 0 {1} {2} re\nf\n", name,
+            PdfEncoders.Format("/Pattern cs\n{0} scn\n{1} {2} {3} {4} re\nf\n", name,
+                PdfEncoders.ToString(box.X), PdfEncoders.ToString(box.Y),
                 PdfEncoders.ToString(box.Width), PdfEncoders.ToString(box.Height))));
 
         return form;

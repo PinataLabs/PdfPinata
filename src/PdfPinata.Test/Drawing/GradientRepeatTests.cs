@@ -134,6 +134,46 @@ public class GradientRepeatTests
         wrong.Should().BeEmpty();
     }
 
+    // The centre and the corner are one point, reached by two calculations. Where rounding put the
+    // centre outside the shape, the rings inside the first circle were left out.
+    [Test]
+    public void RingsCentredOnACornerOfATurnedOrScaledShapeGoInToTheirCentre()
+    {
+        var random = new Random(687);
+        var wrong = new List<string>();
+
+        for (var index = 0; index < 400; index++)
+        {
+            double Between(double low, double high) => Math.Round(low + random.NextDouble() * (high - low), 1);
+
+            var shape = new XRect(Between(150, 250), Between(250, 350), Between(40, 120), Between(40, 120));
+            var centre = (index % 4) switch
+            {
+                0 => shape.TopLeft,
+                1 => shape.TopRight,
+                2 => shape.BottomRight,
+                _ => shape.BottomLeft
+            };
+            double inner = Between(1, 90), period = Between(10, 30), angle = Between(1, 359), scale = Between(0.5, 1.5);
+            var brush = new XRadialGradientBrush(centre, inner, inner + period, TwoColours) { Repeat = true };
+
+            var periods = PeriodsOf(gfx =>
+            {
+                gfx.RotateAtTransform(angle, new XPoint(250, 350));
+                if (index / 4 % 2 == 1)
+                    gfx.ScaleAtTransform(scale, scale, new XPoint(250, 350));
+                gfx.DrawRectangle(brush, shape);
+            });
+
+            var far = Math.Sqrt(shape.Width * shape.Width + shape.Height * shape.Height);
+            var needed = Math.Ceiling((far - inner) / period) - Math.Floor(-inner / period);
+            if (Math.Abs(periods - needed) > 1e-9)
+                wrong.Add($"case {index}: {periods} periods, {needed} needed");
+        }
+
+        wrong.Should().BeEmpty();
+    }
+
     private static PdfDocument Drawn(Action<XGraphics> draw)
     {
         var document = new PdfDocument();

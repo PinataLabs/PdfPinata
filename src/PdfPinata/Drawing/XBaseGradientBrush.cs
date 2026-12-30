@@ -100,8 +100,9 @@ public class XBaseGradientBrush : XBrush
     /// </para>
     /// <para>
     /// The repeats are written out as far as the bounds of the shape being drawn, or, for text and
-    /// cardinal splines, the edges of the page or form, up to 1000 of them. The gradient is painted
-    /// in one colour, the average of what a period would paint, where that would take more; where
+    /// cardinal splines, the edges of the page or form, up to 1000 of them. While a soft mask is
+    /// recorded, the bounds given to <see cref="XGraphics.BeginSoftMask"/> take the place of the page,
+    /// because the mask may be applied on another one. The gradient is painted in one colour, the average of what a period would paint, where that would take more; where
     /// the first and last stops are at one offset; where the two points, or the two circles, are one;
     /// and where one circle touches the other from inside and the bounds of the shape reach the line
     /// both touch, towards which the periods thin without end. CSS does the same, but averages

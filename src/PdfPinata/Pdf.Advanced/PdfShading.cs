@@ -78,13 +78,13 @@ public sealed class PdfShading : PdfDictionary
     /// space directly, which is every gradient with no transform of its own and every radial
     /// gradient whose transform does not stretch its circles into ellipses.
     /// </returns>
-    internal XMatrix SetupFromBrush(XBaseGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XBaseGradientBrush brush, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         if (brush is XRadialGradientBrush radialBrush)
-            return SetupFromBrush(radialBrush, viewToDefault, renderer, channel);
+            return SetupFromBrush(radialBrush, viewToContentStream, renderer, channel);
         if (brush is XLinearGradientBrush linearBrush)
-            return SetupFromBrush(linearBrush, viewToDefault, renderer, channel);
+            return SetupFromBrush(linearBrush, viewToContentStream, renderer, channel);
         throw new ArgumentException("Unsupported gradient brush: " + brush, nameof(brush));
     }
 
@@ -103,7 +103,7 @@ public sealed class PdfShading : PdfDictionary
     /// them, and the mapping goes into the pattern matrix, which turns them into the ellipses the
     /// drawing asks for.
     /// </remarks>
-    internal XMatrix SetupFromBrush(XRadialGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XRadialGradientBrush brush, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         ArgumentNullException.ThrowIfNull(brush);
@@ -134,7 +134,7 @@ public sealed class PdfShading : PdfDictionary
             shadingToView = brushToView;
         }
 
-        if (!brush.Repeat || !TryRepeat(brush, p1, p2, r1, r2, true, shadingToView, viewToDefault, renderer, channel))
+        if (!brush.Repeat || !TryRepeat(brush, p1, p2, r1, r2, true, shadingToView, viewToContentStream, renderer, channel))
         {
             const string format = Config.SignificantFigures3;
             Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format + "} {5:" + format + "}]", p1.X, p1.Y, r1, p2.X, p2.Y, r2);
@@ -155,7 +155,7 @@ public sealed class PdfShading : PdfDictionary
     /// Mapping the two end points alone would keep the axis but not the angle the bands make
     /// with it, and a transform that scales one direction more than another changes that angle.
     /// </remarks>
-    internal XMatrix SetupFromBrush(XLinearGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XLinearGradientBrush brush, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         ArgumentNullException.ThrowIfNull(brush);
@@ -226,7 +226,7 @@ public sealed class PdfShading : PdfDictionary
         }
 
         if (!brush.Repeat || !TryRepeat(brush, new XPoint(x1, y1), new XPoint(x2, y2), 0, 0, false,
-                shadingToView, viewToDefault, renderer, channel))
+                shadingToView, viewToContentStream, renderer, channel))
         {
             const string format = Config.SignificantFigures3;
             Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "}]", x1, y1, x2, y2);
@@ -243,17 +243,17 @@ public sealed class PdfShading : PdfDictionary
     /// times as that takes.
     /// </summary>
     /// <remarks>
-    /// What is covered is the page or form being drawn on, narrowed to the bounds of the shape
-    /// where the renderer knows them: text and cardinal splines state none. Narrowing matters
-    /// beyond the size of the file, because PDFium samples a shading at 256 points along its whole
-    /// axis, however many periods those have to show.
+    /// What is covered is what can be seen of the page or form being drawn on, narrowed to the
+    /// bounds of the shape where the renderer knows them: text and cardinal splines state none.
+    /// Narrowing matters beyond the size of the file, because PDFium samples a shading at 256
+    /// points along its whole axis, however many periods those have to show.
     /// </remarks>
     /// <returns>
     /// False, with nothing written, where nothing can be worked out: the pattern matrix flattens
     /// the plane, or no circle of the gradient reaches the page.
     /// </returns>
     private bool TryRepeat(XBaseGradientBrush brush, XPoint p1, XPoint p2, double r1, double r2, bool radial,
-        XMatrix shadingToView, XMatrix viewToDefault, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
+        XMatrix shadingToView, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
     {
         var colorMode = _document.Options.ColorMode;
         var stops = brush.Stops;
@@ -274,32 +274,43 @@ public sealed class PdfShading : PdfDictionary
             return true;
         }
 
-        var defaultToShading = viewToDefault;
-        defaultToShading.Prepend(shadingToView);
-        if (!defaultToShading.HasInverse)
+        var contentStreamToShading = viewToContentStream;
+        contentStreamToShading.Prepend(shadingToView);
+        if (!contentStreamToShading.HasInverse)
             return false;
-        defaultToShading.Invert();
+        contentStreamToShading.Invert();
 
-        var area = renderer.PaintableArea;
-        XPoint[] corners = [area.TopLeft, area.TopRight, area.BottomRight, area.BottomLeft];
-        defaultToShading.Transform(corners);
+        double from = double.NegativeInfinity, to = double.PositiveInfinity;
 
-        if (!GradientRepeat.TrySpan(p1, p2, r1, r2, radial, corners, out var from, out var to))
-            return false;
+        // What is seen is inside every one of the areas and inside the shape, so each of their
+        // stretches holds it.
+        bool Narrow(XPoint[] corners)
+        {
+            if (!GradientRepeat.TrySpan(p1, p2, r1, r2, radial, corners, out var areaFrom, out var areaTo))
+                return false;
+
+            if (Math.Max(from, areaFrom) < Math.Min(to, areaTo))
+            {
+                from = Math.Max(from, areaFrom);
+                to = Math.Min(to, areaTo);
+            }
+
+            return true;
+        }
+
+        foreach (var area in renderer.VisibleAreas())
+        {
+            contentStreamToShading.Transform(area);
+            if (!Narrow(area))
+                return false;
+        }
 
         if (renderer.PaintedCorners() is { } shape)
         {
             var viewToShading = shadingToView;
             viewToShading.Invert();
             viewToShading.Transform(shape);
-
-            // What is seen is both inside the shape and on the page, so both stretches hold it.
-            if (GradientRepeat.TrySpan(p1, p2, r1, r2, radial, shape, out var shapeFrom, out var shapeTo)
-                && Math.Max(from, shapeFrom) < Math.Min(to, shapeTo))
-            {
-                from = Math.Max(from, shapeFrom);
-                to = Math.Min(to, shapeTo);
-            }
+            Narrow(shape);
         }
 
         // The stretch in periods, counted from the first stop.

@@ -53,7 +53,7 @@ public sealed class PdfShadingPattern : PdfDictionaryWithContentStream
     /// </summary>
     /// <param name="brush">The gradient.</param>
     /// <param name="matrix">
-    /// The matrix from the renderer's view space to the default space of the page.
+    /// The matrix from the renderer's view space to the space of the content stream being written.
     /// </param>
     /// <param name="renderer">The renderer painting the gradient.</param>
     /// <param name="channel">Whether the shading carries the colours or the alpha.</param>

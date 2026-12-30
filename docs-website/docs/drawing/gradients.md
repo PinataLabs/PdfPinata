@@ -102,8 +102,10 @@ painted outside it. A first colour that differs from the last colour makes a har
 periods.
 
 The library writes the repeats as far as the bounds of the shape. For text and for `DrawCurve` and
-`DrawClosedCurve` it writes them as far as the edges of the page or form. Each repeat adds some
-25 bytes to the file. At most 1000 repeats are written.
+`DrawClosedCurve` it writes them as far as the edges of the page or form. A mask can be applied on a
+page of another size, so while you record one, the bounds you gave to `BeginSoftMask` take the place
+of the page. Keep those bounds close to what you draw. Each repeat adds some 25 bytes to the file. At
+most 1000 repeats are written.
 
 A gradient is painted in one colour, the average of what a period would paint, in these cases:
 

@@ -99,7 +99,7 @@ internal static class GradientRepeat
         if (Math.Abs(growth) > noise)
         {
             var apex = -startRadius / growth;
-            if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey)))
+            if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey), noise))
                 into.Add(apex);
         }
 
@@ -164,8 +164,11 @@ internal static class GradientRepeat
         }
     }
 
-    /// <summary>Whether a point is inside a convex area, or on its edge.</summary>
-    private static bool Holds(XPoint[] corners, XPoint point)
+    /// <summary>
+    /// Whether a point is inside a convex area, or no further outside it than <paramref name="noise"/>,
+    /// which is as near as a point on its edge can be told to be there.
+    /// </summary>
+    private static bool Holds(XPoint[] corners, XPoint point, double noise)
     {
         bool left = false, right = false;
         for (var index = 0; index < corners.Length; index++)
@@ -173,8 +176,10 @@ internal static class GradientRepeat
             var side = corners[index];
             var next = corners[(index + 1) % corners.Length];
             var turn = (next.X - side.X) * (point.Y - side.Y) - (next.Y - side.Y) * (point.X - side.X);
-            left |= turn > 0;
-            right |= turn < 0;
+            // The distance from the side, times the side's length.
+            var slack = noise * Distance(side, next);
+            left |= turn > slack;
+            right |= turn < -slack;
         }
 
         return !(left && right);

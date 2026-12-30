@@ -498,6 +498,170 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         ShouldBeNear(Rgb(At(page, 460, 430)), (0, 0, 255));
     }
 
+    [Test, GoldenImage]
+    [Arguments("group", true)]
+    [Arguments("nested", false)]
+    [Arguments("mask", true)]
+    [Arguments("form", false)]
+    public void ARepeatInAScopeIsDrawnAsItIsOutsideOne(string scope, bool translucent)
+    {
+        var document = new PdfDocument();
+        foreach (var scoped in new[] { false, true })
+        {
+            var form = new XForm(document, new XSize(595, 842));
+            var page = APage(document);
+            using (var gfx = scope == "form" ? XGraphics.FromForm(form) : XGraphics.FromPdfPage(page))
+            {
+                Turn(gfx);
+                if (!scoped)
+                    DrawRipple(gfx, translucent);
+                else if (scope == "mask")
+                {
+                    XSoftMask mask;
+                    using (gfx.BeginSoftMask(Everywhere, XSoftMaskKind.Alpha, out mask))
+                        gfx.DrawRectangle(XBrushes.Black, Everywhere);
+                    using (gfx.ApplySoftMask(mask))
+                        DrawRipple(gfx, translucent);
+                }
+                else
+                {
+                    using (gfx.BeginTransparencyGroup(Everywhere))
+                    {
+                        if (scope == "nested")
+                        {
+                            gfx.RotateTransform(33);
+                            using (gfx.BeginTransparencyGroup(Everywhere))
+                            {
+                                gfx.RotateTransform(-33);
+                                DrawRipple(gfx, translucent);
+                            }
+                        }
+                        else
+                            DrawRipple(gfx, translucent);
+                    }
+                }
+            }
+
+            if (scope == "form")
+            {
+                using var gfx = XGraphics.FromPdfPage(page);
+                gfx.DrawImage(form, 0, 0, 595, 842);
+            }
+        }
+
+        var pages = _rasterized.Of(document, $"scope_{scope}_{translucent}");
+        ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    [Test, GoldenImage]
+    public void ARepeatInAMaskRecordedOnASmallPageFillsALargerOne()
+    {
+        var document = new PdfDocument();
+        foreach (var small in new[] { false, true })
+        {
+            var recordedOn = APage(document);
+            if (small)
+            {
+                recordedOn.Width = 200;
+                recordedOn.Height = 150;
+            }
+
+            XSoftMask mask;
+            using (var gfx = XGraphics.FromPdfPage(recordedOn))
+            {
+                Turn(gfx);
+                using (gfx.BeginSoftMask(Everywhere, XSoftMaskKind.Luminosity, out mask))
+                    DrawRipple(gfx, translucent: true);
+            }
+
+            using (var gfx = XGraphics.FromPdfPage(APage(document)))
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawRectangle(XBrushes.Black, 0, 0, 595, 842);
+        }
+
+        var pages = _rasterized.Of(document, "larger_page");
+        ShouldBeOnePicture(pages[1], pages[3]);
+    }
+
+    [Test, GoldenImage]
+    public void ARepeatInAGroupOnATurnedPageIsDrawnAsOnOneThatIsNotTurned()
+    {
+        var document = new PdfDocument();
+        foreach (var turned in new[] { false, true })
+        {
+            var page = document.AddPage();
+            page.Width = turned ? 595 : 842;
+            page.Height = turned ? 842 : 595;
+            page.Rotate = turned ? 90 : 0;
+            using var gfx = XGraphics.FromPdfPage(page);
+            Turn(gfx);
+            using (gfx.BeginTransparencyGroup(Everywhere))
+                DrawRipple(gfx, translucent: true);
+        }
+
+        var pages = _rasterized.Of(document, "turned_page");
+        ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    [Test, GoldenImage]
+    public void ATranslucentRepeatCoversTheSheetOfATrimmedPage()
+    {
+        var document = new PdfDocument();
+        foreach (var translucent in new[] { false, true })
+        {
+            var page = document.AddPage();
+            page.Size = PageSize.A5;
+            page.TrimMargins.All = XUnit.FromPoint(40);
+            using var gfx = XGraphics.FromPdfPage(page);
+
+            // Near enough to opaque to look it, and yet drawn through a mask.
+            var end = XColors.Red;
+            if (translucent)
+                end.A = 0.9999;
+            gfx.DrawRectangle(Along([new(end, 0), new(XColors.Blue, 0.5), new(end, 1)], 0, 40), -60, -60, 800, 900);
+        }
+
+        var pages = _rasterized.Of(document, "translucent_bleed");
+        ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    private static readonly XRect Everywhere = new(-3000, -3000, 9000, 9000);
+
+    private static PdfPage APage(PdfDocument document)
+    {
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+        return page;
+    }
+
+    private static void Turn(XGraphics gfx)
+    {
+        gfx.TranslateTransform(60, 60);
+        gfx.RotateTransform(20);
+        gfx.ScaleTransform(0.8, 0.6);
+    }
+
+    /// <summary>
+    ///   Draws a spline, which states no bounds, so that only what can be seen says how many
+    ///   periods there are.
+    /// </summary>
+    private static void DrawRipple(XGraphics gfx, bool translucent)
+    {
+        XGradientStop[] stops =
+        [
+            new(XColors.DarkRed, 0), new(translucent ? Faded : XColors.Gold, 0.5), new(XColors.DarkRed, 1)
+        ];
+        gfx.DrawClosedCurve(new XLinearGradientBrush(new XPoint(10, 10), new XPoint(40, 25), stops) { Repeat = true },
+            [new(5, 5), new(700, 20), new(470, 400), new(20, 340)]);
+    }
+
+    private static void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual)
+    {
+        Count(expected, c => c is { R: < 245 } or { G: < 245 } or { B: < 245 }).Should().BeGreaterThan(5000,
+            "two blank pages would agree");
+        (expected.Compare(actual, ErrorMetric.MeanAbsolute) * 255).Should().BeLessThan(0.1);
+    }
+
     private static void ShouldBeSmall(PdfDocument document) => Size(document).Should().BeLessThan(5000);
 
     private static long Size(PdfDocument document)
