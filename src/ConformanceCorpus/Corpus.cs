@@ -39,6 +39,7 @@ internal static class Corpus
         yield return ("pdfa-3b-facturx", Invoice());
         yield return ("pdfa-2b-flattened-form", FlattenedForm());
         yield return ("pdfua-1-flattened-form", FlattenedTaggedForm());
+        yield return ("pdfua-1-tagged-group", TaggedGroups());
         yield return ("pdfua-1", Tagged(doc => doc.Options.UAConformance = PdfUAConformance.PdfUA1));
         yield return ("pdfa-1a", Tagged(doc => doc.Options.Conformance = PdfAConformance.PdfA1A));
         yield return ("pdfa-2a", Tagged(doc => doc.Options.Conformance = PdfAConformance.PdfA2A));
@@ -415,6 +416,81 @@ internal static class Corpus
         document.Structure.AddAnnotation(document.Structure.CreateElement(new PdfTag("/Form"), root), page, countryWidget);
 
         form.Flatten();
+
+        return Bytes(document);
+    }
+
+    /// <summary>
+    /// A page drawn by hand whose tagged text is partly inside transparency groups, claiming
+    /// PDF/UA-1.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A group is a form XObject, and a form numbers its own marked-content sequences. So the
+    /// structure tree names a mark in one by a marked-content reference whose <c>/Stm</c> is the
+    /// form, and the form's <c>/StructParents</c> files its marks in the parent tree
+    /// (ISO 32000-1 14.7.4.2 and 14.7.4.4). The in-process tests read all of that out of the
+    /// saved file; whether a validator finds every glyph tagged, and none tagged twice, through
+    /// that route is what this is for.
+    /// </para>
+    /// <para>
+    /// Three shapes of it. A group opened outside every scope holds an artifact, a paragraph and
+    /// a group of its own with more of that paragraph. A second paragraph is open around a group
+    /// that holds a span, so its sequence ends before the group is painted, goes on inside the
+    /// group either side of the span, and goes on again on the page. And the heading's second
+    /// word is a group with no marks, which belongs to the heading whole.
+    /// </para>
+    /// </remarks>
+    private static byte[] TaggedGroups()
+    {
+        var document = new PdfDocument();
+        document.Info.Title = "Conformance corpus: tagged text in transparency groups";
+        document.Info.Author = "PdfPinata conformance corpus";
+        document.Structure.Language = "en-GB";
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+
+        var root = document.Structure.CreateElement(PdfTag.Document);
+        var heading = document.Structure.CreateElement(PdfTag.H1, root);
+        var notice = document.Structure.CreateElement(PdfTag.P, root);
+        var terms = document.Structure.CreateElement(PdfTag.P, root);
+        var font = new XFont("Arial", 12);
+
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+        {
+            using (gfx.BeginMarkedContent(heading))
+            {
+                gfx.DrawString("Notice of", new XFont("Arial", 18), XBrushes.Black, 50, 60);
+                using (gfx.BeginTransparencyGroup(new XRect(130, 40, 120, 30), 0.6))
+                    gfx.DrawString("renewal", new XFont("Arial", 18), XBrushes.Black, 135, 60);
+            }
+
+            using (gfx.BeginTransparencyGroup(new XRect(40, 80, 400, 70), 0.6))
+            {
+                using (gfx.BeginArtifact())
+                    gfx.DrawRectangle(XBrushes.Gainsboro, 40, 80, 400, 70);
+
+                using (gfx.BeginMarkedContent(notice))
+                    gfx.DrawString("This policy renews on the first of the month,", font, XBrushes.Black, 50, 100);
+
+                using (gfx.BeginTransparencyGroup(new XRect(40, 110, 400, 30), 0.5))
+                using (gfx.BeginMarkedContent(notice))
+                    gfx.DrawString("unless it is cancelled before then.", font, XBrushes.Black, 50, 130);
+            }
+
+            using (gfx.BeginMarkedContent(terms))
+            {
+                gfx.DrawString("The premium is", font, XBrushes.Black, 50, 180);
+                using (gfx.BeginTransparencyGroup(new XRect(40, 190, 400, 30), 0.6))
+                {
+                    gfx.DrawString("unchanged, and", font, XBrushes.Black, 50, 210);
+                    using (gfx.BeginMarkedContent(PdfTag.Span))
+                        gfx.DrawString("no action is needed", font, XBrushes.Black, 150, 210);
+                    gfx.DrawString("to keep it.", font, XBrushes.Black, 270, 210);
+                }
+
+                gfx.DrawString("Write to us to change it.", font, XBrushes.Black, 50, 240);
+            }
+        }
 
         return Bytes(document);
     }

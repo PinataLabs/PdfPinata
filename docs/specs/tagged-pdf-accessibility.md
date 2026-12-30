@@ -18,6 +18,7 @@ Gap **G2** of the competitive gap analysis. **All three stages are built.**
 | 8 | Heading levels may not skip | C | done |
 | 9 | A note's `/ID` may be chosen | C | done, `Footnote.Identifier` |
 | 10 | No two MCIDs nested one inside the other | C | done |
+| 11 | Marked content inside a transparency group, named by `/Stm` | A | done (#671) |
 
 Covered by `src/PdfPinata.Test/IO/TaggedPdfTests.cs` for Stage A, and
 `src/PinataLayout.Rendering.Tests/TaggedOutputTests.cs` and `PdfUaConformanceTests.cs` for B and C.
@@ -363,6 +364,104 @@ Two things there are easy to get wrong and both were got wrong first:
   something on the page belongs to that element, and dropping it silently is how a scope that never
   opened comes to look like a balanced one — which is what
   `AMarkedContentSequenceIsClosedEvenWhenTheDrawingThrows` exists to catch.
+
+## Marked content inside a transparency group
+
+`XGraphics.BeginTransparencyGroup` sends what is drawn to a form XObject. `BeginMarkedContent` and
+`BeginArtifact` work inside it (#671), so a layout engine that fades an element as a whole can still
+say what the element is.
+
+```csharp
+using (gfx.BeginMarkedContent(PdfTag.Paragraph))
+{
+    gfx.DrawString("Before, ", font, brush, 40, 60);
+
+    using (gfx.BeginTransparencyGroup(bounds, 0.5))
+    using (gfx.BeginMarkedContent(PdfTag.Span))
+        gfx.DrawString("faded, ", font, brush, 90, 60);
+
+    gfx.DrawString("and after.", font, brush, 140, 60);
+}
+```
+
+**A mark is numbered in the content stream that holds it.** ISO 32000-1 14.7.4.2 makes an MCID
+unique within its content stream, and Table 324 names a mark in a form by a marked-content reference
+whose `/Stm` is the form. So `PdfStructureBuilder` files marks under a page or under a form, in one
+dictionary with one key counter. A form with marks gets a `/StructParents` and a run of its own in
+the parent tree, and counts from zero as a page does. The reference always carries a `/Pg` of its
+own. The page is brought into the tree as well, even when every mark on it is in a form, because it
+still needs `/StructParents` and `/Tabs /S`.
+
+**A form joins the tree whole or mark by mark, never both.** The standard allows two ways. A `Do`
+inside a sequence makes the whole form that element's content, and then the form may hold no marks.
+Or the form holds marks, and then its `Do` should be inside no sequence. That decides where the `Do`
+of a group goes:
+
+- A group with no marks in it is painted inside the sequence that is open, as it was before #671.
+  The output for such a group has not changed.
+- A group that holds marks is painted outside every sequence.
+
+**The switch is made late, when the first scope opens in the group.** Until then nothing differs.
+At that moment three things happen, in `XGraphicsPdfRenderer.SuspendMarkedContent` and
+`EndRedirect`:
+
+1. The sequence open around the group ends where it is. That is in the outer content, which is not
+   the content being written.
+2. What each form in between has drawn so far becomes a sequence of the same element in that form,
+   outermost first. A form that has drawn nothing gets none.
+3. After each form is painted, the element goes on outside it in a new sequence, which is taken back
+   if nothing is drawn in it.
+
+So one structural sequence at most is open across the page and every form. The renderer keeps it as
+`OpenSequence`: the element, the form, the content and where it began. The renderer also hands out
+the identifiers now, because it is what knows which stream is being written. `XGraphics` keeps the
+stack of elements.
+
+**Reading order is the order the scopes were opened in**, across page, group and page. A content
+item is added to its element when its sequence opens, so the tree needs no sorting.
+
+**What becomes of marks is a property of the redirection.** `BeginRedirect` takes a
+`RedirectedMarks` and has no default for it. `Tagged` is a group. `Dropped` is a group with no
+area, which is never painted: a scope opened in it does nothing, so it leaves no element, no content
+item and no parent tree entry. A redirection inside a dropped one is dropped too. A form that is not
+content at all, such as the recording of a soft mask, has to add a member and refuse, and cannot
+compile without choosing.
+
+**An artifact in a group is written in the group and joins nothing.** Marked content is refused in a
+group while an artifact is open, whether the artifact is inside the group or around it, because
+nothing inside an artifact is content. Outside a group `XGraphics` does not check this, as before;
+PinataLayout's tagger does.
+
+**Scopes close in the order they opened.** A group cannot be closed while a scope or an artifact
+opened inside it is open, and a scope cannot be closed while a group opened inside it is open. Both
+throw and say which to dispose first.
+
+**A form left with no marks is a form like any other.** When its last sequence is taken back, the
+builder forgets the form and removes its `/StructParents`. Its key is not used again, which
+`/ParentTreeNextKey` allows.
+
+**Reading it back takes the stream as well as the number.** `PdfTextRun.MarkedContentStream` is the
+form whose content holds the sequence `MarkedContentId` names, and null for the page's own content.
+The pair is the key into the tree. `PdfTextExtractor` learns the form from two new hooks on
+`ContentObserver`, `BeginForm` and `EndForm`.
+
+The readers of the tree were checked. `PdfUaValidator`, `PdfStructureAnnotationRemover` and
+`PdfStructureFlattenTagger` tell a marked-content reference by its `/Type` and needed no change.
+`PdfPage.Resize` refuses a tagged document as before.
+
+The proof is in two places. `TransparencyGroupTaggingTests` saves each case, reopens it and joins the
+tree to the extractor's runs through `/Stm`. The corpus document `pdfua-1-tagged-group` passes all
+106 PDF/UA-1 rules in veraPDF with no warning. The same document with one string in the group left
+untagged fails rule 7.1, test 3, so veraPDF does read into the form.
+
+Three things are left as they were:
+
+- **A group on an `XForm` refuses marked content**, as the form itself does. A form drawn by
+  `DrawImage` may be painted more than once, and a form painted more than once may only join the
+  tree whole.
+- **Importing a page** copies a form's `/StructParents` with the form, as it copies an annotation's
+  `/StructParent`, into a document whose parent tree does not hold that key (#688).
+- **PinataLayout draws no group**, so its tagger is unchanged.
 
 ---
 
