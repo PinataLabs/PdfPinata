@@ -126,6 +126,23 @@ internal static class Corpus
                     gfx.DrawRectangle(new XLinearGradientBrush(new XRect(300, 270, 120, 60), XColors.White,
                         XColors.SteelBlue, XLinearGradientMode.Horizontal), 300, 270, 120, 60);
                 }
+
+                var faded = new XRect(50, 360, 200, 60);
+                XSoftMask fade, word;
+                using (gfx.BeginSoftMask(faded, XSoftMaskKind.Luminosity, out fade))
+                    gfx.DrawRectangle(new XLinearGradientBrush(faded, XColors.White, XColors.Black,
+                        XLinearGradientMode.Horizontal), faded);
+                using (gfx.BeginSoftMask(new XRect(300, 360, 120, 60), XSoftMaskKind.Alpha, out word))
+                    gfx.DrawString("masked", new XFont("Arial", 30), XBrushes.Black, 300, 400);
+
+                using (gfx.ApplySoftMask(fade))
+                    gfx.DrawRectangle(XBrushes.Firebrick, faded);
+
+                var beforeTheTurn = gfx.Save();
+                gfx.RotateTransform(5);
+                using (gfx.ApplySoftMask(word, isolated: false))
+                    gfx.DrawRectangle(XBrushes.SteelBlue, 250, 300, 250, 150);
+                gfx.Restore(beforeTheTurn);
             }
         }
 

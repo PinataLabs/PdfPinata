@@ -222,6 +222,35 @@ Scopes nest. Marked content and artifacts cannot be opened inside a group. A gro
 `BeginMarkedContent` belongs to that element as a whole. A group is transparency, so a document
 claiming PDF/A-1 that draws one is refused when saved.
 
+## Soft masks
+
+A soft mask shows a drawing in some places and hides it in others, with every degree between. You
+draw the mask itself, with anything `XGraphics` draws: a gradient for a fade, text, a shape with a
+soft edge, an image. This is what CSS `mask` does. It takes two steps. `BeginSoftMask` records what
+you draw as a mask and paints none of it. `ApplySoftMask` then shows what you draw only where the
+mask lets it:
+
+```csharp demo=GroupOpacity snippet=mask
+```
+
+`XSoftMaskKind` says what the mask reads. A `Luminosity` mask shows the content where the mask is
+light: white shows all of it, black none, and a grey that share. An `Alpha` mask shows the content
+where something opaque was recorded, whatever its colour. Where nothing was recorded, and
+everywhere outside the rectangle given to `BeginSoftMask`, a mask of either kind hides the content.
+
+A mask stays where it was recorded. A transform in force when you apply it moves the content you
+draw and not the mask. You can apply one mask any number of times, on any page of the document it
+was recorded in. On another page it is the same distance from the top left corner.
+
+What you draw inside `ApplySoftMask` is composed first, as a transparency group, and then painted
+once through the mask. So the scope behaves as `BeginTransparencyGroup` does, and takes the same
+`isolated` argument. The mask ends with the scope: nothing drawn afterwards is masked. Scopes nest,
+and content inside two masks shows only where both let it.
+
+Marked content and artifacts cannot be opened while a mask is recorded, because a mask is not
+content. A soft mask is transparency, so a document claiming PDF/A-1 that applies one is refused
+when saved.
+
 ## Clipping
 
 `IntersectClip` limits drawing to a rectangle or a path. The clip belongs to the graphics state, so
