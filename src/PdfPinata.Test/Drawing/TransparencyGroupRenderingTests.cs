@@ -406,7 +406,7 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
         var document = new PdfDocument();
         foreach (var grouped in new[] { false, true })
         {
-            var page = document.AddPage();
+            var page = APage(document);
             page.Rotate = rotate;
             using var gfx = XGraphics.FromPdfPage(page);
             gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop);
@@ -476,7 +476,7 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
     private IMagickImage<byte> Rasterize(string name, Action<PdfDocument, XGraphics> draw)
     {
         var document = new PdfDocument();
-        var page = document.AddPage();
+        var page = APage(document);
         using (var gfx = XGraphics.FromPdfPage(page))
         {
             gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop);
@@ -484,6 +484,17 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
         }
 
         return _rasterized.FirstPageOf(document, name);
+    }
+
+    /// <summary>
+    ///   A page of the size <see cref="PageInk"/> reads pixels on. A new page is A4 or Letter by the
+    ///   region of the machine.
+    /// </summary>
+    private static PdfPage APage(PdfDocument document)
+    {
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+        return page;
     }
 
     private static void Expect(IMagickColor<byte> actual, XColor expected)
