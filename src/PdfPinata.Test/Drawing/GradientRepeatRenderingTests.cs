@@ -1,0 +1,375 @@
+using System;
+using System.IO;
+using AwesomeAssertions;
+using ImageMagick;
+using PdfPinata.Drawing;
+using PdfPinata.Pdf;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+using static PdfPinata.Test.Helpers.PageInk;
+
+namespace PdfPinata.Test.Drawing;
+
+/// <summary>
+///   That a repeating gradient goes through the stretch between its first and last stop over and
+///   over, in both directions and wherever it is painted.
+/// </summary>
+[Rasterizing]
+public sealed class GradientRepeatRenderingTests : IDisposable
+{
+    private const string OutDir = "Out/GradientRepeat";
+
+    private readonly Rasterizations _rasterized = new(OutDir);
+
+    public void Dispose() => _rasterized.Dispose();
+
+    // Comes back to its first colour, so that a seam between two periods would show.
+    private static readonly XGradientStop[] Smooth =
+    [
+        new(XColors.Red, 0), new(XColors.Blue, 0.5), new(XColors.Red, 1)
+    ];
+
+    private static readonly XColor Faded = XColor.FromArgb(0, XColors.Blue);
+
+    private static readonly XRect Band = new(50, 100, 500, 40);
+    private static readonly XPoint Centre = new(300, 400);
+
+    [Test, GoldenImage]
+    public void ALinearGradientRepeatsBeforeAndAfterItsAxis()
+    {
+        var page = Rasterize("linear", gfx => gfx.DrawRectangle(Along(Smooth, 250, 350), Band));
+
+        // The periods run from 50 to 150, then on to 550; the axis itself is the third of them.
+        foreach (var start in new[] { 50, 250, 450 })
+        {
+            ShouldBeNear(Across(page, start + 1), (250, 0, 5));
+            ShouldBeNear(Across(page, start + 25), (128, 0, 128));
+            ShouldBeNear(Across(page, start + 50), (0, 0, 255));
+            ShouldBeNear(Across(page, start + 75), (128, 0, 128));
+            ShouldBeNear(Across(page, start + 98), (250, 0, 5));
+        }
+    }
+
+    [Test, GoldenImage]
+    public void ThereIsNoSeamWhereOnePeriodMeetsTheNext()
+    {
+        var page = Rasterize("seamless", gfx => gfx.DrawRectangle(Along(Smooth, 250, 350), Band));
+
+        var last = Across(page, 51);
+        for (var x = 52; x < 549; x++)
+        {
+            var colour = Across(page, x);
+            Math.Abs(colour.R - last.R).Should().BeLessThan(12, "nothing jumps at {0}", x);
+            colour.G.Should().BeLessThan(12, "and nothing is left unpainted at {0}", x);
+            last = colour;
+        }
+    }
+
+    [Test, GoldenImage]
+    public void ThePeriodRunsFromTheFirstStopToTheLastNotFromNoughtToOne()
+    {
+        // Stops at a quarter and three quarters of a 200 point axis: a period of 100 from 150.
+        var page = Rasterize("inner_period", gfx => gfx.DrawRectangle(
+            Along([new(XColors.Red, 0.25), new(XColors.Blue, 0.75)], 100, 300), Band));
+
+        foreach (var start in new[] { 50, 250, 450 })
+        {
+            ShouldBeNear(Across(page, start + 2), (250, 0, 5));
+            ShouldBeNear(Across(page, start + 50), (128, 0, 128));
+            ShouldBeNear(Across(page, start + 97), (5, 0, 250));
+        }
+    }
+
+    [Test, GoldenImage]
+    public void AListOfManyStopsRepeatsWhole()
+    {
+        var stops = new XGradientStop[40];
+        for (var stripe = 0; stripe < 20; stripe++)
+        {
+            var colour = stripe % 2 == 0 ? XColors.Lime : XColors.Blue;
+            stops[2 * stripe] = new XGradientStop(colour, stripe / 20.0);
+            stops[2 * stripe + 1] = new XGradientStop(colour, (stripe + 1) / 20.0);
+        }
+
+        // Stripes of 5 points, a period of 100.
+        var page = Rasterize("stripes", gfx => gfx.DrawRectangle(Along(stops, 250, 350), Band));
+
+        for (var x = 52; x < 548; x += 5)
+            Across(page, x).Should().Be((x - 50) / 5 % 2 == 0 ? (0, 255, 0) : (0, 0, 255), "at {0}", x);
+    }
+
+    [Test, GoldenImage]
+    public void ARadialGradientRepeatsOutToTheCorners()
+    {
+        var page = Rasterize("radial", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(Centre, 0, 40, Smooth) { Repeat = true }, 0, 200, 595, 400));
+
+        // The first, a middle and a last ring, as far out as the page goes to the side.
+        foreach (var start in new[] { 0, 120, 240 })
+        {
+            ShouldBeNear(Rgb(At(page, Centre.X + start + 10, Centre.Y)), (128, 0, 128));
+            ShouldBeNear(Rgb(At(page, Centre.X + start + 20, Centre.Y)), (0, 0, 255));
+        }
+
+        At(page, 2, 202).G.Should().BeLessThan(12, "the corner is painted");
+        At(page, 592, 597).G.Should().BeLessThan(12, "and so is the opposite one");
+    }
+
+    [Test, GoldenImage]
+    public void ARingGradientRepeatsInwardsAsFarAsItsCentre()
+    {
+        // A period of 40 starting at a radius of 50: the centre is three quarters into one.
+        var page = Rasterize("radial_inwards", gfx => gfx.DrawEllipse(
+            new XRadialGradientBrush(Centre, 50, 90, Smooth) { Repeat = true },
+            Centre.X - 150, Centre.Y - 150, 300, 300));
+
+        ShouldBeNear(Rgb(At(page, Centre.X, Centre.Y)), (128, 0, 128));
+        ShouldBeNear(Rgb(At(page, Centre.X + 10, Centre.Y)), (250, 0, 5));
+        ShouldBeNear(Rgb(At(page, Centre.X + 30, Centre.Y)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, Centre.X + 50, Centre.Y)), (250, 0, 5));
+        ShouldBeNear(Rgb(At(page, Centre.X + 110, Centre.Y)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
+    public void ARadialGradientWithTwoCentresRepeatsItsNestedCircles()
+    {
+        // Circle s has its centre at 260 + 30s and radius 60s.
+        var page = Rasterize("radial_two_centres", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(260, 400), new XPoint(290, 400), 0, 60, Smooth) { Repeat = true },
+            0, 200, 595, 400));
+
+        // To the right a period is 90 points long, to the left 30.
+        ShouldBeNear(Rgb(At(page, 260 + 45, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 260 + 225, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 260 - 75, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 260 - 225, 400)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
+    public void CirclesThatDoNotNestRepeatAlongTheirConeAndPaintNothingOutsideIt()
+    {
+        // Circle s has its centre at 100 + 40s and radius 10 + 10s: the cone opens to the right
+        // from x 60. A point on its axis is on two circles, and the later one, whose left edge
+        // it is, paints it: s = (x - 90) / 30.
+        var page = Rasterize("cone", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(100, 400), new XPoint(140, 400), 10, 20, Smooth) { Repeat = true },
+            0, 200, 595, 400));
+
+        ShouldBeNear(Rgb(At(page, 105, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 405, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 555, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 100, 300)), (255, 255, 255));
+    }
+
+    [Test, GoldenImage]
+    public void APenAndTextArePaintedFarFromTheAxis()
+    {
+        var brush = Along([new(XColors.Red, 0), new(XColors.Red, 1)], 10, 20);
+        var page = Rasterize("pen_and_text", gfx =>
+        {
+            gfx.DrawLine(new XPen(brush, 30), 400, 700, 580, 700);
+            gfx.DrawString("IIII", new XFont("Liberation Sans", 100, XFontStyle.Bold), brush, 400, 300);
+        });
+
+        ShouldBeNear(Rgb(At(page, 578, 712)), (255, 0, 0));
+        Count(page, new XRect(400, 220, 120, 90), c => c.R > 200 && c.G < 60 && c.B < 60).Should().BeGreaterThan(1000);
+    }
+
+    [Test, GoldenImage]
+    public void TheWholeOfAFormIsCoveredAtWhateverSizeItIsDrawn()
+    {
+        var page = Rasterize("form", gfx =>
+        {
+            var form = new XForm(gfx.PdfPage.Owner, new XSize(100, 20));
+            using (var inner = XGraphics.FromForm(form))
+                inner.DrawRectangle(Along(Smooth, 0, 20), 0, 0, 100, 20);
+            gfx.DrawImage(form, 50, 100, 500, 100);
+        });
+
+        // Five periods of the form, each drawn five times its size.
+        foreach (var start in new[] { 50, 250, 450 })
+            ShouldBeNear(Rgb(At(page, start + 50, 190)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
+    public void TheTransformOfTheGraphicsAndOfTheBrushAreAllowedForInWhatIsCovered()
+    {
+        var page = Rasterize("transformed", gfx =>
+        {
+            gfx.RotateAtTransform(30, Centre);
+            gfx.ScaleAtTransform(0.5, 0.5, Centre);
+            var brush = Along(Smooth, 0, 20);
+            brush.ScaleTransform(2, 1);
+            gfx.DrawRectangle(brush, -1000, -1000, 3000, 3000);
+        });
+
+        foreach (var (x, y) in new[] { (2, 2), (592, 2), (2, 839), (592, 839), (297, 420) })
+            At(page, x, y).G.Should().BeLessThan(12, "({0}, {1}) is painted", x, y);
+    }
+
+    [Test, GoldenImage]
+    public void TheBleedOfATrimmedPageIsCovered()
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+        page.TrimMargins.All = XUnit.FromPoint(20);
+        using (var gfx = XGraphics.FromPdfPage(page))
+            gfx.DrawRectangle(Along(Smooth, 0, 40), -20, -20, 635, 882);
+
+        var image = _rasterized.FirstPageOf(document, "bleed");
+
+        // Marks of 5 mm, 14.17 points, then the 20 of bleed: the sheet is 663.35 by 910.35.
+        using var pixels = image.GetPixels();
+        foreach (var (x, y) in new[] { (639.0, 455.0), (332.0, 886.0), (24.0, 455.0), (332.0, 24.0) })
+        {
+            var at = (int)(x * image.Width / 663.35);
+            var down = (int)(y * image.Height / 910.35);
+            pixels.GetPixel(at, down).ToColor().G.Should().BeLessThan(12, "({0}, {1}) is painted", x, y);
+        }
+    }
+
+    [Test, GoldenImage]
+    public void TheAlphaRepeatsWithTheColour()
+    {
+        var page = Rasterize("alpha", gfx =>
+        {
+            gfx.DrawRectangle(XBrushes.Yellow, 0, 0, 595, 842);
+            gfx.DrawRectangle(Along([new(XColors.Blue, 0), new(Faded, 1)], 250, 350), Band);
+        });
+
+        foreach (var start in new[] { 50, 250, 450 })
+        {
+            ShouldBeNear(Across(page, start + 1), (4, 4, 251));
+            ShouldBeNear(Across(page, start + 50), (128, 128, 128));
+            ShouldBeNear(Across(page, start + 98), (251, 251, 4));
+        }
+    }
+
+    [Test, GoldenImage]
+    public void APeriodOfNoLengthIsTheAverageOfTheColours()
+    {
+        var page = Rasterize("no_period", gfx => gfx.DrawRectangle(
+            Along([new(XColors.Red, 0.5), new(XColors.Blue, 0.5)], 250, 350), Band));
+
+        foreach (var x in new[] { 52, 300, 548 })
+            ShouldBeNear(Across(page, x), (128, 0, 128));
+    }
+
+    [Test, GoldenImage]
+    public void AnAverageCountsAColourForAsMuchAsItShows()
+    {
+        var page = Rasterize("average_alpha", gfx =>
+        {
+            gfx.DrawRectangle(XBrushes.White, 0, 0, 595, 842);
+            gfx.DrawRectangle(Along([new(XColors.Red, 0), new(Faded, 0)], 250, 350), Band);
+        });
+
+        // Half as opaque on average. More of the red shows than of the blue it turns into as it
+        // fades: two thirds to one, over white.
+        ShouldBeNear(Across(page, 300), (213, 128, 170));
+    }
+
+    [Test, GoldenImage]
+    public void APeriodTooShortToWriteIsTheAverageOfTheColours()
+    {
+        var document = Document(gfx => gfx.DrawRectangle(Along(
+            [new(XColors.Red, 0), new(XColors.Blue, 1)], 250, 250.001), Band));
+
+        ShouldBeSmall(document);
+        var page = _rasterized.FirstPageOf(document, "too_short");
+
+        foreach (var x in new[] { 52, 300, 548 })
+            ShouldBeNear(Across(page, x), (128, 0, 128));
+    }
+
+    [Test, GoldenImage]
+    public void TheShortestPeriodsThatFitAreStillDrawn()
+    {
+        // 0.6 points along a band 500 long: some 830 periods.
+        var document = Document(gfx => gfx.DrawRectangle(Along(
+            [new(XColors.Red, 0), new(XColors.Red, 1)], 250, 250.6), Band));
+
+        var length = Size(document);
+        length.Should().BeGreaterThan(10000).And.BeLessThan(40000, "each repeat costs a few bytes");
+        var page = _rasterized.FirstPageOf(document, "many");
+
+        ShouldBeNear(Across(page, 52), (255, 0, 0));
+        ShouldBeNear(Across(page, 548), (255, 0, 0));
+    }
+
+    [Test, GoldenImage]
+    public void OnlyWhatTheShapeNeedsIsWritten()
+    {
+        // 2 points a period: some 25 across the square, and 300 across the page.
+        var document = Document(gfx => gfx.DrawRectangle(Along(Smooth, 0, 2), 100, 100, 50, 50));
+
+        Size(document).Should().BeLessThan(3500);
+    }
+
+    [Test, GoldenImage]
+    public void TheRepeatsReachAsFarAsAWideStrokeDoes()
+    {
+        var page = Rasterize("wide_stroke", gfx => gfx.DrawLines(
+            new XPen(Along(Smooth, 0, 40), 100), (XPoint[])[new(300, 600), new(310, 700)]));
+
+        ShouldBeNear(Rgb(At(page, 260, 640)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 340, 660)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
+    public void TheRepeatsReachEveryShapeAPathHolds()
+    {
+        var page = Rasterize("path", gfx =>
+        {
+            var path = new XGraphicsPath();
+            path.AddRectangle(100, 400, 60, 60);
+            path.AddEllipse(440, 400, 60, 60);
+            gfx.DrawPath(Along(Smooth, 0, 40), path);
+        });
+
+        ShouldBeNear(Rgb(At(page, 140, 430)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 460, 430)), (0, 0, 255));
+    }
+
+    private static void ShouldBeSmall(PdfDocument document) => Size(document).Should().BeLessThan(5000);
+
+    private static long Size(PdfDocument document)
+    {
+        using var stream = new MemoryStream();
+        document.Save(stream, false);
+        return stream.Length;
+    }
+
+    private static XLinearGradientBrush Along(XGradientStop[] stops, double from, double to) =>
+        new(new XPoint(from, 0), new XPoint(to, 0), stops) { Repeat = true };
+
+    private static (int R, int G, int B) Across(IMagickImage<byte> page, double x) =>
+        Rgb(At(page, x, Band.Y + 20));
+
+    private static (int R, int G, int B) Rgb(IMagickColor<byte> colour) => (colour.R, colour.G, colour.B);
+
+    private static void ShouldBeNear((int R, int G, int B) actual, (int R, int G, int B) expected)
+    {
+        const int slack = 12;
+        actual.R.Should().BeInRange(expected.R - slack, expected.R + slack, $"of {actual}, expecting {expected}");
+        actual.G.Should().BeInRange(expected.G - slack, expected.G + slack, $"of {actual}, expecting {expected}");
+        actual.B.Should().BeInRange(expected.B - slack, expected.B + slack, $"of {actual}, expecting {expected}");
+    }
+
+    private static PdfDocument Document(Action<XGraphics> draw)
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+        using (var gfx = XGraphics.FromPdfPage(page))
+        {
+            draw(gfx);
+        }
+
+        return document;
+    }
+
+    private IMagickImage<byte> Rasterize(string name, Action<XGraphics> draw) =>
+        _rasterized.FirstPageOf(Document(draw), name);
+}

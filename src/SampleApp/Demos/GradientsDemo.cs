@@ -17,7 +17,7 @@ internal sealed class GradientsDemo : PdfDemo
 
     public override string Name => "Gradients";
 
-    public override string Summary => "Radial and linear gradients, extended, transformed, and through lists of colour stops.";
+    public override string Summary => "Radial and linear gradients, extended, transformed, repeating, and through lists of colour stops.";
 
     public override IReadOnlyList<string> Shows => [
         "XRadialGradientBrush with one centre, and with two for an off-centre highlight",
@@ -26,7 +26,8 @@ internal sealed class GradientsDemo : PdfDemo
         "A brush's own Transform: a radial gradient stretched to an ellipse, a linear one turned",
         "A radial gradient that fades to transparent over the drawing beneath it",
         "Linear and radial brushes through a list of XGradientStop, on the second page",
-        "Two stops at one offset for a hard edge, and end colours held where the stops stop short"
+        "Two stops at one offset for a hard edge, and end colours held where the stops stop short",
+        "Repeat: a list of stops over and over, along a line and outwards from a centre"
     ];
 
     public override int PageCount => 2;
@@ -279,6 +280,36 @@ internal sealed class GradientsDemo : PdfDemo
             gfx.DrawRectangle(new XLinearGradientBrush(r, veil, XLinearGradientMode.Horizontal), r);
         });
         // docs:end stop-fade
+
+        // docs:begin repeat-linear
+        Panel(0, 2, "Repeating, linear", r =>
+        {
+            // One period runs from the first stop to the last: here a tenth of an axis of 140 by
+            // 140, repeated in both directions until the rectangle is full.
+            XGradientStop[] stripes =
+            [
+                new(XColors.Gold, 0), new(XColors.Gold, 0.05), new(XColors.DimGray, 0.05),
+                new(XColors.DimGray, 0.1)
+            ];
+            var brush = new XLinearGradientBrush(new XPoint(r.X, r.Y), new XPoint(r.X + 140, r.Y + 140), stripes)
+            {
+                Repeat = true
+            };
+            gfx.DrawRectangle(brush, r);
+        });
+        // docs:end repeat-linear
+
+        // docs:begin repeat-radial
+        Panel(1, 2, "Repeating, radial", r =>
+        {
+            XGradientStop[] ripple =
+            [
+                new(XColors.Teal, 0), new(XColors.White, 0.5), new(XColors.Teal, 1)
+            ];
+            var brush = new XRadialGradientBrush(Middle(r), 0, 18, ripple) { Repeat = true };
+            gfx.DrawRectangle(brush, r);
+        });
+        // docs:end repeat-radial
         #endregion
 
         return document;

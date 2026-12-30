@@ -415,6 +415,22 @@ public sealed class PdfPage : PdfDictionary, IContentStream
     internal XPoint SheetOffset => _sheet.Offset;
 
     /// <summary>
+    /// The media box the page is written with, counting the sheet its trim margins will put around
+    /// it when it is saved.
+    /// </summary>
+    internal XRect SheetArea
+    {
+        get
+        {
+            if (_sheet.UnwrittenSheet is { } sheet)
+                return new XRect(0, 0, sheet.Width, sheet.Height);
+
+            var box = EffectiveMediaBox;
+            return new XRect(box.X1, box.Y1, box.Width, box.Height);
+        }
+    }
+
+    /// <summary>
     /// How much taller the sheet is than the page that will be cut out of it.
     /// </summary>
     internal double SheetExtraHeight => _sheet.ExtraHeight;

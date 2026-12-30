@@ -1,6 +1,6 @@
 ---
 title: Gradients
-description: Fill shapes with linear and radial gradients through two or more colours, extend them past their ends, and move or stretch them with a transform of their own.
+description: Fill shapes with linear and radial gradients through two or more colours, extend them past their ends or repeat them, and move or stretch them with a transform of their own.
 demos: [Gradients]
 ---
 
@@ -82,6 +82,34 @@ the second point:
 ```
 
 Both properties are `false` by default, and they have the same names as in PDFsharp.
+
+## Repeating
+
+Set `Repeat` to draw the list of stops over and over, as the CSS functions
+`repeating-linear-gradient` and `repeating-radial-gradient` do:
+
+```csharp demo=Gradients snippet=repeat-linear
+```
+
+```csharp demo=Gradients snippet=repeat-radial
+```
+
+One period runs from the first stop's offset to the last stop's offset, not from 0 to 1. It repeats
+in both directions, so the gradient covers all of what it fills or strokes. `ExtendLeft` and
+`ExtendRight` then have no effect. A radial gradient repeats inwards until its radius is 0. If one
+of its circles is not inside the other, the circles cover only a cone or a strip, and nothing is
+painted outside it. A first colour that differs from the last colour makes a hard edge between two
+periods.
+
+The library writes the repeats as far as the bounds of the shape. For text and for `DrawCurve` and
+`DrawClosedCurve` it writes them as far as the edges of the page or form. Each repeat adds some
+25 bytes to the file. At most 1000 repeats are written. If a gradient needs more, or if its first and
+last stops are at one offset, it is painted in one colour, the average of what a period would paint.
+CSS does the same, but averages premultiplied colours, so the two differ where stops differ in alpha.
+
+Chrome and Edge sample a gradient at 256 points along all that it covers. A short period over a long
+shape, such as 10 points over a whole page, shows there with uneven stripes. Ghostscript draws it
+exactly.
 
 ## Transforms
 

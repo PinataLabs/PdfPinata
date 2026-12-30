@@ -70,7 +70,7 @@ public sealed class PdfShadingPattern : PdfDictionaryWithContentStream
         ArgumentNullException.ThrowIfNull(brush);
 
         var shading = new PdfShading(_document);
-        var shadingToView = shading.SetupFromBrush(brush, renderer, channel);
+        var shadingToView = shading.SetupFromBrush(brush, matrix, renderer, channel);
         Elements[Keys.Shading] = shading;
 
         if (!shadingToView.IsIdentity)

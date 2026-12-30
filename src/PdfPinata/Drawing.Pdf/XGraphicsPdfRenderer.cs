@@ -134,7 +134,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (count == 0)
             return;
 
-        Realize(pen);
+        Realize(pen, BoundsOf(points));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", points[0].X, points[0].Y);
@@ -166,7 +166,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             throw new ArgumentException("Invalid number of points for bezier curves. Number must fulfil 4+3n.",
                 nameof(points));
 
-        Realize(pen);
+        Realize(pen, BoundsOf(points));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", points[0].X, points[0].Y);
@@ -223,7 +223,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         ArgumentNullException.ThrowIfNull(pen);
 
-        Realize(pen);
+        Realize(pen, new XRect(x, y, width, height));
 
         AppendPartialArc(x, y, width, height, startAngle, sweepAngle, PathStart.MoveTo1st, new XMatrix());
         AppendStrokeFill(pen, null, XFillMode.Alternate, false);
@@ -238,7 +238,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         const string format = Config.SignificantFigures3;
 
-        Realize(pen, brush);
+        Realize(pen, brush, new XRect(new XPoint(x, y), new XPoint(x + width, y + height)));
         AppendFormatRect("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\n", x,
             y + height, width, height);
 
@@ -276,7 +276,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawEllipse(XPen pen, XBrush brush, double x, double y, double width, double height)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, new XRect(x, y, width, height));
 
         // Useful information is here http://home.t-online.de/home/Robert.Rossmair/ellipse.htm (note: link was dead on November 2, 2015)
         // or here http://www.whizkidtech.redprince.net/bezier/circle/
@@ -315,7 +315,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawPolygon(XPen pen, XBrush brush, XPoint[] points, XFillMode fillmode)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(points));
 
         var count = points.Length;
         if (points.Length < 2)
@@ -334,7 +334,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     public void DrawPie(XPen pen, XBrush brush, double x, double y, double width, double height,
         double startAngle, double sweepAngle)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, new XRect(x, y, width, height));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", x + width / 2, y + height / 2);
@@ -383,7 +383,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (pen == null && brush == null)
             throw new ArgumentNullException(nameof(pen));
 
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(path.CorePath.PathPoints));
         AppendPath(path.CorePath);
         AppendStrokeFill(pen, brush, path.FillMode, false);
     }
@@ -1585,6 +1585,47 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal XSize StoredPageSize => Page != null ? Page.StoredSize : Form.Size;
 
     /// <summary>
+    /// Gets the part of the default space of this page or form in which paint can be seen: the
+    /// sheet the page is written on, or the box of the form.
+    /// </summary>
+    internal XRect PaintableArea => Page != null ? Page.SheetArea : Form.ViewBox;
+
+    /// <summary>
+    /// The corners, in view space, of a box holding what the drawing in progress paints, or null
+    /// where that is not known.
+    /// </summary>
+    /// <remarks>
+    /// Null on a rotated page too, where a pattern does not lie where view space says it does.
+    /// </remarks>
+    internal XPoint[] PaintedCorners() => _paintBounds is { } box && PageRotation == 0
+        ?
+        [
+            WorldToView(box.TopLeft), WorldToView(box.TopRight),
+            WorldToView(box.BottomRight), WorldToView(box.BottomLeft)
+        ]
+        : null;
+
+    private XRect? _paintBounds;
+
+    /// <summary>The box round a shape's points, which for a Bezier curve holds the curve.</summary>
+    private static XRect? BoundsOf(XPoint[] points)
+    {
+        if (points.Length == 0)
+            return null;
+
+        double left = points[0].X, right = left, top = points[0].Y, bottom = top;
+        foreach (var point in points)
+        {
+            left = Math.Min(left, point.X);
+            right = Math.Max(right, point.X);
+            top = Math.Min(top, point.Y);
+            bottom = Math.Max(bottom, point.Y);
+        }
+
+        return new XRect(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>
     /// The transform the content stream has in force where something is drawn, given the matrix
     /// that maps the caller's world onto the page. It is that matrix with the turn a rotated page
     /// is drawn through concatenated after it, because that turn is written straight into the
@@ -1826,8 +1867,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <summary>
     /// Makes the specified pen and brush to the current graphics objects.
     /// </summary>
-    private void Realize(XPen pen, XBrush brush)
+    private void Realize(XPen pen, XBrush brush, XRect? bounds = null)
     {
+        // A stroke reaches beyond its path: by half its width, and at a mitred corner by as much
+        // as the miter limit times that. PDF's own limit is 10.
+        if (bounds is { } box && pen != null)
+        {
+            var reach = pen.Width * Math.Max(10, pen.MiterLimit) / 2;
+            box.Inflate(reach, reach);
+            bounds = box;
+        }
+
+        _paintBounds = bounds;
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
@@ -1840,14 +1891,16 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             // Render mode is 0 except for bold simulation.
             _gfxState.RealizeBrush(brush, ColorMode, 0, 0); // page.document.Options.ColorMode);
         }
+
+        _paintBounds = null;
     }
 
     /// <summary>
     /// Makes the specified pen to the current graphics object.
     /// </summary>
-    private void Realize(XPen pen)
+    private void Realize(XPen pen, XRect? bounds = null)
     {
-        Realize(pen, null);
+        Realize(pen, null, bounds);
     }
 
     /// <summary>

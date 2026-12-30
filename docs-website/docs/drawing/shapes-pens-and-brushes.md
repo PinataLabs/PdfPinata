@@ -130,14 +130,14 @@ width. `DashOffset` moves the pattern along the line.
 
 ## Brushes and colours
 
-`XSolidBrush` fills with one colour. `XLinearGradientBrush` blends between two colours along a line
-or across a rectangle, and `XRadialGradientBrush` blends outwards from a centre.
+`XSolidBrush` fills with one colour. `XLinearGradientBrush` blends through two or more colours along
+a line or across a rectangle, and `XRadialGradientBrush` blends outwards from a centre.
 
 ```csharp demo=Vectors snippet=gradients
 ```
 
 [Gradients](gradients.md) covers both gradient brushes in more detail: two-centre radial gradients,
-extending a gradient past its ends, and a brush's own transform.
+colour stops, extending a gradient past its ends, repeating it, and a brush's own transform.
 
 An `XPen` can take a brush in place of a colour, so a stroke can carry a gradient:
 

@@ -78,13 +78,13 @@ public sealed class PdfShading : PdfDictionary
     /// space directly, which is every gradient with no transform of its own and every radial
     /// gradient whose transform does not stretch its circles into ellipses.
     /// </returns>
-    internal XMatrix SetupFromBrush(XBaseGradientBrush brush, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XBaseGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         if (brush is XRadialGradientBrush radialBrush)
-            return SetupFromBrush(radialBrush, renderer, channel);
+            return SetupFromBrush(radialBrush, viewToDefault, renderer, channel);
         if (brush is XLinearGradientBrush linearBrush)
-            return SetupFromBrush(linearBrush, renderer, channel);
+            return SetupFromBrush(linearBrush, viewToDefault, renderer, channel);
         throw new ArgumentException("Unsupported gradient brush: " + brush, nameof(brush));
     }
 
@@ -103,7 +103,7 @@ public sealed class PdfShading : PdfDictionary
     /// them, and the mapping goes into the pattern matrix, which turns them into the ellipses the
     /// drawing asks for.
     /// </remarks>
-    internal XMatrix SetupFromBrush(XRadialGradientBrush brush, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XRadialGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         ArgumentNullException.ThrowIfNull(brush);
@@ -134,10 +134,13 @@ public sealed class PdfShading : PdfDictionary
             shadingToView = brushToView;
         }
 
-        const string format = Config.SignificantFigures3;
-        Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format + "} {5:" + format + "}]", p1.X, p1.Y, r1, p2.X, p2.Y, r2);
-        Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
-        SetExtend(brush);
+        if (!brush.Repeat || !TryRepeat(brush, p1, p2, r1, r2, true, shadingToView, viewToDefault, renderer, channel))
+        {
+            const string format = Config.SignificantFigures3;
+            Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format + "} {5:" + format + "}]", p1.X, p1.Y, r1, p2.X, p2.Y, r2);
+            Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
+            SetExtend(brush);
+        }
 
         return shadingToView;
     }
@@ -152,7 +155,7 @@ public sealed class PdfShading : PdfDictionary
     /// Mapping the two end points alone would keep the axis but not the angle the bands make
     /// with it, and a transform that scales one direction more than another changes that angle.
     /// </remarks>
-    internal XMatrix SetupFromBrush(XLinearGradientBrush brush, XGraphicsPdfRenderer renderer,
+    internal XMatrix SetupFromBrush(XLinearGradientBrush brush, XMatrix viewToDefault, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
         ArgumentNullException.ThrowIfNull(brush);
@@ -222,12 +225,144 @@ public sealed class PdfShading : PdfDictionary
             y2 = pt2.Y;
         }
 
-        const string format = Config.SignificantFigures3;
-        Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "}]", x1, y1, x2, y2);
-        Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
-        SetExtend(brush);
+        if (!brush.Repeat || !TryRepeat(brush, new XPoint(x1, y1), new XPoint(x2, y2), 0, 0, false,
+                shadingToView, viewToDefault, renderer, channel))
+        {
+            const string format = Config.SignificantFigures3;
+            Elements[Keys.Coords] = new PdfLiteral("[{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "}]", x1, y1, x2, y2);
+            Elements[Keys.Function] = GradientFunction(brush.Stops, colorMode, channel);
+            SetExtend(brush);
+        }
 
         return shadingToView;
+    }
+
+    /// <summary>
+    /// Writes the coordinates, function and extension of a repeating gradient: an axis lengthened
+    /// until it covers what is being painted, and a function that goes through the period as many
+    /// times as that takes.
+    /// </summary>
+    /// <remarks>
+    /// What is covered is the page or form being drawn on, narrowed to the bounds of the shape
+    /// where the renderer knows them: text and cardinal splines state none. Narrowing matters
+    /// beyond the size of the file, because PDFium samples a shading at 256 points along its whole
+    /// axis, however many periods those have to show.
+    /// </remarks>
+    /// <returns>
+    /// False, with nothing written, where there is nothing to repeat along: the two points or
+    /// circles are the same, or the pattern matrix flattens the plane.
+    /// </returns>
+    private bool TryRepeat(XBaseGradientBrush brush, XPoint p1, XPoint p2, double r1, double r2, bool radial,
+        XMatrix shadingToView, XMatrix viewToDefault, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
+    {
+        var defaultToShading = viewToDefault;
+        defaultToShading.Prepend(shadingToView);
+        if (!defaultToShading.HasInverse)
+            return false;
+        defaultToShading.Invert();
+
+        var area = renderer.PaintableArea;
+        XPoint[] corners = [area.TopLeft, area.TopRight, area.BottomRight, area.BottomLeft];
+        defaultToShading.Transform(corners);
+
+        if (!GradientRepeat.TrySpan(p1, p2, r1, r2, radial, corners, out var from, out var to))
+            return false;
+
+        if (renderer.PaintedCorners() is { } shape)
+        {
+            var viewToShading = shadingToView;
+            viewToShading.Invert();
+            viewToShading.Transform(shape);
+
+            // What is seen is both inside the shape and on the page, so both stretches hold it.
+            if (GradientRepeat.TrySpan(p1, p2, r1, r2, radial, shape, out var shapeFrom, out var shapeTo)
+                && Math.Max(from, shapeFrom) < Math.Min(to, shapeTo))
+            {
+                from = Math.Max(from, shapeFrom);
+                to = Math.Min(to, shapeTo);
+            }
+        }
+
+        var colorMode = _document.Options.ColorMode;
+        var stops = brush.Stops;
+        var firstStep = StepOf(stops[0]);
+        var periodSteps = StepOf(stops[^1]) - firstStep;
+        var first = (double)firstStep / OffsetSteps;
+        var period = (double)periodSteps / OffsetSteps;
+
+        // The stretch in periods, counted from the first stop.
+        var start = (from - first) / period;
+        var end = (to - first) / period;
+
+        XPoint q1 = p1, q2 = p2;
+        double s1 = r1, s2 = r2;
+        PdfDictionary function;
+        if (periodSteps > 0 && Math.Ceiling(end) - Math.Floor(start) <= GradientRepeat.MaximumPeriods)
+        {
+            q1 = new XPoint(p1.X + from * (p2.X - p1.X), p1.Y + from * (p2.Y - p1.Y));
+            q2 = new XPoint(p1.X + to * (p2.X - p1.X), p1.Y + to * (p2.Y - p1.Y));
+            s1 = Math.Max(0, r1 + from * (r2 - r1));
+            s2 = Math.Max(0, r1 + to * (r2 - r1));
+            function = RepeatedFunction(stops, firstStep, periodSteps, start, end, colorMode, channel);
+        }
+        else
+        {
+            var average = GradientRepeat.Average(stops, periodSteps == 0, colorMode);
+            function = RampFunction(average, average, colorMode, channel);
+        }
+
+        const string format = Config.SignificantFigures7;
+        var numbers = radial ? new[] { q1.X, q1.Y, s1, q2.X, q2.Y, s2 } : new[] { q1.X, q1.Y, q2.X, q2.Y };
+        Elements[Keys.Coords] = new PdfLiteral("[" + string.Join(" ",
+            Array.ConvertAll(numbers, number => number.ToString(format, CultureInfo.InvariantCulture))) + "]");
+        Elements[Keys.Function] = function;
+
+        // The axis already covers what is painted. Extending it costs nothing and leaves no
+        // hairline where a rounded coordinate falls short of a corner.
+        Elements[Keys.Extend] = new PdfLiteral("[true true]");
+        return true;
+    }
+
+    /// <summary>
+    /// A stitching function that names one function of the period over and over, so that the file
+    /// grows by a few bytes for each repeat rather than by the whole period.
+    /// </summary>
+    private PdfDictionary RepeatedFunction(XGradientStop[] stops, int firstStep, int periodSteps, double start,
+        double end, PdfColorMode colorMode, PdfShadingChannel channel)
+    {
+        // A stretch this close to a whole number of periods is one, or the piece left over would be
+        // too thin for its bound to be told from the end of the domain.
+        const double slack = 1e-6;
+        var firstRepeat = Math.Floor(start + slack);
+        var count = Math.Max(1, (int)(Math.Ceiling(end - slack) - firstRepeat));
+
+        var within = Array.ConvertAll(stops, stop => new XGradientStop(stop.Color,
+            (double)(StepOf(stop) - firstStep) / periodSteps));
+        var one = GradientFunction(within, colorMode, channel, holdEnds: false);
+        _document._irefTable.Add(one);
+
+        var functions = new PdfArray();
+        var bounds = new StringBuilder("[");
+        var encode = new StringBuilder("[");
+        for (var index = 0; index < count; index++)
+        {
+            functions.Elements.Add(one.Reference);
+            var from = index == 0 ? Math.Max(0, start - firstRepeat) : 0;
+            var to = index == count - 1 ? Math.Min(1, end - (firstRepeat + index)) : 1;
+            if (index > 0)
+            {
+                if (index > 1)
+                    bounds.Append(' ');
+                var bound = (firstRepeat + index - start) / (end - start);
+                bounds.Append(bound.ToString("0.############", CultureInfo.InvariantCulture));
+                encode.Append(' ');
+            }
+
+            encode.Append(from.ToString("0.#######", CultureInfo.InvariantCulture)).Append(' ')
+                .Append(to.ToString("0.#######", CultureInfo.InvariantCulture));
+        }
+
+        return Stitching(functions, bounds.Append(']').ToString(), encode.Append(']').ToString());
     }
 
     /// <summary>
@@ -306,11 +441,15 @@ public sealed class PdfShading : PdfDictionary
     /// same whichever channel this is, which is the point of building both through one method: an
     /// alpha ramp that followed a different axis from the colour it masks would fade the gradient
     /// out in the wrong direction.
+    /// <para>
+    /// <c>holdEnds</c> is false for one period of a repeating gradient, where an end colour with no
+    /// stretch of its own is never seen: the next period starts where this one stops.
+    /// </para>
     /// </remarks>
     private static PdfDictionary GradientFunction(XGradientStop[] stops, PdfColorMode colorMode,
-        PdfShadingChannel channel)
+        PdfShadingChannel channel, bool holdEnds = true)
     {
-        var ramps = Ramps(stops);
+        var ramps = Ramps(stops, holdEnds);
         if (ramps.Count == 1)
             return RampFunction(ramps[0].From, ramps[0].To, colorMode, channel);
 
@@ -330,28 +469,30 @@ public sealed class PdfShading : PdfDictionary
             encode.Append("0 1");
         }
 
-        return new PdfDictionary
-        {
-            Elements =
-            {
-                ["/FunctionType"] = new PdfInteger(3),
-                ["/Functions"] = functions,
-                ["/Bounds"] = new PdfLiteral(bounds.Append(']').ToString()),
-                ["/Encode"] = new PdfLiteral(encode.Append(']').ToString()),
-                ["/Domain"] = new PdfLiteral("[0 1]")
-            }
-        };
+        return Stitching(functions, bounds.Append(']').ToString(), encode.Append(']').ToString());
     }
+
+    private static PdfDictionary Stitching(PdfArray functions, string bounds, string encode) => new()
+    {
+        Elements =
+        {
+            ["/FunctionType"] = new PdfInteger(3),
+            ["/Functions"] = functions,
+            ["/Bounds"] = new PdfLiteral(bounds),
+            ["/Encode"] = new PdfLiteral(encode),
+            ["/Domain"] = new PdfLiteral("[0 1]")
+        }
+    };
+
+    private static int StepOf(XGradientStop stop) => (int)Math.Round(stop.Offset * OffsetSteps);
 
     /// <summary>
     /// The stretches of 0 to 1 the stops divide a gradient into. None of them is empty, because
     /// the <c>/Bounds</c> of a stitching function increase (ISO 32000-1 7.10.4).
     /// </summary>
-    private static List<(double Start, XColor From, XColor To)> Ramps(XGradientStop[] stops)
+    private static List<(double Start, XColor From, XColor To)> Ramps(XGradientStop[] stops, bool holdEnds)
     {
         var knots = new List<(int Step, XColor Arriving, XColor Leaving)>(stops.Length + 2);
-
-        static int StepOf(XGradientStop stop) => (int)Math.Round(stop.Offset * OffsetSteps);
 
         void Add(int step, XColor color)
         {
@@ -373,7 +514,7 @@ public sealed class PdfShading : PdfDictionary
         var first = knots[0];
         var last = knots[^1];
         var start = 0.0;
-        if (first.Arriving != first.Leaving)
+        if (holdEnds && first.Arriving != first.Leaving)
         {
             ramps.Add((0, first.Arriving, first.Arriving));
             start = EndSliver;
@@ -385,7 +526,7 @@ public sealed class PdfShading : PdfDictionary
             start = (double)knots[index].Step / OffsetSteps;
         }
 
-        if (last.Arriving != last.Leaving)
+        if (holdEnds && last.Arriving != last.Leaving)
             ramps.Add((1 - EndSliver, last.Leaving, last.Leaving));
 
         return ramps;

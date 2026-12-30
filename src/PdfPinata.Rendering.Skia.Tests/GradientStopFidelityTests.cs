@@ -55,6 +55,30 @@ public class GradientStopFidelityTests
         Fidelity.Of(Drawn(), nameof(LinearAndRadialGradientsThroughAListOfStops), new PageRenderOptions { Scale = 2 })
             .ShouldBeWithin(meanChannelDifference: 0.75, shareOverThreshold: 0.003);
 
+    [Test]
+    public void RepeatingGradients() =>
+        Fidelity.Of(Repeated(), nameof(RepeatingGradients), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.75, shareOverThreshold: 0.005);
+
+    // Few periods across each shape: this renderer keeps a limited number of a function's
+    // breakpoints (#677). Every period starts with a hard edge, where the two rasterizers put a
+    // row of pixels on different sides, hence the larger share than the tests above allow.
+    private static PdfDocument Repeated()
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        page.Width = 200;
+        page.Height = 150;
+        using var gfx = XGraphics.FromPdfPage(page);
+
+        gfx.DrawRectangle(XBrushes.Yellow, 0, 0, 200, 150);
+        gfx.DrawRectangle(new XLinearGradientBrush(new XPoint(10, 0), new XPoint(70, 20), Fading) { Repeat = true },
+            10, 10, 180, 40);
+        gfx.DrawEllipse(new XRadialGradientBrush(new XPoint(100, 105), 5, 20, Stops) { Repeat = true },
+            60, 65, 80, 80);
+        return document;
+    }
+
     private static PdfDocument Drawn()
     {
         var document = new PdfDocument();
