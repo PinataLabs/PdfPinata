@@ -1262,7 +1262,9 @@ public sealed class XGraphics : IDisposable
     /// <param name="run">The glyphs, in the order they are drawn from left to right.</param>
     /// <param name="text">
     /// The text the run was shaped from, which its <see cref="ShapedGlyph.Cluster"/> indices point
-    /// into. It is what text copied or searched from the document reads as.
+    /// into. It is what the glyphs are recorded as standing for, for text copied or searched from the
+    /// document. A cluster drawn with several glyphs is recorded once for each of them, so its
+    /// characters can repeat when copied.
     /// </param>
     /// <param name="font">
     /// The font the glyph identifiers belong to. It has to be encoded as
@@ -1281,9 +1283,16 @@ public sealed class XGraphics : IDisposable
     /// </para>
     /// <para>
     /// The pen moves by each glyph's <see cref="ShapedGlyph.Advance"/>, whatever width the font
-    /// gives the glyph, so letter spacing and justification are changes to the advances. For a run of
-    /// direction <see cref="XTextDirection.RightToLeft"/> the clusters descend, and the direction is
-    /// what says so: it decides which characters each glyph is recorded as standing for.
+    /// gives the glyph, so letter spacing and justification are changes to the advances. A viewer
+    /// reads spaces from the gaps between glyphs, so wide letter spacing can make it read a space
+    /// inside a word.
+    /// </para>
+    /// <para>
+    /// The clusters are expected to ascend for a run of direction
+    /// <see cref="XTextDirection.LeftToRight"/> and to descend for one of
+    /// <see cref="XTextDirection.RightToLeft"/>, the lowest of them to cover the start of
+    /// <paramref name="text"/>, and none to point into the middle of a surrogate pair. None of that is
+    /// checked: a run that breaks it has its glyphs drawn right and the text copied out of it wrong.
     /// </para>
     /// <para>
     /// <see cref="ShapedRun.UnitsPerEm"/> has to be the font's own, which is
@@ -1292,7 +1301,8 @@ public sealed class XGraphics : IDisposable
     /// </para>
     /// <para>
     /// <see cref="XFontStyle.Underline"/> and <see cref="XFontStyle.Strikeout"/> rule a single line
-    /// as long as the run's advances. A simulated italic leans the glyphs. A simulated bold strokes
+    /// as long as the run's advances, plus the bold spacing where bold is simulated. A simulated italic
+    /// leans the glyphs. A simulated bold strokes
     /// them and adds its own character spacing after each, so the run is drawn wider than
     /// <see cref="ShapedRun.WidthAt"/> says, as <c>DrawString</c> draws it.
     /// </para>

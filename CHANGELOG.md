@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Added
 
-- **`XGraphics.DrawShapedRun` draws glyphs that have already been shaped.** It takes a `ShapedRun`, the text its clusters index into, an `XFont`, a brush and the point the baseline starts at, and writes what `DrawString` writes after shaping: the glyphs, the subset, the widths, `/ToUnicode` and `/ActualText`. The run is drawn as given, with no filtering, fallback, reshaping or reordering, and its advances are honoured, so letter spacing and justification are changes to them. A glyph the face does not have, a cluster outside the text, a units per em that is not the face's and a font encoded as WinAnsi each throw an `ArgumentException`. (#670)
+- **`XGraphics.DrawShapedRun` draws glyphs that have already been shaped.** It takes a `ShapedRun`, the text its clusters index into, an `XFont`, a brush and the point the baseline starts at, and writes what `DrawString` writes after shaping: the glyphs, the subset, the widths, `/ToUnicode` and `/ActualText`. The run is drawn as given, with no filtering, fallback, reshaping or reordering, and its advances are honoured, so letter spacing and justification are changes to them. A glyph the face does not have, a cluster outside the text, an advance or offset that is not a finite number, a units per em that is not the face's and a font encoded as WinAnsi each throw an `ArgumentException`. (#670)
 
 #### Fixed
 
