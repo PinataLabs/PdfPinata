@@ -58,6 +58,15 @@ public sealed class XFontFamily
     {
         FamilyInternal = fontFamilyInternal;
     }
+
+    internal XFontFamily(XGlyphTypeface faceFromBytes)
+    {
+        FamilyInternal = FontFamilyInternal.Unshared(faceFromBytes.Fontface.name.Name);
+        FaceFromBytes = faceFromBytes;
+    }
+
+    internal XGlyphTypeface FaceFromBytes { get; }
+
     internal static XFontFamily CreateFromName_not_used(string name, bool createPlatformFamily)
     {
         var fontFamily = new XFontFamily(name);
@@ -92,7 +101,7 @@ public sealed class XFontFamily
     /// </summary>
     public int GetCellAscent(XFontStyle style)
     {
-        var descriptor = (OpenTypeDescriptor)FontDescriptorCache.GetOrCreateDescriptor(Name, style);
+        var descriptor = DescriptorOf(style);
         var result = descriptor.Ascender;
         return result;
     }
@@ -102,7 +111,7 @@ public sealed class XFontFamily
     /// </summary>
     public int GetCellDescent(XFontStyle style)
     {
-        var descriptor = (OpenTypeDescriptor)FontDescriptorCache.GetOrCreateDescriptor(Name, style);
+        var descriptor = DescriptorOf(style);
         var result = descriptor.Descender;
         return result;
     }
@@ -112,7 +121,7 @@ public sealed class XFontFamily
     /// </summary>
     public int GetEmHeight(XFontStyle style)
     {
-        var descriptor = (OpenTypeDescriptor)FontDescriptorCache.GetOrCreateDescriptor(Name, style);
+        var descriptor = DescriptorOf(style);
         var result = descriptor.UnitsPerEm;
         return result;
     }
@@ -123,10 +132,13 @@ public sealed class XFontFamily
     /// </summary>
     public int GetLineSpacing(XFontStyle style)
     {
-        var descriptor = (OpenTypeDescriptor)FontDescriptorCache.GetOrCreateDescriptor(Name, style);
+        var descriptor = DescriptorOf(style);
         var result = descriptor.LineSpacing;
         return result;
     }
+
+    private OpenTypeDescriptor DescriptorOf(XFontStyle style) =>
+        FaceFromBytes?.Descriptor ?? (OpenTypeDescriptor)FontDescriptorCache.GetOrCreateDescriptor(Name, style);
 
     /// <summary>
     /// Indicates whether the specified FontStyle enumeration is available.

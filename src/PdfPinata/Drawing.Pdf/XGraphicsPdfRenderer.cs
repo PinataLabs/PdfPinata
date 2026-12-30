@@ -412,33 +412,53 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (s.Length == 0)
             return;
 
-        var lineSpace = font.GetHeight();
         // Measured through the same format the text is drawn with: alignment and the underline and
-        // strikeout rules below are all placed from this width.
+        // strikeout rules are all placed from this width.
         var width = _gfx.MeasureString(s, font, format).Width;
+
+        // The descriptor is the one the measuring path uses, from the same cache,
+        // because measuring and drawing shaping the string differently is the one thing that must
+        // not happen.
+        ShapedText shaped = null;
+        if (font.Unicode)
+        {
+            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
+            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        }
+
+        DrawShapedText(s, shaped, font, pen, brush, rect, format, width);
+    }
+
+    internal void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    {
+        var width = run.WidthAt(font.Size) + run.Glyphs.Count * FontHelper.BoldSimulationSpacing(font);
+
+        DrawShapedText(text, ShapedText.Of(run, font, text.Length), font, null, brush,
+            new XRect(origin.X, origin.Y, 0, 0), XStringFormats.Default, width);
+    }
+
+    /// <summary>
+    /// Everything about drawing a line of text that follows the shaping of it. The clusters of
+    /// <c>shaped</c> index into <c>s</c>, and <c>shaped</c> is null for a font that is not encoded
+    /// as Unicode.
+    /// </summary>
+    private void DrawShapedText(string s, ShapedText shaped, XFont font, XPen pen, XBrush brush, XRect rect,
+        XStringFormat format, double width)
+    {
+        var lineSpace = font.GetHeight();
 
         var italicSimulation = (font.GlyphTypeface.StyleSimulations & XStyleSimulations.ItalicSimulation) != 0;
         var boldSimulation = FontHelper.BoldSimulationOf(font);
         var underline = DecorationOf(format.Underline, font.Style, XFontStyle.Underline);
         var strikeout = DecorationOf(format.Strikeout, font.Style, XFontStyle.Strikeout);
 
-        // Shaped before the font is realized rather than after, because what the text state has to
-        // be set up for depends on every face the string is drawn with and not only on the one that
-        // was asked for. A face with no bold file has its boldness simulated by stroking, and a
-        // string that fell back may be part simulated and part not - so the stroking colour and
-        // width have to be ready if any segment needs them, and only the mode and spacing then vary
-        // per segment. The stroke width is the first simulating face's, since one string has one
-        // stroke. The descriptor is the one the measuring path uses, from the same cache,
-        // because measuring and drawing shaping the string differently is the one thing that must
-        // not happen.
-        ShapedText shaped = null;
+        // A face with no bold file has its boldness simulated by stroking, and a string that fell
+        // back may be part simulated and part not - so the stroking colour and width have to be
+        // ready if any segment needs them, and only the mode and spacing then vary per segment. The
+        // stroke width is the first simulating face's, since one string has one stroke.
         var anySimulation = boldSimulation;
-        if (font.Unicode)
-        {
-            var shapingDescriptor = FontDescriptorCache.GetOrCreateDescriptorFor(font) as OpenTypeDescriptor;
-            shaped = TextShaping.ShapeText(s.AsSpan(), font, shapingDescriptor, format.TextDirection);
+        if (shaped != null)
             anySimulation ??= FirstSegmentBoldSimulation(shaped);
-        }
 
         // Identical to boldSimulation whenever the string is all one face, which is every string
         // that needed no fallback - so the common path realizes exactly what it always did.
@@ -2362,28 +2382,32 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             ? format.WordSpacing
             : 0;
 
-        var (displacedSideways, displacedUpwards) = DisplacementsIn(shaped, from, to);
+        var descriptor = font.Descriptor;
+        var (displacedSideways, displacedUpwards) = DisplacementsIn(run, descriptor, from, to);
 
         if (wordSpacing == 0 && !displacedSideways && !displacedUpwards)
             return GlyphRunToHexString(glyphs.Substring(from, to - from)) + " Tj";
 
         if (!displacedUpwards || fontSize <= 0)
-            return ShownGlyphs(text, run, glyphs, fontSize, wordSpacing, from, to);
+            return ShownGlyphs(text, run, descriptor, glyphs, fontSize, wordSpacing, from, to);
 
         // Where the graphics state already has the rise, and where it has to be left.
-        return RaisedOperators(text, run, glyphs, fontSize, wordSpacing, from, to, format.TextRise);
+        return RaisedOperators(text, run, descriptor, glyphs, fontSize, wordSpacing, from, to, format.TextRise);
     }
 
     /// <summary>
-    /// Whether any of glyphs <paramref name="from"/> up to <paramref name="to"/> is displaced
-    /// sideways, and whether any is displaced upwards.
+    /// Whether any of glyphs <paramref name="from"/> up to <paramref name="to"/> needs the pen
+    /// moved sideways, for an offset or an advance of its own, and whether any is displaced upwards.
     /// </summary>
-    private static (bool Sideways, bool Upwards) DisplacementsIn(IReadOnlyList<ShapedGlyph> shaped, int from, int to)
+    private static (bool Sideways, bool Upwards) DisplacementsIn(ShapedRun run, OpenTypeDescriptor descriptor,
+        int from, int to)
     {
+        var shaped = run.Glyphs;
         bool displacedSideways = false, displacedUpwards = false;
         for (var idx = from; idx < to; idx++)
         {
-            displacedSideways |= shaped[idx].OffsetX != 0;
+            displacedSideways |= shaped[idx].OffsetX != 0
+                                 || AdvanceBeyondWidth(shaped[idx], run.UnitsPerEm, descriptor) != 0;
             displacedUpwards |= shaped[idx].OffsetY != 0;
         }
         return (displacedSideways, displacedUpwards);
@@ -2394,8 +2418,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// shaper raised or lowered: grouped by rise, each group shown after a "Ts" that sets it, and
     /// the rise put back to <paramref name="baseline"/> at the end.
     /// </summary>
-    private static string RaisedOperators(string text, ShapedRun run, string glyphs, double fontSize,
-        double wordSpacing, int from, int to, double baseline)
+    private static string RaisedOperators(string text, ShapedRun run, OpenTypeDescriptor descriptor, string glyphs,
+        double fontSize, double wordSpacing, int from, int to, double baseline)
     {
         var shaped = run.Glyphs;
         var parts = new StringBuilder();
@@ -2419,7 +2443,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
                 realized = rise;
             }
 
-            parts.Append(ShownGlyphs(text, run, glyphs, fontSize, wordSpacing, start, end));
+            parts.Append(ShownGlyphs(text, run, descriptor, glyphs, fontSize, wordSpacing, start, end));
             parts.Append('\n');
             start = end;
         }
@@ -2444,8 +2468,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// Glyphs <paramref name="from"/> up to <paramref name="to"/>, as a Tj if nothing has to be
     /// displaced between them and as a TJ array if something does.
     /// </summary>
-    private static string ShownGlyphs(string text, ShapedRun run, string glyphs, double fontSize,
-        double wordSpacing, int from, int to)
+    private static string ShownGlyphs(string text, ShapedRun run, OpenTypeDescriptor descriptor, string glyphs,
+        double fontSize, double wordSpacing, int from, int to)
     {
         var shaped = run.Glyphs;
         var emUnits = 1000.0 / run.UnitsPerEm;
@@ -2483,6 +2507,17 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             }
 
             var after = MoveAfterGlyph(text, shaped, idx, sideways, wordAdjustment);
+            var beyond = AdvanceBeyondWidth(shaped[idx], run.UnitsPerEm, descriptor);
+            if (beyond != 0)
+            {
+                after -= beyond;
+
+                // A shaper that kerns by offset and advance together cancels the two, and what is
+                // left of the subtraction is not worth a "0" in the array.
+                if (Math.Abs(after) < 0.0005)
+                    after = 0;
+            }
+
             if (after == 0)
                 continue;
 
@@ -2502,6 +2537,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         }
 
         return ClosedTJ(tj);
+    }
+
+    /// <summary>
+    /// How much further than the glyph's width in <c>/W</c> the pen has to move for the glyph to
+    /// advance as the run says, in thousandths of the font size: kerning, or a caller's letter
+    /// spacing or justification.
+    /// </summary>
+    private static double AdvanceBeyondWidth(ShapedGlyph glyph, int unitsPerEm, OpenTypeDescriptor descriptor)
+    {
+        // Rounded as the /W figure is, so that a glyph advancing by its own width writes nothing at all.
+        var advance = Math.Round(glyph.Advance * 1000.0 / unitsPerEm, OpenTypeDescriptor.PdfWidthDecimals);
+        return advance - descriptor.GlyphIndexToPdfWidth(glyph.GlyphId);
     }
 
     /// <summary>

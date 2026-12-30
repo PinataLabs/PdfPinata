@@ -264,6 +264,21 @@ internal sealed class GradientsDemo : PdfDemo
             var brush = new XRadialGradientBrush(Middle(r), 0, 55, stops);
             gfx.DrawEllipse(brush, Middle(r).X - 55, Middle(r).Y - 55, 110, 110);
         });
+
+        // docs:begin stop-fade
+        Panel(2, 1, "Stops with alpha", r =>
+        {
+            for (var x = r.X; x < r.Right; x += 12)
+                gfx.DrawRectangle(XBrushes.LightGray, x, r.Y, 6, r.Height);
+
+            XGradientStop[] veil =
+            [
+                new(XColors.Crimson, 0), new(XColor.FromArgb(0, XColors.Crimson), 0.35),
+                new(XColors.Navy, 0.7), new(XColor.FromArgb(128, XColors.Navy), 1)
+            ];
+            gfx.DrawRectangle(new XLinearGradientBrush(r, veil, XLinearGradientMode.Horizontal), r);
+        });
+        // docs:end stop-fade
         #endregion
 
         return document;

@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.Typography.Unicode;
 using TypographyFont = PinataLabs.Typography.Font;
@@ -33,9 +34,10 @@ namespace PdfPinata.Fonts;
 /// </para>
 /// <para>
 /// A face that cannot be parsed, or a run it cannot shape, is declined with null, and the caller
-/// draws it one character to one glyph as if no shaper were registered. Faces are parsed once and
-/// kept under <see cref="ShapingFont.Key"/>. A parsed face holds no state that changes, so runs
-/// shape on any number of threads at once.
+/// draws it one character to one glyph as if no shaper were registered. A face is parsed once and
+/// kept for as long as the bytes it was parsed from are, so the face of an
+/// <see cref="PdfPinata.Drawing.XFontFace"/> that has been collected is not kept here. A parsed
+/// face holds no state that changes, so runs shape on any number of threads at once.
 /// </para>
 /// <para>
 /// The language is not passed on. Typography takes an OpenType language-system tag and offers no
@@ -44,9 +46,9 @@ namespace PdfPinata.Fonts;
 /// </remarks>
 public sealed class TypographyTextShaper : ITextShaper
 {
-    // Lazy so that GetOrAdd's factory, which may run on several threads at once, parses a face
+    // Lazy so that GetValue's factory, which may run on several threads at once, parses a face
     // exactly once. A null value is a face that failed to load, kept so it is not reparsed per run.
-    private readonly ConcurrentDictionary<string, Lazy<TypographyFont>> _faces = new();
+    private readonly ConditionalWeakTable<object, Lazy<TypographyFont>> _facesByFontFile = new();
 
     private static readonly Lazy<Dictionary<string, ScriptClass>> Scripts = new(BuildScripts);
 
@@ -59,8 +61,8 @@ public sealed class TypographyTextShaper : ITextShaper
         if (text.Length == 0)
             return ShapedRun.Empty(font.UnitsPerEm, direction);
 
-        var face = _faces.GetOrAdd(
-            font.Key,
+        var face = _facesByFontFile.GetValue(
+            FontFileOf(font),
             _ => new Lazy<TypographyFont>(() => Load(font), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         if (face is null)
@@ -87,6 +89,9 @@ public sealed class TypographyTextShaper : ITextShaper
 
         return new ShapedRun(glyphs, font.UnitsPerEm, direction);
     }
+
+    private static object FontFileOf(ShapingFont font) =>
+        MemoryMarshal.TryGetArray(font.Bytes, out var file) && file.Array != null ? file.Array : font;
 
     private static TypographyFont Load(ShapingFont font)
     {

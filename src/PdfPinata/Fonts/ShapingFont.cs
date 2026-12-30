@@ -44,8 +44,8 @@ public sealed class ShapingFont
             throw new ArgumentOutOfRangeException(nameof(unitsPerEm),
                 "A face has a positive number of design units per em; advances are read against it.");
 
-        // Refused here rather than worked around by whoever reads it. A shaper caches its parsed
-        // face under this key, so two faces sharing one - which is what every keyless face would
+        // Refused here rather than worked around by whoever reads it. A shaper tells one face from
+        // another by this key, so two faces sharing one - which is what every keyless face would
         // do - means the second is shaped with the first's glyph identifiers. Those identifiers
         // index a font file, nothing downstream checks which file, and the text comes out as
         // whatever the other face happens to have at those indices: wrong, silently, and only on
@@ -53,7 +53,7 @@ public sealed class ShapingFont
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException(
                 "A shaping font needs a key that is distinct per face and stable for one, because "
-                + "that is what a shaper caches its parsed face under.", nameof(key));
+                + "that is how a shaper tells one face from another.", nameof(key));
 
         FamilyName = familyName;
         FaceName = faceName;
@@ -77,10 +77,20 @@ public sealed class ShapingFont
     public string FaceName { get; }
 
     /// <summary>
-    /// The key this library caches the face under. Never null or blank: distinct faces have
-    /// distinct keys and the same face always has the same one, so a shaper wanting to keep a
-    /// parsed face of its own between calls can key it on this and nothing else.
+    /// The key this library knows the face by. Never null or blank: distinct faces have distinct
+    /// keys and the same face always has the same one, so a shaper can tell two faces apart by it
+    /// and nothing else.
     /// </summary>
+    /// <remarks>
+    /// The key does not say how long the face lives. A face the font resolver answered with lives
+    /// as long as the process does. The face of an <see cref="PdfPinata.Drawing.XFontFace"/> is
+    /// collected when nothing uses it, and its key is never seen again, so a shaper that keeps
+    /// parsed faces in a table keyed by this string keeps every such face for ever. Keep a parsed
+    /// face against the array <see cref="Bytes"/> is in instead, in a
+    /// <see cref="System.Runtime.CompilerServices.ConditionalWeakTable{TKey,TValue}"/>, as the
+    /// shapers this library ships do. <c>MemoryMarshal.TryGetArray</c> answers that array. It is
+    /// one object for one font file, and it lives exactly as long as the face does.
+    /// </remarks>
     public string Key { get; }
 
     /// <summary>
