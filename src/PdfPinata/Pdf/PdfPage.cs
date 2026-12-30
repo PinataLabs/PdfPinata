@@ -1278,9 +1278,9 @@ public sealed class PdfPage : PdfDictionary, IContentStream
     /// Whether anything drawn on this page paints with transparency, and so whether the page has
     /// to be given a transparency group when it is written.
     /// <para>
-    /// Set from two places: the renderer, when it realizes a colour that is not fully opaque, and
-    /// <see cref="NoteTransparencyOf"/>, when an image or a form that paints with transparency is
-    /// drawn on the page. Content that was already on an imported page does not set it - what
+    /// Set from two places: the renderer, when it realizes a colour that is not fully opaque or a blend mode other than
+    /// Normal, and <see cref="NoteTransparencyOf"/>, when an image or a form that paints with transparency
+    /// is drawn on the page. Content that was already on an imported page does not set it - what
     /// that page needed, it already carries.
     /// </para>
     /// </summary>

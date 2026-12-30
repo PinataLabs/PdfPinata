@@ -28,6 +28,7 @@
 #endregion
 
 using System.Collections.Generic;
+using PdfPinata.Drawing;
 
 namespace PdfPinata.Pdf.Advanced;
 
@@ -83,6 +84,18 @@ public sealed class PdfExtGStateTable : PdfResourceTable
         return extGState;
     }
 
+    internal PdfExtGState GetExtGStateBlendMode(XBlendMode mode)
+    {
+        if (!_blendModeStates.TryGetValue(mode, out var extGState))
+        {
+            extGState = new PdfExtGState(Owner);
+            extGState.Elements.SetName(PdfExtGState.Keys.BM, "/" + mode);
+            _blendModeStates[mode] = extGState;
+        }
+        return extGState;
+    }
+
+    private readonly Dictionary<XBlendMode, PdfExtGState> _blendModeStates = new();
     private readonly Dictionary<string, PdfExtGState> _strokeAlphaValues = new();
     private readonly Dictionary<string, PdfExtGState> _nonStrokeStates = new();
 }

@@ -107,6 +107,9 @@ internal static class Corpus
                 gfx.DrawRectangle(new XLinearGradientBrush(fading, (XGradientStop[])
                     [new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Lime), 0.5), new(XColors.Blue, 1)],
                     XLinearGradientMode.Horizontal), fading);
+
+                gfx.BlendMode = XBlendMode.Multiply;
+                gfx.DrawRectangle(XBrushes.Gold, 100, 190, 200, 60);
             }
         }
 

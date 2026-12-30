@@ -1,7 +1,7 @@
 ---
 title: Shapes, pens and brushes
 description: Draw lines, curves, shapes and paths with XGraphics, and control how they are stroked, filled, coloured, transformed and clipped.
-demos: [Vectors]
+demos: [Vectors, BlendModes]
 ---
 
 `XGraphics` is the drawing surface of a PDF page. Text, images, lines and shapes all go through it,
@@ -183,6 +183,19 @@ since:
 
 `BeginContainer` and `EndContainer` work the same way. Use a container in a method that is handed an
 `XGraphics`: the method puts the surface back as it found it, however many states its caller saved.
+
+## Blend modes
+
+`XGraphics.BlendMode` says how what is drawn next is mixed with what is already beneath it. It takes
+the sixteen modes PDF defines: `Normal`, which covers what is beneath and is the default, `Multiply`,
+`Screen`, `Overlay`, `Darken`, `Lighten`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`,
+`Difference`, `Exclusion`, `Hue`, `Saturation`, `Color` and `Luminosity`.
+
+```csharp demo=BlendModes snippet=blend
+```
+
+The mode applies to fills, strokes, text, images and forms, and is part of the graphics state, so
+`Restore` and `EndContainer` put it back. A blend mode is transparency, which PDF/A-1 forbids.
 
 ## Clipping
 
