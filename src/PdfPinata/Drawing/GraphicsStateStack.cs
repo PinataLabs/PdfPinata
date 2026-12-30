@@ -86,6 +86,23 @@ internal class GraphicsStateStack
     }
 
     /// <summary>
+    /// The state of the scope opened last that is still open, or null where none is.
+    /// </summary>
+    public InternalGraphicsState InnermostScope
+    {
+        get
+        {
+            foreach (var pushed in _stack)
+            {
+                if (pushed.IsScopeBoundary)
+                    return pushed;
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Whether a scope opened after the state was pushed is still open, so that restoring the
     /// state would close the scope from underneath. False for a state that is not on the stack,
     /// which <see cref="Restore"/> refuses in its own words.

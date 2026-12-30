@@ -233,26 +233,6 @@ public class TransparencyGroupTests
     }
 
     [Test]
-    public void MarkedContentAndAnArtifactOpenedInsideAreRefusedAndSayWhy()
-    {
-        var document = new PdfDocument();
-        var page = document.AddPage();
-        using var gfx = XGraphics.FromPdfPage(page);
-        var element = document.Structure.CreateElement(PdfTag.P, null);
-
-        using (gfx.BeginTransparencyGroup(Bounds))
-        {
-            var byTag = () => gfx.BeginMarkedContent(PdfTag.P);
-            var byElement = () => gfx.BeginMarkedContent(element);
-            var artifact = () => gfx.BeginArtifact();
-
-            byTag.Should().Throw<InvalidOperationException>().WithMessage("*inside a transparency group*");
-            byElement.Should().Throw<InvalidOperationException>().WithMessage("*inside a transparency group*");
-            artifact.Should().Throw<InvalidOperationException>().WithMessage("*inside a transparency group*");
-        }
-    }
-
-    [Test]
     public void AMarkedContentScopeCannotBeClosedBeforeAGroupOpenedInsideIt()
     {
         using var gfx = XGraphics.FromPdfPage(new PdfDocument().AddPage());

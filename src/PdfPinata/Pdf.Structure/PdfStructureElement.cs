@@ -127,8 +127,26 @@ public sealed class PdfStructureElement : PdfDictionary
     /// whichever page happened to be named first, and a reader following it would land on the wrong
     /// page or on nothing at all.
     /// </remarks>
-    internal void AddMarkedContent(PdfPage page, int mcid) =>
-        Kids().Elements.Add(MarkedContentKid(this, page, mcid));
+    internal void AddMarkedContent(PdfPage page, int mcid, PdfFormXObject form = null) =>
+        Kids().Elements.Add(form == null ? MarkedContentKid(this, page, mcid) : MarkedContentInForm(page, form, mcid));
+
+    /// <summary>
+    /// The content item that names a mark in the content of a form painted on a page: a
+    /// marked-content reference whose <c>/Stm</c> is the form (ISO 32000-1 14.7.4.2, Table 324).
+    /// </summary>
+    /// <remarks>
+    /// Never the bare integer, which means the page's own content, and always with a <c>/Pg</c>
+    /// of its own, so that it reads the same whichever page the element's other marks are on.
+    /// </remarks>
+    private PdfDictionary MarkedContentInForm(PdfPage page, PdfFormXObject form, int mcid)
+    {
+        var reference = new PdfDictionary(Owner);
+        reference.Elements.SetName(Keys.Type, "/MCR");
+        reference.Elements[MarkedContentKeys.Pg] = page.Reference;
+        reference.Elements[MarkedContentKeys.Stm] = form.Reference;
+        reference.Elements.SetInteger(MarkedContentKeys.MCID, mcid);
+        return reference;
+    }
 
     /// <summary>
     /// The content item that names a mark on a page, for any structure element - one built in this
@@ -314,11 +332,12 @@ public sealed class PdfStructureElement : PdfDictionary
 
     /// <summary>
     /// The entries of a marked-content reference, which is how a mark on a page other than the
-    /// element's own says which page it is on.
+    /// element's own says which page it is on, and a mark in a form which form it is in.
     /// </summary>
     private static class MarkedContentKeys
     {
         public const string Pg = "/Pg";
+        public const string Stm = "/Stm";
         public const string MCID = "/MCID";
     }
 

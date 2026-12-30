@@ -39,6 +39,7 @@ using PdfPinata.Internal;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Structure;
 
 // ReSharper disable RedundantNameQualifier
 // ReSharper disable CompareOfFloatsByEqualityOperator
@@ -1643,9 +1644,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// is written by <c>EndPage</c> after the <c>EMC</c>. The two pairs would cross rather than
     /// nest, which is not allowed. Every <c>Realize</c> overload orders it this way already.
     /// </para>
+    /// <para>
+    /// The identifier is handed out here, because it counts within one content stream and this is
+    /// what knows which is being written: the page's own, or the form of a redirection, which the
+    /// structure tree then names with the mark (ISO 32000-1 14.7.4.2).
+    /// </para>
     /// </remarks>
-    /// <param name="tag">The structure type of the element the sequence belongs to.</param>
-    /// <param name="mcid">The identifier this sequence is known by within the page.</param>
+    /// <param name="element">The element the sequence belongs to.</param>
     /// <param name="removableIfEmpty">
     /// Whether the sequence may be taken back again if nothing is drawn inside it. True only for one
     /// resumed around a nested sequence: a paragraph whose last leaf is a link resumes after the link
@@ -1654,39 +1659,102 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// or not - it is the caller's statement that something on the page belongs to that element, and
     /// silently dropping it is how an unopened scope comes to look like a balanced one.
     /// </param>
-    /// <param name="actualText">
-    /// What the element's own <c>/ActualText</c> says its marks really spell, or null when the
-    /// element declares none. Written beside <c>/MCID</c> in the same properties dictionary, so that
-    /// a page-scoped reader of the content stream alone - one that never resolves the parent tree
-    /// back to the element - reads the same replacement a reader of the structure tree does. The
-    /// element keeps its own <c>/ActualText</c> as well; this is additional, not instead.
-    /// </param>
-    internal void BeginMarkedContent(string tag, int mcid, bool removableIfEmpty = false,
-        string actualText = null)
+    internal void BeginMarkedContent(PdfStructureElement element, bool removableIfEmpty = false)
     {
         BeginPage();
         BeginGraphicMode();
-        _markedContentStarts.Push(removableIfEmpty ? _content.Length : NotRemovable);
-        _content.Append(tag).Append(" <</MCID ").Append(mcid);
-        if (actualText != null)
+
+        var form = _redirection?.Form;
+        var mcid = Owner.Structure.AddMarkedContent(Page, element, form);
+        _openSequence = new OpenSequence(element, form, _content, removableIfEmpty ? _content.Length : null);
+        _content.Append(BeginningOfSequence(element, mcid));
+    }
+
+    /// <summary>
+    /// The operator that opens a sequence of an element, with the element's own
+    /// <c>/ActualText</c> beside <c>/MCID</c> where <see cref="XGraphics"/> says this sequence is
+    /// the one to carry it. A reader of the content stream alone, which never resolves the parent
+    /// tree back to the element, then reads the same replacement a reader of the structure tree
+    /// does. The element keeps its own <c>/ActualText</c> as well.
+    /// </summary>
+    private string BeginningOfSequence(PdfStructureElement element, int mcid)
+    {
+        var opening = new StringBuilder(element.Tag.Name).Append(" <</MCID ").Append(mcid);
+        if (_gfx.ActualTextForThisSequence(element) is { } actualText)
         {
             // Null for the security handler: a string inside a content stream is not encrypted on
             // its own, because the stream around it already is - the same reasoning the ligature
             // path beside this one uses for the same call.
-            _content.Append(" /ActualText ")
+            opening.Append(" /ActualText ")
                 .Append(PdfEncoders.ToStringLiteral(actualText, PdfStringEncoding.Unicode, null));
         }
 
-        _content.Append(">> BDC\n");
+        return opening.Append(">> BDC\n").ToString();
     }
 
     /// <summary>
-    /// Where in the content stream each open structural sequence began, or <see cref="NotRemovable"/>
-    /// for one that is to be written whether or not anything is drawn inside it.
+    /// The structural sequence that is open. There is never more than one, in the page's content
+    /// and every form's together, because one is suspended before another opens.
     /// </summary>
-    private readonly Stack<int> _markedContentStarts = new();
+    /// <param name="Element">The element the sequence belongs to.</param>
+    /// <param name="Form">The form whose content it was opened in, or null for the page's own.</param>
+    /// <param name="Content">The content it was opened in, which need not be the one being written.</param>
+    /// <param name="RemovableFrom">
+    /// Where in <paramref name="Content"/> it began, for one that is taken back if nothing is
+    /// drawn inside it. Null for one that is written either way.
+    /// </param>
+    private sealed record OpenSequence(PdfStructureElement Element, PdfFormXObject Form, StringBuilder Content,
+        int? RemovableFrom);
 
-    private const int NotRemovable = -1;
+    private OpenSequence _openSequence;
+
+    /// <summary>
+    /// Ends the open structural sequence because another one is about to open, so that no content
+    /// lies inside two of them.
+    /// </summary>
+    /// <remarks>
+    /// The open sequence may be in content outside the form being written. Each form opened since
+    /// was then going to be painted inside it and belong to its element whole. A form that holds
+    /// marks of its own may not be painted inside a sequence (ISO 32000-1 14.7.4.2), so the
+    /// sequence ends where it is and the element takes what those forms have drawn so far.
+    /// <see cref="EndRedirect"/> opens the element's next sequence after each form is painted.
+    /// </remarks>
+    internal void SuspendMarkedContent()
+    {
+        var suspended = _openSequence;
+        if (suspended == null)
+            return;
+
+        EndMarkedContent();
+        if (suspended.Content != _content)
+            MarkWhatFormsHaveDrawn(suspended);
+    }
+
+    /// <summary>
+    /// Makes what each form opened since a sequence has drawn so far a sequence of the same
+    /// element in the form itself: outermost first, which is the order it was drawn in.
+    /// </summary>
+    private void MarkWhatFormsHaveDrawn(OpenSequence since)
+    {
+        BeginGraphicMode();
+
+        var drawnInto = new Stack<(PdfFormXObject Form, StringBuilder Content)>();
+        var content = _content;
+        for (var redirection = _redirection; content != since.Content; redirection = redirection.Outer)
+        {
+            drawnInto.Push((redirection.Form, content));
+            content = redirection.OuterContent;
+        }
+
+        foreach (var (form, drawn) in drawnInto)
+        {
+            if (drawn.Length == 0)
+                continue;
+
+            var mcid = Owner.Structure.AddMarkedContent(Page, since.Element, form);
+            drawn.Insert(0, BeginningOfSequence(since.Element, mcid)).Append("EMC\n");
+        }
+    }
 
     /// <summary>
     /// Opens an artifact sequence: content that is on the page but is not part of what the page
@@ -1726,37 +1794,38 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// Closes the innermost marked-content sequence.
+    /// Closes the open structural sequence in the content it was opened in, or removes it when
+    /// nothing was drawn inside it, and then gives its identifier back, or the tree would name
+    /// marks the content stream does not hold.
     /// </summary>
-    /// <summary>
-    /// Closes the innermost structural sequence, or removes it when nothing was drawn inside it.
-    /// </summary>
-    /// <returns>
-    /// True when an <c>EMC</c> was written, false when the sequence was taken back instead. The
-    /// caller needs to know because a sequence that was never written cannot have been the one a
-    /// suspended parent is resuming after.
-    /// </returns>
-    internal bool EndMarkedContent()
+    internal void EndMarkedContent()
     {
-        BeginPage();
-        BeginGraphicMode();
+        var sequence = _openSequence;
+        if (sequence == null)
+            return;
 
-        if (_markedContentStarts.Count > 0)
+        _openSequence = null;
+
+        // Content that is not the one being written was left in graphic mode when the drawing
+        // was sent elsewhere.
+        if (sequence.Content == _content)
         {
-            var start = _markedContentStarts.Pop();
-            if (start != NotRemovable)
+            BeginPage();
+            BeginGraphicMode();
+        }
+
+        if (sequence.RemovableFrom is { } start)
+        {
+            var opened = sequence.Content.ToString(start, sequence.Content.Length - start);
+            if (opened.IndexOf("BDC\n", StringComparison.Ordinal) == opened.Length - 4)
             {
-                var opened = _content.ToString(start, _content.Length - start);
-                if (opened.IndexOf("BDC\n", StringComparison.Ordinal) == opened.Length - 4)
-                {
-                    _content.Length = start;
-                    return false;
-                }
+                sequence.Content.Length = start;
+                Owner.Structure.RemoveLastMarkedContent(Page, sequence.Element, sequence.Form);
+                return;
             }
         }
 
-        _content.Append("EMC\n");
-        return true;
+        sequence.Content.Append("EMC\n");
     }
 
     /// <summary>
@@ -2722,11 +2791,20 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         public XMatrix ViewToForm;
 
+        /// <summary>What becomes of marked content opened while the form receives the drawing.</summary>
+        public RedirectedMarks Marks;
+
         /// <summary>What the form is for, called once the outer content is being written again.</summary>
         public Action<PdfFormXObject> Completed;
     }
 
     private Redirection _redirection;
+
+    /// <summary>
+    /// What becomes of marked content opened where the drawing now goes:
+    /// <see cref="RedirectedMarks.Tagged"/> on the page itself.
+    /// </summary>
+    internal RedirectedMarks RedirectedMarks => _redirection?.Marks ?? RedirectedMarks.Tagged;
 
     /// <summary>
     /// The matrix from the view space the realized transform is measured in to the space of the
@@ -2743,8 +2821,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// linked to as <see cref="Save"/> links one.
     /// </param>
     /// <param name="bounds">The form's bounding box, in the caller's coordinates.</param>
+    /// <param name="marks">
+    /// What becomes of marked content opened in the form. It has no default, so that whatever
+    /// redirects has to say. A redirection inside one whose marks are dropped drops them too.
+    /// </param>
     /// <param name="completed">What to do with the form once it holds its content.</param>
-    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, Action<PdfFormXObject> completed)
+    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, RedirectedMarks marks,
+        Action<PdfFormXObject> completed)
     {
         BeginPage();
         BeginGraphicMode();
@@ -2768,6 +2851,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             OuterClipLevel = _clipLevel,
             StateFloor = _gfxStateStack.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
+            Marks = _redirection?.Marks == RedirectedMarks.Dropped ? RedirectedMarks.Dropped : marks,
             Completed = completed
         };
 
@@ -2789,6 +2873,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             return;
 
         BeginGraphicMode();
+
+        // A sequence open in this form is its element's share of the form, opened after a mark
+        // of the form's own closed. The element goes on outside, after the form is painted: the
+        // Do that paints a form holding marks may not lie inside a sequence (ISO 32000-1 14.7.4.2).
+        var resumed = _openSequence?.Content == _content ? _openSequence.Element : null;
+        if (resumed != null)
+            EndMarkedContent();
+
         while (_gfxStateStack.Count > redirection.StateFloor)
             RestoreState();
 
@@ -2801,6 +2893,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _redirection = redirection.Outer;
 
         redirection.Completed(redirection.Form);
+
+        if (resumed != null)
+            BeginMarkedContent(resumed, removableIfEmpty: true);
     }
 
     /// <summary>
@@ -2811,7 +2906,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal void BeginTransparencyGroup(InternalGraphicsState state, XRect bounds, double opacity, bool isolated)
     {
         var hasArea = bounds.Width > 0 && bounds.Height > 0;
-        BeginRedirect(state, bounds, form =>
+        BeginRedirect(state, bounds, hasArea ? RedirectedMarks.Tagged : RedirectedMarks.Dropped, form =>
         {
             if (hasArea && form.Stream.Length > 0)
                 PaintTransparencyGroup(form, state.BlendMode, opacity, isolated);

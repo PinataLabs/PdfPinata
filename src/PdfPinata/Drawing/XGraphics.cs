@@ -1421,6 +1421,10 @@ public sealed class XGraphics : IDisposable
     /// Scopes nest, and a scope opened inside another becomes its child in the tree. Everything on
     /// a page should be inside one of these or inside <see cref="BeginArtifact"/>; content that is
     /// neither is what a PDF/UA validator objects to first.
+    /// <para>
+    /// A scope may be opened inside <see cref="BeginTransparencyGroup"/>, and what it marks is
+    /// read where the scope was opened, among the scopes around the group. See the remarks there.
+    /// </para>
     /// </remarks>
     /// <param name="tag">What the content is.</param>
     /// <param name="alternateText">
@@ -1429,28 +1433,28 @@ public sealed class XGraphics : IDisposable
     /// </param>
     public IDisposable BeginMarkedContent(PdfStructure.PdfTag tag, string alternateText = null)
     {
-        RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
         var page = renderer.Page
             ?? throw new InvalidOperationException(
                 "Marked content can only be written to a PDF page, not to a form.");
 
-        var structure = page.Owner.Structure;
+        RefuseInAGroupUnderAnArtifact();
+        if (renderer.RedirectedMarks == Drawing.Pdf.RedirectedMarks.Dropped)
+            return NoScope.Instance;
+
         var parent = _markedContent.Count > 0 ? _markedContent.Peek() : null;
 
         // Suspended before the child element is created, not after. Closing the parent may take its
         // last content item back, and what "last" means has to be the identifier this sequence was
         // opened with rather than whatever the parent's kids happen to end with - creating the child
         // first puts the child element there instead.
-        if (parent != null)
-            CloseMarkedContent(renderer, page, parent);
+        renderer.SuspendMarkedContent();
 
-        var element = structure.CreateElement(tag, parent);
+        var element = page.Owner.Structure.CreateElement(tag, parent);
         if (alternateText != null)
             element.AlternateText = alternateText;
 
-        var mcid = structure.AddMarkedContent(page, element);
-        renderer.BeginMarkedContent(tag.Name, mcid);
+        renderer.BeginMarkedContent(element);
         _markedContent.Push(element);
 
         return new MarkedContentScope(this, true, parent != null);
@@ -1481,11 +1485,14 @@ public sealed class XGraphics : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
-        var page = renderer.Page
-            ?? throw new InvalidOperationException(
+        if (renderer.Page == null)
+            throw new InvalidOperationException(
                 "Marked content can only be written to a PDF page, not to a form.");
+
+        RefuseInAGroupUnderAnArtifact();
+        if (renderer.RedirectedMarks == Drawing.Pdf.RedirectedMarks.Dropped)
+            return NoScope.Instance;
 
         // A structural sequence already open is closed before this one opens and reopened after it,
         // rather than this one being nested inside it. Two marked-content sequences each carrying an
@@ -1497,11 +1504,9 @@ public sealed class XGraphics : IDisposable
         // likes - that is already how a paragraph broken over two pages is one paragraph - so the
         // text before the link and the text after it are two items of the same element.
         var suspendedParent = _markedContent.Count > 0;
-        if (suspendedParent)
-            CloseMarkedContent(renderer, page, _markedContent.Peek());
+        renderer.SuspendMarkedContent();
 
-        var mcid = page.Owner.Structure.AddMarkedContent(page, element);
-        renderer.BeginMarkedContent(element.Tag.Name, mcid, actualText: ActualTextForThisSequence(element));
+        renderer.BeginMarkedContent(element);
         _markedContent.Push(element);
 
         return new MarkedContentScope(this, true, suspendedParent);
@@ -1534,7 +1539,7 @@ public sealed class XGraphics : IDisposable
     /// identity and is a field of this <see cref="XGraphics"/> instance, which draws exactly one
     /// page for its whole lifetime - so nothing further has to reset it at a page boundary.
     /// </remarks>
-    private string ActualTextForThisSequence(PdfStructure.PdfStructureElement element)
+    internal string ActualTextForThisSequence(PdfStructure.PdfStructureElement element)
     {
         var declared = ActualTextOf(element);
         if (declared == null)
@@ -1560,10 +1565,12 @@ public sealed class XGraphics : IDisposable
     /// </remarks>
     public IDisposable BeginArtifact()
     {
-        RefuseInsideTransparencyGroup("An artifact");
         PdfRenderer("Artifacts can only be written to a PDF page.").BeginArtifact();
+        _openArtifacts++;
         return new MarkedContentScope(this, false);
     }
+
+    private int _openArtifacts;
 
     /// <summary>
     /// Marks what is drawn until the scope is disposed as the variable text of a form field's
@@ -1597,46 +1604,29 @@ public sealed class XGraphics : IDisposable
         ?? throw new InvalidOperationException(message);
 
     /// <summary>
-    /// Refuses a marked-content sequence opened inside a transparency group. The group's content
-    /// is a form XObject, and marks in a form reach the structure tree only through an entry of
-    /// the form's own that nothing writes yet, so the marks would name content no reader can find.
+    /// Refuses a structural scope that is inside a transparency group and inside an artifact, in
+    /// either order.
     /// </summary>
-    private void RefuseInsideTransparencyGroup(string what)
+    private void RefuseInAGroupUnderAnArtifact()
     {
-        if (_gsStack.HasScope)
+        if (_openArtifacts > 0 && _gsStack.HasScope)
             throw new InvalidOperationException(
-                what + " cannot be opened inside a transparency group, because content drawn in a "
-                + "group cannot be tagged yet. Open the group inside the marked content instead: "
-                + "everything the group draws then belongs to that element.");
+                "Marked content cannot be opened in a transparency group while an artifact is open, "
+                + "because nothing inside an artifact is content. Dispose the artifact first, or "
+                + "open the group outside it.");
     }
 
     /// <summary>
-    /// Closes a structural sequence, and gives its identifier back when the renderer found it empty
-    /// and removed it - or the tree would name marks the content stream does not hold.
+    /// The scope handed back for marked content opened where its marks are dropped: it was not
+    /// written, so there is nothing to close.
     /// </summary>
-    private static void CloseMarkedContent(Drawing.Pdf.XGraphicsPdfRenderer renderer, PdfPage page,
-        PdfStructure.PdfStructureElement element)
+    private sealed class NoScope : IDisposable
     {
-        if (renderer.EndMarkedContent())
-            return;
+        public static readonly NoScope Instance = new();
 
-        if (page != null && element != null)
-            page.Owner.Structure.RemoveLastMarkedContent(page, element);
-    }
-
-    /// <summary>
-    /// Opens another content item for an element whose sequence was suspended around a nested one.
-    /// </summary>
-    private void ResumeMarkedContent(PdfStructure.PdfStructureElement element)
-    {
-        var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
-        var page = renderer.Page;
-        if (page == null)
-            return;
-
-        var mcid = page.Owner.Structure.AddMarkedContent(page, element);
-        renderer.BeginMarkedContent(element.Tag.Name, mcid, removableIfEmpty: true,
-            actualText: ActualTextForThisSequence(element));
+        public void Dispose()
+        {
+        }
     }
 
     private readonly Stack<PdfStructure.PdfStructureElement> _markedContent = new();
@@ -1650,6 +1640,7 @@ public sealed class XGraphics : IDisposable
         private readonly XGraphics _gfx;
         private readonly bool _isStructural;
         private readonly bool _resumesParent;
+        private readonly InternalGraphicsState _group;
         private bool _closed;
 
         public MarkedContentScope(XGraphics gfx, bool isStructural, bool resumesParent = false)
@@ -1657,6 +1648,7 @@ public sealed class XGraphics : IDisposable
             _gfx = gfx;
             _isStructural = isStructural;
             _resumesParent = resumesParent;
+            _group = gfx._gsStack.InnermostScope;
         }
 
         public void Dispose()
@@ -1664,7 +1656,7 @@ public sealed class XGraphics : IDisposable
             if (_closed)
                 return;
 
-            if (_gfx._gsStack.HasScope)
+            if (_gfx._gsStack.InnermostScope != _group)
                 throw new InvalidOperationException(
                     "A transparency group opened inside this marked-content scope is still open. "
                     + "Dispose the group first.");
@@ -1674,21 +1666,22 @@ public sealed class XGraphics : IDisposable
 
             if (_isStructural)
             {
-                var element = _gfx._markedContent.Pop();
-                CloseMarkedContent(renderer, renderer.Page, element);
+                _gfx._markedContent.Pop();
+                renderer.EndMarkedContent();
 
                 // The sequence this one interrupted picks up where it left off, in a content item of
                 // its own. Left unresumed, everything the parent draws after its child would be
                 // outside the structure tree altogether, which is a PDF/UA failure rather than a
                 // warning.
                 if (_resumesParent && _gfx._markedContent.Count > 0)
-                    _gfx.ResumeMarkedContent(_gfx._markedContent.Peek());
+                    renderer.BeginMarkedContent(_gfx._markedContent.Peek(), removableIfEmpty: true);
             }
             else
             {
                 // An artifact that turned out to hold nothing is taken back rather than written. A
                 // structural one is not: its identifier is already in the tree, and an element
                 // pointing at marks that are no longer there is worse than an empty pair of them.
+                _gfx._openArtifacts--;
                 renderer.EndArtifact();
             }
         }
@@ -1854,8 +1847,14 @@ public sealed class XGraphics : IDisposable
     /// and the alpha of a brush or pen used before the scope does not carry in. Scopes nest.
     /// </para>
     /// <para>
-    /// Marked content and artifacts cannot be opened inside a group. A group opened inside a
-    /// marked-content scope belongs to that scope's element as a whole. Links and other
+    /// Marked content and artifacts can be opened inside a group, on a page. What a scope opened
+    /// inside marks is read where the scope was opened, among the scopes around the group, and
+    /// an element may have content inside the group and outside it. A group that has no marked
+    /// content inside it and is opened inside a marked-content scope belongs to that scope's
+    /// element as a whole. A scope opened inside a group has to be disposed before the group.
+    /// Marked content cannot be opened inside a group while an artifact is open, inside the
+    /// group or around it. Where <paramref name="bounds"/> has no area nothing is painted, so
+    /// marked content opened inside is not written and joins no structure tree. Links and other
     /// annotations are placed on the page as they are outside a group.
     /// </para>
     /// <para>
@@ -1902,14 +1901,15 @@ public sealed class XGraphics : IDisposable
         _gsStack.Push(state);
         _blendMode = null;
 
-        return new TransparencyGroupScope(this, state);
+        return new TransparencyGroupScope(this, state, _markedContent.Count + _openArtifacts);
     }
 
     /// <summary>
     /// Ends a transparency group when it is disposed, and refuses to when that would end another
     /// one opened inside it.
     /// </summary>
-    private sealed class TransparencyGroupScope(XGraphics gfx, InternalGraphicsState state) : IDisposable
+    private sealed class TransparencyGroupScope(XGraphics gfx, InternalGraphicsState state, int marksOpenOutside)
+        : IDisposable
     {
         private bool _closed;
 
@@ -1921,6 +1921,11 @@ public sealed class XGraphics : IDisposable
             if (gfx._gsStack.HasScopeAbove(state))
                 throw new InvalidOperationException(
                     "A transparency group opened inside this one is still open. Dispose the inner group first.");
+
+            if (gfx._markedContent.Count + gfx._openArtifacts > marksOpenOutside)
+                throw new InvalidOperationException(
+                    "A marked-content scope or an artifact opened inside this transparency group is "
+                    + "still open. Dispose it first.");
 
             _closed = true;
             gfx._gsStack.Restore(state);
