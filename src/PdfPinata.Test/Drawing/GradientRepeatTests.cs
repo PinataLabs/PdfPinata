@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AwesomeAssertions;
@@ -54,6 +55,85 @@ public class GradientRepeatTests
         draw.Should().NotThrow();
     }
 
+    [Test]
+    public void CirclesThatAllButTouchHaveTheirPeriodsToo()
+    {
+        var brush = new XRadialGradientBrush(new XPoint(100, 400), new XPoint(120, 400), 0, 20 * (1 - 5e-10),
+            TwoColours) { Repeat = true };
+
+        PeriodsOf(gfx => gfx.DrawRectangle(brush, 130, 380, 60, 40)).Should().BeInRange(3, 4);
+    }
+
+    /// <summary>
+    ///   Circles that touch from inside, stated in coordinates of one and two decimals, whose
+    ///   differences a double does not hold exactly, painted over rectangles well clear of the line
+    ///   they all touch. Every circle touches it at T and has its centre at T plus its radius along
+    ///   the normal n, so the one through a point w from T has the radius |w|^2 / 2 (w . n).
+    /// </summary>
+    [Test]
+    public void CirclesThatTouchHaveTheirPeriodsWhereTheShapeIsClearOfTheirTangent()
+    {
+        (double X, double Y)[] normals =
+            [(1, 0), (-1, 0), (0, 1), (0, -1), (0.6, 0.8), (-0.8, 0.6), (0.8, -0.6), (-0.6, -0.8)];
+        var random = new Random(665);
+        var wrong = new List<string>();
+
+        for (var index = 0; index < 400; index++)
+        {
+            var decimals = 1 + index % 2;
+            var step = index % 2 == 0 ? 0.5 : 0.05;
+
+            double Between(double low, double high) => low + random.NextDouble() * (high - low);
+            double Exact(double value) => Math.Round(value, decimals);
+            double Multiple(double low, double high) => Exact(Math.Round(Between(low, high) / step) * step);
+
+            var n = normals[index % normals.Length];
+            var t = new XPoint(Exact(Between(250, 350)), Exact(Between(370, 470)));
+            var radius = index / 8 % 2 == 0 ? 0 : Multiple(1, 30);
+            var growth = Multiple(10, 40);
+
+            XPoint CentreOf(double r) => new(Exact(t.X + n.X * r), Exact(t.Y + n.Y * r));
+            double Height(double x, double y) => (x - t.X) * n.X + (y - t.Y) * n.Y;
+
+            double left, top, width, height;
+            do
+            {
+                double away = Between(40, 90), along = Between(-40, 40);
+                width = Exact(Between(10, 50));
+                height = Exact(Between(10, 50));
+                left = Exact(t.X + n.X * away - n.Y * along - width / 2);
+                top = Exact(t.Y + n.Y * away + n.X * along - height / 2);
+            } while (Math.Min(Math.Min(Height(left, top), Height(left + width, top)),
+                         Math.Min(Height(left, top + height), Height(left + width, top + height))) < 10);
+
+            var near = double.MaxValue;
+            var far = double.MinValue;
+            for (var i = 0; i <= 100; i++)
+            for (var j = 0; j <= 100; j++)
+            {
+                double x = left + width * i / 100, y = top + height * j / 100;
+                var through = ((x - t.X) * (x - t.X) + (y - t.Y) * (y - t.Y)) / (2 * Height(x, y));
+                near = Math.Min(near, through);
+                far = Math.Max(far, through);
+            }
+
+            var needed = (int)(Math.Ceiling((far - radius) / growth) - Math.Floor((near - radius) / growth));
+
+            var outer = Exact(radius + growth);
+            var shrinking = index / 16 % 2 == 1;
+            var brush = shrinking
+                ? new XRadialGradientBrush(CentreOf(outer), CentreOf(radius), outer, radius, TwoColours)
+                : new XRadialGradientBrush(CentreOf(radius), CentreOf(outer), radius, outer, TwoColours);
+            brush.Repeat = true;
+
+            var periods = PeriodsOf(gfx => gfx.DrawRectangle(brush, left, top, width, height));
+            if (Math.Abs(periods - needed) > 1)
+                wrong.Add($"case {index}: {periods} periods, {needed} needed");
+        }
+
+        wrong.Should().BeEmpty();
+    }
+
     private static PdfDocument Drawn(Action<XGraphics> draw)
     {
         var document = new PdfDocument();
@@ -73,6 +153,6 @@ public class GradientRepeatTests
         var patterns = saved.Pages[0].Elements.GetDictionary("/Resources").Elements.GetDictionary("/Pattern");
         var pattern = patterns.Elements.GetDictionary(patterns.Elements.KeyNames.Single().Value);
         var function = pattern.Elements.GetDictionary("/Shading").Elements.GetDictionary("/Function");
-        return function.Elements.GetArray("/Functions").Elements.Count;
+        return function.Elements.GetArray("/Functions")?.Elements.Count ?? 0;
     }
 }

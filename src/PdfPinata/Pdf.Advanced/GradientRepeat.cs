@@ -23,6 +23,25 @@ internal static class GradientRepeat
     internal const int MaximumPeriods = 1000;
 
     /// <summary>
+    /// The length below which a difference is rounding and nothing else, for a gradient or an
+    /// area stated by these numbers. A double does not hold 100.1, so 120.3 - 100.1 is not 20.2,
+    /// and a transformed corner is no more exact. A division by a difference that should have
+    /// come to nothing gives a position without end.
+    /// </summary>
+    internal static double Noise(double startRadius, double endRadius, params XPoint[] points)
+    {
+        var size = Math.Max(1, Math.Max(Math.Abs(startRadius), Math.Abs(endRadius)));
+        foreach (var point in points)
+            size = Math.Max(size, Math.Max(Math.Abs(point.X), Math.Abs(point.Y)));
+
+        return 1e-12 * size;
+    }
+
+    /// <summary>The distance between two points.</summary>
+    internal static double Distance(XPoint start, XPoint end) =>
+        Math.Sqrt((end.X - start.X) * (end.X - start.X) + (end.Y - start.Y) * (end.Y - start.Y));
+
+    /// <summary>
     /// Finds the stretch of s that paints every point of a four-cornered area that any s paints.
     /// </summary>
     /// <returns>
@@ -69,14 +88,15 @@ internal static class GradientRepeat
     {
         double ex = end.X - start.X, ey = end.Y - start.Y;
         var growth = endRadius - startRadius;
+        var noise = Math.Max(Noise(startRadius, endRadius, start, end), Noise(0, 0, corners));
 
         void Add(double s)
         {
-            if (double.IsFinite(s) && startRadius + s * growth >= -1e-9)
+            if (double.IsFinite(s) && startRadius + s * growth >= -noise)
                 into.Add(s);
         }
 
-        if (growth != 0)
+        if (Math.Abs(growth) > noise)
         {
             var apex = -startRadius / growth;
             if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey)))
@@ -85,7 +105,9 @@ internal static class GradientRepeat
 
         // |corner - centre(s)| = radius(s), which is a s^2 - 2 b s + c = 0.
         var a = ex * ex + ey * ey - growth * growth;
-        var touching = Math.Abs(a) <= 1e-9 * (ex * ex + ey * ey + growth * growth);
+        // Circles this near to touching are taken to touch.
+        const double nearly = 1e-9;
+        var touching = Math.Abs(a) <= nearly * (ex * ex + ey * ey + growth * growth);
         // How near to nothing a distance has to be to count as none.
         var slack = 1e-7 * Math.Max(1, Math.Sqrt(ex * ex + ey * ey));
         if (touching)
@@ -119,7 +141,7 @@ internal static class GradientRepeat
             var next = corners[(index + 1) % corners.Length];
             double sx = next.X - side.X, sy = next.Y - side.Y;
             var length = Math.Sqrt(sx * sx + sy * sy);
-            if (!(length > 0))
+            if (!(length > noise))
                 continue;
 
             double nx = -sy / length, ny = sx / length;
@@ -128,7 +150,13 @@ internal static class GradientRepeat
             foreach (var sign in stackalloc[] { 1.0, -1.0 })
             {
                 // The distance from centre(s) to the side's line, signed, equals the radius.
-                var s = (sign * startRadius - height) / (drift - sign * growth);
+                // A side the circles never draw nearer to, as their common tangent is to circles
+                // that touch, is reached by all of them or by none.
+                var approach = drift - sign * growth;
+                if (Math.Abs(approach) <= Math.Max(noise, nearly * Math.Abs(growth)))
+                    continue;
+
+                var s = (sign * startRadius - height) / approach;
                 var along = ((start.X + s * ex - side.X) * sx + (start.Y + s * ey - side.Y) * sy) / length;
                 if (along >= 0 && along <= length)
                     Add(s);

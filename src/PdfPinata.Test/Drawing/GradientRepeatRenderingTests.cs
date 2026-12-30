@@ -216,6 +216,50 @@ public sealed class GradientRepeatRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    public void CirclesThatTouchRepeatWhenTheirNumbersAreNotExactInBinary()
+    {
+        // 120.3 - 100.1 is not quite 20.2. On the axis circle s reaches 100.1 + 40.4 s.
+        var page = Rasterize("touching_decimal", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(100.1, 400), new XPoint(120.3, 400), 0, 20.2, TwoColours)
+                { Repeat = true },
+            130, 380, 60, 40));
+
+        ShouldBeNear(Rgb(At(page, 150.6, 400)), (191, 0, 64));
+        ShouldBeNear(Rgb(At(page, 170.8, 400)), (64, 0, 191));
+    }
+
+    [Test, GoldenImage]
+    [Arguments("points", 0.00001, 0)]
+    [Arguments("radii_in_binary", 0.3, 0.1 + 0.2)]
+    [Arguments("radii_close", 20, 20.001)]
+    public void NearlyEqualPointsOrCirclesPaintTheAverageEverywhere(string kind, double first, double second)
+    {
+        XBaseGradientBrush brush = kind == "points"
+            ? new XLinearGradientBrush(new XPoint(300, 400), new XPoint(300 + first, 400), TwoColours)
+            : new XRadialGradientBrush(Centre, Centre, first, second, TwoColours);
+        brush.Repeat = true;
+
+        var page = Rasterize("nearly_" + kind, gfx => gfx.DrawRectangle(brush, 50, 300, 500, 200));
+
+        foreach (var (x, y) in new[] { (60, 310), (300, 400), (310, 400), (540, 490), (450, 350) })
+            ShouldBeNear(Rgb(At(page, x, y)), (128, 0, 128));
+    }
+
+    [Test, GoldenImage]
+    public void EqualCirclesOnNearlyOneCentrePaintOnlyTheirStrip()
+    {
+        // The circles slide along y = 400, so they cover the strip from 380 to 420 and no more.
+        var page = Rasterize("nearly_strip", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(Centre, new XPoint(300.00001, 400), 20, 20, TwoColours) { Repeat = true },
+            50, 300, 500, 200));
+
+        ShouldBeNear(Rgb(At(page, 60, 400)), (128, 0, 128));
+        ShouldBeNear(Rgb(At(page, 540, 390)), (128, 0, 128));
+        ShouldBeNear(Rgb(At(page, 300, 330)), (255, 255, 255));
+        ShouldBeNear(Rgb(At(page, 300, 470)), (255, 255, 255));
+    }
+
+    [Test, GoldenImage]
     public void ShortStripesDoNotDriftAlongALongAxis()
     {
         // CSS "red 0 1.5px, blue 1.5px 3px" down the page: a period of 3 points on an axis of 842.

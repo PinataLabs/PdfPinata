@@ -263,15 +263,14 @@ public sealed class PdfShading : PdfDictionary
         var period = stops[^1].Offset - first;
 
         // Two points or circles that are one give the gradient no length to repeat along. CSS
-        // paints the average then too. A function of one colour wants only some geometry that
-        // reaches everywhere.
-        if (p1 == p2 && r1.Equals(r2))
+        // paints the average then too.
+        var noise = GradientRepeat.Noise(r1, r2, p1, p2);
+        var distance = GradientRepeat.Distance(p1, p2);
+        var growth = r2 - r1;
+        if (distance <= noise && (!radial || Math.Abs(growth) <= noise))
         {
-            var flat = GradientRepeat.Average(stops, period == 0, colorMode);
-            // One circle about one centre, growing; or an axis a unit long.
-            var other = radial ? p1 : new XPoint(p1.X + 1, p1.Y);
-            WriteRepeated(radial, p1, 0, other, 1,
-                RampFunction(flat, flat, colorMode, channel));
+            WriteAverage(radial, p1, p2, r1, r2, GradientRepeat.Average(stops, period == 0, colorMode),
+                colorMode, channel);
             return true;
         }
 
@@ -307,25 +306,58 @@ public sealed class PdfShading : PdfDictionary
         var start = (from - first) / period;
         var end = (to - first) / period;
 
-        XPoint q1 = p1, q2 = p2;
-        double s1 = r1, s2 = r2;
-        PdfDictionary function;
         if (period > 0 && Math.Ceiling(end) - Math.Floor(start) <= GradientRepeat.MaximumPeriods)
         {
-            q1 = new XPoint(p1.X + from * (p2.X - p1.X), p1.Y + from * (p2.Y - p1.Y));
-            q2 = new XPoint(p1.X + to * (p2.X - p1.X), p1.Y + to * (p2.Y - p1.Y));
-            s1 = Math.Max(0, r1 + from * (r2 - r1));
-            s2 = Math.Max(0, r1 + to * (r2 - r1));
-            function = RepeatedFunction(stops, first, period, start, end, colorMode, channel);
+            var q1 = new XPoint(p1.X + from * (p2.X - p1.X), p1.Y + from * (p2.Y - p1.Y));
+            var q2 = new XPoint(p1.X + to * (p2.X - p1.X), p1.Y + to * (p2.Y - p1.Y));
+            WriteRepeated(radial, q1, Math.Max(0, r1 + from * growth), q2, Math.Max(0, r1 + to * growth),
+                RepeatedFunction(stops, first, period, start, end, colorMode, channel));
         }
         else
         {
-            var average = GradientRepeat.Average(stops, period == 0, colorMode);
-            function = RampFunction(average, average, colorMode, channel);
+            WriteAverage(radial, p1, p2, r1, r2, GradientRepeat.Average(stops, period == 0, colorMode),
+                colorMode, channel);
         }
 
-        WriteRepeated(radial, q1, s1, q2, s2, function);
         return true;
+    }
+
+    /// <summary>
+    /// Writes one colour over everything the gradient covers. Its own geometry may be two numbers
+    /// that are written as one, or a band too thin to be drawn, so where it is short it is stated
+    /// afresh: any geometry that covers the plane, where this one does, and otherwise the same
+    /// circles by two that are further apart.
+    /// </summary>
+    private void WriteAverage(bool radial, XPoint p1, XPoint p2, double r1, double r2, XColor average,
+        PdfColorMode colorMode, PdfShadingChannel channel)
+    {
+        const double apart = 100;
+        var function = RampFunction(average, average, colorMode, channel);
+        var noise = GradientRepeat.Noise(r1, r2, p1, p2);
+        var distance = GradientRepeat.Distance(p1, p2);
+        var growth = r2 - r1;
+
+        // An axis extended both ways covers the plane, and so do circles of which one holds the
+        // other, as one circle growing about its centre does.
+        if (!radial)
+        {
+            WriteRepeated(false, p1, 0, new XPoint(p1.X + apart, p1.Y), 0, function);
+        }
+        else if (distance <= noise || Math.Abs(growth) - distance > noise)
+        {
+            WriteRepeated(true, p1, 0, p1, apart, function);
+        }
+        else if (distance < apart)
+        {
+            // Towards the larger circles, so that neither radius is less than nothing.
+            var step = (growth < 0 ? -apart : apart) / distance;
+            var further = new XPoint(p1.X + step * (p2.X - p1.X), p1.Y + step * (p2.Y - p1.Y));
+            WriteRepeated(true, p1, r1, further, r1 + step * growth, function);
+        }
+        else
+        {
+            WriteRepeated(true, p1, r1, p2, r2, function);
+        }
     }
 
     private void WriteRepeated(bool radial, XPoint p1, double r1, XPoint p2, double r2, PdfDictionary function)

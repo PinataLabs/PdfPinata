@@ -110,7 +110,7 @@ A gradient is painted in one colour, the average of what a period would paint, i
 - It needs more than 1000 repeats.
 - Its first and last stops are at one offset.
 - Its two points, or its two circles, are one.
-- One of its circles touches the other from inside, and the shape reaches the line that touches both
+- One of its circles touches the other from inside, and the bounds of the shape reach the line that touches both
   circles at that point. The repeats get thinner without end towards that line.
 
 CSS also uses the average, but of premultiplied colours, so the two differ where stops differ in
