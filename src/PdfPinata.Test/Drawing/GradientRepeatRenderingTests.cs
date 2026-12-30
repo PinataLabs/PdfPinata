@@ -162,6 +162,43 @@ public sealed class GradientRepeatRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    public void RingsAboutAFarCentreAreCountedOnlyWhereTheShapeIs()
+    {
+        // Some 2,000 periods of 10 points from the centre, and two across the square.
+        var page = Rasterize("far_centre", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(-20000, 420), 0, 10, Smooth) { Repeat = true },
+            100, 410, 20, 20));
+
+        ShouldBeNear(Rgb(At(page, 105, 420)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 110, 420)), (250, 0, 5));
+    }
+
+    [Test, GoldenImage]
+    public void CirclesThatTouchAreTheAverageWhereTheShapeReachesTheirCommonTangent()
+    {
+        // Every circle touches x = 100 at y 400, so the periods get thinner without end towards it.
+        var page = Rasterize("touching", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(100, 400), new XPoint(110, 400), 0, 10, Smooth) { Repeat = true },
+            90, 410, 20, 10));
+
+        ShouldBeNear(Rgb(At(page, 101, 415)), (128, 0, 128));
+        ShouldBeNear(Rgb(At(page, 108, 415)), (128, 0, 128));
+        ShouldBeNear(Rgb(At(page, 95, 415)), (255, 255, 255));
+    }
+
+    [Test, GoldenImage]
+    public void CirclesThatTouchRepeatWhereTheShapeKeepsAwayFromTheirCommonTangent()
+    {
+        // On the axis circle s reaches x = 100 + 20s.
+        var page = Rasterize("touching_away", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(100, 400), new XPoint(110, 400), 0, 10, Smooth) { Repeat = true },
+            150, 380, 60, 40));
+
+        ShouldBeNear(Rgb(At(page, 170, 400)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 190, 400)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
     public void APenAndTextArePaintedFarFromTheAxis()
     {
         var brush = Along([new(XColors.Red, 0), new(XColors.Red, 1)], 10, 20);

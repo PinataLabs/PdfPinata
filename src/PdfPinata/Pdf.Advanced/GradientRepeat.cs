@@ -25,7 +25,10 @@ internal static class GradientRepeat
     /// <summary>
     /// Finds the stretch of s that paints every point of a four-cornered area that any s paints.
     /// </summary>
-    /// <returns>False where the geometry has no such stretch, as with two equal points.</returns>
+    /// <returns>
+    /// False where the geometry has no such stretch, as with two equal points. An end of the
+    /// stretch is infinite where no number of periods is enough.
+    /// </returns>
     internal static bool TrySpan(XPoint start, XPoint end, double startRadius, double endRadius, bool radial,
         XPoint[] corners, out double from, out double to)
     {
@@ -59,7 +62,7 @@ internal static class GradientRepeat
 
     /// <summary>
     /// The extremes of s among the circles that reach the area: where a circle passes through a
-    /// corner, where it touches a side, and where its radius is zero, which no circle goes below.
+    /// corner, where it touches a side, and where its radius shrinks to zero inside the area.
     /// </summary>
     private static void AddRadialPositions(List<double> into, XPoint start, XPoint end, double startRadius,
         double endRadius, XPoint[] corners)
@@ -74,17 +77,25 @@ internal static class GradientRepeat
         }
 
         if (growth != 0)
-            into.Add(-startRadius / growth);
+        {
+            var apex = -startRadius / growth;
+            if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey)))
+                into.Add(apex);
+        }
 
         // |corner - centre(s)| = radius(s), which is a s^2 - 2 b s + c = 0.
         var a = ex * ex + ey * ey - growth * growth;
+        var touching = Math.Abs(a) <= 1e-9 * (ex * ex + ey * ey + growth * growth);
+        if (touching && ReachesTangent(start, ex, ey, startRadius, growth, corners))
+            into.Add(growth > 0 ? double.PositiveInfinity : double.NegativeInfinity);
+
         foreach (var corner in corners)
         {
             double wx = corner.X - start.X, wy = corner.Y - start.Y;
             var b = wx * ex + wy * ey + startRadius * growth;
             var c = wx * wx + wy * wy - startRadius * startRadius;
 
-            if (Math.Abs(a) <= 1e-9 * (ex * ex + ey * ey + growth * growth))
+            if (touching)
             {
                 Add(c / (2 * b));
                 continue;
@@ -119,6 +130,47 @@ internal static class GradientRepeat
                     Add(s);
             }
         }
+    }
+
+    /// <summary>Whether a point is inside a convex area, or on its edge.</summary>
+    private static bool Holds(XPoint[] corners, XPoint point)
+    {
+        bool left = false, right = false;
+        for (var index = 0; index < corners.Length; index++)
+        {
+            var side = corners[index];
+            var next = corners[(index + 1) % corners.Length];
+            var turn = (next.X - side.X) * (point.Y - side.Y) - (next.Y - side.Y) * (point.X - side.X);
+            left |= turn > 0;
+            right |= turn < 0;
+        }
+
+        return !(left && right);
+    }
+
+    /// <summary>
+    /// Whether an area reaches the line that circles touching each other from inside all touch at
+    /// one point. They close on that line as s grows, so painting beside it takes s without end.
+    /// </summary>
+    private static bool ReachesTangent(XPoint start, double ex, double ey, double startRadius, double growth,
+        XPoint[] corners)
+    {
+        var distance = Math.Sqrt(ex * ex + ey * ey);
+        if (!(distance > 0))
+            return false;
+
+        // The unit normal of the line, towards the circles.
+        double nx = ex / distance * Math.Sign(growth), ny = ey / distance * Math.Sign(growth);
+        var painted = false;
+        var beyond = false;
+        foreach (var corner in corners)
+        {
+            var height = (corner.X - start.X) * nx + (corner.Y - start.Y) * ny + startRadius;
+            painted |= height > 0;
+            beyond |= height <= 0;
+        }
+
+        return painted && beyond;
     }
 
     /// <summary>
