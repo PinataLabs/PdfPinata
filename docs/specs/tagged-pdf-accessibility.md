@@ -431,7 +431,10 @@ changes: a sequence the caller opened and left empty before a nested scope still
 (#692), and a resumed sequence is still removed from the content before the tree is asked (#691).
 
 **Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
-none after it.** Nothing would be left to close one on the page.
+none after it.** Nothing would be left to close one on the page. An artifact left open in the group
+is ended there too, and one open around the group is not: `Redirection.ArtifactFloor` says which
+are the form's. A scope left open on the page itself is still left unended, as it was before groups
+(#693).
 
 **Reading order is the order the scopes were opened in**, across page, group and page. A content
 item is added to its element when its sequence opens, so the tree needs no sorting.

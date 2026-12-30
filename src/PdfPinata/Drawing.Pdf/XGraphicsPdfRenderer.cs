@@ -2819,6 +2819,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         /// </summary>
         public int StateFloor;
 
+        /// <summary>How many artifact sequences were open when the form began, all outside it.</summary>
+        public int ArtifactFloor;
+
         public XMatrix ViewToForm;
 
         /// <summary>What becomes of marked content opened while the form receives the drawing.</summary>
@@ -2890,6 +2893,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             OuterContent = _content,
             OuterClipLevel = _clipLevel,
             StateFloor = _gfxStateStack.Count,
+            ArtifactFloor = _artifactStarts.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
             Marks = _redirection?.Marks == RedirectedMarks.Dropped ? RedirectedMarks.Dropped : marks,
             OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
@@ -2918,6 +2922,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             return;
 
         BeginGraphicMode();
+
+        while (_artifactStarts.Count > redirection.ArtifactFloor)
+            EndArtifact();
 
         // A sequence open in this form is its element's share of the form, opened after a mark
         // of the form's own closed. The element goes on outside, after the form is painted: the

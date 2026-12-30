@@ -512,6 +512,23 @@ public class TransparencyGroupTaggingTests
         EveryMarkLeadsBackToItsElement(saved);
     }
 
+    [Test]
+    public void AGroupClosedByDisposingTheGraphicsEndsTheArtifactLeftOpenInItAndNoOther()
+    {
+        var document = new PdfDocument();
+        var gfx = XGraphics.FromPdfPage(document.AddPage());
+        gfx.BeginArtifact();
+        gfx.BeginTransparencyGroup(Bounds, 0.5);
+        gfx.BeginArtifact();
+        Say(gfx, "left open");
+
+        gfx.Dispose();
+
+        var content = ContentOf(FormsOf(Saved.Open(Saved.Bytes(document)).Pages[0]).Single());
+        Occurrences(content, "/Artifact BMC").Should().Be(1);
+        Occurrences(content, "EMC").Should().Be(1, "the artifact open around the group is not the form's to end");
+    }
+
     private static PdfDocument Drawn(Action<XGraphics, PdfDocument> draw)
     {
         var document = new PdfDocument();
