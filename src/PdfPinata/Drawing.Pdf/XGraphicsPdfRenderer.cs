@@ -223,7 +223,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         ArgumentNullException.ThrowIfNull(pen);
 
-        Realize(pen, new XRect(x, y, width, height));
+        Realize(pen, BoundsOf(x, y, width, height));
 
         AppendPartialArc(x, y, width, height, startAngle, sweepAngle, PathStart.MoveTo1st, new XMatrix());
         AppendStrokeFill(pen, null, XFillMode.Alternate, false);
@@ -238,7 +238,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         const string format = Config.SignificantFigures3;
 
-        Realize(pen, brush, new XRect(new XPoint(x, y), new XPoint(x + width, y + height)));
+        Realize(pen, brush, BoundsOf(x, y, width, height));
         AppendFormatRect("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\n", x,
             y + height, width, height);
 
@@ -276,7 +276,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawEllipse(XPen pen, XBrush brush, double x, double y, double width, double height)
     {
-        Realize(pen, brush, new XRect(x, y, width, height));
+        Realize(pen, brush, BoundsOf(x, y, width, height));
 
         // Useful information is here http://home.t-online.de/home/Robert.Rossmair/ellipse.htm (note: link was dead on November 2, 2015)
         // or here http://www.whizkidtech.redprince.net/bezier/circle/
@@ -334,7 +334,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     public void DrawPie(XPen pen, XBrush brush, double x, double y, double width, double height,
         double startAngle, double sweepAngle)
     {
-        Realize(pen, brush, new XRect(x, y, width, height));
+        Realize(pen, brush, BoundsOf(x, y, width, height));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", x + width / 2, y + height / 2);
@@ -1607,6 +1607,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     private XRect? _paintBounds;
 
+    /// <summary>
+    /// The box a shape is stated by. A negative width or height is allowed, as PDF's own operators
+    /// allow it.
+    /// </summary>
+    private static XRect BoundsOf(double x, double y, double width, double height) =>
+        new(new XPoint(x, y), new XPoint(x + width, y + height));
+
     /// <summary>The box round a shape's points, which for a Bezier curve holds the curve.</summary>
     private static XRect? BoundsOf(XPoint[] points)
     {
@@ -1878,21 +1885,27 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             bounds = box;
         }
 
-        _paintBounds = bounds;
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
 
-        if (pen != null)
-            _gfxState.RealizePen(pen, ColorMode); // page.document.Options.ColorMode);
-
-        if (brush != null)
+        _paintBounds = bounds;
+        try
         {
-            // Render mode is 0 except for bold simulation.
-            _gfxState.RealizeBrush(brush, ColorMode, 0, 0); // page.document.Options.ColorMode);
-        }
+            if (pen != null)
+                _gfxState.RealizePen(pen, ColorMode); // page.document.Options.ColorMode);
 
-        _paintBounds = null;
+            if (brush != null)
+            {
+                // Render mode is 0 except for bold simulation.
+                _gfxState.RealizeBrush(brush, ColorMode, 0, 0); // page.document.Options.ColorMode);
+            }
+        }
+        finally
+        {
+            // Text states no bounds of its own, so it must not find the last shape's here.
+            _paintBounds = null;
+        }
     }
 
     /// <summary>

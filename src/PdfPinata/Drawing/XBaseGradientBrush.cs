@@ -100,15 +100,17 @@ public class XBaseGradientBrush : XBrush
     /// </para>
     /// <para>
     /// The repeats are written out as far as the bounds of the shape being drawn, or, for text and
-    /// cardinal splines, the edges of the page or form, up to 1000 of them. Where that would take
-    /// more, or where the first and last stops are at one offset, the gradient is painted in one
-    /// colour: the average of what a period would paint. CSS does the same, but averages
+    /// cardinal splines, the edges of the page or form, up to 1000 of them. The gradient is painted
+    /// in one colour, the average of what a period would paint, where that would take more; where
+    /// the first and last stops are at one offset; where the two points, or the two circles, are one;
+    /// and where one circle touches the other from inside and the shape reaches the line that both
+    /// touch, towards which the periods thin without end. CSS does the same, but averages
     /// premultiplied colours, so the two differ where stops differ in alpha. A change to the size of
     /// the page after drawing on it does not add repeats.
     /// </para>
     /// <para>
     /// Chrome and Edge sample a shading at 256 points along everything it covers, so a short period
-    /// over a long shape shows there with uneven stripes. Ghostscript draws it exactly.
+    /// over a long shape shows there with uneven stripes.
     /// </para>
     /// </remarks>
     public bool Repeat { get; set; }

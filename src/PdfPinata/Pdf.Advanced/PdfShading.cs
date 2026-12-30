@@ -249,12 +249,32 @@ public sealed class PdfShading : PdfDictionary
     /// axis, however many periods those have to show.
     /// </remarks>
     /// <returns>
-    /// False, with nothing written, where there is nothing to repeat along: the two points or
-    /// circles are the same, or the pattern matrix flattens the plane.
+    /// False, with nothing written, where nothing can be worked out: the pattern matrix flattens
+    /// the plane, or no circle of the gradient reaches the page.
     /// </returns>
     private bool TryRepeat(XBaseGradientBrush brush, XPoint p1, XPoint p2, double r1, double r2, bool radial,
         XMatrix shadingToView, XMatrix viewToDefault, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
     {
+        var colorMode = _document.Options.ColorMode;
+        var stops = brush.Stops;
+
+        // Unrounded, or the error would add up from one period to the next.
+        var first = stops[0].Offset;
+        var period = stops[^1].Offset - first;
+
+        // Two points or circles that are one give the gradient no length to repeat along. CSS
+        // paints the average then too. A function of one colour wants only some geometry that
+        // reaches everywhere.
+        if (p1 == p2 && r1.Equals(r2))
+        {
+            var flat = GradientRepeat.Average(stops, period == 0, colorMode);
+            // One circle about one centre, growing; or an axis a unit long.
+            var other = radial ? p1 : new XPoint(p1.X + 1, p1.Y);
+            WriteRepeated(radial, p1, 0, other, 1,
+                RampFunction(flat, flat, colorMode, channel));
+            return true;
+        }
+
         var defaultToShading = viewToDefault;
         defaultToShading.Prepend(shadingToView);
         if (!defaultToShading.HasInverse)
@@ -283,13 +303,6 @@ public sealed class PdfShading : PdfDictionary
             }
         }
 
-        var colorMode = _document.Options.ColorMode;
-        var stops = brush.Stops;
-        var firstStep = StepOf(stops[0]);
-        var periodSteps = StepOf(stops[^1]) - firstStep;
-        var first = (double)firstStep / OffsetSteps;
-        var period = (double)periodSteps / OffsetSteps;
-
         // The stretch in periods, counted from the first stop.
         var start = (from - first) / period;
         var end = (to - first) / period;
@@ -297,22 +310,28 @@ public sealed class PdfShading : PdfDictionary
         XPoint q1 = p1, q2 = p2;
         double s1 = r1, s2 = r2;
         PdfDictionary function;
-        if (periodSteps > 0 && Math.Ceiling(end) - Math.Floor(start) <= GradientRepeat.MaximumPeriods)
+        if (period > 0 && Math.Ceiling(end) - Math.Floor(start) <= GradientRepeat.MaximumPeriods)
         {
             q1 = new XPoint(p1.X + from * (p2.X - p1.X), p1.Y + from * (p2.Y - p1.Y));
             q2 = new XPoint(p1.X + to * (p2.X - p1.X), p1.Y + to * (p2.Y - p1.Y));
             s1 = Math.Max(0, r1 + from * (r2 - r1));
             s2 = Math.Max(0, r1 + to * (r2 - r1));
-            function = RepeatedFunction(stops, firstStep, periodSteps, start, end, colorMode, channel);
+            function = RepeatedFunction(stops, first, period, start, end, colorMode, channel);
         }
         else
         {
-            var average = GradientRepeat.Average(stops, periodSteps == 0, colorMode);
+            var average = GradientRepeat.Average(stops, period == 0, colorMode);
             function = RampFunction(average, average, colorMode, channel);
         }
 
+        WriteRepeated(radial, q1, s1, q2, s2, function);
+        return true;
+    }
+
+    private void WriteRepeated(bool radial, XPoint p1, double r1, XPoint p2, double r2, PdfDictionary function)
+    {
         const string format = Config.SignificantFigures7;
-        var numbers = radial ? new[] { q1.X, q1.Y, s1, q2.X, q2.Y, s2 } : new[] { q1.X, q1.Y, q2.X, q2.Y };
+        var numbers = radial ? new[] { p1.X, p1.Y, r1, p2.X, p2.Y, r2 } : new[] { p1.X, p1.Y, p2.X, p2.Y };
         Elements[Keys.Coords] = new PdfLiteral("[" + string.Join(" ",
             Array.ConvertAll(numbers, number => number.ToString(format, CultureInfo.InvariantCulture))) + "]");
         Elements[Keys.Function] = function;
@@ -320,14 +339,13 @@ public sealed class PdfShading : PdfDictionary
         // The axis already covers what is painted. Extending it costs nothing and leaves no
         // hairline where a rounded coordinate falls short of a corner.
         Elements[Keys.Extend] = new PdfLiteral("[true true]");
-        return true;
     }
 
     /// <summary>
     /// A stitching function that names one function of the period over and over, so that the file
     /// grows by a few bytes for each repeat rather than by the whole period.
     /// </summary>
-    private PdfDictionary RepeatedFunction(XGradientStop[] stops, int firstStep, int periodSteps, double start,
+    private PdfDictionary RepeatedFunction(XGradientStop[] stops, double first, double period, double start,
         double end, PdfColorMode colorMode, PdfShadingChannel channel)
     {
         // A stretch this close to a whole number of periods is one, or the piece left over would be
@@ -337,7 +355,7 @@ public sealed class PdfShading : PdfDictionary
         var count = Math.Max(1, (int)(Math.Ceiling(end - slack) - firstRepeat));
 
         var within = Array.ConvertAll(stops, stop => new XGradientStop(stop.Color,
-            (double)(StepOf(stop) - firstStep) / periodSteps));
+            (stop.Offset - first) / period));
         var one = GradientFunction(within, colorMode, channel, holdEnds: false);
         _document._irefTable.Add(one);
 
@@ -484,8 +502,6 @@ public sealed class PdfShading : PdfDictionary
         }
     };
 
-    private static int StepOf(XGradientStop stop) => (int)Math.Round(stop.Offset * OffsetSteps);
-
     /// <summary>
     /// The stretches of 0 to 1 the stops divide a gradient into. None of them is empty, because
     /// the <c>/Bounds</c> of a stitching function increase (ISO 32000-1 7.10.4).
@@ -493,6 +509,8 @@ public sealed class PdfShading : PdfDictionary
     private static List<(double Start, XColor From, XColor To)> Ramps(XGradientStop[] stops, bool holdEnds)
     {
         var knots = new List<(int Step, XColor Arriving, XColor Leaving)>(stops.Length + 2);
+
+        static int StepOf(XGradientStop stop) => (int)Math.Round(stop.Offset * OffsetSteps);
 
         void Add(int step, XColor color)
         {

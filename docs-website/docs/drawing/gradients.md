@@ -103,13 +103,21 @@ periods.
 
 The library writes the repeats as far as the bounds of the shape. For text and for `DrawCurve` and
 `DrawClosedCurve` it writes them as far as the edges of the page or form. Each repeat adds some
-25 bytes to the file. At most 1000 repeats are written. If a gradient needs more, or if its first and
-last stops are at one offset, it is painted in one colour, the average of what a period would paint.
-CSS does the same, but averages premultiplied colours, so the two differ where stops differ in alpha.
+25 bytes to the file. At most 1000 repeats are written.
+
+A gradient is painted in one colour, the average of what a period would paint, in these cases:
+
+- It needs more than 1000 repeats.
+- Its first and last stops are at one offset.
+- Its two points, or its two circles, are one.
+- One of its circles touches the other from inside, and the shape reaches the line that touches both
+  circles at that point. The repeats get thinner without end towards that line.
+
+CSS also uses the average, but of premultiplied colours, so the two differ where stops differ in
+alpha.
 
 Chrome and Edge sample a gradient at 256 points along all that it covers. A short period over a long
-shape, such as 10 points over a whole page, shows there with uneven stripes. Ghostscript draws it
-exactly.
+shape, such as 10 points over a whole page, shows there with uneven stripes.
 
 ## Transforms
 

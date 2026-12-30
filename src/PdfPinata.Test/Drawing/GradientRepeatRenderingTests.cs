@@ -29,6 +29,8 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         new(XColors.Red, 0), new(XColors.Blue, 0.5), new(XColors.Red, 1)
     ];
 
+    private static readonly XGradientStop[] TwoColours = [new(XColors.Red, 0), new(XColors.Blue, 1)];
+
     private static readonly XColor Faded = XColor.FromArgb(0, XColors.Blue);
 
     private static readonly XRect Band = new(50, 100, 500, 40);
@@ -211,6 +213,74 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         ShouldBeNear(Rgb(At(page, 110, 410)), (0, 0, 255));
         ShouldBeNear(Rgb(At(page, 120, 420)), (250, 0, 5));
         ShouldBeNear(Rgb(At(page, 190, 490)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
+    public void ShortStripesDoNotDriftAlongALongAxis()
+    {
+        // CSS "red 0 1.5px, blue 1.5px 3px" down the page: a period of 3 points on an axis of 842.
+        var period = 3.0 / 842;
+        var page = Rasterize("drift", gfx => gfx.DrawRectangle(new XLinearGradientBrush(
+            new XPoint(0, 0), new XPoint(0, 842), (XGradientStop[])
+            [
+                new(XColors.Red, 0), new(XColors.Red, period / 2),
+                new(XColors.Blue, period / 2), new(XColors.Blue, period)
+            ]) { Repeat = true }, 0, 0, 595, 842));
+
+        // The middle of every stripe in the last quarter of the page.
+        using var pixels = page.GetPixels();
+        for (var y = 632.75; y < 840; y += 1.5)
+        {
+            var at = (int)(y * page.Height / 842.0);
+            ShouldBeNear(Rgb(pixels.GetPixel(100, at).ToColor()), y % 3 < 1.5 ? (255, 0, 0) : (0, 0, 255));
+        }
+    }
+
+    [Test, GoldenImage]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void TwoPointsInOnePlaceAreTheAverageWhetherExtendedOrNot(bool extend)
+    {
+        var point = new XPoint(200, 0);
+        var page = Rasterize("one_point_" + extend, gfx => gfx.DrawRectangle(
+            new XLinearGradientBrush(point, point, TwoColours) { Repeat = true, ExtendRight = extend }, Band));
+
+        foreach (var x in new[] { 52, 300, 548 })
+            ShouldBeNear(Across(page, x), (128, 0, 128));
+    }
+
+    [Test, GoldenImage]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void TwoCirclesThatAreOneAreTheAverageWhetherExtendedOrNot(bool extend)
+    {
+        var page = Rasterize("one_circle_" + extend, gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(300, 120), 20, 20, TwoColours)
+                { Repeat = true, ExtendRight = extend }, Band));
+
+        foreach (var x in new[] { 52, 300, 548 })
+            ShouldBeNear(Across(page, x), (128, 0, 128));
+    }
+
+    [Test, GoldenImage]
+    public void ADrawThatFailsLeavesNothingOfItsShapeBehind()
+    {
+        var page = Rasterize("failed_draw", gfx =>
+        {
+            try
+            {
+                gfx.DrawRectangle(new XPen(XColors.Red, 2) { DashPattern = [double.NaN, 1] }, 0, 0, 10, 10);
+            }
+            catch (InvalidOperationException)
+            {
+                // The pen is refused part of the way through being realized.
+            }
+
+            gfx.DrawString("IIII", new XFont("Liberation Sans", 100, XFontStyle.Bold), Along(Smooth, 0, 40),
+                300, 300);
+        });
+
+        Count(page, new XRect(300, 220, 120, 90), c => c.B > 200 && c.R < 60).Should().BeGreaterThan(200);
     }
 
     [Test, GoldenImage]
