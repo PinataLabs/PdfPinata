@@ -86,8 +86,10 @@ internal static class GradientRepeat
         // |corner - centre(s)| = radius(s), which is a s^2 - 2 b s + c = 0.
         var a = ex * ex + ey * ey - growth * growth;
         var touching = Math.Abs(a) <= 1e-9 * (ex * ex + ey * ey + growth * growth);
-        if (touching && ReachesTangent(start, ex, ey, startRadius, growth, corners))
-            into.Add(growth > 0 ? double.PositiveInfinity : double.NegativeInfinity);
+        // How near to nothing a distance has to be to count as none.
+        var slack = 1e-7 * Math.Max(1, Math.Sqrt(ex * ex + ey * ey));
+        if (touching)
+            AddTangentPositions(into, start, ex, ey, startRadius, growth, corners, slack);
 
         foreach (var corner in corners)
         {
@@ -97,7 +99,9 @@ internal static class GradientRepeat
 
             if (touching)
             {
-                Add(c / (2 * b));
+                // A corner on the common tangent is on no one circle: b and c are both nothing there.
+                if (Math.Abs(b) > slack * Math.Abs(growth))
+                    Add(c / (2 * b));
                 continue;
             }
 
@@ -149,28 +153,39 @@ internal static class GradientRepeat
     }
 
     /// <summary>
-    /// Whether an area reaches the line that circles touching each other from inside all touch at
-    /// one point. They close on that line as s grows, so painting beside it takes s without end.
+    /// Circles touching each other from inside all touch one line at one point, and close on the
+    /// line as s grows. An area that reaches the line anywhere else takes s without end; one that
+    /// only has a corner on the point goes down to the circle of radius zero there.
     /// </summary>
-    private static bool ReachesTangent(XPoint start, double ex, double ey, double startRadius, double growth,
-        XPoint[] corners)
+    private static void AddTangentPositions(List<double> into, XPoint start, double ex, double ey,
+        double startRadius, double growth, XPoint[] corners, double slack)
     {
         var distance = Math.Sqrt(ex * ex + ey * ey);
         if (!(distance > 0))
-            return false;
+            return;
 
-        // The unit normal of the line, towards the circles.
+        // The unit normal of the line, towards the circles, and the point they touch it at.
         double nx = ex / distance * Math.Sign(growth), ny = ey / distance * Math.Sign(growth);
-        var painted = false;
-        var beyond = false;
+        double px = start.X - nx * startRadius, py = start.Y - ny * startRadius;
+        bool painted = false, beyond = false, onPoint = false;
         foreach (var corner in corners)
         {
-            var height = (corner.X - start.X) * nx + (corner.Y - start.Y) * ny + startRadius;
-            painted |= height > 0;
-            beyond |= height <= 0;
+            double wx = corner.X - px, wy = corner.Y - py;
+            if (Math.Abs(wx) <= slack && Math.Abs(wy) <= slack)
+            {
+                onPoint = true;
+                continue;
+            }
+
+            var height = wx * nx + wy * ny;
+            painted |= height > slack;
+            beyond |= height <= slack;
         }
 
-        return painted && beyond;
+        if (painted && beyond)
+            into.Add(growth > 0 ? double.PositiveInfinity : double.NegativeInfinity);
+        else if (onPoint)
+            into.Add(-startRadius / growth);
     }
 
     /// <summary>

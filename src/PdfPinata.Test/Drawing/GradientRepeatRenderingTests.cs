@@ -199,6 +199,21 @@ public sealed class GradientRepeatRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    public void ACornerOnThePointWhereCirclesTouchStillHasItsRepeats()
+    {
+        // Every circle passes through (100, 400), the corner of the square. On the diagonal from
+        // there, circle s reaches 20 s along each axis.
+        var page = Rasterize("touching_corner", gfx => gfx.DrawRectangle(
+            new XRadialGradientBrush(new XPoint(100, 400), new XPoint(110, 410), 0, Math.Sqrt(200), Smooth)
+                { Repeat = true },
+            100, 400, 100, 100));
+
+        ShouldBeNear(Rgb(At(page, 110, 410)), (0, 0, 255));
+        ShouldBeNear(Rgb(At(page, 120, 420)), (250, 0, 5));
+        ShouldBeNear(Rgb(At(page, 190, 490)), (0, 0, 255));
+    }
+
+    [Test, GoldenImage]
     public void APenAndTextArePaintedFarFromTheAxis()
     {
         var brush = Along([new(XColors.Red, 0), new(XColors.Red, 1)], 10, 20);
