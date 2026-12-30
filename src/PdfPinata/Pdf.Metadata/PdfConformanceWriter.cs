@@ -358,6 +358,12 @@ internal static class PdfConformanceWriter
     /// </summary>
     private static void CheckUsageForPart1(PdfPageResourceUsage usage, int pageNumber)
     {
+        if (PdfResourceConformanceRules.BlendModeUsed(usage) is { } blendMode)
+            throw new InvalidOperationException(
+                "PDF/A-1 forbids transparency, and page " + pageNumber + " paints in the blend "
+                + "mode " + blendMode + ". Claim PDF/A-2 or later, which permits it, or draw in "
+                + "XBlendMode.Normal.");
+
         if (PdfResourceConformanceRules.UsesTransparency(usage))
             throw new InvalidOperationException(
                 "PDF/A-1 forbids transparency, and page " + pageNumber + " paints with it "

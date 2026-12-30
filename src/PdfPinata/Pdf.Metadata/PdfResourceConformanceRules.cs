@@ -26,6 +26,13 @@ internal static class PdfResourceConformanceRules
             || usage.Forms.Any(DeclaresTransparencyGroup);
     }
 
+    internal static string BlendModeUsed(PdfPageResourceUsage usage) =>
+        usage.GraphicsStates
+            .Select(state => PdfReference.Dereference(state.Elements[PdfExtGState.Keys.BM]))
+            .OfType<PdfName>()
+            .Select(name => name.Value)
+            .FirstOrDefault(name => name is not ("/Normal" or "/Compatible"));
+
     /// <summary>
     /// Whether a form or a page declares a transparency group. A page carries one of its own when
     /// it is imported from a document that composited it as a group, and PDF/A-1 forbids that
