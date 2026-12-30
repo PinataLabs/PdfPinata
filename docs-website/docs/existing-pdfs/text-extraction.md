@@ -70,8 +70,9 @@ these marks:
 - `ActualText` is the text the document says the run stands for, when it says so.
 - `MarkedContentId` links the run to its element in the structure tree.
 - `MarkedContentStream` is the form XObject that `MarkedContentId` is numbered in, or `null` when
-  it is numbered in the page's own content. Text drawn in a transparency group is marked in the
-  group's form, so use the two together.
+  it is numbered in the page's own content. A mark opened inside a transparency group is numbered
+  in the group's form, so use the two together. Text in a group that holds no marks belongs to
+  the mark around the group, on the page, and reports `null`.
 
 `ExtractText` uses them. It leaves out artifacts, so running heads and page numbers do not appear
 in the middle of the text. Where the document gives an `ActualText`, it uses that text once instead
