@@ -132,9 +132,17 @@ internal sealed class OpenTypeFontface
     /// refuses the face.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The core reads only the tables it draws from, so a face it opened can still be one Typography
-    /// calls malformed. A face is cached process-wide by <see cref="FontFactory"/>, so this parses
-    /// once per face rather than once per document.
+    /// calls malformed. The answer is kept with the face, so this parses once per face rather than
+    /// once per document.
+    /// </para>
+    /// <para>
+    /// Typography reads the layout tables of a program when it loads it. A descriptor is written
+    /// from none of them, and one placed at a damaged offset has been read until memory ran out.
+    /// So Typography is handed <see cref="DescriptorTables"/> alone, and text drawn with no shaper
+    /// reads no layout table.
+    /// </para>
     /// </remarks>
     internal FontDescriptorMetrics DescriptorMetrics =>
         LazyInitializer.EnsureInitialized(ref _descriptorMetrics, ref _descriptorMetricsRead,
@@ -144,11 +152,23 @@ internal sealed class OpenTypeFontface
     private bool _descriptorMetricsRead;
     private object _descriptorMetricsLock;
 
+    /// <summary>
+    /// The tables OpenType requires of every font, all but <c>OS/2</c> of which Typography refuses
+    /// a program without, and the outlines, which a cap height or an x-height the face does not
+    /// state is measured from.
+    /// </summary>
+    private static readonly string[] DescriptorTables =
+    [
+        TableTagNames.CMap, TableTagNames.Head, TableTagNames.HHea, TableTagNames.HMtx,
+        TableTagNames.MaxP, TableTagNames.Name, TableTagNames.OS2, TableTagNames.Post,
+        TableTagNames.Glyf, TableTagNames.Loca, TableTagNames.Cff, "CFF2"
+    ];
+
     private FontDescriptorMetrics ReadDescriptorMetrics()
     {
         try
         {
-            using var stream = new MemoryStream(FontSource.Bytes, false);
+            using var stream = new FontProgramTablesStream(FontSource.Bytes, DescriptorTables);
             return new FontCollection().Add(stream).Faces.First().DescriptorMetrics;
         }
         catch (InvalidFontFileException)
@@ -469,6 +489,42 @@ internal sealed class OpenTypeFontface
         fontData.Compile();
 
         return fontData;
+    }
+
+    /// <summary>
+    /// Reads what <see cref="CreateFontSubSet"/> reads, whichever glyphs it is asked for, so that a
+    /// face damaged there is refused when it is made and not when a document is saved. No outline
+    /// but that of glyph 0 is copied: each glyph is found, and each composite one followed to its
+    /// parts.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The tables that place the glyphs disagree, or place one outside the font program.
+    /// </exception>
+    internal void TrySubsetting()
+    {
+        if (IsPostscriptOutlines)
+            return;
+
+        int numGlyphs = maxp.numGlyphs;
+        if (loca.LocationTable.Length <= numGlyphs)
+            throw new InvalidDataException("its 'maxp' table counts "
+                + numGlyphs.ToString(CultureInfo.InvariantCulture) + " glyphs and its 'loca' table places "
+                + (loca.LocationTable.Length - 1).ToString(CultureInfo.InvariantCulture) + ".");
+
+        var end = FontSource.Bytes.Length;
+        var everyGlyph = new Dictionary<int, object>(numGlyphs);
+        for (var glyph = 0; glyph < numGlyphs; glyph++)
+        {
+            if (glyf.GetOffset(glyph) < 0 || glyf.GetGlyphSize(glyph) < 0 || glyf.GetOffset(glyph + 1) > end)
+                throw new InvalidDataException("its 'loca' table places glyph "
+                    + glyph.ToString(CultureInfo.InvariantCulture) + " outside the "
+                    + end.ToString(CultureInfo.InvariantCulture) + " bytes of the program.");
+
+            everyGlyph.Add(glyph, null);
+        }
+
+        glyf.CompleteGlyphClosure(everyGlyph);
+        CreateFontSubSet(new Dictionary<int, object>(), cidFont: false);
     }
 
     private void EnsureCanSubset()

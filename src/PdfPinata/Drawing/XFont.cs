@@ -125,7 +125,10 @@ public sealed class XFont
     /// The font style. Bold or italic that the face itself is not is simulated, by stroking or by
     /// skewing. Neither can be taken away: a bold face asked for in regular is drawn as it is.
     /// </param>
-    /// <param name="pdfOptions">Additional PDF options.</param>
+    /// <param name="pdfOptions">
+    /// How the font is encoded in a PDF. Null is <see cref="XPdfFontOptions.WinAnsiDefault"/>, as
+    /// it is for a font made from a family name.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is null.</exception>
     public XFont(XFontFace face, double emSize, XFontStyle style, XPdfFontOptions pdfOptions)
     {

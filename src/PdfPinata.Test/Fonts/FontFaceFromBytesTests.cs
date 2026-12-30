@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.Loader;
 using System.Text;
 using System.Threading;
@@ -61,13 +62,13 @@ public class FontFaceFromBytesTests
     [Test]
     public void TheFaceKeepsACopyOfItsBytes()
     {
-        var bytes = LiberationSans();
+        var bytes = LiberationSansWithH(1300);
         var face = XFontFace.FromBytes(bytes);
 
         Array.Clear(bytes);
 
-        var document = Drawn((Text, new XFont(face, 14)));
-        PdfTextExtractor.ExtractText(document.Reopened().Pages[0]).Should().Contain(Text);
+        AdvancesOfHEmbeddedIn(Drawn(("H", new XFont(face, 12)))).Should().Equal([Thousandths(1300)],
+            "the program a document embeds is cut from the bytes when the document is saved");
     }
 
     [Test]
@@ -121,6 +122,17 @@ public class FontFaceFromBytesTests
             ("Italic", new XFont(face, 10, XFontStyle.Italic)));
 
         FontDescriptorsOf(document.Reopened()).Should().ContainSingle();
+    }
+
+    [Test]
+    public void TwoFacesMadeFromEqualBytesAreTwoFontsInOneDocument()
+    {
+        var document = Drawn(
+            ("First", new XFont(XFontFace.FromBytes(LiberationSans()), 10)),
+            ("Second", new XFont(XFontFace.FromBytes(LiberationSans()), 10)));
+
+        FontDescriptorsOf(document.Reopened()).Should().HaveCount(2,
+            "a document knows a face by the object and not by its name and the sum of its bytes");
     }
 
     [Test]
@@ -296,11 +308,19 @@ public class FontFaceFromBytesTests
     }
 
     [Test]
-    public void ANegativeFaceIndexIsRefused()
+    public void ANegativeFaceIndexIsRefusedByTheNumberOfFacesThereAre()
     {
-        var act = () => XFontFace.FromBytes(LiberationSans(), -1);
+        var collection = TrueTypeCollectionBuilder.Build(LiberationSans(), Asset("LiberationSans-Bold.ttf"));
 
-        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("faceIndex");
+        var ofOneFont = () => XFontFace.FromBytes(LiberationSans(), -1);
+        var ofACollection = () => XFontFace.FromBytes(collection, -1);
+
+        ofOneFont.Should().Throw<ArgumentOutOfRangeException>()
+            .WithMessage("*not a collection*face 0 alone*")
+            .Which.ParamName.Should().Be("faceIndex");
+        ofACollection.Should().Throw<ArgumentOutOfRangeException>()
+            .WithMessage("*holds 2 faces*face -1*")
+            .Which.ParamName.Should().Be("faceIndex");
     }
 
     [Test]
@@ -353,13 +373,91 @@ public class FontFaceFromBytesTests
     }
 
     [Test]
-    [Arguments(200)]
-    [Arguments(40_000)]
-    public void AFontProgramCutShortIsRefused(int length)
+    [Arguments(200, "*more tables than it holds*")]
+    [Arguments(40_000, "*cut short or damaged*table is said to end at byte*40000 bytes*")]
+    public void AFontProgramCutShortIsRefused(int length, string why)
     {
         var act = () => XFontFace.FromBytes(LiberationSans()[..length]);
 
-        Refusal(act);
+        Refusal(act).WithMessage(why);
+    }
+
+    [Test]
+    public void ATableSaidToLieOutsideTheBytesIsRefusedByItsNameThoughNothingReadsIt()
+    {
+        var font = LiberationSans();
+        font[DirectoryRecordOf(font, "kern") + 12] = 0x7F;
+
+        var act = () => XFontFace.FromBytes(font);
+
+        Refusal(act).WithMessage("*cut short or damaged*'kern'*");
+    }
+
+    /// <summary>
+    ///   A document could be drawn with each of these and fail only when it was saved, or when the
+    ///   first text was drawn. The face is where the caller can still choose another font.
+    /// </summary>
+    [Test]
+    [Arguments("post", 0, "*post table format*")]
+    [Arguments("head", 18, "*no design units to the em*")]
+    [Arguments("loca", 4000, "*'loca' table places glyph 999 outside*")]
+    public void AProgramDamagedInWhatDrawingAndSavingReadIsRefusedWhenTheFaceIsMade(string tag, int at, string why)
+    {
+        var font = LiberationSans();
+        var table = new TrueTypeGlyphs(font).TableRecords.Single(record => record.Tag == tag);
+        Array.Clear(font, table.Offset + at, 4);
+        if (tag == "post")
+            font[table.Offset] = 9;
+
+        var act = () => XFontFace.FromBytes(font);
+
+        Refusal(act).WithMessage(why);
+    }
+
+    /// <summary>
+    ///   Liberation Sans with one byte of its table directory changed, so that <c>GPOS</c> is said
+    ///   to begin inside another table. Read as a layout table, those bytes list scripts until
+    ///   memory runs out. Text drawn with no shaper needs no layout table, so the face is drawn as
+    ///   the undamaged one is, in a few megabytes.
+    /// </summary>
+    [Test, Timeout(60_000)]
+    public async Task AFontWhoseLayoutTableIsDamagedIsDrawnWithoutThatTableBeingRead()
+    {
+        var damaged = WithGposSaidToBeginInsideAnotherTable();
+
+        var (content, embedded, allocated) = await StoppedAfter(TimeSpan.FromSeconds(10), () =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var font = new XFont(XFontFace.FromBytes(damaged), 14);
+            var page = DrawnText.ContentOf(DrawnText.Page(Text, font));
+            var saved = Drawn((Text, font)).Reopened();
+            return (page, FontDescriptorsOf(saved).Count, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+
+        content.Should().Be(DrawnText.ContentOf(DrawnText.Page(Text, new XFont(XFontFace.FromBytes(LiberationSans()), 14))));
+        embedded.Should().Be(1);
+        allocated.Should().BeLessThan(64 * 1024 * 1024);
+    }
+
+    /// <summary>
+    ///   The same font served by the font resolver: the layout tables are no more read for a font
+    ///   asked for by name.
+    /// </summary>
+    [Test, Timeout(60_000)]
+    public async Task AResolvedFontWhoseLayoutTableIsDamagedIsDrawnWithoutThatTableBeingRead()
+    {
+        const string family = "Layout Table Elsewhere";
+        PinnedFontResolver.Register(family, WithGposSaidToBeginInsideAnotherTable());
+
+        var (embedded, allocated) = await StoppedAfter(TimeSpan.FromSeconds(10), () =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var saved = Drawn((Text, Resolved(family, 14))).Reopened();
+            return (FontDescriptorsOf(saved).Count, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+
+        embedded.Should().Be(1);
+        allocated.Should().BeLessThan(64 * 1024 * 1024);
     }
 
     [Test]
@@ -530,17 +628,67 @@ public class FontFaceFromBytesTests
     private static byte[] WithoutTable(byte[] font, string tag)
     {
         var patched = (byte[])font.Clone();
+        Encoding.ASCII.GetBytes("zzzz").CopyTo(patched, DirectoryRecordOf(font, tag));
+        return patched;
+    }
+
+    private static byte[] WithGposSaidToBeginInsideAnotherTable()
+    {
+        var font = LiberationSans();
+        font[DirectoryRecordOf(font, "GPOS") + 9] = 0;
+        return font;
+    }
+
+    /// <summary>
+    ///   Where the table directory describes a table: its tag, then its checksum, offset and
+    ///   length, four bytes each.
+    /// </summary>
+    private static int DirectoryRecordOf(byte[] font, string tag)
+    {
         var tableCount = (font[4] << 8) | font[5];
         for (var record = 12; record < 12 + tableCount * 16; record += 16)
         {
             if (Encoding.ASCII.GetString(font, record, 4) == tag)
-            {
-                Encoding.ASCII.GetBytes("zzzz").CopyTo(patched, record);
-                return patched;
-            }
+                return record;
         }
 
         throw new InvalidOperationException("the font has no '" + tag + "' table");
+    }
+
+    /// <summary>
+    ///   Runs work that a damaged font may send into a read without end, and stops it at the limit.
+    /// </summary>
+    /// <remarks>
+    ///   <see cref="Interruptibly"/> leaves such work running once its test has timed out, which
+    ///   is harmless while the work only spins. The read these tests guard against also keeps what
+    ///   it allocates, 1.5 GB in eleven seconds when it was measured, so left running it ends the
+    ///   test host and every test in it. Aborting the thread is the one way to stop it from
+    ///   outside. An abort can leave shared state half written, which is why the runtime calls it
+    ///   obsolete. It happens here only where the test has already failed.
+    /// </remarks>
+    private static async Task<T> StoppedAfter<T>(TimeSpan limit, Func<T> work)
+    {
+        using var stop = new CancellationTokenSource();
+        var running = Interruptibly.Run(() =>
+        {
+            T result = default;
+#pragma warning disable SYSLIB0046
+            ControlledExecution.Run(() => result = work(), stop.Token);
+#pragma warning restore SYSLIB0046
+            return result;
+        });
+
+        if (await Task.WhenAny(running, Task.Delay(limit)) != running)
+            stop.Cancel();
+
+        try
+        {
+            return await running;
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException("The font was still being read after " + limit + " and the read was stopped.");
+        }
     }
 
     private static AwesomeAssertions.Specialized.ExceptionAssertions<ArgumentException> Refusal(Func<XFontFace> act)
