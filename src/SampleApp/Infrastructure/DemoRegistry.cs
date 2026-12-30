@@ -30,6 +30,7 @@ public static class DemoRegistry
         new TextDemo(),
         new VectorsDemo(),
         new GradientsDemo(),
+        new BlendModesDemo(),
         new BarcodesDemo(),
         new LayoutDemo(),
         new TablesDemo(),

@@ -1685,7 +1685,7 @@ public sealed class XGraphics : IDisposable
     public XGraphicsState Save()
     {
         var xState = new XGraphicsState();
-        var iState = new InternalGraphicsState(xState) { Transform = _transform };
+        var iState = new InternalGraphicsState(xState) { Transform = _transform, BlendMode = _blendMode };
         _gsStack.Push(iState);
 
         if (_renderer != null)
@@ -1703,6 +1703,7 @@ public sealed class XGraphics : IDisposable
         ArgumentNullException.ThrowIfNull(state);
         _gsStack.Restore(state.InternalState);
         _transform = state.InternalState.Transform;
+        _blendMode = state.InternalState.BlendMode;
 
         if (_renderer != null)
             _renderer.Restore(state);
@@ -1749,7 +1750,7 @@ public sealed class XGraphics : IDisposable
 
         var xContainer = new XGraphicsContainer();
 
-        var iState = new InternalGraphicsState(xContainer) { Transform = _transform };
+        var iState = new InternalGraphicsState(xContainer) { Transform = _transform, BlendMode = _blendMode };
 
         _gsStack.Push(iState);
 
@@ -1780,6 +1781,7 @@ public sealed class XGraphics : IDisposable
 
         _gsStack.Restore(container.InternalState);
         _transform = container.InternalState.Transform;
+        _blendMode = container.InternalState.BlendMode;
 
         if (_renderer != null)
             _renderer.EndContainer(container);
@@ -1802,6 +1804,46 @@ public sealed class XGraphics : IDisposable
     /// </summary>
     /// <value>The smoothing mode.</value>
     public XSmoothingMode SmoothingMode { get; set; }
+
+    /// <summary>
+    /// Gets or sets how what is drawn from here on is mixed with what is already beneath it.
+    /// It is part of the graphics state: <see cref="Restore(XGraphicsState)"/> and
+    /// <see cref="EndContainer"/> put back the mode in force when the matching
+    /// <see cref="Save"/> or <see cref="BeginContainer()"/> was called.
+    /// </summary>
+    /// <value>The blend mode, <see cref="XBlendMode.Normal"/> unless set.</value>
+    /// <remarks>
+    /// <para>
+    /// The mode applies to fills, strokes, text, images and forms alike, each object blended on
+    /// its own, so two overlapping objects drawn in one mode blend with each other too. The glyphs
+    /// of one string do not. A form drawn in a mode blends each object in it rather than the form
+    /// as a whole, unless the form sets a mode itself or, as an imported page can, declares a
+    /// transparency group. In a form that sets no mode, strings drawn one straight after another do not
+    /// blend with each other, whatever mode the form is drawn in; set the mode inside the form if they must.
+    /// </para>
+    /// <para>
+    /// A blend mode is transparency. A document claiming PDF/A-1 that uses one other than
+    /// <see cref="XBlendMode.Normal"/> is refused when saved. It needs PDF 1.4, and as with the
+    /// alpha of a colour, none is written to a document of an earlier version.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The value is not a member of <see cref="XBlendMode"/>.</exception>
+    public XBlendMode BlendMode
+    {
+        get => _blendMode ?? XBlendMode.Normal;
+        set
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentException("The value is not a member of XBlendMode.", nameof(value));
+            _blendMode = value;
+        }
+    }
+
+    private XBlendMode? _blendMode;
+
+    // Null until the caller sets one. A form inherits the mode it is drawn in, so inside one
+    // Normal asked for and Normal never mentioned are written differently.
+    internal XBlendMode? AssignedBlendMode => _blendMode;
 
     #endregion
 
