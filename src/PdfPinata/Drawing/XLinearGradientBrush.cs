@@ -67,12 +67,10 @@ public sealed class XLinearGradientBrush : XBaseGradientBrush
     /// <param name="stops">
     /// Two or more stops, in the order of their offsets. The list is copied. Before the first stop
     /// the gradient holds the first colour, and after the last stop it holds the last colour. Two
-    /// stops at one offset make a hard edge. In a list of more than two stops every colour must be
-    /// opaque.
+    /// stops at one offset make a hard edge.
     /// </param>
     /// <exception cref="ArgumentException">
-    /// There are fewer than two stops, an offset is less than the one before it, or a list of more
-    /// than two stops holds a colour that is not opaque.
+    /// There are fewer than two stops, or an offset is less than the one before it.
     /// </exception>
     public XLinearGradientBrush(XPoint point1, XPoint point2, IEnumerable<XGradientStop> stops) : base(stops)
     {

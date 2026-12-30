@@ -24,6 +24,32 @@ public class GradientStopFidelityTests
         new(XColors.Lime, 0), new(XColors.Red, 0), new(XColors.Blue, 1), new(XColors.Black, 1)
     ];
 
+    private static readonly XGradientStop[] Fading =
+    [
+        new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Lime), 0.3), new(XColors.Blue, 0.6),
+        new(XColor.FromArgb(64, XColors.Black), 1)
+    ];
+
+    [Test]
+    public void GradientsThroughStopsOfDifferentAlpha() =>
+        Fidelity.Of(Faded(), nameof(GradientsThroughStopsOfDifferentAlpha), new PageRenderOptions { Scale = 2 })
+            .ShouldBeWithin(meanChannelDifference: 0.75, shareOverThreshold: 0.003);
+
+    private static PdfDocument Faded()
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        page.Width = 200;
+        page.Height = 100;
+        using var gfx = XGraphics.FromPdfPage(page);
+
+        gfx.DrawRectangle(XBrushes.Yellow, 0, 0, 200, 100);
+        var band = new XRect(10, 10, 180, 30);
+        gfx.DrawRectangle(new XLinearGradientBrush(band, Fading, XLinearGradientMode.Horizontal), band);
+        gfx.DrawEllipse(new XRadialGradientBrush(new XPoint(100, 70), 0, 25, Fading), 75, 45, 50, 50);
+        return document;
+    }
+
     [Test]
     public void LinearAndRadialGradientsThroughAListOfStops() =>
         Fidelity.Of(Drawn(), nameof(LinearAndRadialGradientsThroughAListOfStops), new PageRenderOptions { Scale = 2 })
