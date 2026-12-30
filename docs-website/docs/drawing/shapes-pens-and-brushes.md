@@ -1,7 +1,7 @@
 ---
 title: Shapes, pens and brushes
 description: Draw lines, curves, shapes and paths with XGraphics, and control how they are stroked, filled, coloured, transformed and clipped.
-demos: [Vectors, BlendModes]
+demos: [Vectors, BlendModes, GroupOpacity]
 ---
 
 `XGraphics` is the drawing surface of a PDF page. Text, images, lines and shapes all go through it,
@@ -196,6 +196,31 @@ the sixteen modes PDF defines: `Normal`, which covers what is beneath and is the
 
 The mode applies to fills, strokes, text, images and forms, and is part of the graphics state, so
 `Restore` and `EndContainer` put it back. A blend mode is transparency, which PDF/A-1 forbids.
+
+## Group opacity
+
+A brush with a half-transparent colour fades each shape on its own, so two shapes that overlap show
+darker where they do. To fade several things as one, draw them inside `BeginTransparencyGroup`. The
+group is composed first and then painted once, at one opacity. This is what CSS `opacity` does.
+
+```csharp demo=GroupOpacity snippet=group
+```
+
+The scope takes the rectangle the group occupies, in the coordinates you draw in. Anything drawn
+outside it is clipped away. Inside the scope you draw on the same `XGraphics`, under the transform
+that was in force when the scope opened. The scope saves the graphics state as `Save` does and puts
+it back when it is disposed, so a transform, a clip or a blend mode set inside ends with the scope.
+
+The group as a whole is painted in the blend mode in force when the scope opened. Inside, the mode
+starts at `Normal`. The third argument says whether the group is isolated. It matters only when a
+blend mode is used inside the group:
+
+```csharp demo=GroupOpacity snippet=isolated
+```
+
+Scopes nest. Marked content and artifacts cannot be opened inside a group. A group opened inside
+`BeginMarkedContent` belongs to that element as a whole. A group is transparency, so a document
+claiming PDF/A-1 that draws one is refused when saved.
 
 ## Clipping
 

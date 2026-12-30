@@ -110,6 +110,22 @@ internal static class Corpus
 
                 gfx.BlendMode = XBlendMode.Multiply;
                 gfx.DrawRectangle(XBrushes.Gold, 100, 190, 200, 60);
+                gfx.BlendMode = XBlendMode.Normal;
+
+                // Neither group names a colour space of its own, so each composes in the page
+                // group's.
+                using (gfx.BeginTransparencyGroup(new XRect(50, 270, 200, 60), 0.5))
+                {
+                    gfx.DrawRectangle(XBrushes.Firebrick, 50, 270, 120, 60);
+                    gfx.DrawString("grouped", font, XBrushes.Black, 130, 305);
+                }
+
+                using (gfx.BeginTransparencyGroup(new XRect(300, 270, 120, 60), 1, isolated: false))
+                {
+                    gfx.BlendMode = XBlendMode.Multiply;
+                    gfx.DrawRectangle(new XLinearGradientBrush(new XRect(300, 270, 120, 60), XColors.White,
+                        XColors.SteelBlue, XLinearGradientMode.Horizontal), 300, 270, 120, 60);
+                }
             }
         }
 
@@ -377,7 +393,14 @@ internal static class Corpus
         var heading = document.Structure.CreateElement(PdfTag.H1, root);
         using (var gfx = XGraphics.FromPdfPage(page))
         using (gfx.BeginMarkedContent(heading))
+        {
+            // The second word is drawn in a transparency group inside the heading's sequence, so
+            // the whole form belongs to the heading and carries no marks of its own
+            // (ISO 32000-1 14.7.4.2).
             gfx.DrawString("Registration", new XFont("Arial", 18), XBrushes.Black, 50, 60);
+            using (gfx.BeginTransparencyGroup(new XRect(160, 40, 100, 30), 0.6))
+                gfx.DrawString("form", new XFont("Arial", 18), XBrushes.Black, 165, 60);
+        }
 
         var form = document.GetOrCreateAcroForm();
         var font = new XFont("Arial", 12);
