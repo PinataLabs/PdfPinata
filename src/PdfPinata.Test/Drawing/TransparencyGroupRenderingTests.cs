@@ -426,6 +426,50 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
             "a group that changes nothing leaves every pixel as it was, but for the rounding of a colour that goes through the group's buffer");
     }
 
+    // Tagging ends and reopens sequences around the group and inside it, and marks what the group
+    // had already drawn by writing in front of it. None of that is a graphics object.
+    [Test, GoldenImage]
+    public void TaggingWhatIsDrawnInAGroupMovesNoPixel()
+    {
+        var document = new PdfDocument();
+        var font = new XFont("Liberation Sans", 40);
+        foreach (var tagged in new[] { false, true })
+        {
+            using var gfx = XGraphics.FromPdfPage(document.AddPage());
+            gfx.DrawRectangle(new XSolidBrush(Beneath), Backdrop);
+
+            using (tagged ? gfx.BeginMarkedContent(PdfTag.P) : null)
+            {
+                gfx.DrawString("before", font, XBrushes.Black, 90, 100);
+                using (gfx.BeginTransparencyGroup(Bounds, 0.5))
+                {
+                    gfx.Save();
+                    gfx.TranslateTransform(20, 0);
+                    gfx.DrawRectangle(new XSolidBrush(Above), Left);
+                    using (tagged ? gfx.BeginArtifact() : null)
+                        gfx.DrawLine(new XPen(XColors.Black, 4), 100, 310, 400, 310);
+                    using (gfx.BeginTransparencyGroup(Bounds, 0.5))
+                    {
+                        gfx.DrawString("deep", font, XBrushes.Black, 110, 160);
+                        using (tagged ? gfx.BeginMarkedContent(PdfTag.Span) : null)
+                            gfx.DrawString("span", font, XBrushes.Black, 110, 220);
+                        gfx.DrawString("outro", font, XBrushes.Black, 110, 280);
+                    }
+
+                    gfx.DrawRectangle(new XSolidBrush(Above), Right);
+                }
+
+                gfx.DrawString("after", font, XBrushes.Black, 90, 340);
+            }
+        }
+
+        var pages = _rasterized.Of(document, "tagged_or_not");
+
+        Count(pages[0], c => c is { R: < 60, G: < 60, B: < 60 }).Should().BeGreaterThan(500,
+            "the text has to be there, or two blank pages would agree");
+        (pages[0].Compare(pages[1], ErrorMetric.PeakAbsolute) * 255).Should().Be(0);
+    }
+
     private IMagickImage<byte> Rasterize(string name, Action<XGraphics> draw) =>
         Rasterize(name, (_, gfx) => draw(gfx));
 

@@ -85,17 +85,20 @@ internal class GraphicsStateStack
         }
     }
 
-    public bool IsRecordingSoftMask
+    /// <summary>
+    /// The state of the scope opened last that is still open, or null where none is.
+    /// </summary>
+    public InternalGraphicsState InnermostScope
     {
         get
         {
             foreach (var pushed in _stack)
             {
-                if (pushed.RecordsSoftMask)
-                    return true;
+                if (pushed.IsScopeBoundary)
+                    return pushed;
             }
 
-            return false;
+            return null;
         }
     }
 

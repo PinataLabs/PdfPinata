@@ -153,6 +153,7 @@ public static class PdfTextExtractor
     {
         private readonly StringBuilder _text = new();
         private MarkedContentScope _innermost;
+        private readonly Stack<PdfDictionary> _forms = new();
 
         public List<PdfTextRun> Runs { get; } = [];
 
@@ -180,7 +181,8 @@ public static class PdfTextExtractor
             var declaring = _innermost?.Declaring;
             Runs.Add(new PdfTextRun(_text.ToString(), origin, width, shown.FontSize * scale,
                 shown.FontName, string.IsNullOrEmpty(tag) ? null : new PdfTag(tag), declaring?.ActualText,
-                _innermost?.Mcid, declaring, _innermost?.IsArtifact ?? false, isVertical));
+                _innermost?.Mcid, _innermost?.McidForm, declaring, _innermost?.IsArtifact ?? false,
+                isVertical));
         }
 
         internal override void BeginMarkedContent(string tag, string actualText, int? mcid)
@@ -191,9 +193,14 @@ public static class PdfTextExtractor
                 return;
             }
 
-            _innermost = new MarkedContentScope(_innermost, tag, actualText, mcid);
+            _innermost = new MarkedContentScope(_innermost, tag, actualText, mcid,
+                _forms.Count > 0 ? _forms.Peek() : null);
             _depth++;
         }
+
+        internal override void BeginForm(PdfDictionary form) => _forms.Push(form);
+
+        internal override void EndForm() => _forms.Pop();
 
         // A sequence opened past the cap was only counted, so its end closes nothing tracked.
         internal override void EndMarkedContent()
@@ -226,8 +233,10 @@ public static class PdfTextExtractor
     {
         private const string ArtifactTagName = "/Artifact";
 
-        internal MarkedContentScope(MarkedContentScope outer, string tag, string actualText, int? mcid)
+        internal MarkedContentScope(MarkedContentScope outer, string tag, string actualText, int? mcid,
+            PdfDictionary form)
         {
+            McidForm = mcid == null ? null : form;
             Outer = outer;
             Tag = tag;
             ActualText = actualText;
@@ -240,6 +249,12 @@ public static class PdfTextExtractor
         internal string Tag { get; }
         internal string ActualText { get; }
         internal int? Mcid { get; }
+
+        /// <summary>
+        /// The form whose content <see cref="Mcid"/> is numbered in, or null for the page's own
+        /// and where there is no identifier.
+        /// </summary>
+        internal PdfDictionary McidForm { get; }
 
         /// <summary>
         /// The innermost sequence, this one or one it is inside, that declares <c>/ActualText</c>:

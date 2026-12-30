@@ -91,8 +91,6 @@ internal class InternalGraphicsState
     /// </summary>
     public bool IsScopeBoundary { get; init; }
 
-    public bool RecordsSoftMask { get; init; }
-
     /// <summary>
     /// Called after this instanced was pushed on the internal graphics stack.
     /// </summary>

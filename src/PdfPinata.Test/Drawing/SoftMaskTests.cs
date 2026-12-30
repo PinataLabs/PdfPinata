@@ -188,22 +188,6 @@ public class SoftMaskTests
     }
 
     [Test]
-    public void MarkedContentOpenedInsideAnAppliedMaskIsRefusedAsItIsInsideAGroup()
-    {
-        using var gfx = XGraphics.FromPdfPage(new PdfDocument().AddPage());
-        var mask = Recorded(gfx);
-
-        using (gfx.ApplySoftMask(mask))
-        {
-            var byTag = () => gfx.BeginMarkedContent(PdfTag.P);
-            var artifact = () => gfx.BeginArtifact();
-
-            byTag.Should().Throw<InvalidOperationException>().WithMessage("*inside a transparency group*");
-            artifact.Should().Throw<InvalidOperationException>().WithMessage("*inside a transparency group*");
-        }
-    }
-
-    [Test]
     public void AMarkedContentScopeCannotBeClosedBeforeAMaskScopeOpenedInsideIt()
     {
         using var gfx = XGraphics.FromPdfPage(new PdfDocument().AddPage());

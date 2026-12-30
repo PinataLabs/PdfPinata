@@ -147,12 +147,14 @@ internal sealed partial class ContentInterpreter
             }
 
             var begun = BeginFormGroup(group, recorder != null);
+            _observer?.BeginForm(form);
             try
             {
                 RunStream(content, _resources.ForForm(form), _sink.Stream + name, transform);
             }
             finally
             {
+                _observer?.EndForm();
                 EndFormGroup(begun);
             }
         }

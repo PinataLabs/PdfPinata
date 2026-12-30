@@ -114,8 +114,9 @@ public sealed class PdfStructureElement : PdfDictionary
     }
 
     /// <summary>
-    /// Points this element at a run of marks on a page. The integer is the marked-content
-    /// identifier that the <c>BDC</c> in the content stream carries.
+    /// The content item that points this element at a run of marks on a page, or in a form
+    /// painted on it. The integer is the marked-content identifier that the <c>BDC</c> in the
+    /// content stream carries. A <see cref="PdfContentStretch"/> puts the item among the kids.
     /// </summary>
     /// <remarks>
     /// A bare integer in <c>/K</c> is read against the element's own <c>/Pg</c>, so it can only ever
@@ -127,8 +128,26 @@ public sealed class PdfStructureElement : PdfDictionary
     /// whichever page happened to be named first, and a reader following it would land on the wrong
     /// page or on nothing at all.
     /// </remarks>
-    internal void AddMarkedContent(PdfPage page, int mcid) =>
-        Kids().Elements.Add(MarkedContentKid(this, page, mcid));
+    internal PdfItem ContentItem(PdfPage page, int mcid, PdfFormXObject form) =>
+        form == null ? MarkedContentKid(this, page, mcid) : MarkedContentInForm(page, form, mcid);
+
+    /// <summary>
+    /// The content item that names a mark in the content of a form painted on a page: a
+    /// marked-content reference whose <c>/Stm</c> is the form (ISO 32000-1 14.7.4.2, Table 324).
+    /// </summary>
+    /// <remarks>
+    /// Never the bare integer, which means the page's own content, and always with a <c>/Pg</c>
+    /// of its own, so that it reads the same whichever page the element's other marks are on.
+    /// </remarks>
+    private PdfDictionary MarkedContentInForm(PdfPage page, PdfFormXObject form, int mcid)
+    {
+        var reference = new PdfDictionary(Owner);
+        reference.Elements.SetName(Keys.Type, "/MCR");
+        reference.Elements[MarkedContentKeys.Pg] = page.Reference;
+        reference.Elements[MarkedContentKeys.Stm] = form.Reference;
+        reference.Elements.SetInteger(MarkedContentKeys.MCID, mcid);
+        return reference;
+    }
 
     /// <summary>
     /// The content item that names a mark on a page, for any structure element - one built in this
@@ -137,7 +156,7 @@ public sealed class PdfStructureElement : PdfDictionary
     /// </summary>
     /// <remarks>
     /// An element with no <c>/Pg</c> yet is given the page, so that the integer has a page to be read
-    /// against. The caller puts the item where it belongs; see <see cref="AddMarkedContent"/> for why
+    /// against. The caller puts the item where it belongs; see <see cref="ContentItem"/> for why
     /// the two forms exist.
     /// </remarks>
     internal static PdfItem MarkedContentKid(PdfDictionary element, PdfPage page, int mcid)
@@ -165,53 +184,6 @@ public sealed class PdfStructureElement : PdfDictionary
     }
 
     /// <summary>
-    /// Takes back the content item naming <paramref name="mcid"/>, because the marks it named were
-    /// never written.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A sequence that is opened and closed with nothing drawn inside it is removed from the content
-    /// stream rather than written empty, and its identifier has to go with it: a content item naming
-    /// marks that are not in the stream is a hole in the tree, and a reader following it finds
-    /// nothing.
-    /// </para>
-    /// <para>
-    /// The identifier is checked rather than the last kid simply dropped, because kids hold three
-    /// different things and only one of them is a content item. An element that has since acquired a
-    /// child element - a note acquires a label and a paragraph - has that child last, and dropping
-    /// it takes the child and everything under it out of the tree.
-    /// </para>
-    /// </remarks>
-    /// <returns>
-    /// True when the content item was found last and removed. False leaves the element untouched,
-    /// which is what the caller needs to know: the identifier is not this element's to give back, so
-    /// nothing else may be given back on its behalf either.
-    /// </returns>
-    internal bool RemoveLastMarkedContent(int mcid)
-    {
-        if (Elements[Keys.K] is not PdfArray kids || kids.Elements.Count == 0)
-            return false;
-
-        var last = kids.Elements[^1];
-
-        if (last is PdfInteger integer && integer.Value == mcid)
-        {
-            kids.Elements.RemoveAt(kids.Elements.Count - 1);
-            return true;
-        }
-
-        if (last is PdfDictionary reference
-            && reference.Elements.GetName(Keys.Type) == "/MCR"
-            && reference.Elements.GetInteger(MarkedContentKeys.MCID) == mcid)
-        {
-            kids.Elements.RemoveAt(kids.Elements.Count - 1);
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// Points this element at an annotation, which is content as much as anything drawn is — a link
     /// is unreachable to a screen reader that only walks the marks.
     /// </summary>
@@ -226,7 +198,7 @@ public sealed class PdfStructureElement : PdfDictionary
         Kids().Elements.Add(objr.Reference);
     }
 
-    private PdfArray Kids()
+    internal PdfArray Kids()
     {
         if (Elements[Keys.K] is PdfArray kids)
             return kids;
@@ -314,11 +286,12 @@ public sealed class PdfStructureElement : PdfDictionary
 
     /// <summary>
     /// The entries of a marked-content reference, which is how a mark on a page other than the
-    /// element's own says which page it is on.
+    /// element's own says which page it is on, and a mark in a form which form it is in.
     /// </summary>
     private static class MarkedContentKeys
     {
         public const string Pg = "/Pg";
+        public const string Stm = "/Stm";
         public const string MCID = "/MCID";
     }
 
