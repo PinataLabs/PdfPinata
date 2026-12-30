@@ -1429,6 +1429,7 @@ public sealed class XGraphics : IDisposable
     /// </param>
     public IDisposable BeginMarkedContent(PdfStructure.PdfTag tag, string alternateText = null)
     {
+        RefuseWhileRecordingSoftMask("Marked content");
         RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
         var page = renderer.Page
@@ -1481,6 +1482,7 @@ public sealed class XGraphics : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
 
+        RefuseWhileRecordingSoftMask("Marked content");
         RefuseInsideTransparencyGroup("Marked content");
         var renderer = PdfRenderer("Marked content can only be written to a PDF page.");
         var page = renderer.Page
@@ -1560,6 +1562,7 @@ public sealed class XGraphics : IDisposable
     /// </remarks>
     public IDisposable BeginArtifact()
     {
+        RefuseWhileRecordingSoftMask("An artifact");
         RefuseInsideTransparencyGroup("An artifact");
         PdfRenderer("Artifacts can only be written to a PDF page.").BeginArtifact();
         return new MarkedContentScope(this, false);
@@ -1608,6 +1611,15 @@ public sealed class XGraphics : IDisposable
                 what + " cannot be opened inside a transparency group, because content drawn in a "
                 + "group cannot be tagged yet. Open the group inside the marked content instead: "
                 + "everything the group draws then belongs to that element.");
+    }
+
+    private void RefuseWhileRecordingSoftMask(string what)
+    {
+        if (_gsStack.IsRecordingSoftMask)
+            throw new InvalidOperationException(
+                what + " cannot be opened while a soft mask is being recorded, because a mask is "
+                + "not content: it says where content shows. Mark the content the mask is applied "
+                + "to instead.");
     }
 
     /// <summary>
@@ -1666,8 +1678,8 @@ public sealed class XGraphics : IDisposable
 
             if (_gfx._gsStack.HasScope)
                 throw new InvalidOperationException(
-                    "A transparency group opened inside this marked-content scope is still open. "
-                    + "Dispose the group first.");
+                    "A transparency group or soft mask scope opened inside this marked-content scope "
+                    + "is still open. Dispose it first.");
 
             _closed = true;
             var renderer = (Drawing.Pdf.XGraphicsPdfRenderer)_gfx._renderer;
@@ -1902,14 +1914,11 @@ public sealed class XGraphics : IDisposable
         _gsStack.Push(state);
         _blendMode = null;
 
-        return new TransparencyGroupScope(this, state);
+        return new RedirectedScope(this, state);
     }
 
-    /// <summary>
-    /// Ends a transparency group when it is disposed, and refuses to when that would end another
-    /// one opened inside it.
-    /// </summary>
-    private sealed class TransparencyGroupScope(XGraphics gfx, InternalGraphicsState state) : IDisposable
+    private sealed class RedirectedScope(XGraphics gfx, InternalGraphicsState state, Action endedWithNoRenderer = null)
+        : IDisposable
     {
         private bool _closed;
 
@@ -1920,7 +1929,8 @@ public sealed class XGraphics : IDisposable
 
             if (gfx._gsStack.HasScopeAbove(state))
                 throw new InvalidOperationException(
-                    "A transparency group opened inside this one is still open. Dispose the inner group first.");
+                    "A transparency group or soft mask scope opened inside this one is still open. "
+                    + "Dispose the inner one first.");
 
             _closed = true;
             gfx._gsStack.Restore(state);
@@ -1928,6 +1938,7 @@ public sealed class XGraphics : IDisposable
             gfx._blendMode = state.BlendMode;
 
             (gfx._renderer as XGraphicsPdfRenderer)?.EndRedirect();
+            endedWithNoRenderer?.Invoke();
         }
     }
 
@@ -1940,8 +1951,164 @@ public sealed class XGraphics : IDisposable
     {
         if (_gsStack.HasScopeAbove(state))
             throw new InvalidOperationException(
-                "The graphics state was saved before a transparency group that is still open, and "
-                + "cannot be restored inside it. Dispose the group first.");
+                "The graphics state was saved before a transparency group or soft mask scope that "
+                + "is still open, and cannot be restored inside it. Dispose that scope first.");
+    }
+
+    #endregion
+
+    #region Soft masks
+
+    /// <summary>
+    /// Records everything drawn until the returned scope is disposed as a soft mask, and paints
+    /// none of it.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// XSoftMask fade;
+    /// using (gfx.BeginSoftMask(area, XSoftMaskKind.Luminosity, out fade))
+    ///     gfx.DrawRectangle(new XLinearGradientBrush(area, XColors.White, XColors.Black,
+    ///         XLinearGradientMode.Horizontal), area);
+    ///
+    /// using (gfx.ApplySoftMask(fade))
+    ///     gfx.DrawImage(photo, area);
+    /// </code>
+    /// <para>
+    /// Anything can be drawn as a mask: shapes, text, an image, a gradient. With
+    /// <see cref="XSoftMaskKind.Luminosity"/> the mask lets content through where what was drawn
+    /// is light, and with <see cref="XSoftMaskKind.Alpha"/> where it is opaque. Where nothing was
+    /// drawn, and everywhere outside <paramref name="bounds"/>, a mask of either kind hides the
+    /// content it is applied to.
+    /// </para>
+    /// <para>
+    /// The same <see cref="XGraphics"/> is drawn on inside the scope, in the same coordinates. The
+    /// scope saves the graphics state as <see cref="Save"/> does and disposing it restores that
+    /// state, as <see cref="BeginTransparencyGroup"/> does. Recording starts afresh:
+    /// <see cref="BlendMode"/> reads <see cref="XBlendMode.Normal"/> and no alpha carries in.
+    /// </para>
+    /// <para>
+    /// The mask stays where it was recorded: <paramref name="bounds"/> under the transform in
+    /// force here, measured from the top left corner of the page. A transform in force where it
+    /// is applied does not move it.
+    /// </para>
+    /// <para>
+    /// A luminosity mask is composed in the colour space of the document's colour mode, DeviceRGB
+    /// or DeviceCMYK, and its lightness is read from that.
+    /// </para>
+    /// <para>
+    /// Marked content and artifacts cannot be opened while a mask is recorded, because a mask is
+    /// not content. Other scopes can be: a transparency group, an applied mask, another recording.
+    /// An <see cref="XGraphics"/> disposed with the scope still open ends the recording first.
+    /// </para>
+    /// </remarks>
+    /// <param name="bounds">
+    /// The rectangle the mask occupies, in the coordinates the drawing methods take. What is drawn
+    /// outside it is not recorded. A mask with no width or no height hides everything.
+    /// </param>
+    /// <param name="kind">Whether the mask reads how light the recorded content is, or how opaque.</param>
+    /// <param name="mask">
+    /// The mask. It cannot be applied until the returned scope has been disposed.
+    /// </param>
+    /// <returns>The scope. Disposing it ends the recording.</returns>
+    /// <exception cref="ArgumentException">A coordinate of <paramref name="bounds"/> is not a finite number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a member of <see cref="XSoftMaskKind"/>.</exception>
+    /// <exception cref="InvalidOperationException">This object draws to a renderer that is not the library's own.</exception>
+    public IDisposable BeginSoftMask(XRect bounds, XSoftMaskKind kind, out XSoftMask mask)
+    {
+        if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) || !double.IsFinite(bounds.Width)
+            || !double.IsFinite(bounds.Height))
+            throw new ArgumentException("The bounds of a soft mask must be finite numbers.", nameof(bounds));
+
+        if (kind is not (XSoftMaskKind.Luminosity or XSoftMaskKind.Alpha))
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A soft mask is read by luminosity or by alpha.");
+
+        var recording = new XSoftMask(kind);
+        var state = new InternalGraphicsState
+        {
+            Transform = _transform, BlendMode = _blendMode, IsScopeBoundary = true, RecordsSoftMask = true
+        };
+
+        Action endedWithNoRenderer = null;
+        if (_renderer is XGraphicsPdfRenderer renderer)
+            renderer.BeginSoftMask(state, bounds, recording);
+        else if (_renderer != null)
+            throw new InvalidOperationException("A soft mask can only be recorded on a PDF page or form.");
+        else
+            endedWithNoRenderer = () => recording.EndRecording(null);
+
+        _gsStack.Push(state);
+        _blendMode = null;
+
+        mask = recording;
+        return new RedirectedScope(this, state, endedWithNoRenderer);
+    }
+
+    /// <summary>
+    /// Draws everything until the returned scope is disposed through a soft mask, so that it
+    /// shows only where the mask lets it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// What is drawn inside the scope is composed first, as a transparency group, and the group
+    /// is then painted once through the mask. So the mask ends with the scope and nothing drawn
+    /// afterwards is masked, a brush with an alpha or a gradient between translucent colours works
+    /// inside as it does outside, and scopes nest: content inside two is masked by both.
+    /// </para>
+    /// <para>
+    /// The scope behaves as <see cref="BeginTransparencyGroup"/> does. It saves the graphics state
+    /// and disposing it restores that state, <see cref="BlendMode"/> starts at
+    /// <see cref="XBlendMode.Normal"/> inside, and the masked content as a whole is painted in the
+    /// blend mode and through the clip in force here. Marked content and artifacts cannot be
+    /// opened inside it. Opened inside a marked-content scope, it belongs to that scope's element
+    /// as a whole.
+    /// </para>
+    /// <para>
+    /// The mask is where it was recorded, whatever transform is in force here. On another page it
+    /// is the same distance from the top left corner. Everything outside the bounds the mask was
+    /// recorded with is hidden.
+    /// </para>
+    /// <para>
+    /// A soft mask is transparency. A document claiming PDF/A-1 that applies one is refused when
+    /// saved. It needs PDF 1.4: in a document of an earlier version the content is drawn with no
+    /// mask.
+    /// </para>
+    /// </remarks>
+    /// <param name="mask">
+    /// A mask recorded with <see cref="BeginSoftMask"/> in the same document. One mask can be
+    /// applied any number of times.
+    /// </param>
+    /// <param name="isolated">
+    /// Whether the masked content is composed on its own, against nothing, before it is painted,
+    /// which is what CSS <c>mask</c> does. With false, a blend mode used inside mixes with what is
+    /// already on the page. The two differ only when a blend mode other than
+    /// <see cref="XBlendMode.Normal"/> is used inside.
+    /// </param>
+    /// <returns>The scope. Disposing it paints what was drawn, through the mask.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="mask"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The mask is still being recorded, was recorded in another document or on a graphics object
+    /// that only measures, or this object draws to a renderer that is not the library's own.
+    /// </exception>
+    public IDisposable ApplySoftMask(XSoftMask mask, bool isolated = true)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+
+        if (!mask.IsRecorded)
+            throw new InvalidOperationException(
+                "The soft mask is still being recorded and cannot be applied yet. Dispose the scope "
+                + "that BeginSoftMask returned first.");
+
+        var state = new InternalGraphicsState { Transform = _transform, BlendMode = _blendMode, IsScopeBoundary = true };
+
+        if (_renderer is XGraphicsPdfRenderer renderer)
+            renderer.BeginSoftMaskedGroup(state, mask, isolated);
+        else if (_renderer != null)
+            throw new InvalidOperationException("A soft mask can only be applied on a PDF page or form.");
+
+        _gsStack.Push(state);
+        _blendMode = null;
+
+        return new RedirectedScope(this, state);
     }
 
     #endregion

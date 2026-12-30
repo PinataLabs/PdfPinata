@@ -2744,18 +2744,25 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </param>
     /// <param name="bounds">The form's bounding box, in the caller's coordinates.</param>
     /// <param name="completed">What to do with the form once it holds its content.</param>
-    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, Action<PdfFormXObject> completed)
+    internal void BeginRedirect(InternalGraphicsState state, XRect bounds, Action<PdfFormXObject> completed) =>
+        BeginRedirect(state, () =>
+        {
+            var corner = WorldToView(bounds.TopLeft);
+            var opposite = WorldToView(bounds.BottomRight);
+            return new PdfRectangle(
+                Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
+                Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y));
+        }, completed);
+
+    private void BeginRedirect(InternalGraphicsState state, Func<PdfRectangle> boxInRealizedUserSpace,
+        Action<PdfFormXObject> completed)
     {
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
 
         var form = new PdfFormXObject(Owner);
-        var corner = WorldToView(bounds.TopLeft);
-        var opposite = WorldToView(bounds.BottomRight);
-        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, new PdfRectangle(
-            Math.Min(corner.X, opposite.X), Math.Min(corner.Y, opposite.Y),
-            Math.Max(corner.X, opposite.X), Math.Max(corner.Y, opposite.Y)));
+        form.Elements.SetRectangle(PdfFormXObject.Keys.BBox, boxInRealizedUserSpace());
 
         _gfxState.InternalState = state;
         _gfxStateStack.Push(_gfxState);
@@ -2818,7 +2825,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         });
     }
 
-    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated)
+    private void PaintTransparencyGroup(PdfFormXObject form, XBlendMode? blendMode, double opacity, bool isolated,
+        SoftMaskGroup mask = null)
     {
         var name = Resources.AddForm(form);
 
@@ -2836,10 +2844,128 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _gfxState.RealizeBlendMode(blendMode);
         _gfxState.RealizeNoSoftMask();
 
+        Append("q\n");
+        if (mask != null)
+            AppendSoftMask(mask);
+
         var alpha = Resources.AddExtGState(Owner.ExtGStateTable.GetExtGStateNonStroke(opacity, false));
-        Append("q\n" + alpha + " gs\n" + name + " Do\nQ\n");
+        Append(alpha + " gs\n" + name + " Do\nQ\n");
 
         Page?.TransparencyUsed = true;
+    }
+
+    #endregion
+
+    #region Soft masks
+
+    internal void BeginSoftMask(InternalGraphicsState state, XRect bounds, XSoftMask mask)
+    {
+        var hasArea = bounds.Width > 0 && bounds.Height > 0;
+        BeginRedirect(state, bounds, form =>
+        {
+            if (Owner.Version >= 14)
+                form.Elements[PdfFormXObject.Keys.Group] = SoftMaskGroupAttributes(mask.Kind);
+
+            mask.EndRecording(new SoftMaskGroup(form, mask.Kind, UserToTopLeftPoints,
+                hidesEverything: !hasArea || form.Stream.Length == 0));
+        });
+
+        var level = _gfxState.Level;
+        _gfxState = _gfxState.CloneForSoftMask();
+        _gfxState.Level = level;
+    }
+
+    /// <summary>
+    /// A group whose luminosity is read has no parent to take a colour space from and has to name
+    /// its own (ISO 32000-1 Table 147): the device space of the document's colour mode, which is
+    /// the space the content is written in.
+    /// </summary>
+    private PdfTransparencyGroupAttributes SoftMaskGroupAttributes(XSoftMaskKind kind)
+    {
+        var group = new PdfTransparencyGroupAttributes(Owner);
+        if (kind == XSoftMaskKind.Luminosity)
+            group.Elements.SetName(PdfTransparencyGroupAttributes.Keys.CS,
+                ColorMode == PdfColorMode.Cmyk ? "/DeviceCMYK" : "/DeviceRGB");
+
+        return group;
+    }
+
+    /// <summary>
+    /// The masked content is bounded by the mask's own box, because nothing shows outside a
+    /// mask's box (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    internal void BeginSoftMaskedGroup(InternalGraphicsState state, XSoftMask mask, bool isolated)
+    {
+        if (mask.Group is not { } group)
+            throw new InvalidOperationException(
+                "The soft mask was recorded on a graphics object that only measures, so it holds "
+                + "nothing to mask with. Record it on a page or form of the document it is applied in.");
+
+        if (!ReferenceEquals(group.Form.Owner, Owner))
+            throw new InvalidOperationException(
+                "The soft mask was recorded in another document. A mask can be applied on any page "
+                + "or form of the document it was recorded in, and has to be recorded again for another.");
+
+        BeginRedirect(state,
+            () => new PdfRectangle(XRect.Transform(
+                group.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox).ToXRect(), ToUserSpace(group))),
+            form =>
+            {
+                var hidden = group.HidesEverything && Owner.Version >= 14;
+                if (!hidden && form.Stream.Length > 0)
+                    PaintTransparencyGroup(form, state.BlendMode, 1, isolated, group);
+            });
+    }
+
+    /// <summary>
+    /// A reader fixes where a mask lies by the transform in force at the gs that sets it, not by
+    /// the one in force where something is painted through it (ISO 32000-1 11.6.5.2).
+    /// </summary>
+    private void AppendSoftMask(SoftMaskGroup mask)
+    {
+        var state = Resources.AddExtGState(mask.GraphicsState);
+        var toUser = ToUserSpace(mask);
+        if (toUser.IsIdentity)
+        {
+            Append(state + " gs\n");
+            return;
+        }
+
+        var back = toUser;
+        back.Invert();
+        AppendTransform(toUser);
+        Append(state + " gs\n");
+        AppendTransform(back);
+    }
+
+    private void AppendTransform(XMatrix matrix)
+    {
+        const string format = Config.SignificantFigures7;
+        var cm = matrix.GetElements();
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} {4:" + format
+            + "} {5:" + format + "} cm\n", cm[0], cm[1], cm[2], cm[3], cm[4], cm[5]);
+    }
+
+    private XMatrix ToUserSpace(SoftMaskGroup mask)
+    {
+        var userToTopLeftPoints = UserToTopLeftPoints;
+        if (userToTopLeftPoints == mask.ToTopLeftPoints)
+            return new XMatrix();
+
+        userToTopLeftPoints.Invert();
+        var toUser = mask.ToTopLeftPoints;
+        toUser.Append(userToTopLeftPoints);
+        return toUser;
+    }
+
+    private XMatrix UserToTopLeftPoints
+    {
+        get
+        {
+            var matrix = _gfxState.EffectiveCtm;
+            matrix.Append(new XMatrix(DefaultViewMatrix.M11, 0, 0, -DefaultViewMatrix.M22, 0, PageHeightPt));
+            return matrix;
+        }
     }
 
     #endregion
