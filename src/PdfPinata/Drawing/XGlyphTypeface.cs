@@ -66,10 +66,17 @@ internal sealed class XGlyphTypeface
     /// a bold or italic face the family ships no file for, and named the nearest one instead.
     /// </param>
     public XGlyphTypeface(string key, XFontSource fontSource, XStyleSimulations styleSimulations)
+        : this(key, fontSource, styleSimulations, fromBytes: false)
+    { }
+
+    internal static XGlyphTypeface OfFaceFromBytes(string key, XFontSource fontSource,
+        XStyleSimulations styleSimulations)
+        => new(key, fontSource, styleSimulations, fromBytes: true);
+
+    private XGlyphTypeface(string key, XFontSource fontSource, XStyleSimulations styleSimulations, bool fromBytes)
     {
-        var familyName = fontSource.Fontface.name.Name;
-        FontFamily = new XFontFamily(familyName, false);
         Fontface = fontSource.Fontface;
+        FontFamily = fromBytes ? new XFontFamily(this) : new XFontFamily(Fontface.name.Name, false);
         IsBold = Fontface.os2.IsBold;
         IsItalic = Fontface.os2.IsItalic;
         StyleSimulations = styleSimulations;
@@ -145,6 +152,13 @@ internal sealed class XGlyphTypeface
     internal OpenTypeFontface Fontface { get; }
 
     public XFontSource FontSource { get; }
+
+    internal OpenTypeDescriptor Descriptor =>
+        System.Threading.Volatile.Read(ref _descriptor)
+        ?? System.Threading.Interlocked.CompareExchange(ref _descriptor, new OpenTypeDescriptor(Key, FontFamily.Name, Fontface), null)
+        ?? _descriptor;
+
+    private OpenTypeDescriptor _descriptor;
 
 
     private void Initialize()

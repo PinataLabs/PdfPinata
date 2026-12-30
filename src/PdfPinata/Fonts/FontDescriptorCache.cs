@@ -46,25 +46,13 @@ internal sealed class FontDescriptorCache
     }
 
     /// <summary>
-    /// Gets the FontDescriptor identified by the specified XFont. If no such object
-    /// exists, a new FontDescriptor is created and added to the cache.
+    /// Gets the FontDescriptor of the face the specified XFont draws with.
     /// </summary>
     public static FontDescriptor GetOrCreateDescriptorFor(XFont font)
     {
         ArgumentNullException.ThrowIfNull(font);
 
-        var fontDescriptorKey = FontDescriptor.ComputeKey(font);
-        try
-        {
-            Lock.EnterFontFactory();
-            if (!Singleton._cache.TryGetValue(fontDescriptorKey, out var descriptor))
-            {
-                descriptor = new OpenTypeDescriptor(fontDescriptorKey, font);
-                Singleton._cache.Add(fontDescriptorKey, descriptor);
-            }
-            return descriptor;
-        }
-        finally { Lock.ExitFontFactory(); }
+        return font.GlyphTypeface.Descriptor;
     }
 
     /// <summary>

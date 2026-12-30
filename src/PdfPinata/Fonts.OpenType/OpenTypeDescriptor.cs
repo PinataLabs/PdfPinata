@@ -32,7 +32,6 @@
 using System;
 using System.Diagnostics;
 using PdfPinata.Pdf.Internal;
-using PdfPinata.Drawing;
 
 namespace PdfPinata.Fonts.OpenType;
 
@@ -50,14 +49,6 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
     {
         FontFace = fontface;
         FontName = name;
-        Initialize();
-    }
-
-    public OpenTypeDescriptor(string fontDescriptorKey, XFont font)
-        : base(fontDescriptorKey)
-    {
-        FontFace = font.GlyphTypeface.Fontface;
-        FontName = font.Name;
         Initialize();
     }
 

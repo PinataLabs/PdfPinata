@@ -20,6 +20,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Text is drawn at the advances its shaper answered.** `DrawString` measured a line with a shaper's advances but drew it with the font's own glyph widths, so with a `TextShaper` registered kerning was measured and not drawn: aligned text, underlines and the text following sat slightly off. Such a run is now written as a `TJ` array carrying the difference. A document drawn with no shaper registered is unchanged. (#670)
 
+### Fonts & Text
+
+#### Added
+
+- **A font face can be made from bytes and drawn with, and the font resolver is not asked.** `XFontFace.FromBytes(bytes, faceIndex)` reads a TrueType or OpenType font program, with TrueType or PostScript (CFF) outlines, or one face of a collection, and `new XFont(face, emSize)` draws and measures with exactly those bytes. A style and PDF options are taken as the other constructors take them, and a weight or slant the face lacks is simulated. `GlobalFontSettings.FontResolver` is neither read nor changed, so a library that brings its own fonts can draw where no resolver is set, and the application can still set one afterwards. A face is held by the code that made it and by nothing else. Two faces that call themselves the same family are two fonts, in one document or in two, and neither is answered for the resolver's family of that name. A face nothing refers to is collected, and its bytes with it. A document embeds one program for a face however many fonts are made from it; two faces made from equal bytes are embedded twice. Text shaping and font fallback apply as they do to any font. `XGraphicsPath.AddString` refuses the family of such a font with `NotSupportedException`, because a glyph outline provider is handed a family name. Bytes that are not a font program, a WOFF or WOFF2 file, a program missing a table the library reads, and a face index a collection does not have are each refused with a message that says which. `FromBytes` reads what a font reads of its program to measure, draw and be embedded where no text shaper is registered, so a program that cannot be read there is refused when the face is made and not when a document is saved: a table said to lie outside the bytes, a table the PDF font descriptor cannot be read from, a TrueType glyph placed outside the program, a composite glyph made of glyphs the font lacks. It checks no outline, reads no layout table and does not check that each character is mapped to a glyph the font has, so a program damaged there is still made into a face and can fail when a document drawn with it is saved. A font from a source that is not trusted should not be shaped by `TypographyTextShaper`, which a hostile font can keep shaping without end. (#669)
+
+#### Changed
+
+- **A text shaper lets go of a face when its font is gone.** `TypographyTextShaper` and `HarfBuzzTextShaper` kept one parsed copy of a face per `ShapingFont.Key` for as long as the shaper lived, which for a registered shaper is the life of the process. Each copy is now held against the font's bytes and released with them, so a shaper shown faces made from bytes does not grow. Shaping is unchanged. A shaper of your own that keeps what it parses by `ShapingFont.Key` still shapes correctly, and the remarks on `ShapingFont.Key` say how to hold it the same way. (#669)
+
+#### Fixed
+
+- **Text drawn with no text shaper no longer reads a font's layout tables.** The first text drawn in a font read the whole font program for the values of its PDF font descriptor, `GSUB` and `GPOS` included, though a descriptor is written from neither. A font whose table directory placed `GPOS` inside another table was read until memory ran out, whether it came from `XFontFace.FromBytes` or from a font resolver. The descriptor is now read from the tables OpenType requires of every font and the outlines, and from nothing else. The values written are the same. (#669)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging

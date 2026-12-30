@@ -810,14 +810,14 @@ public class XTextFormatter
         // this glyph's ink - the font's own metrics describe the whole face, and a cap letter fills
         // neither the ascent nor the em box exactly.
         const double probe = 100;
-        var probeFont = new XFont(DropCap.Font.FontFamily.Name, probe, DropCap.Font.Style);
+        var probeFont = DropCapFontAt(probe);
 
         var probeInk = InkOf(character, probeFont);
         if (probeInk.Height <= 0 || probeInk.Width <= 0)
             return null;
 
         var size = probe * depth / probeInk.Height;
-        var capFont = new XFont(DropCap.Font.FontFamily.Name, size, DropCap.Font.Style);
+        var capFont = DropCapFontAt(size);
         var ink = InkOf(character, capFont);
 
         var gutter = DropCap.Gutter ?? _spaceWidth;
@@ -832,6 +832,10 @@ public class XTextFormatter
                 (DropCap.Lines - 1) * (_lineHeight + LineGap) + _lineHeight)
         };
     }
+
+    private XFont DropCapFontAt(double size) => DropCap.Font.Face != null
+        ? new XFont(DropCap.Font.Face, size, DropCap.Font.Style)
+        : new XFont(DropCap.Font.FontFamily.Name, size, DropCap.Font.Style);
 
     /// <summary>
     /// The box a string's ink occupies, relative to the pen and with y measured down from the
@@ -851,7 +855,7 @@ public class XTextFormatter
     /// </remarks>
     private XRect InkOf(string text, XFont font)
     {
-        var provider = OutlineProviderOrNull();
+        var provider = font.Face == null ? OutlineProviderOrNull() : null;
         if (provider == null)
         {
             // The advance across, and the cap height down: the nearest the font's own metrics come
