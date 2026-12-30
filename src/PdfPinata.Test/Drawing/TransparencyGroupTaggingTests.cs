@@ -463,22 +463,27 @@ public class TransparencyGroupTaggingTests
     }
 
     // Disposing the XGraphics closes the groups left open, and each form has to come out with
-    // its own sequences ended, whatever the caller left open inside it.
+    // its own sequences ended, whatever the caller left open inside it. Nothing is left to close
+    // a sequence opened after that, so the element does not go on on the page.
     [Test]
     public void AGroupClosedByDisposingTheGraphicsEndsTheSequenceLeftOpenInIt()
     {
         var document = new PdfDocument();
-        var page = document.AddPage();
-        var gfx = XGraphics.FromPdfPage(page);
+        var gfx = XGraphics.FromPdfPage(document.AddPage());
         gfx.BeginTransparencyGroup(Bounds, 0.5);
         gfx.BeginMarkedContent(PdfTag.P);
         Say(gfx, "left open");
 
         gfx.Dispose();
 
+        var saved = Saved.Open(Saved.Bytes(document));
+        var page = saved.Pages[0];
         var content = ContentOf(FormsOf(page).Single());
         Occurrences(content, "BDC").Should().Be(1);
         Occurrences(content, "EMC").Should().Be(1);
+        Latin1(PageContent.Of(page)).Should().NotContain("BDC", "no sequence is opened that nothing will close");
+        Reading(saved).Should().Equal("P group: left open");
+        EveryMarkLeadsBackToItsElement(saved);
     }
 
     private static PdfDocument Drawn(Action<XGraphics, PdfDocument> draw)

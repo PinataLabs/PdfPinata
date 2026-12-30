@@ -428,6 +428,9 @@ held when the group opened, because opening a group may write a `q` or a `cm` in
 `ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it. Outside a group nothing
 changes: a sequence the caller opened and left empty before a nested scope still keeps the text.
 
+**Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
+none after it.** Nothing would be left to close one on the page.
+
 **Reading order is the order the scopes were opened in**, across page, group and page. A content
 item is added to its element when its sequence opens, so the tree needs no sorting.
 

@@ -85,8 +85,10 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void Close()
     {
+        // Nothing is left to close a sequence opened now, so an element whose scope the caller
+        // left open in a form does not go on outside it.
         while (_redirection != null)
-            EndRedirect();
+            EndRedirect(resumeMarkedContent: false);
 
         if (Page != null)
         {
@@ -2899,7 +2901,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// writing the outer content in the outer state, and hands the form over. Does nothing when
     /// no redirection is open.
     /// </summary>
-    internal void EndRedirect()
+    /// <param name="resumeMarkedContent">
+    /// Whether an element with a sequence open in the form goes on in a new one after the form is
+    /// painted.
+    /// </param>
+    internal void EndRedirect(bool resumeMarkedContent = true)
     {
         var redirection = _redirection;
         if (redirection == null)
@@ -2927,7 +2933,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         redirection.Completed(redirection.Form);
 
-        if (resumed != null)
+        if (resumed != null && resumeMarkedContent)
             BeginMarkedContent(resumed, removableIfEmpty: true);
     }
 
