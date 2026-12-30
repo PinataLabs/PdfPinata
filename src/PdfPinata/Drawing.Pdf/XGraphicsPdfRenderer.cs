@@ -2728,6 +2728,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         /// </summary>
         public bool OuterTransparencyUsed;
 
+        /// <summary>
+        /// How much of the content the redirection wrote for itself. Content no longer than this
+        /// holds nothing the caller drew, and the form is written empty.
+        /// </summary>
+        public int OpeningLength;
+
         /// <summary>What the form is for, called once the outer content is being written again.</summary>
         public Action<PdfFormXObject> Completed;
     }
@@ -2806,7 +2812,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         while (_gfxStateStack.Count > redirection.StateFloor)
             RestoreState();
 
-        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(_content.ToString()),
+        var drawn = _content.Length > redirection.OpeningLength ? _content.ToString() : "";
+        redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(drawn),
             Owner.Options.CompressContentStreams);
 
         _gfxState = _gfxStateStack.Pop();
@@ -2878,10 +2885,25 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             mask.EndRecording(new SoftMaskGroup(form, mask.Kind, UserToTopLeftPoints,
                 hidesEverything: !hasArea || form.Stream.Length == 0));
         });
+        ClipRedirectionToItsBox();
 
         var level = _gfxState.Level;
         _gfxState = _gfxState.CloneForSoftMask();
         _gfxState.Level = level;
+    }
+
+    /// <summary>
+    /// Ghostscript clips the group of a soft mask to the upright box round its /BBox where the
+    /// box is turned against the space the mask is set in, so what a recording drew outside its
+    /// bounds showed there. A clip written into the content is honoured turned.
+    /// </summary>
+    private void ClipRedirectionToItsBox()
+    {
+        const string format = Config.SignificantFigures3;
+        var box = _redirection.Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox);
+        AppendFormatArgs("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\nW n\n",
+            box.X1, box.Y1, box.Width, box.Height);
+        _redirection.OpeningLength = _content.Length;
     }
 
     /// <summary>

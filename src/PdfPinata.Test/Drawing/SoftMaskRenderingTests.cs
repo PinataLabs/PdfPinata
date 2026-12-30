@@ -179,6 +179,30 @@ public sealed class SoftMaskRenderingTests : IDisposable
     }
 
     [Test, GoldenImage]
+    [Arguments(XSoftMaskKind.Luminosity)]
+    [Arguments(XSoftMaskKind.Alpha)]
+    public void WhatIsDrawnOutsideTheBoundsOfAMaskRecordedUnderATurnIsNotRecorded(XSoftMaskKind kind)
+    {
+        var bounds = new XRect(150, 100, 100, 100);
+
+        var page = Rasterize("turned_bounds_" + kind, gfx =>
+        {
+            var upright = gfx.Save();
+            gfx.RotateAtTransform(45, bounds.Center);
+            var mask = Record(gfx, bounds, kind, () => gfx.DrawRectangle(XBrushes.White, Everywhere));
+            gfx.Restore(upright);
+
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawRectangle(Paint, Backdrop);
+        });
+
+        Expect(At(page, 200, 150), Above);
+        Expect(At(page, 200, 215), Above, "inside the turned bounds");
+        Expect(At(page, 145, 95), Beneath, "outside the turned bounds, inside the upright box round them");
+        Expect(At(page, 255, 205), Beneath, "outside the turned bounds, inside the upright box round them");
+    }
+
+    [Test, GoldenImage]
     public void NothingDrawnAfterTheScopeIsMaskedEvenInsideASaveAndRestoreThatStraddlesIt()
     {
         var shown = new XRect(100, 100, 100, 100);
