@@ -104,7 +104,7 @@ public class XBaseGradientBrush : XBrush
     /// in one colour, the average of what a period would paint, where that would take more; where
     /// the first and last stops are at one offset; where the two points, or the two circles, are one;
     /// and where one circle touches the other from inside and the bounds of the shape reach the line
-    /// touch, towards which the periods thin without end. CSS does the same, but averages
+    /// both touch, towards which the periods thin without end. CSS does the same, but averages
     /// premultiplied colours, so the two differ where stops differ in alpha. A change to the size of
     /// the page after drawing on it does not add repeats.
     /// </para>
