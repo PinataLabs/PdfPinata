@@ -91,6 +91,11 @@ internal static class Corpus
             var spot = new XSpotColor("PdfPinata Corpus Orange", XColor.FromArgb(240, 120, 0));
             gfx.DrawRectangle(new XPen(XColor.FromSpot(spot), 3), new XSolidBrush(XColor.FromSpot(spot, 0.4)), 300, 140, 120, 60);
 
+            var band = new XRect(50, 250, 370, 30);
+            gfx.DrawRectangle(new XLinearGradientBrush(band, (XGradientStop[])
+                [new(XColors.Red, 0), new(XColors.Lime, 0.5), new(XColors.Blue, 1)],
+                XLinearGradientMode.Horizontal), band);
+
             if (transparency)
             {
                 // Forbidden by PDF/A-1b and allowed by the two after it, which is the one thing
