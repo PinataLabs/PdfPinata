@@ -107,19 +107,24 @@ that point to the origin first and back afterwards, as the example does.
 
 ## Transparency
 
-In a gradient of two colours, or a list of two stops, either colour can have an alpha. The gradient then blends from one transparency to the
-other, as well as from one colour to the other:
+Any colour of a gradient can have an alpha, of the two colours or of every stop in a list. The
+gradient then blends from one transparency to the next, as well as from one colour to the next:
 
 ```csharp demo=Gradients snippet=radial-fade
 ```
+
+```csharp demo=Gradients snippet=stop-fade
+```
+
+The colour and the alpha are each interpolated on their own, not premultiplied as CSS does it, so a
+fade to transparent black darkens on the way. Give a transparent stop the colour of its neighbour to
+fade without that.
 
 A gradient with transparency is drawn through a soft mask, which PDF/A-1 does not allow. See
 [PDF/A](../standards/pdf-a.md).
 
 ## Things to know
 
-- **Alpha needs a list of two.** A list of more than two stops takes opaque colours only, and the
-  brush refuses it otherwise.
 - **Unpainted means unpainted.** Without `ExtendLeft` or `ExtendRight`, the parts of the shape past
   the gradient's ends show what was on the page before, not white.
 - **The same brush can fill many shapes.** The gradient's coordinates are the coordinates you draw

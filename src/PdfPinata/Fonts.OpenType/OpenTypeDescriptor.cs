@@ -340,7 +340,7 @@ internal sealed class OpenTypeDescriptor : FontDescriptor
     /// far apart the two may end: 0.0006 pt over a hundred glyphs at 12 pt, where whole
     /// thousandths left about a point.
     /// </summary>
-    private const int PdfWidthDecimals = 3;
+    internal const int PdfWidthDecimals = 3;
 
     public double GlyphIndexToPdfWidth(int glyphIndex)
     {

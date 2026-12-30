@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using AwesomeAssertions;
+using HarfBuzzSharp;
 using PdfPinata.Drawing;
 using PdfPinata.Fonts;
 using PdfPinata.Pdf;
@@ -88,6 +90,21 @@ public class TextShapingSeamTests
 
             return new ShapedRun(_glyphs(font), font.UnitsPerEm, _direction);
         }
+    }
+
+    /// <summary>
+    ///   A glyph advancing by its own width, for the fixtures that are not about advances: any other
+    ///   advance is drawn, and so would add a displacement to what they assert.
+    /// </summary>
+    private static ShapedGlyph Natural(ShapingFont font, ushort glyph, int cluster, double offsetX = 0)
+    {
+        using var stream = new MemoryStream(font.Bytes.ToArray());
+        using var blob = Blob.FromStream(stream);
+        using var face = new Face(blob, 0);
+        using var metrics = new HarfBuzzSharp.Font(face);
+        metrics.SetFunctionsOpenType();
+
+        return new ShapedGlyph(glyph, cluster, metrics.GetHorizontalGlyphAdvance(glyph), offsetX);
     }
 
     private static XFont Font() => new("Arial", 20);
@@ -305,11 +322,11 @@ public class TextShapingSeamTests
         const string text = "ab cd";
         var format = new XStringFormat { WordSpacing = 4 };
 
-        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, _ => [
-            new ShapedGlyph(70, 0, 500),   // the ab ligature
-            new ShapedGlyph(3, 2, 250),    // the space
-            new ShapedGlyph(70, 3, 500),
-            new ShapedGlyph(71, 4, 500)
+        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, f => [
+            Natural(f, 70, 0),             // the ab ligature
+            Natural(f, 3, 2),              // the space
+            Natural(f, 70, 3),
+            Natural(f, 71, 4)
         ]));
 
         var runs = GlyphRuns(Drawn(text, format));
@@ -331,11 +348,11 @@ public class TextShapingSeamTests
         var format = new XStringFormat { WordSpacing = 4 };
 
         // A space that shaped into two glyphs - odd, but the split must not land between them.
-        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, _ => [
-            new ShapedGlyph(10, 0, 500),
-            new ShapedGlyph(11, 1, 125),
-            new ShapedGlyph(12, 1, 125),
-            new ShapedGlyph(13, 2, 500)
+        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, f => [
+            Natural(f, 10, 0),
+            Natural(f, 11, 1),
+            Natural(f, 12, 1),
+            Natural(f, 13, 2)
         ]));
 
         var runs = GlyphRuns(Drawn(text, format));
@@ -359,9 +376,8 @@ public class TextShapingSeamTests
         // the run growing by it - which is how an attached mark is placed. A quarter rather than
         // some other fraction so that it comes to a round 250 thousandths of an em.
         using var _ = SeamScope.TextShaper(new SelectiveShaper(text, f => [
-            // ReSharper disable once PossibleLossOfFraction
-            new ShapedGlyph(10, 0, f.UnitsPerEm / 2),
-            new ShapedGlyph(11, 1, f.UnitsPerEm / 2.0, offsetX: f.UnitsPerEm / 4.0)
+            Natural(f, 10, 0),
+            Natural(f, 11, 1, offsetX: f.UnitsPerEm / 4.0)
         ]));
 
         var content = Content(Drawn(text));
@@ -425,9 +441,9 @@ public class TextShapingSeamTests
     {
         const string text = "plain";
 
-        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, _ => [
-            new ShapedGlyph(10, 0, 500),
-            new ShapedGlyph(11, 1, 500)
+        using var _ = SeamScope.TextShaper(new SelectiveShaper(text, f => [
+            Natural(f, 10, 0),
+            Natural(f, 11, 1)
         ]));
 
         var content = Content(Drawn(text));
