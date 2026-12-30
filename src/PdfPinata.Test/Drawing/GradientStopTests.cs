@@ -45,10 +45,30 @@ public class GradientStopTests
     }
 
     [Test]
-    public void AlphaInALongerListIsRefused()
+    public void AListOfOpaqueStopsWritesNoSoftMask()
     {
-        ShouldBeRefused<ArgumentException>("*two stops only*",
-            new(XColors.Red, 0), new(XColor.FromArgb(128, XColors.Lime), 0.5), new(XColors.Blue, 1));
+        var written = Written(new XLinearGradientBrush(Box, (XGradientStop[])
+            [new(XColors.Red, 0), new(XColors.Lime, 0.5), new(XColors.Blue, 1)], XLinearGradientMode.Horizontal));
+
+        written.Should().NotContain("/SMask");
+    }
+
+    [Test]
+    public void AListWithATranslucentStopBreaksPdfA1()
+    {
+        var document = new PdfDocument { Options = { Conformance = PdfAConformance.PdfA1B } };
+        document.Info.Title = "Translucent stop";
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+        {
+            gfx.DrawRectangle(new XLinearGradientBrush(Box, (XGradientStop[])
+            [
+                new(XColors.Red, 0), new(XColor.FromArgb(0, XColors.Lime), 0.5), new(XColors.Blue, 1)
+            ], XLinearGradientMode.Horizontal), Box);
+        }
+
+        var saving = () => document.Save(new MemoryStream(), false);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*PDF/A-1*transparency*");
     }
 
     [Test]

@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using HarfBuzzSharp;
@@ -24,22 +24,23 @@ namespace PdfPinata.HarfBuzz;
 /// licence reasons and cannot shape for itself - gets the same shaping a Skia consumer does.
 /// </para>
 /// <para>
-/// Faces are parsed once and kept, keyed on <see cref="ShapingFont.Key"/>, because parsing a font
-/// per word would cost more than shaping it. Shaping against one face is serialised: a HarfBuzz
+/// A face is parsed once, because parsing a font per word would cost more than shaping it, and
+/// kept for as long as the bytes it was parsed from are. So the face of an
+/// <see cref="PdfPinata.Drawing.XFontFace"/> that has been collected is not kept here, and its
+/// native memory is released by a finaliser. Shaping against one face is serialised: a HarfBuzz
 /// font is not safe to shape with from two threads at once, and two different faces still shape
 /// concurrently.
 /// </para>
 /// </remarks>
 public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
 {
-    // Lazy rather than the face itself, because ConcurrentDictionary.GetOrAdd may run its factory
+    // Lazy rather than the face itself, because ConditionalWeakTable.GetValue may run its factory
     // on several threads at once and keep only one of the results. Every other thread's face is
     // then abandoned holding live native handles, to be freed by a finaliser at some later moment
     // while the survivor is in use. That is not a leak that stays quiet: it showed up as a run
     // coming back unkerned every few hundred shapings. ExecutionAndPublication means the face is
     // built exactly once however many threads arrive together.
-    private readonly ConcurrentDictionary<string, Lazy<ShapedFace>> _faces =
-        new();
+    private readonly ConditionalWeakTable<object, Lazy<ShapedFace>> _facesByFontFile = new();
 
     // Volatile because Dispose and Shape run on different threads by design - the shaper is
     // registered for the whole application domain - and a plain write is not guaranteed to be seen
@@ -60,8 +61,8 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
         if (text.Length == 0)
             return ShapedRun.Empty(font.UnitsPerEm, direction);
 
-        var face = _faces.GetOrAdd(
-            font.Key,
+        var face = _facesByFontFile.GetValue(
+            FontFileOf(font),
             _ => new Lazy<ShapedFace>(() => new ShapedFace(font),
                 LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
@@ -89,22 +90,29 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
 
         // Taken out one at a time rather than walked and cleared, because a thread that read
         // _disposed a moment before it was set is still entitled to add a face, and a face left in
-        // the dictionary after this returns is one nothing here will ever free. Draining until it
+        // the table after this returns is one nothing here will ever free. Draining until it
         // is empty catches those stragglers; the loop ends because every thread that could add one
         // is now seeing a shaper that refuses. A face still being parsed as this runs is the one
         // case left over - it is not built yet, so there is nothing to free, and whatever it
         // finishes building is left to its finaliser.
-        while (!_faces.IsEmpty)
+        bool found;
+        do
         {
-            foreach (var key in _faces.Keys)
+            found = false;
+            foreach (var entry in _facesByFontFile)
             {
+                found = true;
+
                 // A face nothing ever asked for was never built, and building it here only to free
                 // it would be a strange way to spend the time.
-                if (_faces.TryRemove(key, out var face) && face.IsValueCreated)
-                    face.Value.Dispose();
+                if (_facesByFontFile.Remove(entry.Key) && entry.Value.IsValueCreated)
+                    entry.Value.Value.Dispose();
             }
-        }
+        } while (found);
     }
+
+    private static object FontFileOf(ShapingFont font) =>
+        MemoryMarshal.TryGetArray(font.Bytes, out var file) && file.Array != null ? file.Array : font;
 
     /// <summary>
     /// One parsed face and the HarfBuzz font over it, with the gate that keeps two threads from
@@ -124,10 +132,9 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
 
             try
             {
-                _blob = BlobOf(font.Bytes);
-                _face = new Face(_blob, 0);
-
-                _font = new Font(_face);
+                _blob = Owned(BlobOf(font.Bytes));
+                _face = Owned(new Face(_blob, 0));
+                _font = Owned(new Font(_face));
 
                 // Scaled to the em, so that HarfBuzz answers in the face's own design units -
                 // which is what ShapedGlyph.Advance is defined in, and what lets one shaped run be
@@ -249,6 +256,24 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
 
         private bool _freed;
 
+        ~ShapedFace() => Dispose();
+
+        /// <summary>
+        /// Takes a HarfBuzz object out of the finaliser queue, so that this face's finaliser is
+        /// the only one that runs.
+        /// </summary>
+        /// <remarks>
+        /// A HarfBuzzSharp object's own finaliser frees nothing and marks the object disposed, after
+        /// which <c>Dispose</c> frees nothing either. Finalisers run in no order, so with theirs
+        /// left in, a face whose own finaliser ran second kept its copy of the font file for the
+        /// life of the process.
+        /// </remarks>
+        private static T Owned<T>(T native) where T : NativeObject
+        {
+            GC.SuppressFinalize(native);
+            return native;
+        }
+
         public void Dispose()
         {
             // The same lock Shape takes, so this waits for a run in flight rather than pulling the
@@ -264,6 +289,8 @@ public sealed class HarfBuzzTextShaper : ITextShaper, IDisposable
                 _face?.Dispose();
                 _blob?.Dispose();
             }
+
+            GC.SuppressFinalize(this);
         }
     }
 }

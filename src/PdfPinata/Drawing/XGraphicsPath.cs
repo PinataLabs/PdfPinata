@@ -398,12 +398,25 @@ public sealed class XGraphicsPath
     /// said and no reader can search or copy it.
     /// </para>
     /// </remarks>
+    /// <exception cref="NotSupportedException">
+    /// <paramref name="family"/> is the family of a font made from an <see cref="XFontFace"/>. The
+    /// outline provider is handed a family name and takes the font from the font resolver, so it
+    /// cannot be handed a face.
+    /// </exception>
     public void AddString(string s, XFontFamily family, XFontStyle style, double emSize, XRect layoutRect,
         XStringFormat format)
     {
         ArgumentNullException.ThrowIfNull(s);
 
         ArgumentNullException.ThrowIfNull(family);
+
+        if (family.FaceFromBytes != null)
+            throw new NotSupportedException(
+                "'" + family.Name + "' is the family of a font face made from bytes (XFontFace), and "
+                + "XGraphicsPath.AddString cannot outline text in one. It reads glyph outlines through "
+                + "GlobalFontSettings.GlyphOutlineProvider, which is handed a family name and takes the font "
+                + "from GlobalFontSettings.FontResolver. To outline this text, serve the font from the font "
+                + "resolver and name its family here.");
 
         format ??= XStringFormats.Default;
 
