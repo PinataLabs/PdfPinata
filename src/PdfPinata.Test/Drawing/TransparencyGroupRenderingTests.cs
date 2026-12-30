@@ -312,22 +312,44 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
         });
 
     [Test, GoldenImage]
-    public void TextAndAnImageAreDrawnAsTheyAreWithoutTheGroup() =>
-        ShouldBeTheSameGroupedOrNot("text_and_image", (_, gfx) =>
+    public void TextIsDrawnAsItIsWithoutTheGroup() =>
+        ShouldBeTheSameGroupedOrNot("text", (_, gfx) =>
         {
-            using var pixels = new MagickImage(new MagickColor((byte)90, (byte)160, (byte)220), 16, 16);
-            var bytes = pixels.ToByteArray(MagickFormat.Png24);
-            var image = XImage.FromImageSource(ImageSource.FromBinary("grouped", () => bytes));
             var font = new XFont("Liberation Sans", 40, XFontStyle.Bold);
 
             gfx.ScaleTransform(0.9, 1.1);
             return () =>
             {
                 gfx.DrawString("Grouped", font, XBrushes.Black, new XPoint(60, 120));
-                gfx.DrawImage(image, new XRect(60, 150, 120, 80));
                 gfx.DrawString("text", new XFont("Liberation Sans", 30), XBrushes.DarkRed, new XPoint(200, 220));
             };
         });
+
+    // Held to its corners, where the other drawings are held to the pixel: Ghostscript 10.06
+    // draws an image in a group one device pixel narrower and shorter than the same image on
+    // the page, where 10.02 and 10.08 draw the two alike.
+    [Test, GoldenImage]
+    public void AnImageInAGroupIsWhereItIsWithoutTheGroup()
+    {
+        using var pixels = new MagickImage(new MagickColor(Above.R, Above.G, Above.B), 16, 16);
+        var bytes = pixels.ToByteArray(MagickFormat.Png24);
+        var image = XImage.FromImageSource(ImageSource.FromBinary("grouped", () => bytes));
+
+        var page = Rasterize("image", gfx =>
+        {
+            gfx.ScaleTransform(0.9, 1.1);
+            using (gfx.BeginTransparencyGroup(new XRect(0, 0, 1000, 1000)))
+                gfx.DrawImage(image, new XRect(60, 150, 120, 80));
+        });
+
+        var drawn = new XRect(60 * 0.9, 150 * 1.1, 120 * 0.9, 80 * 1.1);
+        foreach (var corner in new[] { drawn.TopLeft, drawn.TopRight, drawn.BottomLeft, drawn.BottomRight })
+        {
+            var inwards = new XVector(Math.Sign(drawn.Center.X - corner.X), Math.Sign(drawn.Center.Y - corner.Y));
+            Expect(At(page, corner.X + inwards.X, corner.Y + inwards.Y), Above);
+            Expect(At(page, corner.X - inwards.X, corner.Y - inwards.Y), Beneath);
+        }
+    }
 
     [Test, GoldenImage]
     public void TextStateAndAPenSetOutsideAreNotMistakenForTheirDefaultsInside() =>
