@@ -66,7 +66,8 @@ public static class PdfTextExtractor
     /// <b>Text that reads from right to left comes back in the order it was written</b>, though its
     /// glyphs are drawn from left to right. Where a line drawn in one go starts on its left with
     /// left-to-right text and ends with right-to-left text, the page does not say which was written
-    /// first, and the left one is given first. <see cref="ExtractRuns"/> gives every run's glyphs in
+    /// first, and the left one is given first. Nor does it say whether a number beside a left-to-right
+    /// word inside right-to-left text was written before the word or after it. <see cref="ExtractRuns"/> gives every run's glyphs in
     /// the order drawn.
     /// </para>
     /// </remarks>

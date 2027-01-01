@@ -14,6 +14,11 @@ namespace PdfPinata.Pdf.Extraction;
 /// bidirectional algorithm that put the glyphs in that order takes them out of it. Only text drawn
 /// left to right is in that order: a producer that goes back to the left for each word, as
 /// PinataLayout does, already draws the words as they are read.
+/// <para>
+/// Some lines are drawn alike whichever of two things was written. A number beside a Latin word, both
+/// inside Hebrew, is one: "12 abc" and "abc 12" are drawn with the same glyphs in the same places.
+/// What comes back is then the order the number and the word are drawn in.
+/// </para>
 /// </remarks>
 internal sealed class DrawnStretch
 {

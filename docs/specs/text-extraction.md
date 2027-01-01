@@ -91,7 +91,9 @@ drawn left to right along a line and runs it through `BidiAlgorithm`: reordering
 its own inverse. A run that starts to the left of where the last one ended closes the stretch, because
 a producer that goes back for each word, as PinataLayout does, already draws the words as they are
 read. Latin on the left and Arabic on the right is drawn alike whichever was written first, and is
-taken to have been Latin first. `ExtractRuns` still gives each run's glyphs as drawn.
+taken to have been Latin first. A number beside a Latin word, both inside Hebrew, is another such
+case: `12 abc` and `abc 12` are drawn with the same glyphs in the same places, and both come back as
+`abc 12`. `ExtractRuns` still gives each run's glyphs as drawn.
 
 **A raised glyph is on the line it was raised from.** Lines are told apart by the baseline without the
 text rise, so a superscript, or an Arabic vowel mark the face raises, no longer starts a new line.

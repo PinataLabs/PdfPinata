@@ -43,6 +43,14 @@ public class RightToLeftTextExtractionTests
         Extracted(gfx => gfx.DrawString(Shalom + " abc", new XFont("Arial", 20), XBrushes.Black, 60, 100))
             .Should().Be("abc " + Shalom);
 
+    // The same glyphs in the same places, so one answer has to do for both.
+    [Test]
+    [Arguments(Shalom + " abc 12 " + Olam)]
+    [Arguments(Shalom + " 12 abc " + Olam)]
+    public void ANumberBesideLatinInsideHebrewIsReadAfterTheLatin(string text) =>
+        Extracted(gfx => gfx.DrawString(text, new XFont("Arial", 20), XBrushes.Black, 60, 100))
+            .Should().Be(Shalom + " abc 12 " + Olam);
+
     [Test]
     public void WordsPlacedFromTheRightInReadingOrderAreLeftInThatOrder() =>
         Extracted(gfx =>

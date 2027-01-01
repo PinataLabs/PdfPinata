@@ -2383,13 +2383,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     private static string SegmentOperators(string text, ShapedRun run, XFont font, XStringFormat format,
         bool namesClusters)
     {
+        var glyphs = TextShaping.GlyphIds(run);
         var first = namesClusters ? FirstClusterToName(text, run, 0) : -1;
 
         // A glyph for every character, which is every run of every document written before there was
         // a shaper and nearly every Latin run written since. Straight through, byte for byte as before.
         return first < 0
-            ? PlacedOperators(text, run, font, format, 0, run.Glyphs.Count)
-            : NamedClusterOperators(text, run, font, format, first);
+            ? PlacedOperators(text, run, glyphs, font, format, 0, run.Glyphs.Count)
+            : NamedClusterOperators(text, run, glyphs, font, format, first);
     }
 
     /// <summary>
@@ -2429,8 +2430,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// per cluster rather than one per run. A page of Hindi pays that for most of its syllables.
     /// </para>
     /// </remarks>
-    private static string NamedClusterOperators(string text, ShapedRun run, XFont font, XStringFormat format,
-        int first)
+    private static string NamedClusterOperators(string text, ShapedRun run, string glyphs, XFont font,
+        XStringFormat format, int first)
     {
         var shaped = run.Glyphs;
         var parts = new StringBuilder();
@@ -2441,7 +2442,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             // Whatever lies between the last such cluster and this one is shown as it always was.
             if (cluster > at)
             {
-                parts.Append(PlacedOperators(text, run, font, format, at, cluster));
+                parts.Append(PlacedOperators(text, run, glyphs, font, format, at, cluster));
                 parts.Append('\n');
             }
 
@@ -2461,14 +2462,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             parts.Append("/Span <</ActualText ");
             parts.Append(PdfEncoders.ToStringLiteral(characters, PdfStringEncoding.Unicode, null));
             parts.Append(">> BDC\n");
-            parts.Append(PlacedOperators(text, run, font, format, cluster, end));
+            parts.Append(PlacedOperators(text, run, glyphs, font, format, cluster, end));
             parts.Append("\nEMC\n");
 
             at = end;
         }
 
         if (at < shaped.Count)
-            parts.Append(PlacedOperators(text, run, font, format, at, shaped.Count));
+            parts.Append(PlacedOperators(text, run, glyphs, font, format, at, shaped.Count));
 
         return parts.ToString().TrimEnd('\n');
     }
@@ -2573,10 +2574,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// Glyphs <paramref name="from"/> up to <paramref name="to"/> of a run, with the room a word
     /// spacing asks for and the displacements the shaper asked for.
     /// </summary>
-    private static string PlacedOperators(string text, ShapedRun run, XFont font, XStringFormat format,
-        int from, int to)
+    /// <remarks>
+    /// <paramref name="glyphs"/> is the whole run's, made once by the caller: a run is placed a cluster
+    /// at a time, and making it here would copy all of a line of Hindi for each of its syllables.
+    /// </remarks>
+    private static string PlacedOperators(string text, ShapedRun run, string glyphs, XFont font,
+        XStringFormat format, int from, int to)
     {
-        var glyphs = TextShaping.GlyphIds(run);
         Debug.Assert(run.Glyphs.Count == glyphs.Length, "One character of the glyph run per glyph.");
 
         var shaped = run.Glyphs;
