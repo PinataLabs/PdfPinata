@@ -218,46 +218,69 @@ somebody forgets, and forgetting it writes an element nothing can look up. Two e
 identifier is refused rather than resolved, because which of them a reader should land on is a
 question about the document.
 
-**A ligature says what it stands for, in a sequence inside the text object.** `ShapedGlyph.Cluster`
-says which characters a glyph came from, and `/ToUnicode` has always spent that on a text extractor.
-`/Span <</ActualText …>> BDC … EMC` around the glyph is the other half, for everything that reads
-marked content instead — which is what assistive technology reads. Both are answered from
-`TextShaping.CharactersOf`, one implementation, because two would eventually disagree and the document
-would then say one thing to an extractor and another to a screen reader.
+**A cluster says what it stands for, in a sequence inside the text object.** `ShapedGlyph.Cluster`
+says which characters a glyph came from. Where the glyphs of a cluster and its characters do not pair
+off, one glyph for one character, `/Span <</ActualText …>> BDC … EMC` goes around the cluster's
+glyphs. It is what assistive technology reads, and it is what a text extractor needs as well. The
+characters are answered from `TextShaping.CharactersOf`, as `/ToUnicode` is, one implementation,
+because two would eventually disagree and the document would then say one thing to an extractor and
+another to a screen reader.
 
 That sequence deliberately stays **inside** the text object, which is the opposite of what
 `BeginMarkedContent` does. A structural sequence carries an `/MCID` and has to be able to contain a
 whole text object, so it is written in graphic mode; this one carries no identifier, is not a structure
-element, and has to wrap one show-text operator because what it claims is true of one glyph. Ending the
-text object around each ligature would also send the pen back to the origin, which is the trap the
-tagging path already documents.
+element, and has to wrap the glyphs of one cluster because what it claims is true of them alone.
+Ending the text object around each cluster would also send the pen back to the origin, which is the
+trap the tagging path already documents.
 
-**A run with no ligature in it is written byte for byte as before**, which is every run of every
-document produced before there was a shaper and nearly every run since. That guard is what kept the
-existing goldens and the untagged layout pin where they were.
+**A run with no such cluster in it is written byte for byte as before**, which is every run of every
+document produced before there was a shaper and nearly every Latin run since. That guard is what kept
+the existing goldens and the untagged layout pin where they were.
 
-**Fewer glyphs than characters is what makes a ligature**, and counting only the characters is not the
-same test. The commonest cluster of more than one character is a base and the marks attached to it:
-Devanagari `कि` and an Arabic letter carrying a vowel sign are each two characters drawn with two
-glyphs, nothing swallowed anything, and `/ToUnicode` already says what each glyph stands for. Asked of
-the characters alone, every syllable of a page of Hindi is a ligature — a marked-content sequence and
-its own show-text operator each, where the run used to be a single `Tj`. So the cluster's glyphs are
-counted against its characters, and whole clusters are stepped over rather than single glyphs, so that
-what comes back is always a cluster's first glyph: reported from the middle of one, the span would
-cover a ligature's tail and leave its head outside, saying of some of the glyphs what is only true of
-all of them together.
+**This used to be done for a ligature alone, and that was wrong (#685).** The test was fewer glyphs
+than characters, on the reasoning that Devanagari `कि` is two characters drawn with two glyphs, so
+nothing swallowed anything and `/ToUnicode` already said what each glyph stood for. It did not.
+`/ToUnicode` speaks for one glyph at a time and a cluster is the finest thing a shaper reports, so
+each of the two glyphs was given *both* characters and every reader read the syllable twice: `किताब`
+came back as `किकिताब`. An Arabic letter drawn as a base and its dots, one character and two glyphs,
+was read twice in the same way. Now any cluster of more than one glyph, or of more than one character,
+is wrapped. The cost is the one the old rule avoided: a marked-content sequence and a show-text
+operator for most syllables of a page of Hindi, where the run used to be a single `Tj`.
 
-**A joining control is not a ligature**, and this is the case that bites. U+200C and U+200D are zero
+Giving the characters to the first glyph and none to the rest was the other way, and is not open to
+us. `/ToUnicode` is keyed by glyph and not by occurrence, and the same glyph stands for different
+characters in different clusters.
+
+Whole clusters are stepped over rather than single glyphs, so that what comes back is always a
+cluster's first glyph: reported from the middle of one, the span would cover a cluster's tail and
+leave its head outside, saying of some of the glyphs what is only true of all of them together.
+
+**Two things about readers shape where the sequences go.** Both were measured, on PDFium and poppler:
+
+- *No cluster is named inside a sequence that has an `/ActualText` of its own.* PDFium, poppler and
+  this library's extractor each misread one declaration inside another. The outer one already speaks
+  for everything in it, so `XGraphicsPdfRenderer.NamesClusters` leaves the clusters alone there.
+- *A lone space between two named clusters goes inside the first one's sequence*, with a space added
+  to its `/ActualText`. PDFium drops a space that is all an operator shows between two sequences, so
+  `में किताबें` was copied as one word. A sequence around the space alone did not help. This is for
+  text that runs from left to right; the space survives in Arabic as it is.
+
+**The order of Arabic in a viewer is the viewer's own.** With vowel marks, PDFium and poppler give
+each letter and mark once, and put some of them in another order, or add a space or a line break
+where a mark is raised. Nothing in the content stream was found to change that.
+
+**A joining control is not counted**, and this is the case that bites. U+200C and U+200D are zero
 width by definition and `TextShaping.Unshaped` draws no glyph for either, so a cluster spanning a
-letter and a joining control is one letter that was told how to join — not a pair that became one
-glyph. Counting it wrapped most of a word of Arabic in a sequence claiming a ligature that was not
-there, and cut a run that had been one show-text operator since before there was a shaper. So the
-controls are removed before the count is taken and before the text is written: a reader told that a
-glyph spells "letter, zero-width joiner" is being told about a character nothing on the page stands
-for. It is also the one place `/ActualText` and `/ToUnicode` part company on purpose: extraction keeps
-the joiner, because a joiner that was in the source belongs in the copy, and `/ActualText` drops it,
-because it describes what is on the page. Two answers to different questions, not two implementations
-drifting apart — `TextShaping.CharactersOf` still answers both and the divergence is recorded on it.
+letter and a joining control is one letter that was told how to join. Counting it wrapped most of a
+word of Arabic in sequences with nothing to say, and cut a run that had been one show-text operator
+since before there was a shaper. So the controls are removed before the count is taken and before the
+text is written: a reader told that a glyph spells "letter, zero-width joiner" is being told about a
+character nothing on the page stands for. It is also the one place `/ActualText` and `/ToUnicode` part
+company on purpose: extraction keeps the joiner, because a joiner that was in the source belongs in
+the copy, and `/ActualText` drops it, because it describes what is on the page. Two answers to
+different questions, not two implementations drifting apart — `TextShaping.CharactersOf` still answers
+both and the divergence is recorded on it. A reader that prefers `/ActualText`, as this library's own
+extractor does, therefore loses a joiner that is inside a named cluster, and keeps one that is not.
 
 **A defect fell out of this.** `CLexer.ScanDictionary` ended a dictionary at the first `>` it saw,
 assuming the next character was the second of a `>>`. That holds for `<</MCID 0>>` and fails for
@@ -753,7 +776,7 @@ Everything else `PdfUaValidator` throws over, naming the rule, before a byte is 
 | No content outside the structure tree | **no** — needs a content-stream pass |
 | No structure element with no content | **no** |
 | Headings do not skip a level | **no** |
-| `/ActualText` where the marks and the text disagree | **no** — written at every hyphenation break and around every ligature, but nothing checks that one is missing |
+| `/ActualText` where the marks and the text disagree | **no** — written at every hyphenation break and around every cluster that is not one glyph for one character, but nothing checks that one is missing |
 | Fonts embedded, every glyph reachable through `/ToUnicode` | not checked, and true of everything this library writes |
 
 The PDF/UA-1 identifier goes into the XMP packet that `docs/specs/pdf-a-conformance.md` built —

@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Fixed
 
+- **Shaped text in which one syllable or letter is several glyphs is read back once.** With a `TextShaper` registered, each glyph of such a cluster was given all of its characters, so a viewer or an extractor read them once for every glyph: `किताब` was copied as `किकिताब`, and an Arabic letter drawn as a base and its dots came back twice. The glyphs of a cluster that is not one glyph for one character are now wrapped in one sequence with an `/ActualText`, as a ligature's always were. This holds for `DrawString` and `DrawShapedRun`. No glyph moves. Text drawn with no shaper, and shaped text with no such cluster, is written as before. A page of Hindi or vowelled Arabic is written with more operators. Inside an element that has an `ActualText` of its own no cluster or ligature is marked, because readers misread one inside another. Some viewers still return Arabic with vowel marks in another order. (#685)
 - **Text drawn with no text shaper no longer reads a font's layout tables.** The first text drawn in a font read the whole font program for the values of its PDF font descriptor, `GSUB` and `GPOS` included, though a descriptor is written from neither. A font whose table directory placed `GPOS` inside another table was read until memory ran out, whether it came from `XFontFace.FromBytes` or from a font resolver. The descriptor is now read from the tables OpenType requires of every font and the outlines, and from nothing else. The values written are the same. (#669)
 
 ### PDF Reader & Writer
@@ -48,6 +49,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Changed
 
 - **Writing a document allocates less memory, because the tables that compress a stream are reused.** Each page, font and image stream was compressed with tables of its own, about 0.3 MB that were then thrown away. They are now kept between streams, at most one set for each processor, and hold none of the data they compressed. Eleven pages of text allocate 11.7 MB where they allocated 15.6 MB. The compressed bytes are the same as before. (#714)
+
+#### Fixed
+
+- **`PdfTextExtractor.ExtractText` gives right-to-left text in the order it was written.** Arabic and Hebrew drawn in one go came back with the letters reversed, because a PDF draws them from left to right. `ExtractRuns` is unchanged and gives each run's glyphs in the order drawn. Where a line starts on its left with left-to-right text and ends with right-to-left text, the page does not say which was written first, and the left one is given first. (#685)
+- **`PdfTextExtractor.ExtractText` keeps raised text on its line.** A superscript drawn with a text rise, or a vowel mark that a font raises, started a new line in the extracted text. (#685)
 
 ## [0.7.0] - 2026-12-27
 

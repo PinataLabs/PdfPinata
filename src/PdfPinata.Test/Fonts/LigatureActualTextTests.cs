@@ -125,23 +125,21 @@ public class LigatureActualTextTests
     }
 
     [Test]
-    public void AMarkAttachedToALetterIsNotALigature()
+    public void AMarkAttachedToALetterSaysWhatTheTwoAreTogether()
     {
         // A base and the mark riding on it: two characters in one cluster, drawn with two glyphs.
-        // That is how every shaper reports Devanagari and an Arabic letter carrying a vowel sign, so
-        // it is not a curiosity - it is most of the text on those pages. Nothing swallowed anything,
-        // /ToUnicode already says what each glyph stands for, and a span here would announce a
-        // ligature that is not there, once per syllable, cutting a run that used to be a single Tj
-        // into one operator per cluster.
+        // That is how every shaper reports Devanagari and an Arabic letter carrying a vowel sign.
+        // /ToUnicode gives each of the two glyphs both characters, so without this they are read twice.
         var glyphs = OneGlyphEach(Clustered);
         glyphs[9] = new ShapedGlyph(glyphs[9].GlyphId, glyphs[8].Cluster, 0);
 
         var page = Fixed(glyphs);
+        var content = Latin1(PageContent.Of(page));
 
-        Latin1(PageContent.Of(page)).Should().NotContain("/ActualText",
-            "no glyph stands for more characters than it was drawn with");
-        TextOperators.ShowTextOperators(page).Should().HaveCount(1,
-            "and so the run is shown in one operator, as it was before there was a shaper");
+        Occurrences(content, "/ActualText").Should().Be(1, "only one cluster has two glyphs");
+        ActualTextIn(content).Should().Be(Clustered.Substring(8, 2));
+        TextOperators.ShowTextOperators(page).Should().HaveCount(3,
+            "what precedes the cluster, both of its glyphs, and what follows them");
     }
 
     [Test]

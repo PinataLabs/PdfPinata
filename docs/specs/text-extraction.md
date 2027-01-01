@@ -84,6 +84,20 @@ a space where a gap down the column is wider than a fifth of the type size. The 
 the pen across the page by the horizontal widths, as though the text were horizontal.
 `VerticalTextExtractionTests` pins it.
 
+**Text that reads from right to left is put back in the order it was written** (#685), by
+`ExtractText` alone. A show-text operator moves the pen rightwards whatever it shows, so `سلام` drawn
+by one is drawn last letter first and used to come back reversed. `DrawnStretch` collects what is
+drawn left to right along a line and runs it through `BidiAlgorithm`: reordering a line for display is
+its own inverse. A run that starts to the left of where the last one ended closes the stretch, because
+a producer that goes back for each word, as PinataLayout does, already draws the words as they are
+read. Latin on the left and Arabic on the right is drawn alike whichever was written first, and is
+taken to have been Latin first. A number beside a Latin word, both inside Hebrew, is another such
+case: `12 abc` and `abc 12` are drawn with the same glyphs in the same places, and both come back as
+`abc 12`. `ExtractRuns` still gives each run's glyphs as drawn.
+
+**A raised glyph is on the line it was raised from.** Lines are told apart by the baseline without the
+text rise, so a superscript, or an Arabic vowel mark the face raises, no longer starts a new line.
+
 **Runs come back in drawing order, which is the order the producer chose.** It is frequently reading
 order and is not required to be. Sorting them into the order a person would read is layout analysis.
 

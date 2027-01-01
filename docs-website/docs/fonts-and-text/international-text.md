@@ -74,7 +74,8 @@ With no shaper registered, each character maps to one glyph through the font's c
 is right for most Latin, Greek and Cyrillic text, apart from kerning and ligatures.
 
 Shaped text stays searchable and copyable. PdfPinata records which characters each glyph stands for,
-so a reader can copy a ligature or a joined Arabic word back out as the original characters.
+so a reader can copy a ligature, a Devanagari syllable or a joined Arabic word back out as the
+original characters. Some viewers return Arabic with vowel marks in a different order.
 
 ## Fall back to another font
 

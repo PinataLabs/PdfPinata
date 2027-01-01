@@ -355,11 +355,16 @@ public class TextShapingSeamTests
             Natural(f, 13, 2)
         ]));
 
-        var runs = GlyphRuns(Drawn(text, format));
+        var page = Drawn(text, format);
+        var runs = GlyphRuns(page);
 
-        runs.Should().HaveCount(2);
-        runs[0].Should().Equal(10, 11, 12);
-        runs[1].Should().Equal(13);
+        // Two glyphs for one character are shown apart from the rest, so that they can say so.
+        runs.Should().HaveCount(3);
+        runs[0].Should().Equal(10);
+        runs[1].Should().Equal(11, 12);
+        runs[2].Should().Equal(13);
+        Content(page).Should().MatchRegex(@"\[<000B000C> -200\s*\] TJ",
+            "the room is made once, after the second glyph");
     }
 
     // ----- displacing a glyph off the pen position -----------------------------------------------

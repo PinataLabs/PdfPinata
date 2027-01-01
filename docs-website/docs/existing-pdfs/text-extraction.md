@@ -33,7 +33,11 @@ foreach (PdfPage page in document.Pages)
 
 `ExtractText` joins runs in a simple way. Runs that share a baseline go on one line, with a space
 between them when the gap is wider than a fifth of the type size. A run on a new baseline starts a
-new line.
+new line. A superscript drawn with a text rise stays on its line.
+
+Arabic, Hebrew and other right-to-left text comes back in the order it was written, although a PDF
+draws it from left to right. `ExtractRuns` returns the glyphs of each run in the order they were
+drawn, so the `Text` of a right-to-left run reads backwards.
 
 ## Get the position of each run
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Structure;
 
@@ -15,7 +16,7 @@ public sealed class PdfTextRun
 {
     internal PdfTextRun(string text, XPoint origin, double width, double fontSize, string fontName,
         PdfTag? tag, string actualText, int? markedContentId, PdfDictionary markedContentStream,
-        object actualTextScope, bool isArtifact, bool isVertical)
+        object actualTextScope, bool isArtifact, bool isVertical, XPoint baseline, IReadOnlyList<string> glyphTexts)
     {
         Text = text;
         Origin = origin;
@@ -29,6 +30,8 @@ public sealed class PdfTextRun
         ActualTextScope = actualTextScope;
         IsArtifact = isArtifact;
         IsVertical = isVertical;
+        Baseline = baseline;
+        GlyphTexts = glyphTexts;
     }
 
     /// <summary>
@@ -131,6 +134,18 @@ public sealed class PdfTextRun
 
     /// <summary>Whether the run is set in vertical writing, down the page.</summary>
     internal bool IsVertical { get; }
+
+    /// <summary>
+    /// <see cref="Origin"/> without the text rise, which lifts glyphs off a line and leaves the line
+    /// where it was.
+    /// </summary>
+    internal XPoint Baseline { get; }
+
+    /// <summary>
+    /// <see cref="Text"/> by the glyph, in the order drawn, or null where none of it reads from right
+    /// to left and the glyphs are in the order they are read.
+    /// </summary>
+    internal IReadOnlyList<string> GlyphTexts { get; }
 
     /// <inheritdoc/>
     public override string ToString() => $"\"{Text}\" at {Origin.X:0.##},{Origin.Y:0.##}";
