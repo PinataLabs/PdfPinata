@@ -614,7 +614,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         foreach (var segment in shaped.Segments)
             realizedFont.AddShapedRun(segment.Run, segment.TextIn(s));
 
-        return ShowTextOperators(s, shaped, font, format, pass);
+        return ShowTextOperators(s, shaped, font, format, NamesClusters(pass));
     }
 
     /// <summary>
@@ -1874,7 +1874,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (actualText != null)
         {
             // Null for the security handler: a string inside a content stream is not encrypted on
-            // its own, because the stream around it already is - the same reasoning the ligature
+            // its own, because the stream around it already is - the same reasoning the cluster
             // path beside this one uses for the same call.
             opening.Append(" /ActualText ")
                 .Append(PdfEncoders.ToStringLiteral(actualText, PdfStringEncoding.Unicode, null));
@@ -2211,18 +2211,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// produced before there were segments at all.
     /// </remarks>
     private static string ShowTextOperators(string text, ShapedText shaped, XFont font, XStringFormat format,
-        TextPass pass)
+        bool namesClusters)
     {
         var segments = shaped.Segments;
         if (segments.Count == 1)
-            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format, pass);
+            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format, namesClusters);
 
         var parts = new StringBuilder();
         for (var idx = 0; idx < segments.Count; idx++)
         {
             if (idx > 0)
                 parts.Append('\n');
-            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format, pass));
+            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format, namesClusters));
         }
 
         return parts.ToString();
@@ -2278,6 +2278,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         var stateCharSpace = _gfxState.RealizedCharSpace;
         var mode = stateMode;
         var charSpace = stateCharSpace;
+        var namesClusters = NamesClusters(pass);
 
         foreach (var segment in shaped.Segments)
         {
@@ -2302,7 +2303,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
             var of = segment.TextIn(text);
             pdfFont.AddShapedRun(segment.Run, of);
-            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format, pass));
+            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format, namesClusters));
             parts.Append('\n');
         }
 
@@ -2380,68 +2381,87 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </para>
     /// </remarks>
     private static string SegmentOperators(string text, ShapedRun run, XFont font, XStringFormat format,
-        TextPass pass)
+        bool namesClusters)
     {
-        // A ligature says what it stands for in the showing that is read, and not in the second.
-        var ligature = pass == TextPass.Stroke ? -1 : FirstLigature(text, run, 0);
+        var first = namesClusters ? FirstClusterToName(text, run, 0) : -1;
 
-        // Nothing swallowed anything, which is every run of every document written before there was
-        // a shaper and nearly every run written since. Straight through, byte for byte as before.
-        return ligature < 0
+        // A glyph for every character, which is every run of every document written before there was
+        // a shaper and nearly every Latin run written since. Straight through, byte for byte as before.
+        return first < 0
             ? PlacedOperators(text, run, font, format, 0, run.Glyphs.Count)
-            : LigatureOperators(text, run, font, format, ligature);
+            : NamedClusterOperators(text, run, font, format, first);
     }
 
     /// <summary>
-    /// The operators for a run some of whose glyphs stand for more than one character, with each such
-    /// glyph wrapped in a marked-content sequence saying which characters it stands for.
+    /// Whether the clusters of text shown now say which characters they are.
+    /// </summary>
+    /// <remarks>
+    /// Not where a sequence already says it for everything in it: PDFium, poppler and this library's
+    /// own extractor each read a declaration inside another as more text, or as the only text.
+    /// </remarks>
+    private bool NamesClusters(TextPass pass) =>
+        pass != TextPass.Stroke
+        && _openSequence?.Element.Elements.ContainsKey(PdfStructureElement.Keys.ActualText) != true;
+
+    /// <summary>
+    /// The operators for a run holding clusters that are not one glyph for one character, with each
+    /// such cluster wrapped in a marked-content sequence saying which characters it stands for.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <c>/ToUnicode</c> already says the same thing, and says it to a text extractor. This says it
-    /// to everything that reads marked content instead — which is what assistive technology reads,
-    /// and what PDF/UA asks for. The two have to agree, so both are answered from
+    /// <c>/ToUnicode</c> cannot say it. It speaks for one glyph at a time, so every glyph of a
+    /// cluster is given all of the cluster's characters, and a reader taking them in turn reads the
+    /// cluster once per glyph. The sequence says it once for all of them, and says it to assistive
+    /// technology as well. The two have to agree, so both are answered from
     /// <see cref="TextShaping.CharactersOf"/>.
     /// </para>
     /// <para>
     /// <b>The sequence stays inside the text object</b>, which is the opposite of what
     /// <see cref="BeginMarkedContent"/> does and is deliberate. A structural sequence carries an
     /// <c>/MCID</c> and has to be able to contain a whole text object, so it is written in graphic
-    /// mode. This one carries no identifier and is not a structure element at all: it has to wrap one
-    /// show-text operator and nothing else, because what it claims is true of one glyph. Ending the
-    /// text object around each ligature would also restart the pen from the origin, which is the trap
+    /// mode. This one carries no identifier and is not a structure element at all: it has to wrap the
+    /// glyphs of one cluster, because what it claims is true of them alone. Ending the
+    /// text object around each cluster would also restart the pen from the origin, which is the trap
     /// the tagging path already documents.
     /// </para>
     /// <para>
-    /// A ligature is not always one glyph, so the span covers every glyph sharing the cluster. And the
-    /// glyphs either side of it are shown separately, which costs one show-text operator per ligature
-    /// rather than one per run — the price of saying anything at all about a glyph in the middle.
+    /// The glyphs either side of the cluster are shown separately, which costs one show-text operator
+    /// per cluster rather than one per run. A page of Hindi pays that for most of its syllables.
     /// </para>
     /// </remarks>
-    private static string LigatureOperators(string text, ShapedRun run, XFont font, XStringFormat format, int first)
+    private static string NamedClusterOperators(string text, ShapedRun run, XFont font, XStringFormat format,
+        int first)
     {
         var shaped = run.Glyphs;
         var parts = new StringBuilder();
         var at = 0;
 
-        for (var ligature = first; ligature >= 0; ligature = FirstLigature(text, run, at))
+        for (var cluster = first; cluster >= 0; cluster = FirstClusterToName(text, run, at))
         {
-            // Whatever lies between the last ligature and this one is shown as it always was.
-            if (ligature > at)
+            // Whatever lies between the last such cluster and this one is shown as it always was.
+            if (cluster > at)
             {
-                parts.Append(PlacedOperators(text, run, font, format, at, ligature));
+                parts.Append(PlacedOperators(text, run, font, format, at, cluster));
                 parts.Append('\n');
             }
 
-            var end = ClusterEnd(run, ligature);
+            var end = ClusterEnd(run, cluster);
+            var characters = ClusterTextOf(run, cluster, text);
+
+            // PDFium drops a space that is all an operator shows between two sequences, and the
+            // words either side of it are then copied as one.
+            if (IsSpaceBetweenNamedClusters(text, run, end))
+            {
+                characters += " ";
+                end++;
+            }
 
             // Null for the security handler: a string inside a content stream is not encrypted on its
             // own, because the stream around it already is.
             parts.Append("/Span <</ActualText ");
-            parts.Append(PdfEncoders.ToStringLiteral(
-                LigatureTextOf(run, ligature, text), PdfStringEncoding.Unicode, null));
+            parts.Append(PdfEncoders.ToStringLiteral(characters, PdfStringEncoding.Unicode, null));
             parts.Append(">> BDC\n");
-            parts.Append(PlacedOperators(text, run, font, format, ligature, end));
+            parts.Append(PlacedOperators(text, run, font, format, cluster, end));
             parts.Append("\nEMC\n");
 
             at = end;
@@ -2454,33 +2474,33 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// The first glyph at or after <paramref name="from"/> that swallowed a character — that is, whose
-    /// cluster is drawn with fewer glyphs than it has characters — or -1 if there is none.
+    /// Whether the glyph at <paramref name="index"/>, which follows a named cluster, is a space with
+    /// another named cluster after it.
+    /// </summary>
+    private static bool IsSpaceBetweenNamedClusters(string text, ShapedRun run, int index) =>
+        run.Direction == XTextDirection.LeftToRight
+        && index + 1 < run.Glyphs.Count
+        && ClusterEnd(run, index) == index + 1
+        && ClusterTextOf(run, index, text) == " "
+        && FirstClusterToName(text, run, index + 1) == index + 1;
+
+    /// <summary>
+    /// The first glyph of the first cluster at or after <paramref name="from"/> that is not one glyph
+    /// for one character, or -1 if there is none.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>Fewer glyphs than characters is the whole test</b>, and neither half of it alone will do.
-    /// Counting only the characters calls every cluster of more than one character a ligature, and the
-    /// commonest such cluster is a base and the marks attached to it: Devanagari <c>कि</c> and an
-    /// Arabic letter carrying a vowel sign are each two characters drawn with two glyphs, nothing
-    /// swallowed anything, and <c>/ToUnicode</c> already says what each glyph stands for. Wrapping
-    /// those would put a marked-content sequence and its own show-text operator around every syllable
-    /// of a page of Hindi, where the run used to be a single <c>Tj</c>.
-    /// </para>
-    /// <para>
     /// Whole clusters are stepped over rather than single glyphs, so that what comes back is always
     /// the first glyph of its cluster. Reported from the middle of one, the span that follows would
-    /// cover the tail of a ligature and leave its head outside — saying of some of the glyphs what is
+    /// cover the tail of a cluster and leave its head outside — saying of some of the glyphs what is
     /// only true of all of them together.
-    /// </para>
     /// </remarks>
-    private static int FirstLigature(string text, ShapedRun run, int from)
+    private static int FirstClusterToName(string text, ShapedRun run, int from)
     {
         var shaped = run.Glyphs;
         for (var idx = from; idx < shaped.Count;)
         {
             var end = ClusterEnd(run, idx);
-            if (LigatureTextOf(run, idx, text).Length > end - idx)
+            if (end - idx > 1 || ClusterTextOf(run, idx, text).Length > 1)
                 return idx;
 
             idx = end;
@@ -2507,7 +2527,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// What a glyph would have to report as its <c>/ActualText</c>: the characters of its cluster,
+    /// What a cluster would have to report as its <c>/ActualText</c>: the characters it stands for,
     /// without the joining controls among them.
     /// </summary>
     /// <remarks>
@@ -2520,12 +2540,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <para>
     /// And a joining control is what makes a cluster span two characters without anything having been
     /// ligated: a letter followed by one is a single letter that was told how to join, not a pair that
-    /// became one glyph. Counting it would wrap most of a word of Arabic in a sequence claiming a
-    /// ligature that is not there — and would split a run that has been one show-text operator since
+    /// became one glyph. Counting it would wrap most of a word of Arabic in sequences that say no more
+    /// than <c>/ToUnicode</c> does — and would split a run that has been one show-text operator since
     /// before there was a shaper.
     /// </para>
     /// </remarks>
-    private static string LigatureTextOf(ShapedRun run, int index, string text)
+    private static string ClusterTextOf(ShapedRun run, int index, string text)
     {
         var characters = TextShaping.CharactersOf(run, index, text);
 

@@ -65,7 +65,10 @@ can grow by several megabytes. If a TrueType version of the font exists, use it.
 
 A reader can select, search and copy the text in a PdfPinata document. Each Unicode font carries a
 `/ToUnicode` map that says which characters each glyph stands for. The map covers glyphs from a
-shaper too, so a ligature copies out as the two or three letters it replaced. WinAnsi fonts use the
+shaper too, so a ligature copies out as the two or three letters it replaced. Where a
+shaper draws one syllable or letter with several glyphs, as it does in Devanagari and Arabic, the
+glyphs are marked with the characters they stand for together, so each character copies out once.
+Some viewers still return Arabic with vowel marks in a different order. WinAnsi fonts use the
 standard encoding, which readers already understand.
 
 To read text out of a PDF in your own code, see [Text extraction](../existing-pdfs/text-extraction.md).
