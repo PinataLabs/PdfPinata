@@ -115,21 +115,20 @@ public class FlateDeflaterReuseTests
         }
     }
 
-    [Test]
+    /// <summary>
+    /// Runs alone, because the kept deflaters are the process's and another test could take them all.
+    /// </summary>
+    [Test, NotInParallel]
     public void AStreamDoesNotAllocateTablesOfItsOwn()
     {
         var data = new byte[100];
         Filter.Encode(data);
 
-        // The least of several, because another test may have every kept deflater in use.
-        var least = Enumerable.Range(0, 20).Min(_ =>
-        {
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            Filter.Encode(data);
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        });
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Filter.Encode(data);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        least.Should().BeLessThan(20_000, "a new deflater allocates about 300,000 bytes");
+        allocated.Should().BeLessThan(20_000, "a new deflater allocates about 300,000 bytes");
     }
 
     [Test]
