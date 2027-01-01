@@ -104,6 +104,23 @@ public class BoldSimulationTests
             .ContainSingle().Which.Should().BeApproximately(FontSize * 0.02, 1e-3);
     }
 
+    [Test]
+    public void TextFilledAndThenStrokedWithATranslucentGradientKeepsTheSpacingAndNotTheWeight()
+    {
+        var font = new XFont(PinnedFontResolver.DefaultBoldFamilyName, FontSize, XFontStyle.Bold);
+        var fading = new XLinearGradientBrush(new XRect(0, 0, 200, 60), XColors.Red,
+            XColor.FromArgb(0, 255, 0, 0), XLinearGradientMode.Horizontal);
+        var page = DrawnText.PageShowing(gfx =>
+            gfx.DrawString(Text, font, new XPen(fading, 0.5), XBrushes.Black, 20, 40));
+
+        // The caller's pen is the stroke, as it is where one operator fills and strokes, so neither
+        // showing may add the stroke the simulation would have made.
+        TextOperators.NumbersGivenTo(page, OpCodeName.Tr).Should().NotContain(2).And.EndWith(1);
+        TextOperators.NumbersGivenTo(page, OpCodeName.w).Should().Equal(0.5);
+        TextOperators.NumbersGivenTo(page, OpCodeName.Tc).Should()
+            .ContainSingle().Which.Should().BeApproximately(FontSize * 0.02, 1e-3);
+    }
+
     // ----- the resolver's answer -----------------------------------------------------------------
 
     [Test]
