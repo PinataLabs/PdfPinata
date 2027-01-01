@@ -294,6 +294,8 @@ internal sealed class PdfGraphicsState : ICloneable
             return;
         }
 
+        RealizeNoSoftMask();
+
         if (color.Spot != null)
         {
             RealizeSpotColor(color, _realizedStrokePattern ? null : _realizedStrokeColor, true);
@@ -811,8 +813,11 @@ internal sealed class PdfGraphicsState : ICloneable
     /// neither does this. XGraphics.DrawString rejects a call with neither pen nor brush before it
     /// gets this far, the same way DrawRectangle does.
     /// </remarks>
-    public static int TextRenderingMode(XBrush brush, XPen pen, bool boldSimulation)
+    public static int TextRenderingMode(XBrush brush, XPen pen, bool boldSimulation, TextPass pass)
     {
+        if (pass != TextPass.Only)
+            return pass == TextPass.Fill ? 0 : 1;
+
         var strokes = pen != null || boldSimulation;
         if (brush == null)
             return 1;
@@ -827,11 +832,13 @@ internal sealed class PdfGraphicsState : ICloneable
     /// which decides whether the glyphs are stroked at all, how heavily, and how far apart they sit.
     /// </param>
     /// <param name="format">The format the string is drawn with.</param>
-    public void RealizeFont(XFont font, XBrush brush, XPen pen, XBoldSimulation boldSimulation, XStringFormat format)
+    /// <param name="pass">Which of the string's paints are wanted now.</param>
+    public void RealizeFont(XFont font, XBrush brush, XPen pen, XBoldSimulation boldSimulation, XStringFormat format,
+        TextPass pass)
     {
         const string numberFormat = Config.SignificantFigures3;
 
-        var renderingMode = TextRenderingMode(brush, pen, boldSimulation != null);
+        var renderingMode = TextRenderingMode(brush, pen, boldSimulation != null, pass);
 
         RealizeBrush(brush, _renderer.ColorMode, renderingMode,
             font.Size * (boldSimulation?.StrokeWidth ?? 0), false, pen); // _renderer.page.document.Options.ColorMode);

@@ -239,6 +239,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawRectangle(XPen pen, XBrush brush, double x, double y, double width, double height)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawRectangle(null, brush, x, y, width, height);
+            DrawRectangle(pen, null, x, y, width, height);
+            return;
+        }
+
         if (pen == null && brush == null)
             throw new ArgumentNullException(nameof(pen));
 
@@ -282,6 +289,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawEllipse(XPen pen, XBrush brush, double x, double y, double width, double height)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawEllipse(null, brush, x, y, width, height);
+            DrawEllipse(pen, null, x, y, width, height);
+            return;
+        }
+
         Realize(pen, brush, BoundsOf(x, y, width, height));
 
         // Useful information is here http://home.t-online.de/home/Robert.Rossmair/ellipse.htm (note: link was dead on November 2, 2015)
@@ -321,6 +335,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawPolygon(XPen pen, XBrush brush, XPoint[] points, XFillMode fillmode)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawPolygon(null, brush, points, fillmode);
+            DrawPolygon(pen, null, points, fillmode);
+            return;
+        }
+
         Realize(pen, brush, BoundsOf(points));
 
         var count = points.Length;
@@ -340,6 +361,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     public void DrawPie(XPen pen, XBrush brush, double x, double y, double width, double height,
         double startAngle, double sweepAngle)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawPie(null, brush, x, y, width, height, startAngle, sweepAngle);
+            DrawPie(pen, null, x, y, width, height, startAngle, sweepAngle);
+            return;
+        }
+
         Realize(pen, brush, BoundsOf(x, y, width, height));
 
         const string format = Config.SignificantFigures4;
@@ -352,6 +380,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawClosedCurve(XPen pen, XBrush brush, XPoint[] points, double tension, XFillMode fillmode)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawClosedCurve(null, brush, points, tension, fillmode);
+            DrawClosedCurve(pen, null, points, tension, fillmode);
+            return;
+        }
+
         var count = points.Length;
         if (count == 0)
             return;
@@ -386,6 +421,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawPath(XPen pen, XBrush brush, XGraphicsPath path)
     {
+        if (NeedASoftMaskEach(pen, brush))
+        {
+            DrawPath(null, brush, path);
+            DrawPath(pen, null, path);
+            return;
+        }
+
         if (pen == null && brush == null)
             throw new ArgumentNullException(nameof(pen));
 
@@ -456,32 +498,58 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         // back may be part simulated and part not - so the stroking colour and width have to be
         // ready if any segment needs them, and only the mode and spacing then vary per segment. The
         // stroke width is the first simulating face's, since one string has one stroke.
+        // Identical to boldSimulation whenever the string is all one face, which is every string
+        // that needed no fallback - so the common path realizes exactly what it always did.
         var anySimulation = boldSimulation;
         if (shaped != null)
             anySimulation ??= FirstSegmentBoldSimulation(shaped);
-
-        // Identical to boldSimulation whenever the string is all one face, which is every string
-        // that needed no fallback - so the common path realizes exactly what it always did.
-        Realize(font, brush, pen, anySimulation, format);
 
         // The same arithmetic XGraphicsPath.AddString places its glyphs by, so that a string added
         // to a path lands where the same string drawn here lands.
         var origin = TextOrigin.For(rect, width, font, format, Gfx.PageDirection == XPageDirection.Downwards);
 
-        var realizedFont = _gfxState.RealizedFont;
-        Debug.Assert(realizedFont != null);
-
-        var text = ShowTextOperation(s, shaped, font, brush, pen, format, realizedFont);
-
-        // Map absolute position to PDF world space.
-        var pos = WorldToView(origin);
-
         // How far the glyphs lean, as the tangent of the angle. Italic simulation contributes a
         // fixed lean and the caller may ask for one of their own; two shears compose by adding
         // their tangents, so the two are one number from here on.
-        AppendShowText(pos, SkewOf(italicSimulation, format.ObliqueAngle), text);
+        var skew = SkewOf(italicSimulation, format.ObliqueAngle);
 
-        DrawTextRules(s, font, pen, brush, format, underline, strikeout, origin, width, lineSpace, realizedFont);
+        // A gradient that fills text with a pen round it is refused where the brush is realized.
+        if (brush is XSolidBrush && NeedASoftMaskEach(pen, brush))
+        {
+            ShowText(s, shaped, font, pen, brush, format, anySimulation, origin, skew, TextPass.Fill);
+
+            // Text knockout would take the fill away from under the stroke in one text object.
+            BeginGraphicMode();
+            ShowText(s, shaped, font, pen, brush, format, anySimulation, origin, skew, TextPass.Stroke);
+        }
+        else
+        {
+            ShowText(s, shaped, font, pen, brush, format, anySimulation, origin, skew, TextPass.Only);
+        }
+
+        DrawTextRules(s, font, pen, brush, format, underline, strikeout, origin, width, lineSpace,
+            _gfxState.RealizedFont);
+    }
+
+    /// <summary>
+    /// Shows a string once, with the paints <paramref name="pass"/> asks for.
+    /// </summary>
+    private void ShowText(string s, ShapedText shaped, XFont font, XPen pen, XBrush brush, XStringFormat format,
+        XBoldSimulation simulation, XPoint origin, double skew, TextPass pass)
+    {
+        Realize(font, brush, pen, simulation, format, pass);
+
+        var realizedFont = _gfxState.RealizedFont;
+        Debug.Assert(realizedFont != null);
+
+        var text = ShowTextOperation(s, shaped, font, brush, pen, format, realizedFont, pass);
+
+        // The same characters a second time, which copying and reading aloud must not repeat.
+        if (pass == TextPass.Stroke)
+            text = "/Span <</ActualText ()>> BDC\n" + text + "\nEMC";
+
+        // Map absolute position to PDF world space.
+        AppendShowText(WorldToView(origin), skew, text);
     }
 
     /// <summary>
@@ -522,7 +590,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// described by /ToUnicode.
     /// </remarks>
     private string ShowTextOperation(string s, ShapedText shaped, XFont font, XBrush brush, XPen pen,
-        XStringFormat format, PdfFont realizedFont)
+        XStringFormat format, PdfFont realizedFont, TextPass pass)
     {
         if (!font.Unicode)
         {
@@ -537,7 +605,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         // always been - except that a right-to-left run comes back in the order it is drawn
         // rather than the order it was written.
         if (!shaped.IsAllOneFont(font))
-            return FallenBackTextOperators(s, shaped, font, brush, pen, format);
+            return FallenBackTextOperators(s, shaped, font, brush, pen, format, pass);
 
         // The glyphs the run really drew, rather than the ones the characters would have been
         // looked up as. This is what decides both which glyphs are embedded and what /ToUnicode
@@ -546,7 +614,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         foreach (var segment in shaped.Segments)
             realizedFont.AddShapedRun(segment.Run, segment.TextIn(s));
 
-        return ShowTextOperators(s, shaped, font, format);
+        return ShowTextOperators(s, shaped, font, format, pass);
     }
 
     /// <summary>
@@ -2045,6 +2113,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     private StreamMode _streamMode;
 
     /// <summary>
+    /// Whether a fill and a stroke have to be painted one after the other, because one of them is a
+    /// translucent gradient. Its soft mask would cover both of what one operator paints.
+    /// </summary>
+    private static bool NeedASoftMaskEach(XPen pen, XBrush brush)
+    {
+        return pen != null && brush != null && (IsMasked(pen.Brush) || IsMasked(brush));
+
+        static bool IsMasked(XBrush paint) =>
+            paint is XBaseGradientBrush gradient && PdfGradientSoftMask.NeedsMask(gradient);
+    }
+
+    /// <summary>
     /// Makes the specified pen and brush to the current graphics objects.
     /// </summary>
     private void Realize(XPen pen, XBrush brush, XRect? bounds = null)
@@ -2093,7 +2173,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <summary>
     /// Makes the specified font and brush to the current graphics objects.
     /// </summary>
-    private void Realize(XFont font, XBrush brush, XPen pen, XBoldSimulation boldSimulation, XStringFormat format)
+    private void Realize(XFont font, XBrush brush, XPen pen, XBoldSimulation boldSimulation, XStringFormat format,
+        TextPass pass)
     {
         BeginPage();
         RealizeTransform();
@@ -2106,7 +2187,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         _gfxState.RealizeBlendMode();
         BeginTextMode();
-        _gfxState.RealizeFont(font, brush, pen, boldSimulation, format);
+        _gfxState.RealizeFont(font, brush, pen, boldSimulation, format, pass);
     }
 
     /// <summary>
@@ -2129,18 +2210,19 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// a string of one segment - which is nearly all of them - produces exactly the operator it
     /// produced before there were segments at all.
     /// </remarks>
-    private static string ShowTextOperators(string text, ShapedText shaped, XFont font, XStringFormat format)
+    private static string ShowTextOperators(string text, ShapedText shaped, XFont font, XStringFormat format,
+        TextPass pass)
     {
         var segments = shaped.Segments;
         if (segments.Count == 1)
-            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format);
+            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format, pass);
 
         var parts = new StringBuilder();
         for (var idx = 0; idx < segments.Count; idx++)
         {
             if (idx > 0)
                 parts.Append('\n');
-            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format));
+            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format, pass));
         }
 
         return parts.ToString();
@@ -2183,7 +2265,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </para>
     /// </remarks>
     private string FallenBackTextOperators(string text, ShapedText shaped, XFont font, XBrush brush,
-        XPen pen, XStringFormat format)
+        XPen pen, XStringFormat format, TextPass pass)
     {
         const string sizeFormat = Config.SignificantFigures3;
 
@@ -2204,7 +2286,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             // Whether this face is having its boldness simulated, which decides both whether its
             // glyphs are stroked as well as filled and how far apart they sit.
             var wantedMode = PdfGraphicsState.TextRenderingMode(
-                brush, pen, FontHelper.SimulatesBold(segment.Font));
+                brush, pen, FontHelper.SimulatesBold(segment.Font), pass);
             var wantedCharSpace =
                 format.CharacterSpacing + FontHelper.BoldSimulationSpacing(segment.Font);
 
@@ -2220,7 +2302,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
             var of = segment.TextIn(text);
             pdfFont.AddShapedRun(segment.Run, of);
-            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format));
+            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format, pass));
             parts.Append('\n');
         }
 
@@ -2297,9 +2379,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// altogether because the graphics state has been lied to.
     /// </para>
     /// </remarks>
-    private static string SegmentOperators(string text, ShapedRun run, XFont font, XStringFormat format)
+    private static string SegmentOperators(string text, ShapedRun run, XFont font, XStringFormat format,
+        TextPass pass)
     {
-        var ligature = FirstLigature(text, run, 0);
+        // A ligature says what it stands for in the showing that is read, and not in the second.
+        var ligature = pass == TextPass.Stroke ? -1 : FirstLigature(text, run, 0);
 
         // Nothing swallowed anything, which is every run of every document written before there was
         // a shaper and nearly every run written since. Straight through, byte for byte as before.
@@ -2749,6 +2833,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         // The transparency set for a brush also applies to images. Set opacity to 100% so image will be drawn without transparency.
         _gfxState.RealizeNonStrokeTransparency(1, ColorMode);
+        _gfxState.RealizeNoSoftMask();
 
         return image is XForm form ? GetFormName(form) : GetImageName(image);
     }

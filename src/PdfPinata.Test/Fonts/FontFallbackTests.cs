@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Fonts;
 using PdfPinata.HarfBuzz;
+using PdfPinata.Pdf.Extraction;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -197,6 +198,21 @@ public class FontFallbackTests
             "selecting a font does not move the pen, so the two faces are selected in turn "
             + "between the show operators and the second carries on where the first stopped");
         selections.Select(match => match.Value).Distinct().Should().HaveCount(2);
+    }
+
+    [Test]
+    public void TextPaintedTwiceForATranslucentGradientPenIsReadOnce()
+    {
+        using var _ = SeamScope.FontFallback(new Only(Arabic, ArabicFamily));
+        var fading = new XLinearGradientBrush(new XRect(0, 0, 200, 60), XColors.Red,
+            XColor.FromArgb(0, 255, 0, 0), XLinearGradientMode.Horizontal);
+
+        var plain = DrawnText.PageShowing(gfx => gfx.DrawString("ab " + Arabic, Latin(), XBrushes.Black, 20, 40));
+        var twice = DrawnText.PageShowing(gfx =>
+            gfx.DrawString("ab " + Arabic, Latin(), new XPen(fading, 0.5), XBrushes.Black, 20, 40));
+
+        DrawnText.Glyphs(twice).Should().Equal([..DrawnText.Glyphs(plain), ..DrawnText.Glyphs(plain)]);
+        PdfTextExtractor.ExtractText(twice).Should().Be(PdfTextExtractor.ExtractText(plain));
     }
 
     [Test]
