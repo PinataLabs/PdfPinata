@@ -31,7 +31,8 @@ their licences as their NuGet packages declare them.
 
 | PdfPinata package | Depends on | Licence |
 |---|---|---|
-| `PdfPinata` | SharpZipLib 1.4.2 | MIT |
+| `PdfPinata` | PinataLabs.Typography | Apache-2.0 |
+| | SharpCompress 0.51.x, in the `netstandard2.1` build alone | MIT |
 | `PdfPinata.Skia` | SkiaSharp, and its native asset packages | MIT |
 | `PdfPinata.ImagePastel` | PinataLabs.ImagePastel 3.0.0 or later 3.x versions | Apache-2.0 |
 | | SixLabors.Fonts 1.0.1 | Apache-2.0 |

@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" Version="2.5.3" />
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+    <PackageReference Include="SharpCompress" Version="[0.51.0,0.52.0)" />
     <PackageReference Include="TUnit.Engine" Version="1.84.0" />
     <PackageReference Include="Ghostscript.NativeAssets" Version="10.8.0" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.2.1.201" />
@@ -63,6 +64,15 @@
     -->
     <Compile Include="..\PdfPinata\Fonts\Core14Metrics.cs" Link="Fonts\Linked\Core14Metrics.cs" />
     <Compile Include="..\PdfPinata\Fonts\Core14Tables.g.cs" Link="Fonts\Linked\Core14Tables.g.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The zlib code of PdfPinata's netstandard2.1 build, which no test project can run, compiled
+      here as source for SharpCompressZlibCodecTests.
+    -->
+    <Compile Include="..\PdfPinata\Pdf.Filters\ZlibCodec.SharpCompress.cs" Link="Pdfs\Filters\Linked\ZlibCodec.SharpCompress.cs" />
+    <Compile Include="..\PdfPinata\Pdf.Filters\EndNotingStream.cs" Link="Pdfs\Filters\Linked\EndNotingStream.cs" />
   </ItemGroup>
 
   <ItemGroup>

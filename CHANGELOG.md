@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Changed
 
-- **Writing a document allocates less memory, because the tables that compress a stream are reused.** Each page, font and image stream was compressed with tables of its own, about 0.3 MB that were then thrown away. They are now kept between streams, at most one set for each processor, and hold none of the data they compressed. Eleven pages of text allocate 11.7 MB where they allocated 15.6 MB. The compressed bytes are the same as before. (#714)
+- **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
 
 #### Fixed
 

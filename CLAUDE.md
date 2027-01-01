@@ -786,8 +786,14 @@ object rather than built per render pass.
 Every shipped package targets `netstandard2.1;net8.0;net10.0;net11.0` except `PdfPinata.Signing` and
 `PdfPinata.ImageSharp4`, whose dependencies have no netstandard build. `netstandard2.1` exists
 **for Unity**, whose scripting runtime cannot consume a `net8.0` assembly — check with the
-maintainer before dropping it. Two consequences:
+maintainer before dropping it. Three consequences:
 
+- **Flate data has two implementations.** `Pdf.Filters/ZlibCodec.cs` is the runtime's `ZLibStream`, and
+  `ZlibCodec.SharpCompress.cs` replaces it on netstandard2.1, which has none; a change to one usually
+  belongs in the other. No test project runs the netstandard2.1 leg, so `SharpCompressZlibCodecTests`
+  compiles the second by link, and `-p:UseSharpCompress=true` runs a whole suite on it (use an
+  `--artifacts-path` of its own). **Neither inflater reports a stream that is cut off**, which is
+  what `EndNotingStream` is for.
 - `Directory.Build.props` sets `LangVersion=latest` for every leg, or the netstandard2.1 leg would
   compile shared source as C# 8. This unlocks *syntax* only. Anything needing a BCL type
   netstandard2.1 lacks (`IsExternalInit` for records and `init`, `RequiredMemberAttribute`,

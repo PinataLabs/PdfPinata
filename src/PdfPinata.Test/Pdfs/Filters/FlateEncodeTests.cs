@@ -10,9 +10,8 @@ namespace PdfPinata.Test.Pdfs.Filters;
 
 /// <summary>
 /// <c>/FlateDecode</c> data is a zlib stream (ISO 32000-1 7.4.4.1 refers to RFC 1950), and a zlib
-/// stream ends with the Adler-32 checksum of what was compressed. SharpZipLib's <c>Deflater</c>
-/// writes it when asked for the zlib framing, which is what <see cref="FlateDecode.Encode(byte[])"/>
-/// asks for. Upstream replaced it with <c>DeflateStream</c>, which writes raw deflate and no
+/// stream ends with the Adler-32 checksum of what was compressed. <c>ZLibStream</c>, which
+/// <see cref="FlateDecode.Encode(byte[])"/> uses, writes it. Upstream replaced it with <c>DeflateStream</c>, which writes raw deflate and no
 /// checksum, so every stream it wrote was four bytes short - a lenient reader stops at the last
 /// deflate block and never notices, and a strict one rejects the stream, which is how a validator
 /// came to find no XML in a Factur-X invoice (empira/PDFsharp#397). Nothing here exercised the
