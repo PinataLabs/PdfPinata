@@ -29,6 +29,7 @@
 
 using System;
 using System.IO;
+using System.Threading;
 using ICSharpCode.SharpZipLib;
 using ICSharpCode.SharpZipLib.Zip.Compression;
 using ICSharpCode.SharpZipLib.Zip.Compression.Streams;
@@ -67,12 +68,48 @@ public class FlateDecode : Filter
             PdfFlateEncodeMode.BestSpeed => Deflater.BEST_SPEED,
             _ => Deflater.DEFAULT_COMPRESSION
         };
-        var zip = new DeflaterOutputStream(ms, new Deflater(level, false));
+        var deflater = TakeDeflater();
+        deflater.SetLevel(level);
+        var zip = new DeflaterOutputStream(ms, deflater);
         zip.Write(data, 0, data.Length);
         zip.Finish();
+
+        // Not in a finally: Reset does not clear all that a stream which failed partway leaves behind.
+        KeepDeflater(deflater);
         return ms.ToArray();
     }
     #pragma warning restore CA1822
+
+    /// <summary>
+    /// Deflaters no stream is using, each about 0.3 MB of tables. There is one slot for each
+    /// processor, so that is the most ever kept, however many threads compress at once.
+    /// </summary>
+    private static readonly Deflater[] IdleDeflaters = new Deflater[Environment.ProcessorCount];
+
+    private static Deflater TakeDeflater()
+    {
+        for (var i = 0; i < IdleDeflaters.Length; i++)
+        {
+            var deflater = Interlocked.Exchange(ref IdleDeflaters[i], null);
+            if (deflater != null)
+                return deflater;
+        }
+
+        return new Deflater(Deflater.DEFAULT_COMPRESSION, false);
+    }
+
+    private static void KeepDeflater(Deflater deflater)
+    {
+        deflater.Reset();
+        // Reset leaves the deflater holding the array it last read, which can be a whole image.
+        deflater.SetInput([]);
+
+        for (var i = 0; i < IdleDeflaters.Length; i++)
+        {
+            if (Interlocked.CompareExchange(ref IdleDeflaters[i], deflater, null) == null)
+                return;
+        }
+    }
 
     /// <summary>
     /// Decodes the specified data.
