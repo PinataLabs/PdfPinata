@@ -62,63 +62,84 @@ public static class PdfTextExtractor
     /// that declared it, rather than its own glyph text at every run the sequence spans — which is
     /// what turns a hyphenated word drawn as two runs back into one word.
     /// </para>
+    /// <para>
+    /// <b>Text that reads from right to left comes back in the order it was written</b>, though its
+    /// glyphs are drawn from left to right. Where a line drawn in one go starts on its left with
+    /// left-to-right text and ends with right-to-left text, the page does not say which was written
+    /// first, and the left one is given first. <see cref="ExtractRuns"/> gives every run's glyphs in
+    /// the order drawn.
+    /// </para>
     /// </remarks>
     public static string ExtractText(PdfPage page)
     {
         var text = new StringBuilder();
+        var stretch = new DrawnStretch();
         Line? line = null;
         var endOfPrevious = 0.0;
         var contributed = new HashSet<object>();
 
         foreach (var run in ExtractRuns(page))
         {
-            var shown = ShownText(run, contributed);
+            if (run.IsArtifact)
+                continue;
+
+            // The sequence that declared this text may span several runs, and it is only the
+            // first of them that gets to say it — the rest were already shown once, by it.
+            if (run.ActualTextScope != null && !contributed.Add(run.ActualTextScope))
+            {
+                if (line is { } current && current.Holds(run))
+                    endOfPrevious = Line.Along(run) + run.Width;
+                continue;
+            }
+
+            var shown = run.ActualTextScope == null ? run.Text : run.ActualText;
             if (string.IsNullOrEmpty(shown))
                 continue;
 
-            AppendSeparator(text, run, ref line, endOfPrevious);
-            text.Append(shown);
+            Separate(text, stretch, run, ref line, endOfPrevious);
+            if (run.ActualTextScope == null && run.GlyphTexts != null)
+            {
+                foreach (var glyph in run.GlyphTexts)
+                    stretch.Add(glyph);
+            }
+            else
+            {
+                stretch.Add(shown);
+            }
+
             endOfPrevious = Line.Along(run) + run.Width;
         }
 
+        stretch.MoveTo(text);
         return text.ToString();
-    }
-
-    /// <summary>
-    /// The text a run contributes to <see cref="ExtractText"/>, or null for one that contributes
-    /// nothing.
-    /// </summary>
-    private static string ShownText(PdfTextRun run, HashSet<object> contributed)
-    {
-        if (run.IsArtifact)
-            return null;
-
-        if (run.ActualTextScope == null)
-            return run.Text;
-
-        // The sequence that declared this text may span several runs, and it is only the
-        // first of them that gets to say it — the rest were already shown once, by it.
-        return contributed.Add(run.ActualTextScope) ? run.ActualText : null;
     }
 
     /// <summary>
     /// Starts a new line when <paramref name="run"/> is on a new line, or puts a space before
     /// it when it is far enough along from the previous one.
     /// </summary>
-    private static void AppendSeparator(StringBuilder text, PdfTextRun run, ref Line? line, double endOfPrevious)
+    private static void Separate(StringBuilder text, DrawnStretch stretch, PdfTextRun run, ref Line? line,
+        double endOfPrevious)
     {
-        var across = Line.Across(run);
-        if (line is not { } current || current.IsVertical != run.IsVertical || Math.Abs(across - current.Position) > 0.5)
+        // A gap wider than a fifth of the type size is a space somebody drew by moving the
+        // pen rather than by showing one.
+        var gap = Line.Along(run) - endOfPrevious;
+        var wide = run.FontSize * 0.2;
+
+        if (line is not { } current || !current.Holds(run))
         {
+            stretch.MoveTo(text);
             if (line != null)
                 text.Append('\n');
-            line = new Line(run.IsVertical, across);
+            line = new Line(run.IsVertical, Line.Across(run));
         }
-        else if (Line.Along(run) - endOfPrevious > run.FontSize * 0.2)
+        else if (gap > wide)
         {
-            // A gap wider than a fifth of the type size is a space somebody drew by moving the
-            // pen rather than by showing one.
-            text.Append(' ');
+            stretch.Add(" ");
+        }
+        else if (gap < -wide)
+        {
+            stretch.MoveTo(text);
         }
     }
 
@@ -130,13 +151,17 @@ public static class PdfTextExtractor
     private readonly record struct Line(bool IsVertical, double Position)
     {
         /// <summary>Where a run is across its line: its baseline's y, or its column's x.</summary>
-        internal static double Across(PdfTextRun run) => run.IsVertical ? run.Origin.X : run.Origin.Y;
+        internal static double Across(PdfTextRun run) => run.IsVertical ? run.Baseline.X : run.Baseline.Y;
 
         /// <summary>
         /// How far along its line a run starts, in the direction its text is read: rightwards,
         /// or down the page for vertical writing.
         /// </summary>
-        internal static double Along(PdfTextRun run) => run.IsVertical ? -run.Origin.Y : run.Origin.X;
+        internal static double Along(PdfTextRun run) => run.IsVertical ? -run.Baseline.Y : run.Baseline.X;
+
+        /// <summary>Whether a run is on this line.</summary>
+        internal bool Holds(PdfTextRun run) =>
+            IsVertical == run.IsVertical && Math.Abs(Across(run) - Position) <= 0.5;
     }
 
     /// <summary>
@@ -152,6 +177,7 @@ public static class PdfTextExtractor
     private sealed class RunCollector : ContentObserver
     {
         private readonly StringBuilder _text = new();
+        private readonly List<string> _glyphTexts = [];
         private MarkedContentScope _innermost;
         private readonly Stack<PdfDictionary> _forms = new();
 
@@ -163,8 +189,13 @@ public static class PdfTextExtractor
                 return;
 
             _text.Clear();
+            _glyphTexts.Clear();
             foreach (var code in shown.Codes)
-                _text.Append(shown.Font.TextOf(code));
+            {
+                var glyphText = shown.Font.TextOf(code);
+                _text.Append(glyphText);
+                _glyphTexts.Add(glyphText);
+            }
             if (_text.Length == 0)
                 return;
 
@@ -179,10 +210,12 @@ public static class PdfTextExtractor
                 : shown.Advance * scale;
             var tag = _innermost?.Tag;
             var declaring = _innermost?.Declaring;
-            Runs.Add(new PdfTextRun(_text.ToString(), origin, width, shown.FontSize * scale,
+            var text = _text.ToString();
+            Runs.Add(new PdfTextRun(text, origin, width, shown.FontSize * scale,
                 shown.FontName, string.IsNullOrEmpty(tag) ? null : new PdfTag(tag), declaring?.ActualText,
                 _innermost?.Mcid, _innermost?.McidForm, declaring, _innermost?.IsArtifact ?? false,
-                isVertical));
+                isVertical, matrix.Transform(new XPoint(0, 0)),
+                !isVertical && DrawnStretch.HasRightToLeft(text) ? _glyphTexts.ToArray() : null));
         }
 
         internal override void BeginMarkedContent(string tag, string actualText, int? mcid)
