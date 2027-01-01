@@ -46,6 +46,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### PDF Reader & Writer
 
+#### Changed
+
+- **Writing a document allocates less memory, because the tables that compress a stream are reused.** Each page, font and image stream was compressed with tables of its own, about 0.3 MB that were then thrown away. They are now kept between streams, at most one set for each processor, and hold none of the data they compressed. Eleven pages of text allocate 11.7 MB where they allocated 15.6 MB. The compressed bytes are the same as before. (#714)
+
 #### Fixed
 
 - **`PdfTextExtractor.ExtractText` gives right-to-left text in the order it was written.** Arabic and Hebrew drawn in one go came back with the letters reversed, because a PDF draws them from left to right. `ExtractRuns` is unchanged and gives each run's glyphs in the order drawn. Where a line starts on its left with left-to-right text and ends with right-to-left text, the page does not say which was written first, and the left one is given first. (#685)
