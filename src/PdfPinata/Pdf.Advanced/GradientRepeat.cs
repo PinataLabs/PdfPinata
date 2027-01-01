@@ -98,8 +98,13 @@ internal static class GradientRepeat
 
         if (Math.Abs(growth) > noise)
         {
+            // The matrix the corners came through is itself worked out from differences of
+            // transformed points, so far from the origin they are off by many times the noise.
+            // Taking in a centre this near the area costs a few periods that are not seen, and
+            // leaving one out costs the rings about it.
+            const double transformed = 1000;
             var apex = -startRadius / growth;
-            if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey), noise))
+            if (Holds(corners, new XPoint(start.X + apex * ex, start.Y + apex * ey), transformed * noise))
                 into.Add(apex);
         }
 

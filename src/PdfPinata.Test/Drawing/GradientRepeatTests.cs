@@ -174,6 +174,40 @@ public class GradientRepeatTests
         wrong.Should().BeEmpty();
     }
 
+    // A layout engine that draws a long document in one space moves it up for each page, so the
+    // coordinates run into thousands and the rounding of the transform grows with them.
+    [Test]
+    public void RingsCentredOnACornerGoInToTheirCentreFarDownALongDocument()
+    {
+        const double period = 10.3;
+        var wrong = new List<string>();
+
+        foreach (var down in new[] { 3000, 5000, 10000 })
+        foreach (var angle in new[] { 5, 10, 15, 30, 45, -20 })
+        for (var x = 100; x < 500; x += 40)
+        for (var y = 100; y < 400; y += 40)
+        {
+            var shape = new XRect(x, down + y + 0.4, 150, 100);
+            var inner = 10.6 + (x + y) / 40 % 5 * 10;
+            var brush = new XRadialGradientBrush(shape.TopRight, inner, inner + period, TwoColours) { Repeat = true };
+
+            var periods = PeriodsOf(gfx =>
+            {
+                gfx.ScaleTransform(0.75);
+                gfx.TranslateTransform(0, -down);
+                gfx.RotateAtTransform(angle, new XPoint(x + 75, down + y + 50.5));
+                gfx.DrawRectangle(brush, shape);
+            });
+
+            var far = Math.Sqrt(shape.Width * shape.Width + shape.Height * shape.Height);
+            var needed = Math.Ceiling((far - inner) / period) - Math.Floor(-inner / period);
+            if (Math.Abs(periods - needed) > 1e-9)
+                wrong.Add($"down {down}, angle {angle}, at {x}, {y}: {periods} periods, {needed} needed");
+        }
+
+        wrong.Should().BeEmpty();
+    }
+
     private static PdfDocument Drawn(Action<XGraphics> draw)
     {
         var document = new PdfDocument();
