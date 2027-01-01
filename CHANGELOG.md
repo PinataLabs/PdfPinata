@@ -43,6 +43,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Text drawn with no text shaper no longer reads a font's layout tables.** The first text drawn in a font read the whole font program for the values of its PDF font descriptor, `GSUB` and `GPOS` included, though a descriptor is written from neither. A font whose table directory placed `GPOS` inside another table was read until memory ran out, whether it came from `XFontFace.FromBytes` or from a font resolver. The descriptor is now read from the tables OpenType requires of every font and the outlines, and from nothing else. The values written are the same. (#669)
 
+### PDF Reader & Writer
+
+#### Changed
+
+- **Writing a document allocates less memory, because the tables that compress a stream are reused.** Each page, font and image stream was compressed with tables of its own, about 0.3 MB that were then thrown away. They are now kept between streams, at most one set for each processor, and hold none of the data they compressed. Eleven pages of text allocate 11.7 MB where they allocated 15.6 MB. The compressed bytes are the same as before. (#714)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
