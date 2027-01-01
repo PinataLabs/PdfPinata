@@ -30,7 +30,7 @@
 namespace PdfPinata.Pdf;
 
 /// <summary>
-/// Sets the mode for the Deflater (FlateEncoder).
+/// Sets how hard <c>/FlateDecode</c> data is compressed.
 /// </summary>
 public enum PdfFlateEncodeMode
 {

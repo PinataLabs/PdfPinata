@@ -43,6 +43,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Text drawn with no text shaper no longer reads a font's layout tables.** The first text drawn in a font read the whole font program for the values of its PDF font descriptor, `GSUB` and `GPOS` included, though a descriptor is written from neither. A font whose table directory placed `GPOS` inside another table was read until memory ran out, whether it came from `XFontFace.FromBytes` or from a font resolver. The descriptor is now read from the tables OpenType requires of every font and the outlines, and from nothing else. The values written are the same. (#669)
 
+### PDF Reader & Writer
+
+#### Changed
+
+- **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging

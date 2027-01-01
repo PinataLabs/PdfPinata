@@ -69,8 +69,24 @@ PdfPinata is a partial port of PdfSharp.Xamarin for .NET Core Additionally Migra
     <Folder Include="Resources\images\" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <PackageReference Include="PinataLabs.Typography" Version="1.0.0" />
+  </ItemGroup>
+
+  <!--
+    Flate data is compressed by the runtime's ZLibStream, which netstandard2.1 does not have, so that
+    build alone takes SharpCompress. It is still at 0.x, where any minor version may break its API, so
+    the range stops below the next one. The property can also be set by hand, which runs the whole test
+    suite on the SharpCompress half: dotnet test ... -p:UseSharpCompress=true
+  -->
+  <PropertyGroup Condition="'$(UseSharpCompress)' == '' and '$(TargetFramework)' == 'netstandard2.1'">
+    <UseSharpCompress>true</UseSharpCompress>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseSharpCompress)' == 'true'">
+    <PackageReference Include="SharpCompress" Version="[0.51.0,0.52.0)" />
+    <Compile Remove="Pdf.Filters\ZlibCodec.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseSharpCompress)' != 'true'">
+    <Compile Remove="Pdf.Filters\ZlibCodec.SharpCompress.cs" />
   </ItemGroup>
 
 </Project>

@@ -29,14 +29,12 @@
 
 using System;
 using System.IO;
-using ICSharpCode.SharpZipLib;
-using ICSharpCode.SharpZipLib.Zip.Compression;
-using ICSharpCode.SharpZipLib.Zip.Compression.Streams;
 
 namespace PdfPinata.Pdf.Filters;
 
 /// <summary>
-/// Implements the FlateDecode filter by wrapping SharpZipLib.
+/// Implements the FlateDecode filter. <see cref="ZlibCodec"/> does the
+/// compression, and what a damaged stream gives is decided here.
 /// </summary>
 public class FlateDecode : Filter
 {
@@ -56,21 +54,7 @@ public class FlateDecode : Filter
     #pragma warning disable CA1822 // Public API: making it static would break every caller that reaches it through an instance.
     public byte[] Encode(byte[] data, PdfFlateEncodeMode mode)
     {
-        var ms = new MemoryStream();
-
-        // DeflateStream/GZipStream does not work immediately and I have not the leisure to work it out.
-        // So I keep on using SharpZipLib even with .NET 2.0.
-
-        var level = mode switch
-        {
-            PdfFlateEncodeMode.BestCompression => Deflater.BEST_COMPRESSION,
-            PdfFlateEncodeMode.BestSpeed => Deflater.BEST_SPEED,
-            _ => Deflater.DEFAULT_COMPRESSION
-        };
-        var zip = new DeflaterOutputStream(ms, new Deflater(level, false));
-        zip.Write(data, 0, data.Length);
-        zip.Finish();
-        return ms.ToArray();
+        return ZlibCodec.Deflate(data, mode);
     }
     #pragma warning restore CA1822
 
@@ -81,13 +65,11 @@ public class FlateDecode : Filter
     {
         if (data.Length == 0) return data;
 
-        var msInput = new MemoryStream(data);
         var msOutput = new MemoryStream();
 
         var limit = parms?.Limit;
         var cap = limit?.MaximumLength ?? long.MaxValue;
-        var inflater = new Inflater(false);
-        var iis = new InflaterInputStream(msInput, inflater);
+        using var inflater = new ZlibCodec(data);
         int cbRead;
         var abResult = new byte[32768];
         var inputWasCut = limit is { Truncated: true };
@@ -99,31 +81,34 @@ public class FlateDecode : Filter
                 if (want == 0)
                 {
                     // At the cap: one more byte read says whether the stream really ended here.
-                    if (limit != null && iis.Read(abResult, 0, 1) > 0)
+                    if (limit != null && inflater.Read(abResult, 1) > 0)
                         limit.Truncated = true;
                     break;
                 }
 
-                cbRead = iis.Read(abResult, 0, want);
+                cbRead = inflater.Read(abResult, want);
                 if (cbRead > 0)
                     msOutput.Write(abResult, 0, cbRead);
             }
             while (cbRead > 0);
         }
-        catch (SharpZipBaseException) when (inputWasCut || limit is { TolerateDamage: true } && inflater.TotalOut > 0)
+        catch (InvalidDataException) when (inputWasCut || limit is { TolerateDamage: true })
         {
             // An earlier filter of the chain was stopped at the cap, so this one was given the start
             // of its stream and ran out, and the limit already says the content was cut. Or the
             // caller tolerates damage, such as a checksum missing or wrong after every byte has
-            // inflated. Either way what inflated is the start of the content. The read that threw
-            // had already put some of it in the buffer, and the inflater counts it.
-            var unread = (int)Math.Min(inflater.TotalOut - msOutput.Length, cap - msOutput.Length);
-            msOutput.Write(abResult, 0, unread);
+            // inflated. Either way what inflated is the start of the content, and the read that
+            // threw had inflated some of it.
+            var recovered = inflater.Recover(abResult, (int)Math.Min(abResult.Length, cap - msOutput.Length));
+            msOutput.Write(abResult, 0, recovered);
             if (!inputWasCut)
+            {
+                if (msOutput.Length == 0)
+                    throw;
                 limit.Damaged = true;
+            }
         }
 
-        iis.Close();
         msOutput.Flush();
         if (limit != null)
             limit.Produced += msOutput.Length;

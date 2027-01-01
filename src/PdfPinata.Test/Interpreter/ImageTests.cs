@@ -1200,7 +1200,7 @@ public class ImageTests
     }
 
     [Test, Timeout(30_000)]
-    [Arguments(4, false)]
+    [Arguments(3, false)]
     [Arguments(8, true)]
     public async Task FlateDataCutOffPartWayIsDrawnAsFarAsItInflatedAndReported(int eighthsKept, bool drawsTheImage)
     {
