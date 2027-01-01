@@ -90,7 +90,7 @@ internal static class PdfGradientSoftMask
         form.Elements.SetInteger("/FormType", 1);
         form.Elements.SetRectangle("/BBox", new PdfRectangle(box));
 
-        var undoRealizedTransform = renderer.RealizedTransformOf(patternMatrix);
+        var undoRealizedTransform = patternMatrix;
         undoRealizedTransform.Invert();
         form.Elements.SetMatrix("/Matrix", undoRealizedTransform);
 

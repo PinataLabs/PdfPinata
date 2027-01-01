@@ -1634,10 +1634,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
                 return areas;
         }
 
-        // A pattern ignores the turn of a rotated page on the page itself, and in a scope turns
-        // with everything else.
-        areas.Add(CornersOf(PaintableArea,
-            _redirection == null ? DefaultViewMatrix : RealizedTransformOnPage(DefaultViewMatrix)));
+        areas.Add(CornersOf(PaintableArea, ViewToPage));
         return areas;
     }
 
@@ -1664,10 +1661,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// The corners, in view space, of a box holding what the drawing in progress paints, or null
     /// where that is not known.
     /// </summary>
-    /// <remarks>
-    /// Null on a rotated page too, where a pattern does not lie where view space says it does.
-    /// </remarks>
-    internal XPoint[] PaintedCorners() => _paintBounds is { } box && (PageRotation == 0 || _redirection != null)
+    internal XPoint[] PaintedCorners() => _paintBounds is { } box
         ?
         [
             WorldToView(box.TopLeft), WorldToView(box.TopRight),
@@ -1703,25 +1697,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// The transform the content stream has in force where something is drawn, given the matrix
-    /// that maps the caller's world onto its space. On a rotated page it is that matrix with the
-    /// turn the page is drawn through concatenated after it, because that turn is written straight
-    /// into the content stream rather than tracked as part of the graphics state. The form of a
-    /// scope is painted under that turn and has none of its own.
+    /// The matrix from view space to the default space of the page or form: the view transformation
+    /// with the turn of a rotated page concatenated after it, because that turn is written straight
+    /// into the content stream rather than tracked as part of the graphics state.
     /// </summary>
-    /// <remarks>
-    /// Wanted by anything that has to undo the transform rather than work within it - a soft mask
-    /// group, which a reader evaluates under whatever transform was in force when the mask was
-    /// set, while the pattern that paints it is anchored to the page and ignores that transform.
-    /// </remarks>
-    internal XMatrix RealizedTransformOf(XMatrix worldToContentStream) =>
-        _redirection == null ? RealizedTransformOnPage(worldToContentStream) : worldToContentStream;
-
-    private XMatrix RealizedTransformOnPage(XMatrix worldToPage)
+    private XMatrix ViewToPage
     {
-        var realized = PageRotationMatrix();
-        realized.Prepend(worldToPage);
-        return realized;
+        get
+        {
+            var matrix = PageRotationMatrix();
+            matrix.Prepend(DefaultViewMatrix);
+            return matrix;
+        }
     }
 
     /// <summary>
@@ -3052,7 +3039,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// The matrix from the view space the realized transform is measured in to the space of the
     /// content stream being written. A pattern's matrix ends in it.
     /// </summary>
-    internal XMatrix ViewToContentStream => _redirection?.ViewToForm ?? DefaultViewMatrix;
+    internal XMatrix ViewToContentStream => _redirection?.ViewToForm ?? ViewToPage;
 
     /// <summary>
     /// Sends everything drawn from here on to a form XObject bounded by
