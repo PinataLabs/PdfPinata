@@ -568,9 +568,7 @@ internal sealed class PdfGraphicsState : ICloneable
         // A shading carries colour and no alpha, so a gradient between translucent
         // colours is painted under a mask built from the same geometry. A gradient whose
         // colours are both opaque takes this branch and writes nothing.
-        var softMaskMatrix = _renderer.DefaultViewMatrix;
-        softMaskMatrix.Prepend(EffectiveCtm);
-        RealizeGradientSoftMask(PdfGradientSoftMask.ForBrush(gradientBrush, softMaskMatrix, _renderer));
+        RealizeGradientSoftMask(PdfGradientSoftMask.ForBrush(gradientBrush, patternMatrix, _renderer));
 
         if (isForPen)
         {

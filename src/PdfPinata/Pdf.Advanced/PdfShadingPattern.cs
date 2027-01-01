@@ -53,7 +53,7 @@ public sealed class PdfShadingPattern : PdfDictionaryWithContentStream
     /// </summary>
     /// <param name="brush">The gradient.</param>
     /// <param name="matrix">
-    /// The matrix from the renderer's view space to the default space of the page.
+    /// The matrix from the renderer's view space to the space of the content stream being written.
     /// </param>
     /// <param name="renderer">The renderer painting the gradient.</param>
     /// <param name="channel">Whether the shading carries the colours or the alpha.</param>
@@ -70,7 +70,7 @@ public sealed class PdfShadingPattern : PdfDictionaryWithContentStream
         ArgumentNullException.ThrowIfNull(brush);
 
         var shading = new PdfShading(_document);
-        var shadingToView = shading.SetupFromBrush(brush, renderer, channel);
+        var shadingToView = shading.SetupFromBrush(brush, matrix, renderer, channel);
         Elements[Keys.Shading] = shading;
 
         if (!shadingToView.IsIdentity)

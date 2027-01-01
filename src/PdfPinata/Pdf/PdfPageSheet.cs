@@ -150,6 +150,16 @@ internal sealed class PdfPageSheet
     internal XSize? TrimmedSize { get; set; }
 
     /// <summary>
+    /// The size of the sheet a trimmed page has yet to be given, or null where the page has no trim
+    /// margins or already states the sheet as its media box.
+    /// </summary>
+    internal XSize? UnwrittenSheet => !TrimMargins.AreSet || TrimmedSize != null
+        ? null
+        : new XSize(
+            _page.Width.Point + Offset.X + _markMargins.Right.Point + _trimMargins.Right.Point,
+            _page.Height.Point + ExtraHeight);
+
+    /// <summary>
     /// Writes the sheet boxes if the page has a bleed, and does nothing if it has not.
     /// </summary>
     /// <remarks>

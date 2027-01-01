@@ -140,7 +140,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (count == 0)
             return;
 
-        Realize(pen);
+        Realize(pen, BoundsOf(points));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", points[0].X, points[0].Y);
@@ -172,7 +172,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             throw new ArgumentException("Invalid number of points for bezier curves. Number must fulfil 4+3n.",
                 nameof(points));
 
-        Realize(pen);
+        Realize(pen, BoundsOf(points));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", points[0].X, points[0].Y);
@@ -229,7 +229,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         ArgumentNullException.ThrowIfNull(pen);
 
-        Realize(pen);
+        Realize(pen, BoundsOf(x, y, width, height));
 
         AppendPartialArc(x, y, width, height, startAngle, sweepAngle, PathStart.MoveTo1st, new XMatrix());
         AppendStrokeFill(pen, null, XFillMode.Alternate, false);
@@ -244,7 +244,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         const string format = Config.SignificantFigures3;
 
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(x, y, width, height));
         AppendFormatRect("{0:" + format + "} {1:" + format + "} {2:" + format + "} {3:" + format + "} re\n", x,
             y + height, width, height);
 
@@ -282,7 +282,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawEllipse(XPen pen, XBrush brush, double x, double y, double width, double height)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(x, y, width, height));
 
         // Useful information is here http://home.t-online.de/home/Robert.Rossmair/ellipse.htm (note: link was dead on November 2, 2015)
         // or here http://www.whizkidtech.redprince.net/bezier/circle/
@@ -321,7 +321,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public void DrawPolygon(XPen pen, XBrush brush, XPoint[] points, XFillMode fillmode)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(points));
 
         var count = points.Length;
         if (points.Length < 2)
@@ -340,7 +340,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     public void DrawPie(XPen pen, XBrush brush, double x, double y, double width, double height,
         double startAngle, double sweepAngle)
     {
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(x, y, width, height));
 
         const string format = Config.SignificantFigures4;
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", x + width / 2, y + height / 2);
@@ -389,7 +389,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (pen == null && brush == null)
             throw new ArgumentNullException(nameof(pen));
 
-        Realize(pen, brush);
+        Realize(pen, brush, BoundsOf(path.CorePath.PathPoints));
         AppendPath(path.CorePath);
         AppendStrokeFill(pen, brush, path.FillMode, false);
     }
@@ -1611,17 +1611,113 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     internal XSize StoredPageSize => Page != null ? Page.StoredSize : Form.Size;
 
     /// <summary>
+    /// Gets the part of the default space of this page or form in which paint can be seen: the
+    /// sheet the page is written on, or the box of the form.
+    /// </summary>
+    private XRect PaintableArea => Page != null ? Page.SheetArea : Form.ViewBox;
+
+    /// <summary>
+    /// The corners of every box that paint has to be inside to be seen, in the space of the content
+    /// stream being written: the page or form, and the box of each scope the drawing is in.
+    /// </summary>
+    /// <remarks>
+    /// The page is not one of them while a soft mask is recorded. A mask can be applied on another
+    /// page, of another size, so only the bounds it is recorded in say what is seen of it.
+    /// </remarks>
+    internal List<XPoint[]> VisibleAreas()
+    {
+        var areas = new List<XPoint[]>();
+        for (var scope = _redirection; scope != null; scope = scope.Outer)
+        {
+            areas.Add(CornersOf(scope.Box, scope.ViewToForm));
+            if (scope.RecordsSoftMask)
+                return areas;
+        }
+
+        // A pattern ignores the turn of a rotated page on the page itself, and in a scope turns
+        // with everything else.
+        areas.Add(CornersOf(PaintableArea,
+            _redirection == null ? DefaultViewMatrix : RealizedTransformOnPage(DefaultViewMatrix)));
+        return areas;
+    }
+
+    private XPoint[] CornersOf(XRect box, XMatrix viewToBox)
+    {
+        XPoint[] corners = [box.TopLeft, box.TopRight, box.BottomRight, box.BottomLeft];
+        if (viewToBox == ViewToContentStream)
+            return corners;
+
+        var boxToContentStream = viewToBox;
+        boxToContentStream.Invert();
+        boxToContentStream.Append(ViewToContentStream);
+        boxToContentStream.Transform(corners);
+        return corners;
+    }
+
+    /// <summary>
+    /// The box of the space the content stream being written is in: that of the scope being drawn
+    /// in, or the page or form.
+    /// </summary>
+    internal XRect ContentStreamBox => _redirection?.Box ?? PaintableArea;
+
+    /// <summary>
+    /// The corners, in view space, of a box holding what the drawing in progress paints, or null
+    /// where that is not known.
+    /// </summary>
+    /// <remarks>
+    /// Null on a rotated page too, where a pattern does not lie where view space says it does.
+    /// </remarks>
+    internal XPoint[] PaintedCorners() => _paintBounds is { } box && (PageRotation == 0 || _redirection != null)
+        ?
+        [
+            WorldToView(box.TopLeft), WorldToView(box.TopRight),
+            WorldToView(box.BottomRight), WorldToView(box.BottomLeft)
+        ]
+        : null;
+
+    private XRect? _paintBounds;
+
+    /// <summary>
+    /// The box a shape is stated by. A negative width or height is allowed, as PDF's own operators
+    /// allow it.
+    /// </summary>
+    private static XRect BoundsOf(double x, double y, double width, double height) =>
+        new(new XPoint(x, y), new XPoint(x + width, y + height));
+
+    /// <summary>The box round a shape's points, which for a Bezier curve holds the curve.</summary>
+    private static XRect? BoundsOf(XPoint[] points)
+    {
+        if (points.Length == 0)
+            return null;
+
+        double left = points[0].X, right = left, top = points[0].Y, bottom = top;
+        foreach (var point in points)
+        {
+            left = Math.Min(left, point.X);
+            right = Math.Max(right, point.X);
+            top = Math.Min(top, point.Y);
+            bottom = Math.Max(bottom, point.Y);
+        }
+
+        return new XRect(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>
     /// The transform the content stream has in force where something is drawn, given the matrix
-    /// that maps the caller's world onto the page. It is that matrix with the turn a rotated page
-    /// is drawn through concatenated after it, because that turn is written straight into the
-    /// content stream rather than tracked as part of the graphics state.
+    /// that maps the caller's world onto its space. On a rotated page it is that matrix with the
+    /// turn the page is drawn through concatenated after it, because that turn is written straight
+    /// into the content stream rather than tracked as part of the graphics state. The form of a
+    /// scope is painted under that turn and has none of its own.
     /// </summary>
     /// <remarks>
     /// Wanted by anything that has to undo the transform rather than work within it - a soft mask
     /// group, which a reader evaluates under whatever transform was in force when the mask was
     /// set, while the pattern that paints it is anchored to the page and ignores that transform.
     /// </remarks>
-    internal XMatrix RealizedTransformOf(XMatrix worldToPage)
+    internal XMatrix RealizedTransformOf(XMatrix worldToContentStream) =>
+        _redirection == null ? RealizedTransformOnPage(worldToContentStream) : worldToContentStream;
+
+    private XMatrix RealizedTransformOnPage(XMatrix worldToPage)
     {
         var realized = PageRotationMatrix();
         realized.Prepend(worldToPage);
@@ -1964,29 +2060,47 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <summary>
     /// Makes the specified pen and brush to the current graphics objects.
     /// </summary>
-    private void Realize(XPen pen, XBrush brush)
+    private void Realize(XPen pen, XBrush brush, XRect? bounds = null)
     {
+        // A stroke reaches beyond its path: by half its width, and at a mitred corner by as much
+        // as the miter limit times that. PDF's own limit is 10.
+        if (bounds is { } box && pen != null)
+        {
+            var reach = pen.Width * Math.Max(10, pen.MiterLimit) / 2;
+            box.Inflate(reach, reach);
+            bounds = box;
+        }
+
         BeginPage();
         BeginGraphicMode();
         RealizeTransform();
         _gfxState.RealizeBlendMode();
 
-        if (pen != null)
-            _gfxState.RealizePen(pen, ColorMode); // page.document.Options.ColorMode);
-
-        if (brush != null)
+        _paintBounds = bounds;
+        try
         {
-            // Render mode is 0 except for bold simulation.
-            _gfxState.RealizeBrush(brush, ColorMode, 0, 0); // page.document.Options.ColorMode);
+            if (pen != null)
+                _gfxState.RealizePen(pen, ColorMode); // page.document.Options.ColorMode);
+
+            if (brush != null)
+            {
+                // Render mode is 0 except for bold simulation.
+                _gfxState.RealizeBrush(brush, ColorMode, 0, 0); // page.document.Options.ColorMode);
+            }
+        }
+        finally
+        {
+            // Text states no bounds of its own, so it must not find the last shape's here.
+            _paintBounds = null;
         }
     }
 
     /// <summary>
     /// Makes the specified pen to the current graphics object.
     /// </summary>
-    private void Realize(XPen pen)
+    private void Realize(XPen pen, XRect? bounds = null)
     {
-        Realize(pen, null);
+        Realize(pen, null, bounds);
     }
 
     /// <summary>
@@ -2887,6 +3001,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         public XMatrix ViewToForm;
 
+        /// <summary>
+        /// Whether the form is a soft mask being recorded, and so may be used on another page.
+        /// </summary>
+        public bool RecordsSoftMask;
+
+        /// <summary>The form's bounding box, in the form's space.</summary>
+        public XRect Box => Form.Elements.GetRectangle(PdfFormXObject.Keys.BBox).ToXRect();
+
         /// <summary>What becomes of marked content opened while the form receives the drawing.</summary>
         public RedirectedMarks Marks;
 
@@ -3102,6 +3224,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             mask.EndRecording(new SoftMaskGroup(form, mask.Kind, UserToTopLeftPoints,
                 hidesEverything: !hasArea || form.Stream.Length == 0));
         });
+        _redirection.RecordsSoftMask = true;
         ClipRedirectionToItsBox();
 
         var level = _gfxState.Level;

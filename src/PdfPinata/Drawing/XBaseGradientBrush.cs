@@ -87,6 +87,36 @@ public class XBaseGradientBrush : XBrush
     public bool ExtendRight { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the list of stops repeats over and over, as in the CSS functions
+    /// <c>repeating-linear-gradient</c> and <c>repeating-radial-gradient</c>. The default is false.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// One period runs from the first stop's offset to the last stop's offset, and it repeats in
+    /// both directions, so the gradient covers everything it fills or strokes.
+    /// <see cref="ExtendLeft"/> and <see cref="ExtendRight"/> then have no effect. A radial gradient
+    /// repeats inwards until the radius is zero. Where one circle of a radial gradient is not inside
+    /// the other, the circles cover only a cone or a strip, and nothing is painted outside it.
+    /// </para>
+    /// <para>
+    /// The repeats are written out as far as the bounds of the shape being drawn, or, for text and
+    /// cardinal splines, the edges of the page or form, up to 1000 of them. While a soft mask is
+    /// recorded, the bounds given to <see cref="XGraphics.BeginSoftMask"/> take the place of the page,
+    /// because the mask may be applied on another one. The gradient is painted in one colour, the average of what a period would paint, where that would take more; where
+    /// the first and last stops are at one offset; where the two points, or the two circles, are one;
+    /// and where one circle touches the other from inside and the bounds of the shape reach the line
+    /// both touch, towards which the periods thin without end. CSS does the same, but averages
+    /// premultiplied colours, so the two differ where stops differ in alpha. A change to the size of
+    /// the page after drawing on it does not add repeats.
+    /// </para>
+    /// <para>
+    /// Chrome and Edge sample a shading at 256 points along everything it covers, so a short period
+    /// over a long shape shows there with uneven stripes.
+    /// </para>
+    /// </remarks>
+    public bool Repeat { get; set; }
+
+    /// <summary>
     /// Gets or sets an XMatrix that defines a local geometric transform for this gradient. It is
     /// applied to the gradient's points and radii before the transform of the graphics the
     /// gradient is drawn with.
