@@ -83,6 +83,7 @@ internal sealed class PdfGraphicsState : ICloneable
         state._realizedSoftMask = false;
         state._realizedStrokeColor = Opaque(_realizedStrokeColor);
         state._realizedFillColor = Opaque(_realizedFillColor);
+        state._realizedFillAlpha = 1;
         state._realizedFontName = string.Empty;
         return state;
 
@@ -472,6 +473,12 @@ internal sealed class PdfGraphicsState : ICloneable
     private bool _realizedNonStrokeOverPrint;
 
     /// <summary>
+    /// The fill's constant alpha in force. Kept apart from <see cref="_realizedFillColor"/>, which a
+    /// gradient forgets while the alpha stays in the state.
+    /// </summary>
+    private double _realizedFillAlpha = 1;
+
+    /// <summary>
     /// Realizes the colours text or a path is painted with.
     /// </summary>
     /// <param name="brush">The brush the fill colour is taken from.</param>
@@ -564,6 +571,11 @@ internal sealed class PdfGraphicsState : ICloneable
         var pattern = new PdfShadingPattern(_renderer.Owner);
         pattern.SetupFromBrush(gradientBrush, patternMatrix, _renderer);
         var name = _renderer.Resources.AddPattern(pattern);
+
+        // The constant alpha multiplies the mask, so one left by a solid brush would fade the
+        // gradient again. A pen's is written by RealizeStrokeAlpha.
+        if (!isForPen && _realizedFillAlpha < 1)
+            WriteFillAlpha(1, _realizedNonStrokeOverPrint);
 
         // A shading carries colour and no alpha, so a gradient between translucent
         // colours is painted under a mask built from the same geometry. A gradient whose
@@ -691,13 +703,19 @@ internal sealed class PdfGraphicsState : ICloneable
         if (unchanged)
             return;
 
-        var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateNonStroke(color.A, overPrint);
-        var gs = _renderer.Resources.AddExtGState(extGState);
-        _renderer.AppendFormatString("{0} gs\n", gs);
+        WriteFillAlpha(color.A, overPrint);
 
         // Must create transparency group.
         if (_renderer.Page != null && color.A < 1)
             _renderer.Page.TransparencyUsed = true;
+    }
+
+    private void WriteFillAlpha(double alpha, bool overPrint)
+    {
+        var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateNonStroke(alpha, overPrint);
+        var gs = _renderer.Resources.AddExtGState(extGState);
+        _renderer.AppendFormatString("{0} gs\n", gs);
+        _realizedFillAlpha = alpha;
     }
 
     /// <summary>
