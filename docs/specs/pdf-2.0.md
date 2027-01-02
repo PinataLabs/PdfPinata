@@ -7,7 +7,9 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
-| 2, #737 to 12, #747 | The rest, listed in #735 | not started |
+| 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| The others, listed in #735 | | see #735 |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -23,9 +25,9 @@ they cannot show.
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
-| Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
-| `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
-| Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
+| Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
+| `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
+| Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
 | Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
@@ -59,6 +61,38 @@ they cannot show.
    page's output intent and the 2.0 fill-and-stroke rule get a ticket of their own. None changes what is
    written.
 
+## Structure types and namespaces
+
+**Which types only 2.0 defines** comes from the two lists veraPDF holds,
+`PDF_1_7_STANDARD_ROLE_TYPES` and `PDF_2_0_STANDARD_ROLE_TYPES` in `TaggedPDFHelper` of
+[veraPDF-parser](https://github.com/veraPDF/veraPDF-parser), at commit
+`d9271b2e84fabf5b84eca4e57182377e6b179984`. The Arlington model describes the namespace dictionary
+and `/RoleMapNS` and lists no structure types, and ISO 32000-2 14.8.4 was not read. In 2.0 and not in
+the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `Em`, `Strong`,
+`Artifact` and a heading of level 7 or more.
+
+- **A tag is a name, and the namespace belongs to the element.** Text extraction compares the tags of
+  a content stream, which have no namespace, so a `PdfTag` that carried one could not be compared.
+- **A type only 2.0 defines takes the 2.0 namespace at save**, and raises the version first of all in
+  `PdfDocument.PrepareForSave`. `/NS` is not inherited, so each such element has its own.
+- **A name the root's role map explains is the caller's type**, whether mapped before or after the
+  element: no `/NS`, no version raise. Anyone could write `/Title` as their own before 2.0 did.
+- **Every save works the tree out again.** It first takes back what the last save added on its own: the
+  `/NS` of each element it placed, and `/FENote` where the caller wrote `/Note`. So `Version = 17` after
+  a save at 2.0 writes a 1.7 tree.
+- **What the caller named is kept, and raises the version at every save**: a 2.0 type, or a namespace from
+  `AddNamespace`. Setting `Version` back to 17 does not remove either.
+- **A PDF/UA-1 or PDF/A claim beside either is refused** by `PlacePdf20Types`, before the version is
+  raised. veraPDF fails a PDF/UA-1 file whose type only a namespace's role map explains (clause 7.1).
+- **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
+  that namespace, and a `Note` is not retagged as `FENote`. `PdfUaValidator` reads it as the type the
+  namespace's role map gives.
+- **A role map value** that only 2.0 defines is written with the 2.0 namespace beside it. Any other is
+  a bare name, which is a type of the default namespace.
+- **PinataLayout writes none of the new types** and stops at `H6`.
+
+Left out: a role map from one namespace of the caller's to another, and `/Schema`.
+
 ## What 2.0 deprecates
 
 **Sources.** The list was derived from the PDF Association's
@@ -89,10 +123,27 @@ wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, 
 
 | construct | when | at 2.0 |
 |---|---|---|
-| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out (#740) |
-| `/DigestMethod` in a `/DocMDP` signature reference | When the caller certifies a document. The caller asks for the certification, not for the key. `PdfSigner.Certify`. | To leave out (#740). Erratum 117 deprecated the key, so it is no longer required. The `/FieldMDP` reference, in `PdfSigner.Lock`, writes the same key, `/SHA256`. The model does not mark it deprecated there, though the erratum's reasons cover both. |
+| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
 | `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
 | `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
+
+**The version is asked when an entry is written**, not when its dictionary is made, because
+`Version = 20` can come after the pages are drawn and a save can raise it. `PdfResources` knows its own
+`/ProcSet` by type: one read from a file, an imported page's included, is a plain array and is written
+back.
+
+**The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
+second save does not take it for one the document came with, and lowering the version removes it. Info is
+not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
+is missing from the packet. An Info entry of the wrong type is left out of the packet.
+
+**`SaveIncremental` adds no default packet**, for any document and at any version. A revision holds what
+the caller changed, and a packet changes the catalog and adds an object, which is more than a certified
+document may allow. A 2.0 document this library built has its packet before it is signed, because it is
+saved first. To put a packet in a revision, set `AutoGenerate`. Nor does a revision rewrite an object
+only to drop something from it.
 
 ### Written only when the caller asks
 
