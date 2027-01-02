@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using AwesomeAssertions;
 using ImageMagick;
 using PdfPinata.Drawing;
@@ -161,6 +162,42 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         ShouldBeNear(Rgb(At(page, 405, 400)), (0, 0, 255));
         ShouldBeNear(Rgb(At(page, 555, 400)), (0, 0, 255));
         ShouldBeNear(Rgb(At(page, 100, 300)), (255, 255, 255));
+    }
+
+    [Test, GoldenImage]
+    [Arguments("corner", 0.3)]
+    [Arguments("side", 0.3)]
+    [Arguments("corner", 1d)]
+    public void CirclesThatOpenAwayFromTheShapeLeaveItBlank(string place, double slope)
+    {
+        var document = new PdfDocument();
+        for (var angle = 0; angle < 360; angle += 23)
+        {
+            using var gfx = XGraphics.FromPdfPage(APage(document));
+            gfx.RotateAtTransform(angle, new XPoint(250, 350));
+            gfx.DrawRectangle(GradientRepeatTests.ConeAt(place, slope, 50, shrinking: angle % 2 == 1),
+                GradientRepeatTests.ConeShape);
+        }
+
+        // The apex is a point of the shape, so the pixels it is on may be painted.
+        var painted = _rasterized.Of(document, $"away_{place}_{slope}")
+            .Select(page => Count(page, c => c is not { R: 255, G: 255, B: 255 })).ToArray();
+        painted.Should().OnlyContain(pixels => pixels <= 4);
+    }
+
+    [Test, GoldenImage]
+    public void AConeThatOpensIntoTheShapeFromItsCornerIsPaintedUpToItsApex()
+    {
+        // Circle s has its centre 400 s along the diagonal and radius 200 s, so a point of the
+        // diagonal is painted by the circle whose near side it is on, and the shape is well within
+        // the first period.
+        var along = Math.Sqrt(0.5);
+        var page = Rasterize("into_corner", gfx => gfx.DrawRectangle(new XRadialGradientBrush(new XPoint(200, 300),
+            new XPoint(200 + 400 * along, 300 + 400 * along), 0, 200, TwoColours) { Repeat = true }, 200, 300, 80, 80));
+
+        foreach (var (distance, red) in new[] { (4, 250), (50, 191), (100, 128) })
+            ShouldBeNear(Rgb(At(page, 200 + distance * along, 300 + distance * along)), (red, 0, 255 - red));
+        ShouldBeNear(Rgb(At(page, 278, 302)), (255, 255, 255));
     }
 
     [Test, GoldenImage]

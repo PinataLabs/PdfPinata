@@ -313,6 +313,17 @@ public sealed class PdfShading : PdfDictionary
             Narrow(shape);
         }
 
+        // A cone that opens away from the shape reaches it in one point, and PDFium fills the whole
+        // shape from two circles that differ by their rounding alone. What is added are the larger
+        // circles, whose radius cannot fall below nothing and which reach nothing that is seen.
+        if (radial && to - from < period)
+        {
+            if (growth < 0)
+                from = to - period;
+            else
+                to = from + period;
+        }
+
         // The stretch in periods, counted from the first stop.
         var start = (from - first) / period;
         var end = (to - first) / period;
