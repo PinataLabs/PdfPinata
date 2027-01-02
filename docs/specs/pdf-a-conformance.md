@@ -265,6 +265,15 @@ more keeps it.
 copy of its bytes — so `Associate` adds it to `/AF` and deliberately leaves the name tree alone,
 because such an attachment is shown by its annotation.
 
+**A specification written inline is put back where it was read.** One with `/EF` has to be an object
+of its own, but some producers write it inside the name tree, an `/AF` or an annotation's `/FS`.
+Reading it makes a `PdfFileSpecification` of the dictionary, and `PdfAttachments.Resolve` takes the
+holder and the place in it so that the holder then has that same object. This does not mark the
+holder as changed, so listing the files adds nothing to an incremental save. The specification gets a
+number only when something else refers to it, and `MakeIndirect` then replaces it by its reference
+everywhere, which does mark the holder. Anything new that reads a specification has to go through the
+same `Resolve`, or associating the file writes it twice.
+
 **The A-1 and A-2 refusal did not work before this.** It asked whether the catalog had an
 `/EmbeddedFiles` name tree, and nothing in the library ever wrote one — so the only way a caller
 *could* attach a file, hanging it off an annotation, was the one way the check could not see, and a

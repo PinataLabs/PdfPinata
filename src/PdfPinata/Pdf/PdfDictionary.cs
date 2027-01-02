@@ -1012,6 +1012,16 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         }
 
         /// <summary>
+        /// Puts a direct value back where it was read, once it has been retyped. That writes what was
+        /// written before, so it does not mark the dictionary as changed.
+        /// </summary>
+        internal void PutBackRetyped(string key, PdfObject retyped)
+        {
+            _elements[key] = retyped;
+            Contain(retyped, _ownerDictionary);
+        }
+
+        /// <summary>
         /// Gets the PdfObject with the specified key, or null, if no such object exists. If the key refers to
         /// a reference, the referenced PdfObject is returned.
         /// </summary>
@@ -1578,15 +1588,7 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
                     return new PdfFileSpecification(carrier);
                 }
 
-                var specification = PdfAttachments.Resolve(entry);
-                // Resolving transforms the dictionary into the specification, and re-points the
-                // reference at it — so a specification that is an object of its own is found again
-                // by itself next time. One written out inside this dictionary has no reference to
-                // re-point, and has to be put back under the key for that to hold.
-                if (specification != null && entry is not PdfReference)
-                    _ownerDictionary.Elements[Keys.F] = specification;
-
-                return specification;
+                return PdfAttachments.Resolve(_ownerDictionary, Keys.F);
             }
         }
 
