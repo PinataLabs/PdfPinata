@@ -140,7 +140,7 @@ public static class PdfUaValidator
     /// keyed by, so an unnamed note is absent from that index as well.
     /// <para>
     /// Checked against both <see cref="PdfTag.Note"/> and <see cref="PdfTag.FootnoteOrEndnote"/>: a
-    /// PDF/UA-2 document has already been retagged from the first to the second by the time this
+    /// document at PDF 2.0 has already been retagged from the first to the second by the time this
     /// runs — see <see cref="PdfStructureBuilder.PrepareForSave"/> — and the rule is the same
     /// footnote citation problem under either name.
     /// </para>

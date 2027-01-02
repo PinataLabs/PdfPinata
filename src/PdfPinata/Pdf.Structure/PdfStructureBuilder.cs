@@ -272,7 +272,7 @@ public sealed class PdfStructureBuilder
         Root.SetIdTree(NamedElements());
         Root.PrepareForSave();
 
-        if (_document.Options.UAConformance == PdfUAConformance.PdfUA2)
+        if (_document.Version >= 20)
             ApplyPdf20Namespace();
 
         var catalog = _document.Catalog;
@@ -291,7 +291,7 @@ public sealed class PdfStructureBuilder
     /// <summary>
     /// Retags <c>/Note</c> as <c>/FENote</c>, and puts the root's <c>/Document</c> child and every
     /// retagged element explicitly in the PDF 2.0 structure namespace — ISO 14289-2 clauses 8.2.5.2
-    /// and 8.2.5.14.
+    /// and 8.2.5.14. Done for every document at PDF 2.0, whether or not it claims PDF/UA-2.
     /// </summary>
     /// <remarks>
     /// <para>
