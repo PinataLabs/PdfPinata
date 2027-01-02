@@ -12,9 +12,22 @@ namespace PdfPinata.Pdf;
 /// <see cref="Advanced.PdfFont"/> raises it for a PostScript-outline font embedded as
 /// <c>/FontFile3 /OpenType</c>. All only ever raise: a document that has already asked for
 /// something newer keeps it.
+/// <para>
+/// A feature that exists only in PDF 2.0 asks for a floor of 20, as the PDF/UA-2 claim does, and
+/// only when the caller uses it by name: a file read with the feature keeps the version it came
+/// with. What the document writes for PDF 2.0 is keyed on the version and never on the feature, so
+/// the floor has to be raised before anything reads it. Raise it where the caller sets the feature,
+/// or, for a setting read only at save, at the start of <see cref="PdfDocument.PrepareForSave"/>
+/// beside the PDF/UA-2 claim. Raising it refuses nothing by itself:
+/// <see cref="Metadata.PdfConformanceWriter"/> refuses a PDF/A claim on a document at PDF 2.0.
+/// </para>
 /// </remarks>
 internal static class PdfVersionRequirements
 {
+    /// <summary>
+    /// Raises the document to <paramref name="floor"/>, written as
+    /// <see cref="PdfDocument.Version"/> writes it, such as 17 for PDF 1.7 and 20 for PDF 2.0.
+    /// </summary>
     public static void Require(PdfDocument document, int floor)
     {
         if (document._version < floor)

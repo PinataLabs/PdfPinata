@@ -837,6 +837,9 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal override void PrepareForSave()
     {
         RemoveDefaultMetadata();
+        // Before anything is prepared, because what is written can depend on the version: the
+        // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
+        Metadata.PdfConformanceWriter.SettlePdf20(this);
 
         var info = Info;
 
@@ -1100,10 +1103,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// <summary>
     /// Claims an archival profile for this document, and checks immediately what the claim can be
     /// held to right now: that the document has a title, is not encrypted, its colour mode can be
-    /// described, that — for PDF/A-1 — nothing has already pushed the version past what that profile
-    /// allows, and — for an <c>A</c> level — that the document is already tagged. Refuses rather than
-    /// sets the claim when one of those is not yet true, so the mistake is found where it was made
-    /// rather than discovered later at <see cref="Save(Stream)"/>.
+    /// described, that nothing has already pushed the version past what that profile allows, which is
+    /// PDF 1.4 for PDF/A-1 and anything before PDF 2.0 for the later parts, and — for an <c>A</c>
+    /// level — that the document is already tagged. Refuses rather than sets the claim when one of
+    /// those is not yet true, so the mistake is found where it was made rather than discovered later
+    /// at <see cref="Save(Stream)"/>.
     /// </summary>
     /// <remarks>
     /// What cannot be settled by looking at the document now — chiefly, whether it carries an
@@ -1161,6 +1165,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// version and its catalog's <c>/Version</c>, except one opened <see cref="PdfDocumentOpenMode.Lazy"/>,
     /// which reads no object when it opens and so reports the header's.
     /// </summary>
+    /// <remarks>
+    /// A feature that needs a later version raises this, and one that needs PDF 2.0, such as a
+    /// <see cref="PdfUAConformance.PdfUA2"/> claim, raises it to 20. At 20 a tagged document is
+    /// written with the structure types of PDF 2.0, and no PDF/A-1, 2 or 3 profile can be claimed.
+    /// </remarks>
     public int Version
     {
         get { return _version; }

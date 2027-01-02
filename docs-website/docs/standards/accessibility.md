@@ -155,7 +155,7 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
   write a document that meets it in full. PDF/UA-2 requires every link and bookmark inside a
   document to point to a structure element. PdfPinata points them at pages, because the PDF 2.0
   standard does not yet define how a structure destination works. Claim PDF/UA-1 until that is
-  settled.
+  settled. A PDF/UA-2 claim raises the document to PDF 2.0, and cannot be made beside a PDF/A claim.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 
