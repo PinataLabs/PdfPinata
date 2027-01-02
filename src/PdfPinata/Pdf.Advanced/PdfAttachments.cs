@@ -276,41 +276,34 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         {
             for (var idx = 0; idx < array.Elements.Count; idx++)
             {
-                var item = array.Elements[idx];
-                var specification = AssociatedSpecification(item);
-                // Resolving a direct dictionary makes a new object each time unless it is put back.
-                if (specification != null && item is not PdfReference)
-                    array.Elements[idx] = specification;
-                AddOnce(found, specification);
+                if (IsFileSpecification(array.Elements[idx]))
+                    AddOnce(found, Resolve(array, idx));
             }
         }
-        else
+        else if (IsFileSpecification(entry))
         {
-            var specification = AssociatedSpecification(entry);
-            if (specification != null && entry is not PdfReference)
-                part.Elements[PdfCatalog.Keys.AF] = specification;
-            AddOnce(found, specification);
+            AddOnce(found, Resolve(part, PdfCatalog.Keys.AF));
         }
 
         return found;
     }
 
     /// <summary>
-    /// As <see cref="Resolve"/>, but only for what can be told to be a file specification. A key
-    /// called <c>/AF</c> may also be a name a producer gave a resource, and resolving a font or an
-    /// image listed under it would turn it into a file specification.
+    /// Whether an item can be told to be a file specification. A key called <c>/AF</c> may also be a
+    /// name a producer gave a resource, and resolving a font or an image listed under it would turn
+    /// it into a file specification.
     /// </summary>
-    private static PdfFileSpecification AssociatedSpecification(PdfItem item)
+    private static bool IsFileSpecification(PdfItem item)
     {
         return PdfReference.Dereference(item) switch
         {
-            PdfFileSpecification specification => specification,
-            PdfDictionary { Stream: null } dictionary when
+            PdfFileSpecification => true,
+            PdfDictionary { Stream: null } dictionary =>
                 dictionary.Elements.GetName(PdfFileSpecification.Keys.Type) == "/Filespec"
                 || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.EF)
                 || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.F)
-                || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.UF) => Resolve(dictionary),
-            _ => null
+                || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.UF),
+            _ => false
         };
     }
 
@@ -364,7 +357,7 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         var associated = AssociatedFilesOf(_document.Catalog);
         for (var idx = associated.Elements.Count - 1; idx >= 0; idx--)
         {
-            if (ReferenceEquals(Resolve(associated.Elements[idx]), specification))
+            if (ReferenceEquals(Resolve(associated, idx), specification))
                 associated.Elements.RemoveAt(idx);
         }
 
@@ -388,7 +381,7 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         // from the front would renumber every pair after it mid-walk.
         for (var idx = leaves.Elements.Count - 2; idx >= 0; idx -= 2)
         {
-            if (!ReferenceEquals(Resolve(leaves.Elements[idx + 1]), specification))
+            if (!ReferenceEquals(Resolve(leaves, idx + 1), specification))
                 continue;
 
             leaves.Elements.RemoveAt(idx + 1);
@@ -442,8 +435,8 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         foreach (var specification in AssociatedWith(_document.Catalog))
             AddOnce(found, specification);
 
-        foreach (var entry in PdfNameTree.Enumerate(_document, EmbeddedFiles))
-            AddOnce(found, entry.Value);
+        foreach (var (_, leaves, index) in PdfNameTree.Places(PdfNameTree.Root(_document, EmbeddedFiles), 0, []))
+            AddOnce(found, Resolve(leaves, index));
 
         if (includeParts)
         {
@@ -491,7 +484,7 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
             {
                 var annotation = Dictionary(item);
                 if (annotation != null)
-                    AddOnce(found, annotation.Elements["/FS"]);
+                    AddOnce(found, Resolve(annotation, "/FS"));
             }
         }
     }
@@ -501,12 +494,16 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// stands there still, and everything holding it has to hold its reference instead: an array
     /// would otherwise write the whole object where the reference belongs.
     /// </summary>
-    private void MakeIndirect(PdfFileSpecification specification)
+    internal void MakeIndirect(PdfFileSpecification specification)
     {
         if (specification.IsIndirect)
             return;
 
         _document._irefTable.Add(specification);
+
+        // Nothing holds one that was just made, and the search reads the whole document.
+        if (specification.Container == null)
+            return;
 
         var objects = _document._irefTable.AllReferences.Select(reference => reference.Value);
         foreach (var current in WithDirectValues(objects))
@@ -560,9 +557,8 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         }
     }
 
-    private static void AddOnce(List<PdfFileSpecification> found, PdfItem item)
+    private static void AddOnce(List<PdfFileSpecification> found, PdfFileSpecification specification)
     {
-        var specification = Resolve(item);
         if (specification == null)
             return;
 
@@ -582,7 +578,34 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// The specification an entry stands for, whichever of the three shapes it arrived in: already
     /// this type, an indirect reference to one, or the plain dictionary a reader parsed.
     /// </summary>
-    internal static PdfFileSpecification Resolve(PdfItem item)
+    internal static PdfFileSpecification Resolve(PdfDictionary holder, string key)
+    {
+        var entry = holder.Elements[key];
+        var specification = Resolve(entry);
+
+        // A reference now leads to the specification. A dictionary written inside the holder has
+        // none, so without this every look would make another object, and associating one would
+        // leave the holder with a copy of its own.
+        if (specification != null && entry is not PdfReference)
+            holder.Elements.PutBackRetyped(key, specification);
+
+        return specification;
+    }
+
+    /// <summary>
+    /// As the other overload, for a specification in an array.
+    /// </summary>
+    private static PdfFileSpecification Resolve(PdfArray holder, int index)
+    {
+        var entry = holder.Elements[index];
+        var specification = Resolve(entry);
+        if (specification != null && entry is not PdfReference)
+            holder.Elements.PutBackRetyped(index, specification);
+
+        return specification;
+    }
+
+    private static PdfFileSpecification Resolve(PdfItem item)
     {
         item = PdfReference.Dereference(item);
 
