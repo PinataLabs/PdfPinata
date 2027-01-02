@@ -254,8 +254,9 @@ public static class PdfUaValidator
             var type = TypeOf(element);
             var level = type.Length > 0 ? new PdfTag(type).HeadingLevel : 0;
 
-            // Past the sixth level a name the role map explains is the caller's own type.
-            if (level == 0 || (level > 6 && document.Structure.Root.Maps(type)))
+            // Past the sixth level a name the root's role map explains is the caller's own type. That
+            // map is of the default namespace, and says nothing of a type of any other.
+            if (level == 0 || (level > 6 && IsOfDefaultNamespace(element) && document.Structure.Root.Maps(type)))
                 continue;
 
             if (level > previous + 1)
@@ -365,6 +366,9 @@ public static class PdfUaValidator
         var type = element.Elements.GetName(PdfStructureElement.Keys.S);
         return element is PdfStructureElement { Namespace: { } ns } ? ns.StandardTypeOf(type) : type;
     }
+
+    private static bool IsOfDefaultNamespace(PdfDictionary element) =>
+        element is not PdfStructureElement { Namespace: { } ns } || ns.Name == PdfStructureBuilder.Pdf17NamespaceName;
 
     private static bool IsElement(PdfDictionary dictionary) =>
         dictionary.Elements.GetName(PdfStructureElement.Keys.Type) == "/StructElem";
