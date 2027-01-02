@@ -71,6 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Fixed
 
 - **Associating a file no longer drops what a single-valued `/AF` held.** Where another program had written the catalog's `/AF` as one file specification and not an array, `Attachments.Associate` and `Add` replaced it. (#743)
+- **A file specification written inline is no longer duplicated when it is associated.** Some producers write it inside the `/EmbeddedFiles` name tree or an annotation's `/FS`, not as an object of its own. `Attachments` read a copy of it, so associating the file left the old one behind and the saved document listed the file twice. `Attachments.Remove` did not remove such a file either. (#773)
+- **`PdfFileAttachmentAnnotation.File` reads the file of an annotation opened from a document.** It answered null unless something else had read the file specification first, and always when the specification was inline. (#773)
 
 #### Changed
 

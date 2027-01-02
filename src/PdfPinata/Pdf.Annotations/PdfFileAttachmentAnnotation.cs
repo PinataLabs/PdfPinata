@@ -82,12 +82,7 @@ public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation, IIconAnnotation
     /// </summary>
     public PdfFileSpecification File
     {
-        get
-        {
-            var reference = Elements.GetReference(Keys.FS);
-
-            return reference?.Value as PdfFileSpecification;
-        }
+        get => PdfAttachments.Resolve(this, Keys.FS);
         set
         {
             if (value == null)
@@ -97,7 +92,7 @@ public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation, IIconAnnotation
             else
             {
                 if (!value.IsIndirect)
-                    Owner._irefTable.Add(value);
+                    Owner.Attachments.MakeIndirect(value);
 
                 Elements.SetReference(Keys.FS, value);
             }
