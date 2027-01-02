@@ -308,6 +308,16 @@ public class PdfArray : PdfObject, IEnumerable<PdfItem>
         }
 
         /// <summary>
+        /// Puts a direct value back where it was read, once it has been retyped. That writes what was
+        /// written before, so it does not mark the array as changed.
+        /// </summary>
+        internal void PutBackRetyped(int index, PdfObject retyped)
+        {
+            _elements[index] = retyped;
+            Contain(retyped, _ownerArray);
+        }
+
+        /// <summary>
         /// Gets the PdfObject with the specified index, or null, if no such object exists. If the index refers to
         /// a reference, the referenced PdfObject is returned.
         /// </summary>

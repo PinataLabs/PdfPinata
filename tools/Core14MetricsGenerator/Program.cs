@@ -140,6 +140,17 @@ for (var p = 0; p < 3; p++)
     sb.Append("    };\n\n");
 }
 
+sb.Append("    /// <summary>What a font descriptor says of each font, indexed by <see cref=\"Core14Font\"/>.</summary>\n");
+sb.Append("    internal static readonly Core14Descriptor[] Descriptors =\n    {\n");
+foreach (var f in fonts)
+{
+    // The AFMs of Symbol and ZapfDingbats give no ascender, descender or cap height. The top and
+    // bottom of the box around all their glyphs stand in for the first two.
+    var values = new[] { f.Header["ItalicAngle"], f.Header.GetValueOrDefault("Ascender", f.Box[3]), f.Header.GetValueOrDefault("Descender", f.Box[1]), f.Header.GetValueOrDefault("CapHeight", "0"), f.Header["StdVW"], f.Header["IsFixedPitch"] };
+    sb.Append($"        new({string.Join(", ", f.Box.Concat(values))}), // {f.Name}\n");
+}
+sb.Append("    };\n\n");
+
 sb.Append("    // Each array below is a glyph number to advance width, in thousandths of an em, 0xFFFF where the font has no such glyph.\n");
 var widthNames = new string[fonts.Count];
 var seenWidths = new List<(ushort[] Data, string Name)>();
@@ -196,6 +207,7 @@ static AfmFont ReadAfm(string path)
 {
     string name = null;
     string notice = null;
+    var header = new Dictionary<string, string>(StringComparer.Ordinal);
     var glyphs = new List<AfmGlyph>();
     foreach (var raw in File.ReadLines(path))
     {
@@ -224,13 +236,15 @@ static AfmFont ReadAfm(string path)
                 throw new InvalidOperationException($"{path}: cannot read '{line}'.");
             glyphs.Add(new AfmGlyph(code, width, glyph));
         }
+        else if (glyphs.Count == 0 && line.Split(' ', 2) is [var key, var value])
+            header[key] = value.Trim();
     }
 
     if (name == null)
         throw new InvalidOperationException($"{path} has no FontName.");
     if (notice == null)
         throw new InvalidOperationException($"{path} has no Notice.");
-    return new AfmFont(name, notice, glyphs);
+    return new AfmFont(name, notice, glyphs, header);
 }
 
 static string Argument(string[] args, string name)
@@ -271,4 +285,7 @@ static void Write(string path, string text)
 
 record AfmGlyph(int Code, int Width, string Name);
 
-record AfmFont(string Name, string Notice, List<AfmGlyph> Glyphs);
+record AfmFont(string Name, string Notice, List<AfmGlyph> Glyphs, Dictionary<string, string> Header)
+{
+    public string[] Box => Header["FontBBox"].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+}

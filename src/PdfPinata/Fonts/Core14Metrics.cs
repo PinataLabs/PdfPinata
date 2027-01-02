@@ -3,13 +3,21 @@ using System;
 namespace PdfPinata.Fonts;
 
 /// <summary>
+/// The values of a standard 14 font's descriptor, in thousandths of an em. <c>CapHeight</c> is 0 for
+/// Symbol and ZapfDingbats, which have no capitals.
+/// </summary>
+internal readonly record struct Core14Descriptor(int XMin, int YMin, int XMax, int YMax, double ItalicAngle,
+    int Ascent, int Descent, int CapHeight, int StemV, bool IsFixedPitch);
+
+/// <summary>
 /// Adobe's metrics for the standard 14 fonts: the advance of each glyph by name, the encoding each
 /// font carries built in, and which of the 14 a <c>/BaseFont</c> name means.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Page rendering reads this for a standard 14 font whose dictionary has no <c>/Widths</c>, which
-/// ISO 32000-1 9.6.2.2 allows. The tables are generated from the Core14 AFM files by
+/// ISO 32000-1 9.6.2.2 allows, and <see cref="PdfPinata.Pdf.AcroForms.StandardFontMetrics"/> writes
+/// them into a PDF 2.0 document, which requires them. The tables are generated from the Core14 AFM files by
 /// <c>tools/Core14MetricsGenerator</c>; this class is the only reader of them.
 /// </para>
 /// <para>
@@ -119,6 +127,9 @@ internal static class Core14Metrics
 
         return -1;
     }
+
+    /// <summary>What the font's descriptor says, apart from its name and flags.</summary>
+    public static Core14Descriptor DescriptorOf(Core14Font font) => Core14Tables.Descriptors[(int)font];
 
     /// <summary>The PostScript name of the font, as ISO 32000-1 Table 110 lists it.</summary>
     public static string NameOf(Core14Font font) => Core14Tables.PostScriptNames[(int)font];
