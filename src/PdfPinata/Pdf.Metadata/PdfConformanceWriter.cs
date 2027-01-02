@@ -475,11 +475,11 @@ internal static class PdfConformanceWriter
     /// </remarks>
     private static void EnforceAssociation(PdfDocument document, List<PdfFileSpecification> attachments)
     {
-        var associated = document.Catalog.Elements.GetArray(PdfCatalog.Keys.AF);
+        var associated = document.Attachments.AssociatedWithAnything();
 
         foreach (var attachment in attachments)
         {
-            if (!IsListedIn(associated, attachment))
+            if (!associated.Contains(attachment))
                 throw new InvalidOperationException(
                     "PDF/A-3 requires every embedded file to be associated with the document or with "
                     + "part of it, and '" + attachment.FileName + "' is associated with nothing — it "
@@ -615,28 +615,14 @@ internal static class PdfConformanceWriter
         string.IsNullOrEmpty(identifier)
         || identifier == PdfDocumentOptions.DefaultOutputIntentIdentifier;
 
-    private static bool IsListedIn(PdfArray associated, PdfFileSpecification attachment)
-    {
-        if (associated == null)
-            return false;
-
-        foreach (var item in associated.Elements)
-        {
-            if (ReferenceEquals(PdfAttachments.Resolve(item), attachment))
-                return true;
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// Every file the document carries the bytes of, wherever it is listed: the catalog's
-    /// association array, the <c>/EmbeddedFiles</c> name tree, and the file attachment annotations
-    /// on its pages.
+    /// association array, the <c>/EmbeddedFiles</c> name tree, the file attachment annotations
+    /// on its pages, and the <c>/AF</c> of any part of it.
     /// </summary>
     /// <remarks>
-    /// All three, because the rule is about the file being in the document and not about how it got
-    /// there — and all three are walked by <see cref="PdfAttachments.Reachable"/>, which is the one
+    /// All of them, because the rule is about the file being in the document and not about how it got
+    /// there — and all of them are walked by <see cref="PdfAttachments.Reachable"/>, which is the one
     /// place that knows where a document's files can be found, rather than by a second copy of that
     /// walk kept here. Looking only at the name tree — which is what this did — meant a document
     /// could carry an attachment on an annotation, claim PDF/A-1, and be told nothing: the one path
@@ -649,7 +635,7 @@ internal static class PdfConformanceWriter
     {
         var found = new List<PdfFileSpecification>();
 
-        foreach (var specification in document.Attachments.Reachable(includeAnnotations: true))
+        foreach (var specification in document.Attachments.Reachable(includeParts: true))
         {
             if (specification.EmbeddedFile != null)
                 found.Add(specification);

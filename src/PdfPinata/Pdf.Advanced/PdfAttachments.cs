@@ -1,11 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using PdfPinata.Drawing;
 
 namespace PdfPinata.Pdf.Advanced;
 
 /// <summary>
-/// The files a document carries as a whole, and the way to add one.
+/// The files a document carries, and the way to add one or associate one with a part of it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,6 +23,14 @@ namespace PdfPinata.Pdf.Advanced;
 /// Reading looks in both, so an attachment put there by another producer is found whichever of the
 /// two that producer wrote. The order is the <c>/AF</c> order first, then anything the name tree
 /// holds that <c>/AF</c> does not.
+/// </para>
+/// <para>
+/// A page, a form or image XObject, an annotation and a structure element may each have an
+/// <c>/AF</c> of their own, for a file that belongs to that part alone.
+/// <see cref="Embed"/> makes such a file, <see cref="Associate(PdfFileSpecification,PdfDictionary)"/>
+/// associates it and <see cref="AssociatedWith"/> reads it back. One file may be associated with
+/// several parts and is still written once. Those files are not counted among the document's own:
+/// neither the enumeration nor <see cref="Count"/> reports them.
 /// </para>
 /// <para>
 /// PDF/A-3 is the only archival profile that may carry an attachment at all, and it is what the
@@ -90,18 +100,47 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         PdfAFRelationship relationship = PdfAFRelationship.Unspecified,
         string description = null, string mimeType = null)
     {
-        ArgumentNullException.ThrowIfNull(fileName);
-        if (fileName.Length == 0)
-            throw new ArgumentException(
-                "An attachment has to be named: the name is what a reader shows and what the file is "
-                + "found by.", nameof(fileName));
-        ArgumentNullException.ThrowIfNull(bytes);
+        CheckFile(fileName, bytes);
 
         if (IsTaken(fileName))
             throw new InvalidOperationException(
                 "This document already carries a file called '" + fileName + "'. A name is what "
                 + "identifies an attachment to a reader and what it is listed under, so two cannot "
                 + "share one — attach the second under a name of its own.");
+
+        var specification = Embed(fileName, bytes, relationship, description, mimeType);
+
+        // An attachment is written with entries later than the header this library defaults to: /UF
+        // is PDF 1.7 and /AF later still, and a document announcing 1.4 while carrying them tells a
+        // reader it may ignore exactly the parts that make the attachment findable. A PDF/A-3 claim
+        // raises the same floor, so this is what the document that makes no claim was missing.
+        PdfVersionRequirements.Require(_document, 17);
+
+        Associate(specification);
+        Register(fileName, specification);
+
+        return specification;
+    }
+
+    /// <summary>
+    /// Embeds a file in the document without attaching it to anything, for a file that belongs to a
+    /// part of the document. Hand the result to
+    /// <see cref="Associate(PdfFileSpecification,PdfDictionary)"/>.
+    /// </summary>
+    /// <param name="fileName">The name the file is carried under, which is what a reader shows.</param>
+    /// <param name="bytes">The content of the file. Embedded as it is given, uncompressed by this.</param>
+    /// <param name="relationship">What the file has to do with what it is associated with.</param>
+    /// <param name="description">What a viewer shows beside the name, or null for none.</param>
+    /// <param name="mimeType">The media type, or null for <c>application/octet-stream</c>.</param>
+    /// <remarks>
+    /// A file that is never associated with anything is left out when the document is saved. Neither
+    /// this nor associating the file with a part raises the document's version.
+    /// </remarks>
+    public PdfFileSpecification Embed(string fileName, byte[] bytes,
+        PdfAFRelationship relationship = PdfAFRelationship.Unspecified,
+        string description = null, string mimeType = null)
+    {
+        CheckFile(fileName, bytes);
 
         var embedded = new PdfEmbeddedFile(_document, bytes)
         {
@@ -124,20 +163,21 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         };
 
         // Indirect because it has to be: ISO 32000-1 says a file specification carrying /EF is
-        // referenced indirectly, and both places it goes below hold a reference to it rather than
+        // referenced indirectly, and everything that lists it holds a reference to it rather than
         // a copy — which is what keeps them talking about one file instead of two.
         _document._irefTable.Add(specification);
 
-        // An attachment is written with entries later than the header this library defaults to: /UF
-        // is PDF 1.7 and /AF later still, and a document announcing 1.4 while carrying them tells a
-        // reader it may ignore exactly the parts that make the attachment findable. A PDF/A-3 claim
-        // raises the same floor, so this is what the document that makes no claim was missing.
-        PdfVersionRequirements.Require(_document, 17);
-
-        Associate(specification);
-        Register(fileName, specification);
-
         return specification;
+    }
+
+    private static void CheckFile(string fileName, byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
+        if (fileName.Length == 0)
+            throw new ArgumentException(
+                "An attachment has to be named: the name is what a reader shows and what the file is "
+                + "found by.", nameof(fileName));
+        ArgumentNullException.ThrowIfNull(bytes);
     }
 
     /// <summary>
@@ -153,28 +193,154 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// time: it is the same bytes, wanting one more mention. The name tree is deliberately not
     /// touched, because an annotation's attachment is shown by the annotation.
     /// </remarks>
-    public bool Associate(PdfFileSpecification specification)
+    public bool Associate(PdfFileSpecification specification) =>
+        Associate(specification, _document.Catalog);
+
+    /// <summary>
+    /// Associates a file with a part of the document, by listing it in that part's <c>/AF</c> array
+    /// after whatever is there already. Answers whether it was added, which is false if it was listed
+    /// already.
+    /// </summary>
+    /// <param name="specification">
+    /// The file, from <see cref="Embed"/> or from anywhere else in this document. Its
+    /// <see cref="PdfFileSpecification.Relationship"/> says what it has to do with the part.
+    /// </param>
+    /// <param name="part">
+    /// A page, an annotation, a structure element, or the dictionary of a form or image XObject read
+    /// from a file. It has to belong to this document already, so add a page or an annotation first.
+    /// </param>
+    /// <remarks>
+    /// The name tree is not touched, so a viewer's attachments pane does not list a file for being
+    /// associated with a part.
+    /// </remarks>
+    public bool Associate(PdfFileSpecification specification, PdfDictionary part)
     {
         ArgumentNullException.ThrowIfNull(specification);
+        ArgumentNullException.ThrowIfNull(part);
+
+        if (!ReferenceEquals(part.Owner, _document))
+            throw new InvalidOperationException(
+                "A file can be associated only with a part of this document. Add the page or the "
+                + "annotation to it first.");
+        if (specification.Owner != null && !ReferenceEquals(specification.Owner, _document))
+            throw new InvalidOperationException(
+                "The file specification belongs to another document. Embed the file in this one.");
 
         if (!specification.IsIndirect)
             _document._irefTable.Add(specification);
 
-        var associated = AssociatedFiles();
-        foreach (var item in associated.Elements)
+        if (AssociatedWith(part).Contains(specification))
+            return false;
+
+        AssociatedFilesOf(part).Elements.Add(specification.Reference);
+        return true;
+    }
+
+    /// <summary>
+    /// Associates a file with an image or a form drawn by this library, by listing it in the
+    /// <c>/AF</c> array of the XObject the image or form is written as. Answers whether it was added.
+    /// </summary>
+    /// <param name="specification">The file, as for the other overload.</param>
+    /// <param name="image">
+    /// An <see cref="XImage"/>, <see cref="XForm"/> or <see cref="XPdfForm"/>. This may be called
+    /// before or after it is drawn. Set an image's properties first, and an <see cref="XPdfForm"/>'s
+    /// page number, because they decide which XObject is meant.
+    /// </param>
+    /// <remarks>
+    /// Every place that draws the same image shares one XObject, and so shares the association. An
+    /// image that is never drawn is left out when the document is saved, and its file with it.
+    /// </remarks>
+    public bool Associate(PdfFileSpecification specification, XImage image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return Associate(specification, XObjectOf(image));
+    }
+
+    /// <summary>
+    /// The files listed in the <c>/AF</c> entry of a part of the document, in the order it lists them.
+    /// Empty if it has none.
+    /// </summary>
+    /// <param name="part">
+    /// A page, an annotation, a structure element, or the dictionary of a form or image XObject.
+    /// </param>
+    public IReadOnlyList<PdfFileSpecification> AssociatedWith(PdfDictionary part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+
+        var found = new List<PdfFileSpecification>();
+        // Another producer may have written one specification where this library writes an array.
+        var entry = part.Elements[PdfCatalog.Keys.AF];
+        if (PdfReference.Dereference(entry) is PdfArray array)
         {
-            if (ReferenceEquals(Resolve(item), specification))
-                return false;
+            for (var idx = 0; idx < array.Elements.Count; idx++)
+            {
+                var item = array.Elements[idx];
+                var specification = AssociatedSpecification(item);
+                // Resolving a direct dictionary makes a new object each time unless it is put back.
+                if (specification != null && item is not PdfReference)
+                    array.Elements[idx] = specification;
+                AddOnce(found, specification);
+            }
+        }
+        else
+        {
+            var specification = AssociatedSpecification(entry);
+            if (specification != null && entry is not PdfReference)
+                part.Elements[PdfCatalog.Keys.AF] = specification;
+            AddOnce(found, specification);
         }
 
-        associated.Elements.Add(specification.Reference);
-        return true;
+        return found;
+    }
+
+    /// <summary>
+    /// As <see cref="Resolve"/>, but only for what can be told to be a file specification. A key
+    /// called <c>/AF</c> may also be a name a producer gave a resource, and resolving a font or an
+    /// image listed under it would turn it into a file specification.
+    /// </summary>
+    private static PdfFileSpecification AssociatedSpecification(PdfItem item)
+    {
+        return PdfReference.Dereference(item) switch
+        {
+            PdfFileSpecification specification => specification,
+            PdfDictionary { Stream: null } dictionary when
+                dictionary.Elements.GetName(PdfFileSpecification.Keys.Type) == "/Filespec"
+                || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.EF)
+                || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.F)
+                || dictionary.Elements.ContainsKey(PdfFileSpecification.Keys.UF) => Resolve(dictionary),
+            _ => null
+        };
+    }
+
+    private PdfDictionary XObjectOf(XImage image)
+    {
+        PdfDictionary xObject;
+        switch (image)
+        {
+            case XPdfForm imported:
+                xObject = _document.FormTable.GetForm(imported);
+                break;
+            case XForm form:
+                // Asking the form table would give a form of another document an empty XObject here.
+                if (!ReferenceEquals(form.Owner, _document))
+                    throw new InvalidOperationException("The XForm was made for another document.");
+                xObject = form.PdfForm;
+                break;
+            default:
+                xObject = _document.ImageTable.GetImage(image);
+                break;
+        }
+
+        if (!xObject.IsIndirect)
+            _document._irefTable.Add(xObject);
+
+        return xObject;
     }
 
     /// <summary>
     /// Stops the document carrying the given file, and answers whether it was carrying it. The
     /// bytes are not hunted down and deleted: an object nothing reaches is dropped when the
-    /// document is saved.
+    /// document is saved. A page or other part that lists the file in its own <c>/AF</c> still does.
     /// </summary>
     public bool Remove(PdfFileSpecification specification)
     {
@@ -190,24 +356,20 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// </summary>
     private bool RemoveFromAssociated(PdfFileSpecification specification)
     {
-        var associated = _document.Catalog.Elements.GetArray(PdfCatalog.Keys.AF);
-        if (associated == null)
+        if (!AssociatedWith(_document.Catalog).Contains(specification))
             return false;
 
-        var removed = false;
+        var associated = AssociatedFilesOf(_document.Catalog);
         for (var idx = associated.Elements.Count - 1; idx >= 0; idx--)
         {
-            if (!ReferenceEquals(Resolve(associated.Elements[idx]), specification))
-                continue;
-
-            associated.Elements.RemoveAt(idx);
-            removed = true;
+            if (ReferenceEquals(Resolve(associated.Elements[idx]), specification))
+                associated.Elements.RemoveAt(idx);
         }
 
         if (associated.Elements.Count == 0)
             _document.Catalog.Elements.Remove(PdfCatalog.Keys.AF);
 
-        return removed;
+        return true;
     }
 
     /// <summary>
@@ -247,20 +409,20 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// tree, without repeating one that is in both — which, for anything this library wrote, is
     /// all of them.
     /// </summary>
-    private List<PdfFileSpecification> Specifications() => Reachable(includeAnnotations: false);
+    private List<PdfFileSpecification> Specifications() => Reachable(includeParts: false);
 
     /// <summary>
     /// Every file specification the document can be reached through: the catalog's <c>/AF</c> array
     /// first, then the <c>/EmbeddedFiles</c> name tree, and — when asked for — each page's file
-    /// attachment annotations, without repeating one that is in more than one of them.
+    /// attachment annotations and the <c>/AF</c> of every part, without repeating one that is in more
+    /// than one of them.
     /// </summary>
-    /// <param name="includeAnnotations">
+    /// <param name="includeParts">
     /// Whether to reach a file that hangs off a <see cref="Annotations.PdfFileAttachmentAnnotation"/>
-    /// and is listed nowhere else. False is what the public enumeration wants, because an
-    /// annotation's attachment is shown by the annotation rather than listed a second time — see
-    /// <see cref="Associate"/>. True is what PDF/A-3's association rule wants, because that rule is
-    /// about the file being in the document and not about how it got there, and annotation
-    /// attachment was the one path onto a document a name-tree-only check could not see.
+    /// or is associated with a part alone. False is what the public enumeration wants, because such a
+    /// file is shown by, or belongs to, that part — see
+    /// <see cref="Associate(PdfFileSpecification)"/>. True is what the PDF/A rules want, because they
+    /// are about the file being in the document and not about how it got there.
     /// </param>
     /// <remarks>
     /// The one walk, so that the public surface and
@@ -268,25 +430,65 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// It answers what is reachable and nothing more: whether a specification carries bytes or
     /// merely names a file somewhere else is a PDF/A question, and stays beside the rule that asks
     /// it. No cycle guard of its own is needed either — <c>/AF</c> and a page's <c>/Annots</c> are
-    /// flat arrays, and <see cref="PdfNameTree"/> already guards the one structure that can lead
-    /// back into itself.
+    /// flat arrays, <see cref="PdfNameTree"/> already guards the one structure that can lead back
+    /// into itself, and the walk over every part is the cross-reference table's own.
     /// </remarks>
-    internal List<PdfFileSpecification> Reachable(bool includeAnnotations)
+    internal List<PdfFileSpecification> Reachable(bool includeParts)
     {
         var found = new List<PdfFileSpecification>();
 
-        var associated = _document.Catalog.Elements.GetArray(PdfCatalog.Keys.AF);
-        if (associated != null)
-        {
-            foreach (var item in associated.Elements)
-                AddOnce(found, item);
-        }
+        foreach (var specification in AssociatedWith(_document.Catalog))
+            AddOnce(found, specification);
 
         foreach (var entry in PdfNameTree.Enumerate(_document, EmbeddedFiles))
             AddOnce(found, entry.Value);
 
-        if (includeAnnotations)
+        if (includeParts)
+        {
             AddAnnotationAttachments(found);
+            foreach (var specification in AssociatedWithAnything())
+                AddOnce(found, specification);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Every file listed in the <c>/AF</c> of the catalog or of anything reachable from it.
+    /// </summary>
+    internal List<PdfFileSpecification> AssociatedWithAnything()
+    {
+        var found = new List<PdfFileSpecification>();
+
+        var open = new Stack<PdfObject>();
+        open.Push(_document.Catalog);
+        foreach (var reference in _document._irefTable.TransitiveClosure(_document.Catalog, null))
+            open.Push(reference.Value);
+
+        // The closure answers the indirect objects; a direct dictionary, such as an annotation
+        // written inside its page's array, is reached through the one that holds it.
+        while (open.Count != 0)
+        {
+            var current = open.Pop();
+            if (current is PdfDictionary dictionary)
+            {
+                foreach (var specification in AssociatedWith(dictionary))
+                    AddOnce(found, specification);
+                foreach (var value in dictionary.Elements.Values)
+                {
+                    if (value is PdfObject direct)
+                        open.Push(direct);
+                }
+            }
+            else if (current is PdfArray array)
+            {
+                foreach (var value in array.Elements)
+                {
+                    if (value is PdfObject direct)
+                        open.Push(direct);
+                }
+            }
+        }
 
         return found;
     }
@@ -356,16 +558,23 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     }
 
     /// <summary>
-    /// The catalog's association array, made on first use.
+    /// A part's own association array, made on first use out of whatever its <c>/AF</c> holds.
     /// </summary>
-    private PdfArray AssociatedFiles()
+    private PdfArray AssociatedFilesOf(PdfDictionary part)
     {
-        var associated = _document.Catalog.Elements.GetArray(PdfCatalog.Keys.AF);
-        if (associated == null)
+        // An indirect array is copied rather than added to, because another part may share it.
+        if (part.Elements[PdfCatalog.Keys.AF] is PdfArray direct)
+            return direct;
+
+        var associated = new PdfArray(_document);
+        foreach (var specification in AssociatedWith(part))
         {
-            associated = new PdfArray(_document);
-            _document.Catalog.Elements[PdfCatalog.Keys.AF] = associated;
+            if (!specification.IsIndirect)
+                _document._irefTable.Add(specification);
+            associated.Elements.Add(specification.Reference);
         }
+
+        part.Elements[PdfCatalog.Keys.AF] = associated;
         return associated;
     }
 
