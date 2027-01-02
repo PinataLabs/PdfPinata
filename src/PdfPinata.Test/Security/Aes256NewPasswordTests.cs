@@ -87,8 +87,7 @@ public class Aes256NewPasswordTests
             using var drawn = Rasterized(saved, password);
             drawn.Compare(expected, ErrorMetric.Absolute).Should().Be(0, $"opened with '{password}'");
         }
-        var refused = () => Rasterized(saved, "not the password");
-        refused.Should().Throw<MagickException>();
+        FullSaveOfAesDocumentTests.RedPixels(saved, "not the password").Should().Be(0, "Ghostscript refuses it");
     }
 
     [Test]
