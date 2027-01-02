@@ -99,7 +99,8 @@ when it saves. `CreationDate` and `ModificationDate` are settable too. A date th
 reads as `DateTime.MinValue`.
 
 PdfPinata also writes the same information as an XMP metadata packet when the document claims PDF/A
-or PDF/UA. To write one without a claim, set `document.Options.WriteXmpMetadata = true`. To add your
+or PDF/UA, and when it is a PDF 2.0 document (`document.Version = 20`) that has no packet. To write one
+in any other document, set `document.Options.WriteXmpMetadata = true`. To add your
 own properties to the packet, call `document.AddMetadataContributor`. See [PDF/A](../standards/pdf-a.md).
 
 ## Named destinations

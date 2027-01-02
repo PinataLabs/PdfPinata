@@ -23,7 +23,7 @@ Every document rendered with `PdfDocumentRenderer` is tagged, because `TagConten
 | A section | `/Sect` |
 | A paragraph | `/P` |
 | A paragraph whose `Format.OutlineLevel` is `Level1` to `Level6` | `/H1` to `/H6` |
-| A paragraph whose `Format.OutlineLevel` is `Level7` to `Level9` | `/H6` (PDF has only six heading levels) |
+| A paragraph whose `Format.OutlineLevel` is `Level7` to `Level9` | `/H6` (the renderer writes no deeper level) |
 | A run of list paragraphs | one `/L`, with an `/LI` per item and the bullet or number as its `/Lbl` |
 | A table | `/Table`, `/TR`, and `/TD` for each cell |
 | A cell in a row with `HeadingFormat = true` | `/TH` with `/Scope /Column` |
@@ -137,6 +137,27 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
 `document.Structure.CreateElement(tag, parent)` and pass each element to
 `BeginMarkedContent(element)`. A page with nothing drawn on it must still be in the tree: call
 `document.Structure.RegisterPage(page)`.
+
+## PDF 2.0 structure types and namespaces
+
+PDF 2.0 adds types that you can use on a page you tag yourself: `PdfTag.DocumentFragment`, `Aside`,
+`Title`, `Sub`, `Em` and `Strong`, and `PdfTag.Heading(level)` for a level past 6. An element with one
+of them is saved in the PDF 2.0 namespace, and the document as PDF 2.0. A PDF/A-1, 2 or 3 claim and
+a PDF/UA-1 claim are then refused. PinataLayout does not use these types. A name that you map in
+`Structure.Root.RoleMap` is your own type, and changes none of this.
+
+For types of your own, add a namespace and map each type to a standard one. Set the namespace on each
+element that needs it, because a child does not inherit it. Namespaces are PDF 2.0, so adding one
+raises the document to PDF 2.0, and the same claims are refused. In this example, `document` is a `PdfDocument` and `root` is its
+`/Document` element:
+
+```csharp
+PdfStructureNamespace invoice = document.Structure.AddNamespace("https://example.com/ns/invoice");
+invoice.RoleMap["Total"] = PdfTag.P;
+
+PdfStructureElement total = document.Structure.CreateElement(new PdfTag("Total"), root);
+total.Namespace = invoice;
+```
 
 ## Things to know
 
