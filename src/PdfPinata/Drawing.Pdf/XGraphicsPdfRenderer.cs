@@ -83,6 +83,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     public XGraphicsPdfPageOptions PageOptions { get; }
 
+    /// <summary>
+    /// Whether the content has been handed to the page or form. Disposing the <see cref="XGraphics"/>
+    /// does that, and so does saving the document while it is open.
+    /// </summary>
+    internal bool IsClosed => _gfx == null;
+
     public void Close()
     {
         // Nothing is left to close a sequence opened now, so an element whose scope the caller
@@ -1841,17 +1847,46 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     private XSize VisiblePageSize => Page != null ? new XSize(Page.Width, Page.Height) : Form.Size;
 
     /// <summary>
-    /// Ends the content stream, i.e. ends the text mode and balances the graphic state stack.
+    /// Ends the content stream: the text object, the marked content and the saved graphics states
+    /// that are still open in it.
     /// </summary>
-    private void EndPage()
+    private void EndPage() => EndWhatIsOpen(artifactFloor: 0, stateFloor: 0);
+
+    /// <summary>
+    /// Ends the text object, the marked-content sequences and the saved graphics states open in the
+    /// content being written, innermost first, so that none of them ends inside another.
+    /// </summary>
+    /// <param name="artifactFloor">How many of the open artifacts belong to the content outside.</param>
+    /// <param name="stateFloor">How many of the saved states belong to the content outside.</param>
+    private void EndWhatIsOpen(int artifactFloor, int stateFloor)
     {
-        if (_streamMode == StreamMode.Text)
+        BeginGraphicMode();
+
+        while (true)
         {
-            _content.Append("ET\n");
-            _streamMode = StreamMode.Graphic;
+            var artifact = _openArtifacts.Count > artifactFloor ? _openArtifacts.Peek() : null;
+            var sequence = _openSequence?.Content == _content ? _openSequence : null;
+            if (artifact == null && sequence == null)
+                break;
+
+            if (sequence == null || artifact?.Start > sequence.Start)
+            {
+                RestoreStatesAbove(artifact.StateDepth);
+                EndArtifact();
+            }
+            else
+            {
+                RestoreStatesAbove(sequence.StateDepth);
+                EndMarkedContent();
+            }
         }
 
-        while (_gfxStateStack.Count != 0)
+        RestoreStatesAbove(stateFloor);
+    }
+
+    private void RestoreStatesAbove(int depth)
+    {
+        while (_gfxStateStack.Count > depth)
             RestoreState();
     }
 
@@ -1904,7 +1939,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         var mcid = Owner.Structure.AddMarkedContent(Page, stretch, form);
         var opening = BeginningOfSequence(stretch.Element, mcid, out var declaresActualText);
         _openSequence = new OpenSequence(stretch, mcid, form, _content, _content.Length, opening.Length,
-            removableIfEmpty, declaresActualText);
+            _gfxStateStack.Count, removableIfEmpty, declaresActualText);
         _content.Append(opening);
     }
 
@@ -1951,12 +1986,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <param name="Content">The content it was opened in, which need not be the one being written.</param>
     /// <param name="Start">Where in <paramref name="Content"/> its opening operator begins.</param>
     /// <param name="OpeningLength">How long the opening operator is.</param>
+    /// <param name="StateDepth">How many graphics states were saved when it was opened.</param>
     /// <param name="RemovableIfEmpty">Whether it is taken back if nothing is drawn inside it.</param>
     /// <param name="DeclaresActualText">
     /// Whether it carries the element's replacement text, which taking it back has to give back.
     /// </param>
     private sealed record OpenSequence(PdfContentStretch Stretch, int Mcid, PdfFormXObject Form,
-        StringBuilder Content, int Start, int OpeningLength, bool RemovableIfEmpty, bool DeclaresActualText)
+        StringBuilder Content, int Start, int OpeningLength, int StateDepth, bool RemovableIfEmpty,
+        bool DeclaresActualText)
     {
         public PdfStructureElement Element => Stretch.Element;
 
@@ -2078,7 +2115,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         BeginPage();
         BeginGraphicMode();
-        _artifactStarts.Push(_content.Length);
+        _openArtifacts.Push(new OpenArtifact(_content.Length, _gfxStateStack.Count));
         _content.Append(ArtifactPrologue);
     }
 
@@ -2119,9 +2156,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginPage();
         BeginGraphicMode();
 
-        if (_artifactStarts.Count > 0)
+        if (_openArtifacts.Count > 0)
         {
-            var start = _artifactStarts.Pop();
+            var start = _openArtifacts.Pop().Start;
             if (start + ArtifactPrologue.Length == _content.Length)
             {
                 _content.Length = start;
@@ -2134,10 +2171,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     private const string ArtifactPrologue = "/Artifact BMC\n";
 
-    /// <summary>
-    /// Where each open artifact sequence began in the content, so that an empty one can be undone.
-    /// </summary>
-    private readonly Stack<int> _artifactStarts = new();
+    /// <param name="Start">
+    /// Where its opening operator begins in the content, so that an empty one can be undone.
+    /// </param>
+    /// <param name="StateDepth">How many graphics states were saved when it was opened.</param>
+    private sealed record OpenArtifact(int Start, int StateDepth);
+
+    private readonly Stack<OpenArtifact> _openArtifacts = new();
 
     internal void BeginGraphicMode()
     {
@@ -3212,7 +3252,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             OuterContent = _content,
             OuterClipLevel = _clipLevel,
             StateFloor = _gfxStateStack.Count,
-            ArtifactFloor = _artifactStarts.Count,
+            ArtifactFloor = _openArtifacts.Count,
             ViewToForm = _gfxState.InverseEffectiveCtm,
             Marks = Stricter(RedirectedMarks, marks),
             OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
@@ -3241,22 +3281,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (redirection == null)
             return;
 
-        BeginGraphicMode();
-
-        while (_artifactStarts.Count > redirection.ArtifactFloor)
-            EndArtifact();
-
         // A sequence open in this form is its element's share of the form, opened after a mark
         // of the form's own closed. The element goes on outside, after the form is painted: the
         // Do that paints a form holding marks may not lie inside a sequence (ISO 32000-1 14.7.4.2).
         // It is the same stretch going on, so its item stands with the form's, not after a kid
         // the element gained in the form.
         var resumed = _openSequence is { } open && open.Content == _content ? open.Stretch : null;
-        if (resumed != null)
-            EndMarkedContent();
-
-        while (_gfxStateStack.Count > redirection.StateFloor)
-            RestoreState();
+        EndWhatIsOpen(redirection.ArtifactFloor, redirection.StateFloor);
 
         var drawn = _content.Length > redirection.OpeningLength ? _content.ToString() : "";
         redirection.Form.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(drawn),
