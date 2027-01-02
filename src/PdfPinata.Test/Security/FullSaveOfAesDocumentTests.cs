@@ -552,8 +552,7 @@ public class FullSaveOfAesDocumentTests
                 using var drawn = Rasterized(saved, password);
                 drawn.Compare(expected, ErrorMetric.Absolute).Should().Be(0, $"{format}, opened with '{password}'");
             }
-            var refused = () => Rasterized(saved, "not the password");
-            refused.Should().Throw<MagickException>();
+            RedPixels(saved, "not the password").Should().Be(0, "Ghostscript refuses it");
         }
     }
 
@@ -583,11 +582,35 @@ public class FullSaveOfAesDocumentTests
 
     private static MagickImage Rasterized(byte[] pdf, string password)
     {
-        var defines = new PdfReadDefines { Password = password };
-        var image = new MagickImage(pdf, new MagickReadSettings(defines) { Density = new Density(72), Format = MagickFormat.Pdf });
-        PageInk.Count(image, colour => colour.R > 200 && colour.G < 50).Should().Be(6000, "the red rectangle");
+        var image = Drawn(pdf, password);
+        RedPixels(image).Should().Be(6000, "the red rectangle");
         return image;
     }
+
+    /// <summary>
+    ///   How much red Ghostscript draws with a password. None, when it refuses the password: its
+    ///   library makes that an exception on Windows, and the <c>gs</c> of other systems a blank page.
+    /// </summary>
+    internal static int RedPixels(byte[] pdf, string password)
+    {
+        try
+        {
+            using var image = Drawn(pdf, password);
+            return RedPixels(image);
+        }
+        catch (MagickException)
+        {
+            return 0;
+        }
+    }
+
+    private static int RedPixels(MagickImage image) => PageInk.Count(image, colour => colour.R > 200 && colour.G < 50);
+
+    private static MagickImage Drawn(byte[] pdf, string password) =>
+        new(pdf, new MagickReadSettings(new PdfReadDefines { Password = password })
+        {
+            Density = new Density(72), Format = MagickFormat.Pdf
+        });
 
     private static CryptFilterDocument Fixture(string method, int revision, int permissions = -4) =>
         new() { Method = method, Revision = revision, UserPassword = User, Permissions = permissions };
