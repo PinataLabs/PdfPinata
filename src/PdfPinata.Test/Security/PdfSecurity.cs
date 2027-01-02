@@ -5,6 +5,7 @@ using PdfPinata.Pdf.Content;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Security;
 using PdfPinata.Test.Helpers;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using TUnit.Core;
@@ -182,6 +183,21 @@ public class PdfSecurity
             .Should().ThrowExactly<PdfReaderException>().Which;
 
         ex.Message.Should().Contain("password is invalid");
+    }
+
+    [Test]
+    [Arguments(5)]
+    [Arguments(6)]
+    public void AWrongPasswordForAnAes256FileIsReportedAsOneAndTheProviderAskedAgain(int revision)
+    {
+        var file = new CryptFilterDocument { Method = "/AESV3", Revision = revision, UserPassword = "right" }.Build();
+
+        var open = () => Pdf.IO.PdfReader.Open(new MemoryStream(file), "wrong", PdfDocumentOpenMode.Import);
+        open.Should().Throw<PdfReaderException>().WithMessage("*password is invalid*");
+
+        var answers = new Queue<string>(["wrong", "right"]);
+        Pdf.IO.PdfReader.Open(new MemoryStream(file), PdfDocumentOpenMode.Import, args => args.Password = answers.Dequeue())
+            .PageCount.Should().Be(1);
     }
 
     [Test]

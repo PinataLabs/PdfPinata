@@ -40,6 +40,7 @@ using System.Threading;
 using JetBrains.Annotations;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.AcroForms;
@@ -273,6 +274,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     {
         EnsureCanModify("saving the document");
         EnsureCanDeduplicate();
+        SecuritySettings.EnsureLevelIsAllowed();
 
         var check = CanSave();
         if (!check.CanSave)
@@ -328,7 +330,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// The security handler to write with, or null when the document is not encrypted.
     /// </summary>
     private PdfStandardSecurityHandler SecurityHandlerForWriting =>
-        SecuritySettings.DocumentSecurityLevel != PdfDocumentSecurityLevel.None
+        SecuritySettings.EncryptsOnSave
             ? SecuritySettings.SecurityHandler
             : null;
 
@@ -409,6 +411,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// other mode either renumbers the objects or does not keep the bytes, and both make appending
     /// impossible.
     /// </para>
+    /// <para>
+    /// A revision of an encrypted document keeps the encryption of the file, because the earlier
+    /// revisions stay encrypted as they were. Passwords, permissions and a security level set in
+    /// <see cref="SecuritySettings"/> are ignored here; <see cref="Save(Stream)"/> applies them.
+    /// </para>
     /// </remarks>
     public void SaveIncremental(Stream stream)
     {
@@ -417,8 +424,9 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         EnsureCanDeduplicate();
         EnsureNothingNestedTooDeepToRead();
-        // The header stays in the file, so a revision can raise the version and never lower it.
-        SettlePdf20(Math.Max(_version, _declaredVersion));
+        // The header and the encryption the file came with stay, so a revision can raise the version
+        // and never lower it, and is not encrypted as the settings ask.
+        SettlePdf20(Math.Max(_version, _declaredVersion), false);
         PrepareForSave();
         DeclareRaisedVersion();
 
@@ -433,17 +441,19 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // the revision along with the entry that pointed at it.
         //
         // The revision is encrypted with the keys the document was read with, not with new ones as
-        // a full save makes: the revisions before it stay encrypted under the old keys and the
+        // a full save can make: the revisions before it stay encrypted under the old keys and the
         // encryption dictionary that describes them, and a file has only one (ISO 32000-1 7.5.6).
-        var securityHandler = _readEncrypted ? _trailer.SecurityHandler : null;
-        securityHandler?.PrepareToAppend();
-        var strayHandler = _readEncrypted ? null : _trailer._securityHandler;
-        if (!_readEncrypted)
+        // So that dictionary is not written again, whatever was set in SecuritySettings or an
+        // earlier full save made of it, and the trailer goes on naming it where such a save took
+        // the entry out.
+        if (_readEncrypted)
+            _trailer.Elements[PdfTrailer.Keys.Encrypt] = _trailer.SecurityHandler.Reference;
+        else
             _trailer.Elements.Remove(PdfTrailer.Keys.Encrypt);
-        var writer = new PdfWriter(stream, securityHandler) { Origin = _lexer.Origin };
+        var writer = new PdfWriter(stream, _handlerForAppending) { Origin = _lexer.Origin };
         try
         {
-            var changed = ChangedReferences(strayHandler);
+            var changed = ChangedReferences();
             foreach (var iref in changed)
             {
                 iref.Position = writer.Position;
@@ -517,7 +527,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// The objects an appended revision has to write: every one changed since the document was
     /// read, and every one added since.
     /// </summary>
-    private List<PdfReference> ChangedReferences(PdfStandardSecurityHandler strayHandler)
+    private List<PdfReference> ChangedReferences()
     {
         var changed = new List<PdfReference>();
         foreach (var iref in _irefTable.AllReferences)
@@ -525,8 +535,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
             // A trailer that is a cross-reference stream is also an object in the table, and
             // setting an entry on it - /Info, created on save for a file that had none - marks
             // it changed. It is the previous revision's index and is never written again: the
-            // new revision gets an index of its own.
-            if (iref.Value == _trailer || (strayHandler != null && iref.Value == strayHandler))
+            // new revision gets an index of its own. Nor is the security handler ever written.
+            if (iref.Value == _trailer || (_trailer._securityHandler != null && iref.Value == _trailer._securityHandler))
                 continue;
 
             if (iref.Value != null && (iref.Value.IsDirty || !_originalObjectNumbers.Contains(iref.ObjectNumber)))
@@ -617,11 +627,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
             // than from being changed, and none of it needs writing again.
             iref.Value?.IsDirty = false;
         }
+
+        _handlerForAppending = _readEncrypted ? _trailer.SecurityHandler.CopyForAppending() : null;
     }
 
     private byte[] _originalBytes;
     private long _originalStartXref;
     private HashSet<int> _originalObjectNumbers;
+
+    /// <summary>What encrypts an appended revision, or null when the file was read unencrypted.</summary>
+    private PdfStandardSecurityHandler _handlerForAppending;
 
     /// <summary>
     /// Whether the file this document was read from was encrypted, recorded by the reader as it
@@ -672,9 +687,10 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void PrepareToWrite()
     {
         EnsureCanDeduplicate();
+        SecuritySettings.EnsureLevelIsAllowed();
         EnsureHasPages();
 
-        SettlePdf20(_version);
+        SettlePdf20(_version, SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256);
 
         var encrypt = PrepareTrailerForSave();
 
@@ -695,11 +711,22 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// is a PDF 2.0 tree or a PDF 1.7 one by it.
     /// </summary>
     /// <param name="fileVersion">The version the file will have if nothing here raises it.</param>
-    private void SettlePdf20(int fileVersion)
+    /// <param name="encryptsAsAes256">Whether this save encrypts with AES-256 by name.</param>
+    private void SettlePdf20(int fileVersion, bool encryptsAsAes256)
     {
-        Metadata.PdfConformanceWriter.SettlePdf20(this, fileVersion);
+        Metadata.PdfConformanceWriter.SettlePdf20(this, fileVersion, encryptsAsAes256);
         _structure?.PlacePdf20Types();
     }
+
+    /// <summary>
+    /// The fonts <see cref="PdfAcroForm.AddStandardFont"/> made in this document.
+    /// </summary>
+    internal List<StandardFontMetrics> StandardFonts { get; } = [];
+
+    /// <summary>
+    /// Whether a save has drawn an appearance PDF 2.0 requires, which a later one below 2.0 removes.
+    /// </summary>
+    internal bool HasDrawnIcons { get; set; }
 
     /// <summary>
     /// The XMP packet the last full save added because the document is PDF 2.0, or null.
@@ -785,7 +812,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
             _trailer = new PdfTrailer(crossReferenceStream) { _securityHandler = securityHandler };
         }
 
-        var encrypt = _securitySettings.DocumentSecurityLevel != PdfDocumentSecurityLevel.None;
+        var encrypt = _securitySettings.EncryptsOnSave;
         if (!encrypt)
         {
             _trailer.Elements.Remove(PdfTrailer.Keys.Encrypt);
@@ -875,6 +902,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // XMP packet is built from that dictionary and has to agree with it, and the objects it
         // adds are reachable from the catalog, so Compact leaves them alone.
         Metadata.PdfConformanceWriter.PrepareForSave(this);
+
+        // After everything that can raise the version.
+        IconAppearances.Prepare(this);
+        foreach (var font in StandardFonts)
+            font.Prepare();
 
         // Last of all, once every font has been subset and every object this document builds for
         // itself has been written into: comparing a font before its subset is taken would find two

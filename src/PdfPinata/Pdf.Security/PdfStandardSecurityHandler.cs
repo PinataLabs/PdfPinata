@@ -42,7 +42,7 @@ namespace PdfPinata.Pdf.Security;
 /// <summary>
 /// Represents the standard PDF security handler.
 /// </summary>
-public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
+public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
 {
     internal PdfStandardSecurityHandler(PdfDocument document)
         : base(document)
@@ -54,16 +54,16 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
     /// <summary>
     /// Sets the user password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>See <see cref="PdfSecuritySettings.UserPassword"/> for the owner password it is saved with.</remarks>
     public string UserPassword
     {
         set
         {
-            if (_document._securitySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.None)
-                _document._securitySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+            _document._securitySettings.EncryptForPassword();
             _userPassword = value;
         }
     }
@@ -71,16 +71,16 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
     /// <summary>
     /// Sets the owner password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>See <see cref="PdfSecuritySettings.OwnerPassword"/>.</remarks>
     public string OwnerPassword
     {
         set
         {
-            if (_document._securitySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.None)
-                _document._securitySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+            _document._securitySettings.EncryptForPassword();
             _ownerPassword = value;
         }
     }
@@ -93,10 +93,10 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     {
         get
         {
-            var permission = (PdfUserAccessPermission)Elements.GetInteger(Keys.P);
-            if ((int)permission == 0)
-                permission = PdfUserAccessPermission.PermitAll;
-            return permission;
+            // Asked of the entry rather than of its value: a file whose /P is 0 permits nothing.
+            return Elements.ContainsKey(Keys.P)
+                ? (PdfUserAccessPermission)Elements.GetInteger(Keys.P)
+                : PdfUserAccessPermission.PermitAll;
         }
         set => Elements.SetInteger(Keys.P, (int)value);
     }
@@ -240,6 +240,8 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
         // Taken off whether or not there is anything to decrypt, or the stream would not unfilter.
         var ownCryptFilter = TakeOffCryptFilter(dict);
+        if (ownCryptFilter != null)
+            dict.Stream.OwnCryptFilter = new StreamCryptFilter(CryptFilterSet, ownCryptFilter);
 
         var bytes = dict.Stream.Value;
         if (bytes.Length == 0)
@@ -276,9 +278,8 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     /// <remarks>
     /// ISO 32000-1 7.4.10 puts it first among the stream's filters, with the crypt filter's name in
     /// <c>/Name</c> of its decode parameters. It is taken off because it is applied here, as the
-    /// document is read: what is read is then plain, and what is written is encrypted with
-    /// everything else, so a save that kept it would name a crypt filter the data no longer has -
-    /// and nothing downstream knows how to apply one.
+    /// document is read: what is read is then plain, and nothing downstream knows how to apply one.
+    /// A save that keeps the document's crypt filters puts it back: see <see cref="CryptFilterFor"/>.
     /// </remarks>
     private static string TakeOffCryptFilter(PdfDictionary dict)
     {
@@ -410,7 +411,7 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
         if (bytes == null || bytes.Length == 0)
             return bytes;
 
-        if (_writesWithTheKeysItWasReadWith)
+        if (_writesThroughCryptFilters)
             return EncryptAsRead(stringEncryptor, bytes);
 
         _rc4.SetKey(_key, 0, _keySize);
@@ -424,10 +425,10 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     /// </summary>
     internal byte[] EncryptStreamBytes(PdfDictionary dict, byte[] bytes)
     {
-        if (!_writesWithTheKeysItWasReadWith)
+        if (!_writesThroughCryptFilters)
             return EncryptBytes(bytes);
 
-        return bytes.Length == 0 || IsPlainMetadata(dict) ? bytes : EncryptAsRead(streamEncryptor, bytes);
+        return bytes.Length != 0 && StreamEncryptorFor(dict) is { } encryptor ? EncryptAsRead(encryptor, bytes) : bytes;
     }
 
     /// <summary>
@@ -440,13 +441,13 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     /// known before anything is encrypted, and the dictionary can be written before its data.
     /// </remarks>
     internal long EncryptedStreamLength(PdfDictionary dict, long length) =>
-        _writesWithTheKeysItWasReadWith && length != 0 && !IsPlainMetadata(dict) && streamEncryptor is AESEncryptor
+        _writesThroughCryptFilters && length != 0 && StreamEncryptorFor(dict) is AESEncryptor
             ? 16 + (length / 16 + 1) * 16
             : length;
 
     /// <summary>
-    /// Encrypts <paramref name="bytes"/> as the encryptor the document was read with would have:
-    /// the same file key, the same crypt filter.
+    /// Encrypts <paramref name="bytes"/> with the cipher and the crypt filter the document was read
+    /// with, under the file key it is being written with.
     /// </summary>
     /// <remarks>
     /// The object key is made afresh for every call rather than once in <see cref="SetHashKey"/>,
@@ -460,26 +461,36 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     }
 
     /// <summary>
-    /// Prepares the handler to write a revision appended to the document it was read from, with the
-    /// keys and the crypt filters it was read with (ISO 32000-1 7.5.6). Nothing in the encryption
-    /// dictionary changes, so the earlier revisions and the new one open with the same password.
+    /// A handler to write the revisions appended to the document with: the keys and the crypt filters
+    /// it was read with (ISO 32000-1 7.5.6), so the earlier revisions and the new one open with the
+    /// same password. Called as soon as the document has been read.
     /// </summary>
     /// <remarks>
-    /// <see cref="PrepareEncryption"/> is the other way, for a full save: it makes new keys, which an
-    /// appended revision cannot, because the revisions before it stay encrypted with the old ones.
+    /// It is a copy because this handler takes the passwords and permissions the caller sets, and a
+    /// full save makes new keys of them (<see cref="PrepareEncryption"/>). An appended revision can
+    /// have neither, because the revisions before it stay encrypted with the old keys.
     /// </remarks>
-    internal void PrepareToAppend()
+    internal PdfStandardSecurityHandler CopyForAppending()
     {
         // Set by ValidatePassword, which every document read encrypted has been through.
         Debug.Assert(stringEncryptor != null && streamEncryptor != null);
-        _writesWithTheKeysItWasReadWith = true;
+
+        // The encryptors hold the file key, so the copy needs its own. It shares CryptFilterSet.
+        var copy = (PdfStandardSecurityHandler)Clone();
+        copy._document = _document;
+        EncryptorFactory.Create(_document, copy, out copy.stringEncryptor, out copy.streamEncryptor);
+        copy.stringEncryptor.EncryptionKey = stringEncryptor.EncryptionKey;
+        copy.streamEncryptor.EncryptionKey = streamEncryptor.EncryptionKey;
+        copy._writesThroughCryptFilters = true;
+        return copy;
     }
 
     /// <summary>
-    /// Whether the writer encrypts with the keys this document was read with, for an appended
-    /// revision, rather than with those <see cref="PrepareEncryption"/> made.
+    /// Whether the writer encrypts through the crypt filters this document was read with, for an
+    /// appended revision or a full save that keeps its AES, rather than with RC4 under the key
+    /// <see cref="PrepareEncryption"/> made.
     /// </summary>
-    private bool _writesWithTheKeysItWasReadWith;
+    private bool _writesThroughCryptFilters;
 
     /// <summary>
     /// The object <see cref="SetHashKey"/> named, whose strings and stream the writer is encrypting.
@@ -515,9 +526,11 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
         // recovers from the /O entry.
         streamEncryptor.EncryptionKey = stringEncryptor.EncryptionKey;
 
-        return stringEncryptor.HaveOwnerPermission
+        var validity = stringEncryptor.HaveOwnerPermission
             ? PasswordValidity.OwnerPassword
             : PasswordValidity.UserPassword;
+        RememberAes(inputPassword, validity);
+        return validity;
     }
 
     /// <summary>
@@ -526,7 +539,7 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     internal void SetHashKey(PdfObjectID id)
     {
         _writingObjectId = id;
-        if (!_writesWithTheKeysItWasReadWith)
+        if (!_writesThroughCryptFilters)
             _key = StandardSecurityAlgorithms.ObjectKey(_md5, _encryptionKey, id, aes: false, out _keySize);
     }
 
@@ -535,13 +548,31 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     /// </summary>
     public void PrepareEncryption()
     {
-        Debug.Assert(_document._securitySettings.DocumentSecurityLevel != PdfDocumentSecurityLevel.None);
-        _writesWithTheKeysItWasReadWith = false;
+        Debug.Assert(_document._securitySettings.EncryptsOnSave);
+        // PdfSecuritySettings.CanSave refuses this, and PdfDocument.Close does not ask it.
+        if (WhyPasswordsCannotBeWritten() is { } reason)
+            throw new PdfPinataException(reason);
+
+        if (KeepsAes)
+        {
+            PrepareAesEncryption();
+            return;
+        }
+
+        // What describes the AES is taken out of the dictionary below, so there is none to keep after.
+        _readAsAes = null;
+        if (AsksForAes256)
+        {
+            PrepareNewAes256Encryption();
+            return;
+        }
+
+        _writesThroughCryptFilters = false;
         var strongEncryption = StrongEncryption;
         var permissions = PermissionsToWrite;
 
-        // The only two combinations this writes: RC4 at 128 bits with revision 3, and at 40 bits
-        // with revision 2.
+        // The only two combinations this makes of its own accord: RC4 at 128 bits with revision 3,
+        // and at 40 bits with revision 2.
         var version = strongEncryption ? 2 : 1;
         var keyLength = strongEncryption ? 16 : 5;
         var revision = strongEncryption ? 3 : 2;
@@ -566,18 +597,12 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
             revision, keyLength, encryptMetadata: true);
         _userKey = StandardSecurityAlgorithms.UserValue(_md5, _rc4, _encryptionKey, documentID, revision);
 
-        // The owner and user entries carry key bytes, not text. They are named raw so that
-        // the bytes above ASCII in them are written as they are instead of being taken for
-        // characters and spelled out as UTF-16BE, which no reader could undo.
-        var oValue = new PdfString(PdfEncoders.RawEncoding.GetString(_ownerKey, 0, _ownerKey.Length), PdfStringEncoding.RawEncoding);
-        var uValue = new PdfString(PdfEncoders.RawEncoding.GetString(_userKey, 0, _userKey.Length), PdfStringEncoding.RawEncoding);
-
         Elements[PdfSecurityHandler.Keys.Filter] = new PdfName("/Standard");
         Elements[PdfSecurityHandler.Keys.V] = new PdfInteger(version);
         Elements[PdfSecurityHandler.Keys.Length] = new PdfInteger(keyLength * 8);
         Elements[Keys.R] = new PdfInteger(revision);
-        Elements[Keys.O] = oValue;
-        Elements[Keys.U] = uValue;
+        Elements[Keys.O] = KeyBytes(_ownerKey);
+        Elements[Keys.U] = KeyBytes(_userKey);
         Elements[Keys.P] = pValue;
 
         // A handler read from a file still holds what described the encryption it was read with,
@@ -588,8 +613,17 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
             Elements.Remove(key);
     }
 
+    /// <summary>
+    /// A string of key bytes, not of text. It is named raw so that the bytes above ASCII are written
+    /// as they are instead of being taken for characters and spelled out as UTF-16BE, which no reader
+    /// could undo.
+    /// </summary>
+    private static PdfString KeyBytes(byte[] bytes) =>
+        new(PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length), PdfStringEncoding.RawEncoding);
+
     private bool StrongEncryption =>
-        _document._securitySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.Encrypted128Bit;
+        KeepsAes || _document._securitySettings.DocumentSecurityLevel
+            is PdfDocumentSecurityLevel.Encrypted128Bit or PdfDocumentSecurityLevel.EncryptedAes256;
 
     /// <summary>
     /// The /P entry as it is written: the reserved bits set, bits 1 and 2 clear, and at revision 2
@@ -622,23 +656,24 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     /// it as its owner.
     /// </summary>
     internal bool OwnerPasswordIsUserPassword =>
-        !string.IsNullOrEmpty(_ownerPassword) && _ownerPassword == _userPassword;
+        !string.IsNullOrEmpty(_ownerPassword)
+        && (_ownerPassword == _userPassword || PreparesBothPasswordsAlike || KeepsAes && _userPassword == null && OwnerPasswordReplaced && IsUserPassword(_ownerPassword));
 
     /// <summary>
-    /// An owner password nobody knows: 32 random bytes, which is all of the password the standard
-    /// security handler up to revision 4 reads, spelled one char per byte as a padded password is.
+    /// An owner password nobody knows: 32 random bytes in Base64, which SASLprep leaves as it is. The
+    /// standard security handler up to revision 4 reads 32 characters of it, which is 192 bits.
     /// </summary>
     private static string RandomOwnerPassword()
     {
         var bytes = new byte[32];
         using (var random = RandomNumberGenerator.Create())
             random.GetBytes(bytes);
-        return PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length);
+        return Convert.ToBase64String(bytes);
     }
 
     /// <summary>
     /// The entries of an encryption dictionary that describe AES or crypt filters, which
-    /// <see cref="PrepareEncryption"/> removes because the writer encrypts with RC4 alone.
+    /// <see cref="PrepareEncryption"/> removes when it writes RC4.
     /// </summary>
     private static readonly string[] KeysNotWrittenByRc4 =
         [Keys.CF, Keys.StmF, Keys.StrF, Keys.EFF, Keys.OE, Keys.UE, Keys.Perms, Keys.EncryptMetadata];
@@ -656,7 +691,7 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
     private MD5Managed _md5Instance;
 
     /// <summary>
-    /// The cipher the writer encrypts with.
+    /// The cipher the writer encrypts with, unless it writes through the crypt filters.
     /// </summary>
     private readonly Rc4 _rc4 = new();
 

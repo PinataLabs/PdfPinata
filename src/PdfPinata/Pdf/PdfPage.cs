@@ -776,6 +776,71 @@ public sealed class PdfPage : PdfDictionary, IContentStream
     }
 
     /// <summary>
+    /// Gets or sets the page's own output intent, which PDF 2.0 uses for this page in place of the
+    /// document's. Null means that the page has none and the document's applies.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Setting one raises the document to PDF 2.0, which no PDF/A-1, PDF/A-2 or PDF/A-3 claim allows.
+    /// Setting null removes the entry and leaves the version as it is. A page read from a file may
+    /// list several. Reading answers the one that page rendering uses, the first that embeds a
+    /// profile, or the first of all where none does, and setting replaces them all.
+    /// </para>
+    /// <para>
+    /// Assign one <see cref="PdfOutputIntent"/> to several pages and its profile is written once.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The output intent was made for another document, or the page is in none yet.
+    /// </exception>
+    public PdfOutputIntent OutputIntent
+    {
+        get => PdfReference.Dereference(Elements[Keys.OutputIntents]) is PdfArray intents
+            ? PdfOutputIntent.InUse(intents)
+            : null;
+        set
+        {
+            if (value == null)
+            {
+                Elements.Remove(Keys.OutputIntents);
+                return;
+            }
+
+            if (Owner == null || !ReferenceEquals(value.Owner, Owner))
+                throw new InvalidOperationException(
+                    "An output intent can be given only to a page of the document it was made for. "
+                    + "Add the page to that document first.");
+
+            PdfItem entry = value.Reference;
+            if (entry == null)
+            {
+                // One read from inside a page's array has no object number, and two arrays cannot
+                // hold the same direct object. The copy still refers to the same profile.
+                var copy = value.Clone();
+                copy.Document = Owner;
+                entry = copy;
+            }
+
+            var intents = new PdfArray(Owner);
+            intents.Elements.Add(entry);
+            Elements[Keys.OutputIntents] = intents;
+            OutputIntentWasAskedFor = true;
+            PdfVersionRequirements.Require(Owner, 20);
+        }
+    }
+
+    /// <summary>
+    /// Whether the page's output intent was set here or came with an imported page, and so needs the
+    /// document to be PDF 2.0 whatever its version was set to since. One the document's own file had
+    /// does not: what a file came with never raises its version.
+    /// </summary>
+    internal bool OutputIntentWasAskedFor
+    {
+        get => field && Elements.ContainsKey(Keys.OutputIntents);
+        set;
+    }
+
+    /// <summary>
     /// The /Rotate entry of a page dictionary as a whole number of degrees, or 0 when it states none.
     /// </summary>
     /// <remarks>
@@ -1685,6 +1750,21 @@ public sealed class PdfPage : PdfDictionary, IContentStream
         /// </summary>
         [KeyInfo("1.6", KeyType.Dictionary | KeyType.Optional)]
         public const string VP = "/VP";
+
+        /// <summary>
+        /// (Optional; PDF 2.0) An array of output intent dictionaries describing the colour
+        /// characteristics of the output devices the page is meant for, used in place of the
+        /// catalog's.
+        /// </summary>
+        [KeyInfo("2.0", KeyType.Array | KeyType.Optional)]
+        public const string OutputIntents = "/OutputIntents";
+
+        /// <summary>
+        /// (Optional; PDF 2.0) An array of file specification dictionaries for the files associated
+        /// with the page. Reached through <see cref="PdfDocument.Attachments"/>.
+        /// </summary>
+        [KeyInfo("2.0", KeyType.Array | KeyType.Optional)]
+        public const string AF = "/AF";
 
         /// <summary>
         /// Gets the KeysMeta for these keys.

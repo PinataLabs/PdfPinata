@@ -217,18 +217,69 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         // The stream's own length is the one the file has to declare, whatever the entry says by
         // now. A stream keeps /Length current only in the dictionary that owns it, so one shared
         // with this dictionary through the Stream setter can have changed since it was assigned.
-        // The writer encrypts the data as it writes it, after this entry, and AES - which an appended
-        // revision of an AES document is written with - makes it longer, so the entry stays the
+        // The writer encrypts the data as it writes it, after this entry, and AES - which a document
+        // read as AES is written with - makes it longer, so the entry stays the
         // plain length here and WriteDictionaryElement writes the encrypted one. Before the keys are
         // listed, or an entry this adds would not be among them.
         DeclareStreamLength();
         var keys = Elements.KeyNames;
 
+        var cryptFilter = _stream == null ? null : writer.SecurityHandler?.CryptFilterFor(this);
         foreach (var key in keys)
-            WriteDictionaryElement(writer, key);
+        {
+            if (cryptFilter == null || key.Value is not (PdfStream.Keys.Filter or PdfStream.Keys.DecodeParms))
+                WriteDictionaryElement(writer, key);
+        }
+        if (cryptFilter != null)
+            WriteFiltersBehind(writer, cryptFilter);
         if (Stream != null)
             WriteDictionaryStream(writer);
         writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// Writes the filters of this dictionary's stream with a <c>/Crypt</c> filter naming
+    /// <paramref name="cryptFilter"/> ahead of them (ISO 32000-1 7.4.10).
+    /// </summary>
+    /// <remarks>
+    /// Written rather than put into the entries, because nothing that reads a stream in memory knows
+    /// how to apply a crypt filter, and the data there is plain.
+    /// </remarks>
+    private void WriteFiltersBehind(PdfWriter writer, string cryptFilter)
+    {
+        var filters = ItemsOf(PdfStream.Keys.Filter);
+        var parms = ItemsOf(PdfStream.Keys.DecodeParms);
+
+        new PdfName(PdfStream.Keys.Filter).WriteObject(writer);
+        writer.WriteRaw("[/Crypt");
+        // A name that is an object of its own is written out, because not every reader follows a
+        // reference inside the array. No release of this library before this one does.
+        foreach (var filter in filters)
+            (PdfItemValues.TryGetName(filter, out var name) ? new PdfName(name) : filter).WriteObject(writer);
+        writer.WriteRaw("]\n");
+
+        new PdfName(PdfStream.Keys.DecodeParms).WriteObject(writer);
+        writer.WriteRaw("[<</Type/CryptFilterDecodeParms/Name");
+        new PdfName(cryptFilter).WriteObject(writer);
+        writer.WriteRaw(">>");
+        for (var i = 0; i < filters.Count; i++)
+            (i < parms.Count ? parms[i] : PdfNull.Value).WriteObject(writer);
+        writer.WriteRaw("]\n");
+    }
+
+    /// <summary>
+    /// The items of an entry that holds either one item or an array of them. One that is an object of
+    /// its own is answered as the reference to it, which is what can be written inside an array.
+    /// </summary>
+    private List<PdfItem> ItemsOf(string key)
+    {
+        var item = Elements[key];
+        return PdfReference.Dereference(item) switch
+        {
+            null or PdfNull or PdfNullObject => [],
+            PdfArray array => [..array.Elements],
+            _ => [item]
+        };
     }
 
     /// <summary>
@@ -1012,6 +1063,16 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         }
 
         /// <summary>
+        /// Puts a direct value back where it was read, once it has been retyped. That writes what was
+        /// written before, so it does not mark the dictionary as changed.
+        /// </summary>
+        internal void PutBackRetyped(string key, PdfObject retyped)
+        {
+            _elements[key] = retyped;
+            Contain(retyped, _ownerDictionary);
+        }
+
+        /// <summary>
         /// Gets the PdfObject with the specified key, or null, if no such object exists. If the key refers to
         /// a reference, the referenced PdfObject is returned.
         /// </summary>
@@ -1416,6 +1477,21 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         }
 
         /// <summary>
+        /// The crypt filter the stream named for itself in the file it was read from, or null.
+        /// </summary>
+        internal StreamCryptFilter OwnCryptFilter { get; set; }
+
+        /// <summary>
+        /// Encrypts this stream as <paramref name="replaced"/> is, if that named a crypt filter of its own
+        /// that encrypts it, so that what takes the place of protected data is not written in plain.
+        /// </summary>
+        internal void TakeProtectionOf(PdfStream replaced)
+        {
+            if (replaced?.OwnCryptFilter is { Name: not EncryptorFactory.IdentityFilter } filter)
+                OwnCryptFilter = filter;
+        }
+
+        /// <summary>
         /// Moves this instance to another dictionary during object type transformation.
         /// </summary>
         internal void ChangeOwner(PdfDictionary dict)
@@ -1575,15 +1651,7 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
                     return new PdfFileSpecification(carrier);
                 }
 
-                var specification = PdfAttachments.Resolve(entry);
-                // Resolving transforms the dictionary into the specification, and re-points the
-                // reference at it — so a specification that is an object of its own is found again
-                // by itself next time. One written out inside this dictionary has no reference to
-                // re-point, and has to be put back under the key for that to hold.
-                if (specification != null && entry is not PdfReference)
-                    _ownerDictionary.Elements[Keys.F] = specification;
-
-                return specification;
+                return PdfAttachments.Resolve(_ownerDictionary, Keys.F);
             }
         }
 

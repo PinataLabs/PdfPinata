@@ -252,7 +252,12 @@ public class PdfInternals
             obj.Document = _document;
         else if (obj.Owner != _document)
             throw new InvalidOperationException("Object does not belong to this document.");
-        _document._irefTable.Add(obj);
+
+        // One read from inside another object stands there still.
+        if (obj is PdfFileSpecification { IsIndirect: false } specification)
+            _document.Attachments.MakeIndirect(specification);
+        else
+            _document._irefTable.Add(obj);
     }
 
     /// <summary>

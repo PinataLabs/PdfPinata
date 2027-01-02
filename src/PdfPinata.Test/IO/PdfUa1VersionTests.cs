@@ -3,7 +3,9 @@ using System.IO;
 using System.Text;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Security;
 using PdfPinata.Pdf.Structure;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
@@ -39,6 +41,41 @@ public class PdfUa1VersionTests
         document.Structure.AddNamespace("https://example.com/ns/book");
 
         Saving(document).Should().Throw<InvalidOperationException>().WithMessage(Refusal);
+    }
+
+    [Test]
+    public void AClaimIsRefusedWhereTheSaveWouldRaiseTheVersionForAes256()
+    {
+        var document = Tagged(out _);
+        document.Version = 17;
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+        EncryptAsAes256(document);
+
+        Saving(document).Should().Throw<InvalidOperationException>().WithMessage(Refusal);
+        document.Version.Should().Be(17);
+    }
+
+    [Test]
+    public void AClaimIsRefusedWhereTheSaveWouldRaiseTheVersionForAPageOutputIntent()
+    {
+        var document = Tagged(out _);
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+        document.Pages[0].OutputIntent = new PdfOutputIntent(document, PdfOutputIntents.SrgbProfile, "sRGB");
+        document.Version = 17;
+
+        Saving(document).Should().Throw<InvalidOperationException>().WithMessage(Refusal);
+        document.Version.Should().Be(17);
+    }
+
+    [Test]
+    public void TheFirstSaveWithAes256TagsTheDocumentAsPdf20()
+    {
+        var document = Tagged(out var note);
+        document.Version = 17;
+        EncryptAsAes256(document);
+
+        Header(Saved.Bytes(document)).Should().Be("%PDF-2.0");
+        note.Tag.Should().Be(PdfTag.FootnoteOrEndnote);
     }
 
     [Test]
@@ -161,5 +198,12 @@ public class PdfUa1VersionTests
         document.Language = "en-GB";
         document.Options.UAConformance = PdfUAConformance.PdfUA1;
         return document;
+    }
+
+    private static void EncryptAsAes256(PdfDocument document)
+    {
+        document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.EncryptedAes256;
+        document.SecuritySettings.UserPassword = "user";
+        document.SecuritySettings.OwnerPassword = "owner";
     }
 }

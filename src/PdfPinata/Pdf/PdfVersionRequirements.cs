@@ -7,7 +7,7 @@ namespace PdfPinata.Pdf;
 /// </summary>
 /// <remarks>
 /// <see cref="Advanced.PdfAttachments"/> raises the floor for <c>/AF</c> and <c>/UF</c>,
-/// <see cref="PdfDocument"/> raises it for a cross-reference stream,
+/// <see cref="PdfDocument"/> raises it for a cross-reference stream and for AES-256 asked for by name,
 /// <see cref="Metadata.PdfConformanceWriter"/> raises it for the PDF/A profile claimed, and
 /// <see cref="Advanced.PdfFont"/> raises it for a PostScript-outline font embedded as
 /// <c>/FontFile3 /OpenType</c>. All only ever raise: a document that has already asked for

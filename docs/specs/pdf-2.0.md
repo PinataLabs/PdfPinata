@@ -11,6 +11,10 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | #784 | A PDF/UA-1 claim on a 2.0 file is refused. See "Structure types and namespaces" | done |
 | The others, listed in #735 | | see #735 |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
+| 6, #741 | A document read as AES is saved as AES | done |
+| 7, #742 | `EncryptedAes256`, AES-256 for a new password at 2.0, and SASLprep | done |
+| The rest, up to #747 | Listed in #735 | not started |
+| #757 | The annotation appearances and standard font metrics 2.0 requires | done |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -20,19 +24,19 @@ they cannot show.
 
 | area | today | where |
 |---|---|---|
-| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
+| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. AES-256 asked for by name, a page-level output intent, a PDF/UA-2 claim, a structure type only 2.0 defines and a namespace of the caller's own each raise a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
 | Full save at a lower version | An entry in the catalog's `/Version` that is later than `Version` is written as `Version`. | `PdfDocument.Write` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
-| Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
-| Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
+| Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. An AES-256 password is tried prepared with SASLprep, and then as it was given. | `EncryptorFactory`, `AESEncryptor`, `SaslPrep` |
+| Encryption, writing | A full save writes RC4, 40 or 128 bits, or AES-256 at `/R` 6. At 2.0 it writes AES-256 alone for a new password. A file read as AES keeps its cipher, and so does every incremental save. See "AES-256". | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
 | Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
 | `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
 | Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
-| Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
-| Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
+| Output intents | `PdfPage.OutputIntent` gives a page its own and reads it back, and rendering uses it. Assigned to several pages, one `PdfOutputIntent` is written once. The document's is written for a PDF/A claim alone. | `PdfOutputIntent`, `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
+| Page import | A page's `/OutputIntents` and `/AF` come along, and what several pages of one source share is written once. `DeduplicateResources` also merges equal profiles of pages from different sources. | `PdfPages.ImportExternalPage`, `PdfResourceDeduplicator` |
 | Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
@@ -46,6 +50,8 @@ they cannot show.
    `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type and
    a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
    the version: a 1.7 file read with AES-256 keeps its 1.7 header, because the caller asked for nothing.
+   An imported page is different, because it changes the document it is added to: one with an output
+   intent of its own raises that document to 2.0.
 4. **At 2.0, a deprecated construct the writer adds on its own is left out, and one the caller asks for
    by name is refused** with an `InvalidOperationException` that names the version and the construct. The
    first costs the caller nothing. The second cannot be dropped quietly, because the caller would believe
@@ -157,13 +163,13 @@ only to drop something from it.
 
 | construct | asked for by |
 |---|---|
-| RC4: `/V` 1 and 2, `/R` 2 and 3, and the encryption dictionary's `/Length` | `DocumentSecurityLevel`, or a user or owner password, which turns encryption on. Also a full save of a file read encrypted. Refused at 2.0, decision 4. |
+| RC4: `/V` 1 and 2, `/R` 2 and 3, and the encryption dictionary's `/Length` | `DocumentSecurityLevel`, or a user or owner password, which turns encryption on below 2.0. Refused at 2.0, decision 4. `/Length` is written at `/V` 5 as well: see "AES-256". |
 | `/Title`, `/Author`, `/Subject`, `/Keywords` and custom entries in Info | `PdfDocument.Info`. Kept, decision 5. |
 | `/NeedAppearances` | `PdfAcroForm.NeedAppearances` |
 | The names `/adbe.pkcs7.sha1`, `/SHA1` and the like in a signature field's seed value | `PdfSignatureSeedValue.SubFilters` and `DigestMethods`, which take any name |
 | Anything else | The caller writes the key through `Elements` |
 
-For #739: only `/V` 5 with `/R` 6 and `/AESV3` is not deprecated, so AES-128 and `/R` 5 are. The
+Only `/V` 5 with `/R` 6 and `/AESV3` is not deprecated, so AES-128 and `/R` 5 are. The
 `/Length` of a crypt filter is both deprecated and, for `/AESV3`, required to be 32. Erratum 785 is open
 on that contradiction.
 
@@ -190,15 +196,33 @@ Any of these in a file that is opened and saved is kept, because what a file cam
 2.0 namespace and remain in the 1.7 namespace, which is the default at 2.0 as well. Erratum 62 says so.
 PinataLayout's `/Reference` and `/Note` are valid as they are.
 
-### Required at 2.0, and not always written
+### Required at 2.0
 
-The model also marks what 2.0 makes required. These two are gaps in a file the library writes as 2.0,
-and no child of #735 covers them:
+The model also marks what 2.0 makes required. Two of these the library left out, because earlier versions
+allow it, and a save at 2.0 now writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
+everything that can raise the version and before unreachable objects are dropped: each needs an indirect
+object, so neither can wait until the entry is written. A later save below 2.0 takes them away again,
+except an `/AP` the caller has since added an `/R` or a `/D` to.
 
-- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty. `PdfTextAnnotation`,
-  `PdfRubberStampAnnotation` and `PdfFileAttachmentAnnotation` write none.
+- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty.
+  `IconAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
+  `PdfFileAttachmentAnnotation` that has none. The icons are this library's own (`AnnotationIcons`), and
+  a stamp's words are drawn as lines, because a save must not need a font resolver. An icon is fitted
+  into the top left of the rectangle and a stamp fills it. A name that is not a standard one gives a
+  note or an attachment its default icon, and a stamp a frame with no words. The next save draws the
+  icon again if its name, colour, opacity or size has changed.
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
-  `PdfAcroForm.AddStandardFont` writes none of them.
+  `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
+  in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Widths or a
+  descriptor the caller supplied is left alone, and the other is added. Another name for one of the 14, such as Arial, gets the metrics of that
+  font. Any other `/BaseFont` has no published metrics and gets none.
+
+**What a file came with is left alone.** An annotation or a font read from a file without these is written
+back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
+
+**Still without an `/AP` at 2.0:** a widget the library has nothing to draw for, such as an empty text field
+with no colours, or a button the caller drew nothing for; an annotation that draws itself and was asked to
+draw nothing; and a `PdfGenericAnnotation` whose caller gave it none.
 
 ## The example files
 
@@ -263,12 +287,58 @@ save. `qpdf --check` reads all of them. Seen with Ghostscript 10.08.0 and qpdf 1
 | Document parts, rich media, 3D, projection annotations, geospatial, CxF, `/Requirements` | Each is a feature of its own, and a round trip needs none of them typed. They pass through, decision 6. |
 | The ISO/TS 32004 integrity entry (`/AuthCode`) | An extension in a separate specification, not part of ISO 32000-2. |
 | Writing UTF-8 strings | UTF-16BE says the same and every reader understands it, decision 7. |
-| An AES-128 level for new documents | 2.0 deprecates it, and AES-256 is being added. |
+| An AES-128 level for new documents | 2.0 deprecates it, and `EncryptedAes256` is there instead. |
 | Validating `/Perms` on read | It would detect a changed `/P`. A reader that holds the file key can ignore `/P` anyway, and refusing such a file would lose documents that open today. |
 | Refusing an unknown `1.x` or `2.x` header, and the catalog's version under `Lazy` | Both stay as they are. The first is tolerance. The second would read an object, and a lazy open reads none. |
 
 Tracked elsewhere: PDF/A-4 is #748, and document timestamps, PAdES B-LTA and `/VRI` are #749. PDF/X is
 not a 2.0 gap, because the library claims no part of it.
+
+
+
+## AES-256
+
+**What decides the cipher is read at the save**, because the version can be set after the password.
+
+| the document | a password, no level named | `Encrypted40Bit` or `Encrypted128Bit` by name | `EncryptedAes256` by name |
+|---|---|---|---|
+| below 2.0 | RC4, 128 bits, as before | RC4 | AES-256, and the save raises the version to 2.0 |
+| at 2.0 | AES-256 | refused, `InvalidOperationException` | AES-256 |
+| read as AES, below 2.0 | the cipher it was read with | RC4 | AES-256 |
+| read as AES, at 2.0 | AES-256 | refused | AES-256 |
+
+`DocumentSecurityLevel` answers what would be written. A file read as AES and given neither a password nor
+a level keeps its entries, AES-128 and `/R` 5 included, at any version: nobody asked for a new cipher.
+Writing one at `/R` 6 needs its user password, and a save that does not know it is refused. Up to `/R` 4
+`/O` gives that password away, but padded, and what was typed cannot be told for certain.
+
+**The version is raised after everything that can refuse a PDF/A claim**, so a refused save leaves it
+alone. An incremental save keeps the encryption of the file whatever the level says, and raises nothing.
+
+**`/Length 256` is in the dictionary**, though 2.0 deprecates the entry and it says nothing at `/V` 5. qpdf
+12.4.2 reports every file without it: "operation for integer attempted on object of type null".
+
+**A password is prepared with SASLprep** (RFC 4013) and cut to 127 bytes of UTF-8.
+
+- **Writing** takes RFC 3454's rule for stored strings, which refuses a character Unicode 3.2 does not have, most
+  emoji among them. What is refused is refused when the document is saved, and the message names the
+  property and nothing of the password. One that is left empty, such as a lone soft hyphen, is refused
+  too, because an empty user password opens the document for anybody.
+- **Reading** tries the prepared password and then the bytes as they were given, at `/R` 5 and 6, as user
+  and as owner each. So a file whose writer left SASLprep out still opens, and a character SASLprep refuses
+  is no error. qpdf 12.4.2 is such a writer.
+- **A password the document was opened with, and that is kept, keeps the bytes that opened it.** Its owner
+  goes on using it with the program that wrote it.
+- U+200B is both a space (table C.1.2) and mapped to nothing (B.1). It is made a space, because RFC 4013
+  names that table first. libidn and PDFBox do the same.
+
+**The normalization is the library's own, at Unicode 3.2.** `string.Normalize` cannot be relied on. .NET
+[documents](https://github.com/dotnet/runtime/blob/main/docs/design/features/globalization-invariant-mode.md#string-normalization)
+that under `InvariantGlobalization` it answers every string as it stands, and that was checked on
+.NET 10: U+2168 stays U+2168, and `IsNormalized` says true. The password would then be written wrongly
+and nothing would say so. In the browser form KC is marked unsupported, though there is no AES there
+either. Unity's runtime was not run. The tables of `SaslPrepTables.g.cs` come from
+`tools/SaslPrepTableGenerator` and **do not move on a Unicode bump**, because RFC 3454 fixes the version.
 
 ## UTF-8 strings
 

@@ -17,8 +17,7 @@ namespace SampleBlazorWasm;
 /// document opens, which is what the tests check beside the refusal.
 /// </para>
 /// <para>
-/// PdfPinata reads AES but writes only RC4, so the document was made with qpdf 12.4.2 from a one-page
-/// PDF set in Helvetica:
+/// The document was made with qpdf 12.4.2 from a one-page PDF set in Helvetica:
 /// <c>qpdf --encrypt --user-password=pinata --owner-password=pinata-owner --bits=256 -- plain.pdf aes-256.pdf</c>
 /// (revision 6, AESV3 for strings, streams and embedded files).
 /// </para>
