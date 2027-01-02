@@ -89,6 +89,36 @@ public class EncryptedByteOrderMarkStringTests
         Title(encrypted).Should().Be("RC4");
     }
 
+    [Test]
+    [MatrixDataSource]
+    public void AUtf8StringIsDecodedOnceItIsDecrypted([Matrix("/V2", "/AESV2", "/AESV3")] string method,
+        [Matrix(true, false)] bool literal)
+    {
+        var encrypted = new CryptFilterDocument { Method = method, TitleBytes = [.. "\uFEFFAé表𠀀"u8], LiteralTitle = literal };
+
+        Title(encrypted).Should().Be("Aé表𠀀");
+        Title(Unencrypted(encrypted)).Should().Be("Aé表𠀀");
+    }
+
+    /// <summary>
+    ///   Ciphertext that is itself a UTF-8 text string, mark and all. The lexer decodes it, and it has to
+    ///   be decrypted from the bytes the file holds. The plaintext is chosen to encrypt to that.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void AnRc4StringWhoseCiphertextIsAUtf8StringIsDecrypted(bool literal)
+    {
+        byte[] cipher = [.. "\uFEFFAé表"u8];
+        var keystream = StandardSecurity.Rc4(StandardSecurity.ObjectKey(new CryptFilterDocument().FileKey, 6, 0),
+            new byte[cipher.Length]);
+        var plain = cipher.Zip(keystream, (c, k) => (byte)(c ^ k)).ToArray();
+        var encrypted = new CryptFilterDocument { TitleBytes = plain, LiteralTitle = literal };
+        TitleCiphertext(encrypted).Should().Equal(cipher, "the point of this test is ciphertext that opens so");
+
+        Title(encrypted).Should().Be(Encoding.Latin1.GetString(plain));
+    }
+
     private static CryptFilterDocument Unencrypted(CryptFilterDocument document) => new()
     {
         Method = document.Method,
