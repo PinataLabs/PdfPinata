@@ -31,8 +31,10 @@ uses for one unreadable object), or when it ends with no trailer. These cases re
 - **`startxref` pointing at garbage.** The section reader finds neither `xref` nor an object number
   and answers no trailer, or it throws on what it finds.
 - **No trailer.** The table's last subsection runs into `startxref` and throws.
-- **Junk before the header.** Every offset is out by the junk's length, so `startxref` misses its
-  section, and in the eager modes each entry's check against the object's header throws.
+- **Junk before the header that has a `%PDF-` of its own.** Every offset is out by the junk's length,
+  so `startxref` misses its section, and in the eager modes each entry's check against the object's
+  header throws. Junk with no `%PDF-` in it does not reach here: the offsets are then counted from
+  the header (`docs/specs/pdf-2.0.md`, "Bytes before the header").
 - **Wrong offsets in a table that reads.** In the eager modes the same per-entry check throws.
 
 Only `Moderate` rebuilds. Under `Strict` each of these still throws, and the missing-`startxref`
@@ -150,7 +152,8 @@ read ended without a trailer and without throwing, it is a `PdfReaderException` 
 - **A table that reads in `Lazy` but whose offsets are wrong.** `Lazy` checks an entry when its
   object is read, not when the file is opened. Checking every entry at open is the seek per object
   that `Lazy` exists to avoid. Such a file opens, and the read that reaches a wrong entry throws.
-  If junk before the header also moved `startxref`, which is the usual case, the file is rebuilt.
+  If junk with a `%PDF-` of its own also moved `startxref`, which is the usual case, the file is
+  rebuilt.
 - **`/Info` without a trailer.** An information dictionary has no `/Type`. A guess from
   `/Producer` or `/CreationDate` would also match annotations. A trailer made for a catalog has no
   `/Info`.
@@ -173,7 +176,8 @@ read ended without a trailer and without throwing, it is a `PdfReaderException` 
 can abandon, through `Interruptibly.Run`.
 
 - Files that PdfPinata saved, with a classic table and with a cross-reference stream, damaged four
-  ways (no `startxref`, no trailer, `startxref` pointing at the header, junk before the header).
+  ways (no `startxref`, no trailer, `startxref` pointing at the header, junk with a `%PDF-` of its own
+  before the header).
   Each opens under `Moderate` in `Import`, `Modify`, `ReadOnly` and `Lazy` with its three pages,
   and reports the rebuild. Each is refused under `Strict`. Where a trailer survives, `/Info`
   reads back.

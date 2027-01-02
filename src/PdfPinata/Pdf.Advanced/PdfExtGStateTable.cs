@@ -84,6 +84,21 @@ public sealed class PdfExtGStateTable : PdfResourceTable
         return extGState;
     }
 
+    /// <summary>
+    /// Gets the PdfExtGState that puts overprint back to what a page starts with.
+    /// </summary>
+    internal PdfExtGState GetExtGStateNoOverprint()
+    {
+        if (_noOverprint == null)
+        {
+            _noOverprint = new PdfExtGState(Owner) { StrokeOverprint = false, NonStrokeOverprint = false };
+            _noOverprint.Elements.SetInteger(PdfExtGState.Keys.OPM, 0);
+        }
+        return _noOverprint;
+    }
+
+    private PdfExtGState _noOverprint;
+
     internal PdfExtGState GetExtGStateBlendMode(XBlendMode mode)
     {
         if (!_blendModeStates.TryGetValue(mode, out var extGState))
