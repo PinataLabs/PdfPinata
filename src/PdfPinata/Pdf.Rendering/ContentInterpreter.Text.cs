@@ -28,7 +28,7 @@ internal sealed class TextObject
     /// The glyphs shown since one was painted at an alpha or in a blend mode, kept to be drawn
     /// as one knockout group, or null while none is kept.
     /// </summary>
-    internal TextGroup Group;
+    internal KeptObjects Group;
 
     /// <summary>Whether the text object has shown more glyphs than are kept, and keeps no more.</summary>
     internal bool GroupIsFull;
@@ -48,14 +48,15 @@ internal sealed class TextObject
 }
 
 /// <summary>
-/// The glyphs of a text object that knock one another out (<c>/TK</c>, ISO 32000-1 11.7.4.2):
-/// what they draw, kept as a picture, and where each of them lies.
+/// Objects that knock one another out, which are the glyphs of a text object (<c>/TK</c>,
+/// ISO 32000-1 11.7.4.2) or the fill and the stroke of one operator (11.7.4.4): what they draw,
+/// kept as a picture, and where each of them lies.
 /// </summary>
 /// <remarks>
 /// Glyphs replace one another only where they overlap, so a text object none of whose glyphs
 /// can share a pixel with another is drawn as it comes, which is most of them.
 /// </remarks>
-internal sealed class TextGroup(PictureRecorder recorder, PageDevice live)
+internal sealed class KeptObjects(PictureRecorder recorder, PageDevice live)
 {
     /// <summary>
     /// How many objects are compared with one another to see whether any two overlap. Past it
@@ -93,7 +94,7 @@ internal sealed class TextGroup(PictureRecorder recorder, PageDevice live)
     /// The glyphs that were followed before these, or null: those of the text object that shows
     /// the Type 3 glyph this text object is part of.
     /// </summary>
-    internal TextGroup WasFollowed { get; init; }
+    internal KeptObjects WasFollowed { get; init; }
 
     /// <summary>Whether another glyph may be more than is kept.</summary>
     internal bool IsFull => Count >= MaximumObjects || Recorder.Room < ObjectsOfAGlyph * CallsOfAnObject;
@@ -449,26 +450,43 @@ internal sealed partial class ContentInterpreter
             return;
         }
 
+        text.Group = KeepObjects(text.Painted);
+    }
+
+    /// <summary>
+    /// Sends the device's calls to a picture from here to <see cref="LeaveObjects"/>, as the
+    /// objects of a knockout group.
+    /// </summary>
+    /// <param name="earlier">Where what is already drawn, and the objects ought to replace, lies.</param>
+    private KeptObjects KeepObjects(DeviceArea earlier)
+    {
         // The recorder decodes through what the guard sends its calls to now, as a group's does.
         var guard = _device.Device;
         var recorder = new PictureRecorder(guard.Target, PictureRecorder.MaximumGroupCalls);
-        text.Group = new TextGroup(recorder, guard.Redirect(recorder))
+        var kept = new KeptObjects(recorder, guard.Redirect(recorder))
         {
-            Earlier = text.Painted, WasInKnockout = _device.InKnockout, WasAnObject = _inKnockout, WasFollowed = _device.Followed
+            Earlier = earlier, WasInKnockout = _device.InKnockout, WasAnObject = _inKnockout, WasFollowed = _device.Followed
         };
-        _device.Followed = text.Group;
+        _device.Followed = kept;
         _device.InKnockout = _inKnockout = true;
+        return kept;
+    }
+
+    /// <summary>Sends the device's calls where they went before the objects were kept.</summary>
+    private void LeaveObjects(KeptObjects kept)
+    {
+        _device.Device.Redirect(kept.Live);
+        _device.Followed = kept.WasFollowed;
+        _device.InKnockout = kept.WasInKnockout;
+        _inKnockout = kept.WasAnObject;
     }
 
     /// <summary>Sends the device's calls where they went before a text object's glyphs were kept.</summary>
-    private TextGroup LeaveTextGroup(TextObject text)
+    private KeptObjects LeaveTextGroup(TextObject text)
     {
         var group = text.Group;
         text.Group = null;
-        _device.Device.Redirect(group.Live);
-        _device.Followed = group.WasFollowed;
-        _device.InKnockout = group.WasInKnockout;
-        _inKnockout = group.WasAnObject;
+        LeaveObjects(group);
         if (group.Count > 0)
             group.WasFollowed?.Add(group.Bounds, group.Blends);
         return group;
@@ -708,14 +726,37 @@ internal sealed partial class ContentInterpreter
             NotePainted(text, outline, glyphToDevice, mode);
         }
 
+        if (mode is not (TextRenderMode.FillStroke or TextRenderMode.FillStrokeClip) || !FillAndStrokeIsComposed
+            || !TryPaintGlyphAsOneObject(outline, glyphToUser, glyphToDevice, fit))
+        {
+            PaintGlyph(outline, glyphToUser, glyphToDevice, fit, isCentreline ? centrelineWidth : null);
+        }
+
+        if (mode >= TextRenderMode.FillClip)
+            AddToClip(text, outline, glyphToDevice);
+    }
+
+    private bool TryPaintGlyphAsOneObject(PagePath outline, XMatrix glyphToUser, XMatrix glyphToDevice, GlyphFit fit) =>
+        TryPaintAsOneObject(() => PaintGlyph(outline, glyphToUser, glyphToDevice, fit, null));
+
+    /// <summary>Fills and strokes a glyph, as the text render mode says.</summary>
+    /// <param name="outline">The outline.</param>
+    /// <param name="glyphToUser">What takes the outline to user space.</param>
+    /// <param name="glyphToDevice">What takes it to device space.</param>
+    /// <param name="fit">How a face that stands in for the font is fitted to it.</param>
+    /// <param name="centrelineWidth">The font's own pen where the outline is a line to stroke in place of a fill, or null.</param>
+    private void PaintGlyph(PagePath outline, XMatrix glyphToUser, XMatrix glyphToDevice, GlyphFit fit, double? centrelineWidth)
+    {
+        var state = State;
+        var mode = state.RenderMode;
         if (mode is TextRenderMode.Fill or TextRenderMode.FillStroke or TextRenderMode.FillClip
             or TextRenderMode.FillStrokeClip)
         {
             // The outline is handed over as it is, the instance this glyph always has, so that
             // a device can keep what it builds from it.
-            if (isCentreline)
+            if (centrelineWidth is { } width)
             {
-                var pen = new PageStroke(centrelineWidth, state.Stroke.LineCap, state.Stroke.LineJoin, state.Stroke.MiterLimit, [], 0);
+                var pen = new PageStroke(width, state.Stroke.LineCap, state.Stroke.LineJoin, state.Stroke.MiterLimit, [], 0);
                 _device.Stroke(outline, glyphToDevice, pen, state.FillPaint);
             }
             else
@@ -734,9 +775,6 @@ internal sealed partial class ContentInterpreter
         {
             StrokeGlyph(outline, glyphToUser, glyphToDevice);
         }
-
-        if (mode >= TextRenderMode.FillClip)
-            AddToClip(text, outline, glyphToDevice);
     }
 
     /// <summary>

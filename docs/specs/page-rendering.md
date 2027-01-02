@@ -1784,6 +1784,39 @@ shows what the old behaviour drew, so the tolerance is known to tell the two apa
   pixels over 64. `page-rendering-interpreter.md`, "What was left out", says what exact edges
   would take.
 
+**A fill and a stroke of one operator (#678).** The stroke was blended with its own fill. Each row
+is also compared with Ghostscript's drawing of the same paint as two operators, which do blend.
+
+| test (`FillAndStrokeFidelityTests`) | mean channel difference | two operators |
+|---|---|---|
+| a rectangle in Multiply, and in Difference | 0.227, 0.452 | 5.599, 9.062 |
+| at a half, in Normal and in Multiply | 0.112, 0.115 | 1.330, 3.085 |
+| filled at 0.7 and stroked at 0.3, in Normal and in Multiply | 0.384, 0.321 | 2.846, 4.595 |
+| filled at 0.3 and stroked at 0.7 | 0.382 | 0.825 |
+| opaque, and stroked at a half; stroked at 0 | 0.168, 0.112 | 2.637, 5.167 |
+| under a soft mask, in Normal and in Multiply | 0.341, 0.353 | 1.568, 3.223 |
+| a star with sharp miters, in Multiply at 0.8 and 0.6 | 0.417 | 3.957 |
+| a gradient as the stroke, and as the fill in Multiply | 0.272, 0.311 | 2.791, 13.124 |
+| a glyph in `Tr 2` in Multiply at 0.7 and 0.3, with `/TK` true and false | 0.518 | 6.379 |
+| at 0.7 and 0.3 in a knockout group, and in one that does not knock out | 0.853, 0.738 | not measured |
+
+Ghostscript 10.08 differs from the standard in three places, and this follows the standard. Each is
+checked by pixel or against a page Ghostscript does draw as it should.
+
+- Under a soft mask it strokes at the fill's alpha where the two differ. PDFium and MuPDF stroke at
+  the stroke's own.
+- It draws the two one over the other where both alphas are 1 and the mode is Normal, also where the
+  stroke is a tiling pattern whose cell is partly transparent. At an alpha of 0.996 it makes the group.
+- It ignores `/AIS`, as above.
+
+PDFium and MuPDF leave the fill whole under a stroke at an alpha of 0, where Ghostscript and the
+standard take it out.
+
+A render makes one layer for each such path, where it made none for paint at an alpha and two for
+paint in a blend mode. Measured once, on a busy machine: 20,000 small rectangles at a half took
+0.9 s where they took 0.2 s, and 5,000 large ones 0.6 s where they took 0.1 s. In Multiply the
+small ones took 0.5 s and 0.4 s, and the large ones 0.3 s and 0.7 s.
+
 **The blending colour space (#494).** Ghostscript 10.08 was measured first. An isolated group
 that names DeviceGray or CalGray is gray, a page whose group names gray is gray whether or not
 it says `/I`, and a group that is not isolated draws the same pixels whatever `/CS` it names.

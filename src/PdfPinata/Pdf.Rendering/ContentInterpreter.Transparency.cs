@@ -601,6 +601,79 @@ internal sealed partial class ContentInterpreter
     }
 
     /// <summary>
+    /// Whether what one operator fills and strokes has to be composed as one object to look as it
+    /// should: the stroke replaces the fill under it, and the two are then laid down together
+    /// (ISO 32000-1 11.7.4.4).
+    /// </summary>
+    /// <remarks>
+    /// False where the fill painted and then the stroke is the same picture: where the stroke is
+    /// opaque and Normal, whatever the fill is, and in a knockout group, where each replaces what
+    /// is under it already.
+    /// </remarks>
+    private bool FillAndStrokeIsComposed
+    {
+        get
+        {
+            var state = State;
+            if (_inKnockout || _observer != null || _device.Hidden || state.FillPaint.IsNothing || state.StrokePaint.IsNothing)
+                return false;
+
+            return state.BlendMode != PageBlendMode.Normal || state.SoftMask != null || state.StrokeAlpha < 1
+                   || state.StrokePaint.Shaded?.Shader is PageTiling { Cell.IsOpaque: false };
+        }
+    }
+
+    /// <summary>
+    /// Draws what one operator fills and strokes as one object: a knockout group of the two.
+    /// </summary>
+    /// <remarks>
+    /// The standard has each painted in the blend mode and through the soft mask in a group that is
+    /// not isolated. An isolated group of the two painted plainly, which is then laid down in that
+    /// mode and through that mask, is the same picture, because only one of them is left at any
+    /// point, and a device composes it for less. A mask that is shape is the exception: it says how
+    /// much of the fill the stroke replaces, so it stays on each.
+    /// </remarks>
+    /// <param name="paint">Fills and strokes.</param>
+    /// <returns>
+    /// False where the device does not compose such a group, which is reported. Nothing is drawn
+    /// then, and the caller paints the two one over the other.
+    /// </returns>
+    private bool TryPaintAsOneObject(Action paint)
+    {
+        var state = State;
+        var (mode, mask) = (state.BlendMode, state.SoftMask);
+        var laidDownThrough = state.AlphaIsShape ? null : mask;
+        var kept = KeepObjects(new DeviceArea());
+        state.BlendMode = PageBlendMode.Normal;
+        if (laidDownThrough != null)
+            state.SoftMask = null;
+        try
+        {
+            paint();
+        }
+        finally
+        {
+            (state.BlendMode, state.SoftMask) = (mode, mask);
+            LeaveObjects(kept);
+        }
+
+        if (laidDownThrough != null && !_device.TrySpend(laidDownThrough))
+            laidDownThrough = null;
+
+        _device.NoteComposed();
+        var asked = new PageGroup(mode, 1, isIsolated: true, isKnockout: true, laidDownThrough, kept.Bounds);
+        if (_device.Device.TryDrawGroup(asked, kept.Recorder.ToPicture(), XMatrix.Identity))
+        {
+            kept.WasFollowed?.Add(kept.Bounds, mode != PageBlendMode.Normal);
+            return true;
+        }
+
+        _sink.Report(PageRenderProblem.UnsupportedFeature, "/K",
+            "The device does not compose what one operator fills and strokes as one object. The stroke is laid over the fill.");
+        return false;
+    }
+
+    /// <summary>
     /// Draws a group that was recorded: whole where the device takes it so, and otherwise as a
     /// group begun on the device, as asked or plainer, with the picture drawn into it.
     /// </summary>
