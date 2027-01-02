@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -372,6 +373,27 @@ public class FontFaceFromBytesTests
         Refusal(act).WithMessage("*no *'" + tag + "'*table*");
     }
 
+    // The encoding of a cmap record does not say the format of its subtable, and a Unicode one of
+    // platform 0 may be format 12.
+    [Test]
+    public void AFormat12SubtableUnderABmpEncodingIsPassedOverForTheFormat4One()
+    {
+        var bytes = WithAFormat12SubtableFirst(LiberationSans());
+
+        var document = new PdfDocument();
+        Draw(document, XFontFace.FromBytes(LiberationSans()));
+        Draw(document, XFontFace.FromBytes(bytes));
+
+        DrawnText.Glyphs(document.Pages[1]).Should().Equal(DrawnText.Glyphs(document.Pages[0]))
+            .And.NotContain(0);
+
+        static void Draw(PdfDocument document, XFontFace face)
+        {
+            using var gfx = XGraphics.FromPdfPage(document.AddPage());
+            gfx.DrawString("Plain", new XFont(face, 20), XBrushes.Black, new XPoint(20, 40));
+        }
+    }
+
     [Test]
     [Arguments(200, "*more tables than it holds*")]
     [Arguments(40_000, "*cut short or damaged*table is said to end at byte*40000 bytes*")]
@@ -637,6 +659,43 @@ public class FontFaceFromBytesTests
         var font = LiberationSans();
         font[DirectoryRecordOf(font, "GPOS") + 9] = 0;
         return font;
+    }
+
+    /// <summary>
+    ///   The font with a cmap that files a format 12 subtable, of no characters, under platform 0 and
+    ///   encoding 3, ahead of the subtables it had.
+    /// </summary>
+    private static byte[] WithAFormat12SubtableFirst(byte[] font)
+    {
+        var directory = DirectoryRecordOf(font, "cmap");
+        var start = (int)BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(directory + 8));
+        var length = (int)BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(directory + 12));
+        var old = font.AsSpan(start, length);
+        int count = BinaryPrimitives.ReadUInt16BigEndian(old[2..]);
+
+        const int record = 8, format12Header = 16;
+        var format12 = length + record;
+        var cmap = new byte[format12 + format12Header];
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(2), (ushort)(count + 1));
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(6), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(cmap.AsSpan(8), (uint)format12);
+        old[4..].CopyTo(cmap.AsSpan(4 + record));
+        for (var at = 4 + record; at < 4 + record * (count + 1); at += record)
+        {
+            var offset = BinaryPrimitives.ReadUInt32BigEndian(cmap.AsSpan(at + 4));
+            BinaryPrimitives.WriteUInt32BigEndian(cmap.AsSpan(at + 4), offset + record);
+        }
+
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(format12), 12);
+        BinaryPrimitives.WriteUInt32BigEndian(cmap.AsSpan(format12 + 4), format12Header);
+
+        var end = (font.Length + 3) & ~3;
+        var patched = new byte[end + ((cmap.Length + 3) & ~3)];
+        font.CopyTo(patched, 0);
+        cmap.CopyTo(patched, end);
+        BinaryPrimitives.WriteUInt32BigEndian(patched.AsSpan(directory + 8), (uint)end);
+        BinaryPrimitives.WriteUInt32BigEndian(patched.AsSpan(directory + 12), (uint)cmap.Length);
+        return patched;
     }
 
     /// <summary>
