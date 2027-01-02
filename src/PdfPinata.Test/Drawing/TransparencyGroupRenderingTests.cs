@@ -418,12 +418,15 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
 
         var pages = _rasterized.Of(document, name);
 
-        Count(pages[0], c => c is { R: < 60, G: < 60, B: < 60 }).Should().BeGreaterThan(500,
-            "something has to be drawn over the backdrop, or two blank pages would agree");
+        _rasterized.Compare(pages[0], pages[1], () =>
+        {
+            Count(pages[0], c => c is { R: < 60, G: < 60, B: < 60 }).Should().BeGreaterThan(500,
+                "something has to be drawn over the backdrop, or two blank pages would agree");
 
-        var furthestApart = pages[0].Compare(pages[1], ErrorMetric.PeakAbsolute) * 255;
-        furthestApart.Should().BeLessThanOrEqualTo(2,
-            "a group that changes nothing leaves every pixel as it was, but for the rounding of a colour that goes through the group's buffer");
+            var furthestApart = pages[0].Compare(pages[1], ErrorMetric.PeakAbsolute) * 255;
+            furthestApart.Should().BeLessThanOrEqualTo(2,
+                "a group that changes nothing leaves every pixel as it was, but for the rounding of a colour that goes through the group's buffer");
+        });
     }
 
     // Tagging ends and reopens sequences around the group and inside it, and marks what the group
@@ -465,9 +468,12 @@ public sealed class TransparencyGroupRenderingTests : IDisposable
 
         var pages = _rasterized.Of(document, "tagged_or_not");
 
-        Count(pages[0], c => c is { R: < 60, G: < 60, B: < 60 }).Should().BeGreaterThan(500,
-            "the text has to be there, or two blank pages would agree");
-        (pages[0].Compare(pages[1], ErrorMetric.PeakAbsolute) * 255).Should().Be(0);
+        _rasterized.Compare(pages[0], pages[1], () =>
+        {
+            Count(pages[0], c => c is { R: < 60, G: < 60, B: < 60 }).Should().BeGreaterThan(500,
+                "the text has to be there, or two blank pages would agree");
+            (pages[0].Compare(pages[1], ErrorMetric.PeakAbsolute) * 255).Should().Be(0);
+        });
     }
 
     private IMagickImage<byte> Rasterize(string name, Action<XGraphics> draw) =>
