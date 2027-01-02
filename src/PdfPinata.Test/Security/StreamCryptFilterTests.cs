@@ -75,6 +75,50 @@ public class StreamCryptFilterTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public void StreamsSharingTheirArraysAreEachDecryptedWithTheirOwnCryptFilter(
+        [Matrix("/V2", "/AESV2", "/AESV3")] string method,
+        [Matrix("/Filter 8 0 R /DecodeParms [<< /Name /StdCF >> << /Predictor 1 >>]",
+            "/Filter [/Crypt /FlateDecode] /DecodeParms 9 0 R",
+            "/Filter 8 0 R /DecodeParms 9 0 R",
+            "/Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /StdCF >> << /Predictor 1 >>]")] string entries)
+    {
+        var plain = new CryptFilterDocument();
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " " + entries, ContentEntries = entries,
+            Metadata = Filtering.FlateDecode.Encode(plain.Metadata),
+            Content = Filtering.FlateDecode.Encode(plain.Content),
+            ExtraObjects = ["[/Crypt /FlateDecode]", "[<< /Name /StdCF >> << /Predictor 1 >>]"]
+        };
+
+        var document = Pdf.IO.PdfReader.Open(new MemoryStream(fixture.Build()),
+            CryptFilterDocument.OwnerPassword, PdfDocumentOpenMode.Modify);
+        ShouldHoldBoth(document);
+
+        document.SecuritySettings.UserPassword = "user771";
+        using var saved = new MemoryStream();
+        document.Save(saved, false);
+        saved.Position = 0;
+        ShouldHoldBoth(Pdf.IO.PdfReader.Open(saved, "user771", PdfDocumentOpenMode.Import));
+
+        void ShouldHoldBoth(PdfDocument read)
+        {
+            var metadata = Metadata(read);
+            var content = read.Pages[0].Elements.GetDictionary("/Contents");
+            metadata.Stream.UnfilteredValue.Should().Equal(plain.Metadata);
+            content.Stream.UnfilteredValue.Should().Equal(plain.Content);
+            foreach (var stream in new[] { metadata, content })
+            {
+                stream.Elements.GetArray("/Filter").Elements.Should().ContainSingle().Which.ToString().Should().Be("/FlateDecode");
+                stream.Elements.GetArray("/DecodeParms").Elements.Should().ContainSingle()
+                    .Which.Should().BeAssignableTo<PdfDictionary>().Which.Elements.GetInteger("/Predictor").Should().Be(1);
+            }
+        }
+    }
+
+    [Test]
     [Arguments("/V2")]
     [Arguments("/AESV2")]
     [Arguments("/AESV3")]
