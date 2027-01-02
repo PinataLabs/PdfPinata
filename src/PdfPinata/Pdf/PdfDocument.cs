@@ -525,10 +525,6 @@ public sealed class PdfDocument : PdfObject, IDisposable
             if (iref.Value == _trailer || (strayHandler != null && iref.Value == strayHandler))
                 continue;
 
-            // Left by an earlier full save, and no part of this revision.
-            if (_defaultMetadata != null && iref.Value == _defaultMetadata)
-                continue;
-
             if (iref.Value != null && (iref.Value.IsDirty || !_originalObjectNumbers.Contains(iref.ObjectNumber)))
                 changed.Add(iref);
         }
@@ -696,14 +692,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         // Only a full save does this. A revision appended to a file holds what the caller changed,
         // and a packet nobody asked for can be more than a certified document allows.
-        //
-        // The object the last save used is used again while the table holds it. The objects of a
-        // document open for appending are not renumbered, and a classic cross-reference table has
-        // no place for the number a replaced one would leave unused.
-        var held = _defaultMetadata != null && _irefTable[_defaultMetadata.ObjectID] == _defaultMetadata.Reference
-            ? _defaultMetadata
-            : null;
-        _defaultMetadata = Metadata.PdfConformanceWriter.AttachDefaultMetadata(this, held) ?? held;
+        _defaultMetadata = Metadata.PdfConformanceWriter.AttachDefaultMetadata(this);
 
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
@@ -720,23 +709,27 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal bool HasDrawnIcons { get; set; }
 
     /// <summary>
-    /// The XMP packet a full save added because the document is PDF 2.0, or null.
+    /// The XMP packet the last full save added because the document is PDF 2.0, or null.
     /// </summary>
     private PdfDictionary _defaultMetadata;
 
     /// <summary>
-    /// Takes the packet the last save added off the catalog, so that this save does not take it for
-    /// a packet the document came with.
+    /// Takes the packet the last save added out again, so that this one is built from the
+    /// information dictionary as it is now, and is not taken for a packet the document came with.
     /// </summary>
-    private void DetachDefaultMetadata()
+    private void RemoveDefaultMetadata()
     {
-        if (_defaultMetadata == null
-            || Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) != _defaultMetadata)
+        if (_defaultMetadata == null)
             return;
 
-        var changed = Catalog.IsDirty;
-        Catalog.Elements.Remove(PdfCatalog.Keys.Metadata);
-        Catalog.IsDirty = changed;
+        if (Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) == _defaultMetadata)
+        {
+            var changed = Catalog.IsDirty;
+            Catalog.Elements.Remove(PdfCatalog.Keys.Metadata);
+            Catalog.IsDirty = changed;
+        }
+        _irefTable.Remove(_defaultMetadata.Reference);
+        _defaultMetadata = null;
     }
 
     private void Write(PdfWriter writer)
@@ -816,19 +809,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void WriteWithCrossReferenceTable(PdfWriter writer)
     {
         writer.WriteFileHeader(this);
-        var irefs = _irefTable.AllReferences;
-        var count = irefs.Length;
-        for (var idx = 0; idx < count; idx++)
+        foreach (var iref in _irefTable.AllReferences)
         {
-            var iref = irefs[idx];
             iref.Position = writer.Position;
             iref.Value.WriteObject(writer);
         }
 
         var startxref = writer.Position;
-        _irefTable.WriteObject(writer);
+        var size = _irefTable.WriteObject(writer);
         writer.WriteRaw("trailer\n");
-        _trailer.Elements.SetInteger("/Size", count + 1);
+        _trailer.Elements.SetInteger("/Size", size);
         _trailer.WriteObject(writer);
         writer.WriteEof(startxref);
     }
@@ -838,7 +828,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal override void PrepareForSave()
     {
-        DetachDefaultMetadata();
+        RemoveDefaultMetadata();
 
         var info = Info;
 

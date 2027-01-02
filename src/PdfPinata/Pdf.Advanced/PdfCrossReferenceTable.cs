@@ -164,25 +164,44 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     internal int MaxObjectNumber;
 
     /// <summary>
-    /// Writes the xref section in pdf stream.
+    /// Writes the xref section in pdf stream, and answers the <c>/Size</c> that goes with it.
     /// </summary>
-    internal void WriteObject(PdfWriter writer)
+    /// <remarks>
+    /// The first section of a file has one subsection, which begins at object 0, and an entry in it
+    /// says which object it is for by its place alone. So a number nothing has gets an entry too: a
+    /// free one, which names the next free number, and the last of them names 0 (ISO 32000-1 7.5.4).
+    /// Only a document open for appending can have such numbers, as any other is renumbered.
+    /// </remarks>
+    internal int WriteObject(PdfWriter writer)
     {
-        writer.WriteRaw("xref\n");
-
         var irefs = AllReferences;
+        var size = irefs[^1].ObjectNumber + 1;
+        var inUse = new PdfReference[size];
+        foreach (var iref in irefs)
+            inUse[iref.ObjectNumber] = iref;
 
-        var count = irefs.Length;
-        writer.WriteRaw($"0 {count + 1}\n");
-        writer.WriteRaw($"{0:0000000000} {65535:00000} {"f"} \n");
-
-        for (var idx = 0; idx < count; idx++)
+        var nextFree = new int[size];
+        var next = 0;
+        for (var number = size - 1; number >= 0; number--)
         {
-            var iref = irefs[idx];
-
-            // Acrobat is very pedantic; it must be exactly 20 bytes per line.
-            writer.WriteRaw($"{iref.Position:0000000000} {iref.GenerationNumber:00000} {"n"} \n");
+            nextFree[number] = next;
+            if (inUse[number] == null)
+                next = number;
         }
+
+        writer.WriteRaw("xref\n");
+        writer.WriteRaw($"0 {size}\n");
+        writer.WriteRaw($"{nextFree[0]:0000000000} {65535:00000} {"f"} \n");
+
+        for (var number = 1; number < size; number++)
+        {
+            // Acrobat is very pedantic; it must be exactly 20 bytes per line.
+            writer.WriteRaw(inUse[number] is { } iref
+                ? $"{iref.Position:0000000000} {iref.GenerationNumber:00000} {"n"} \n"
+                : $"{nextFree[number]:0000000000} {0:00000} {"f"} \n");
+        }
+
+        return size;
     }
 
     /// <summary>
