@@ -124,12 +124,15 @@ public sealed class PdfStructureBuilder
                                          || Root.Maps(element.Tag.Name))
                 continue;
 
-            // Before the version is raised, so that the refusal leaves it where it was.
-            if (_document.Options.UAConformance == PdfUAConformance.PdfUA1)
+            // Before the version is raised or the element placed, so that a refused save leaves neither
+            // behind in a document the caller goes on to change and save.
+            if (_document.Options.UAConformance == PdfUAConformance.PdfUA1
+                || _document.Options.Conformance != PdfAConformance.None)
                 throw new InvalidOperationException(
-                    "A PDF/UA-1 document is PDF 1.7, and the structure element type " + element.Tag.Name
-                    + " is one only PDF 2.0 defines. Use a type of PDF 1.7, claim PDF/UA-2, or, if the "
-                    + "name is a type of your own, map it in Structure.Root.RoleMap.");
+                    "PDF/UA-1 and PDF/A-1, 2 and 3 are defined on PDF 1.7 or earlier, and the structure "
+                    + "element type " + element.Tag.Name + " is one only PDF 2.0 defines. Use a type of PDF "
+                    + "1.7, drop the claim, or, if the name is a type of your own, map it in "
+                    + "Structure.Root.RoleMap.");
 
             PdfVersionRequirements.Require(_document, 20);
             element.Namespace = Pdf20Namespace;

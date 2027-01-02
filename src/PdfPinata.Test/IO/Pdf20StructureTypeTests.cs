@@ -295,6 +295,20 @@ public class Pdf20StructureTypeTests
     }
 
     [Test]
+    public void APdfAClaimIsRefusedForATypeOnlyPdf20DefinesAndLeavesNoTraceOfIt()
+    {
+        var document = Headed(1);
+        var title = document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
+        document.Options.Conformance = PdfAConformance.PdfA2A;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*/Title*PDF 2.0*RoleMap*");
+        document.Version.Should().BeLessThan(20);
+        title.Namespace.Should().BeNull();
+    }
+
+    [Test]
     public void APdfUa1ClaimAtPdf20StillTakesANote()
     {
         var document = Headed(1);
