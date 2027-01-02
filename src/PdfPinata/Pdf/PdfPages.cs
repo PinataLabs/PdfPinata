@@ -555,6 +555,14 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
         CloneElement(page, importPage, PdfPage.Keys.Trans, true);
         CloneElement(page, importPage, PdfPage.Keys.Dur, true);
 
+        // A page's own output intents say what its colours mean. They and the files associated
+        // with it go through the imported-object table, so a profile or a file that several pages
+        // name is written once.
+        CloneElement(page, importPage, PdfPage.Keys.OutputIntents, false);
+        if (page.OutputIntent != null)
+            PdfVersionRequirements.Require(_document, 20);
+        CloneElement(page, importPage, PdfPage.Keys.AF, false);
+
         // Deliberately not copied: /StructParents, /B, /AA, /Metadata, /PieceInfo,
         // /SeparationInfo, /Thumb, /ID, /PZ, /PresSteps, /TemplateInstantiated and /VP. Most
         // name a place in a structure that belongs to the other document - its structure tree's

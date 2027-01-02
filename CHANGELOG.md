@@ -63,9 +63,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A file can be associated with a part of a document.** PDF 2.0 puts `/AF` on a page, a form or image XObject, an annotation and a structure element, not only on the document. `PdfDocument.Attachments.Embed` embeds a file without attaching it to anything, `Associate` takes the part, or the `XImage` or `XForm`, as a second argument, and `AssociatedWith` reads a part's files back. No version is raised. A PDF/A claim now holds these files to the same rules as the document's own: PDF/A-1 and 2 refuse them, and PDF/A-3 accepts a file that only a part lists, which it used to refuse as associated with nothing. (#743)
 - **`PdfAFRelationship` has `EncryptedPayload`, `FormData` and `Schema`**, the three values ISO 32000-2 adds. A file that carries one used to read as `Unspecified`. (#743)
+- **A page can have an output intent of its own.** PDF 2.0 lets a page say what its own colours mean, in place of the document's output intent. `PdfPage.OutputIntent` takes a `PdfOutputIntent`, which embeds an ICC profile and names its condition, and reads one back from a file. Assign the same one to several pages and its profile is written once. Setting one raises the document to PDF 2.0, so a PDF/A-1, 2 or 3 claim on that document is refused. (#744)
 
 #### Fixed
 
+- **Importing a page keeps its output intents and its associated files.** `/OutputIntents` and `/AF` were left behind, so the colours of a page with an output intent of its own could change, and its files were lost. A profile or a file that several pages of one document share is written once, and `Options.DeduplicateResources` now merges equal output profiles that come from different documents. An imported page with an output intent raises the document to PDF 2.0. A PDF/A claim is refused on a document that takes in such a page, and is held to its rules for attachments when a page brings a file. (#744)
 - **Associating a file no longer drops what a single-valued `/AF` held.** Where another program had written the catalog's `/AF` as one file specification and not an array, `Attachments.Associate` and `Add` replaced it. (#743)
 
 #### Changed

@@ -249,9 +249,10 @@ public sealed class PdfDocumentOptions
     /// separately, so a logo or a font that every one of them carries is written once per
     /// document. With this set, the save compares the resources of every page - fonts and their
     /// programs, descriptors and widths, images, forms, colour spaces, graphics states, patterns,
-    /// shadings, functions and page content streams - and keeps one of each set that is byte for
-    /// byte the same, all references included. Objects whose identity matters are never merged:
-    /// pages, annotations, form fields, structure elements, optional content groups, signatures.
+    /// shadings, functions, page content streams and the profiles of a page's own output intents -
+    /// and keeps one of each set that is byte for byte the same, all references included. Objects
+    /// whose identity matters are never merged: pages, annotations, form fields, structure
+    /// elements, optional content groups, signatures.
     /// </para>
     /// <para>
     /// Only identical objects are merged. Two subsets of the same font taken for different text are

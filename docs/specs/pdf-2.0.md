@@ -17,7 +17,7 @@ they cannot show.
 
 | area | today | where |
 |---|---|---|
-| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
+| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. A page-level output intent and a PDF/UA-2 claim raise a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
@@ -27,8 +27,8 @@ they cannot show.
 | `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
 | Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
-| Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
-| Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
+| Output intents | `PdfPage.OutputIntent` gives a page its own and reads it back, and rendering uses it. Assigned to several pages, one `PdfOutputIntent` is written once. The document's is written for a PDF/A claim alone. | `PdfOutputIntent`, `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
+| Page import | A page's `/OutputIntents` and `/AF` come along, and what several pages of one source share is written once. `DeduplicateResources` also merges equal profiles of pages from different sources. | `PdfPages.ImportExternalPage`, `PdfResourceDeduplicator` |
 | Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
@@ -42,6 +42,8 @@ they cannot show.
    `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type and
    a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
    the version: a 1.7 file read with AES-256 keeps its 1.7 header, because the caller asked for nothing.
+   An imported page is different, because it changes the document it is added to: one with an output
+   intent of its own raises that document to 2.0.
 4. **At 2.0, a deprecated construct the writer adds on its own is left out, and one the caller asks for
    by name is refused** with an `InvalidOperationException` that names the version and the construct. The
    first costs the caller nothing. The second cannot be dropped quietly, because the caller would believe

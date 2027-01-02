@@ -575,7 +575,7 @@ internal static class PdfConformanceWriter
     /// this method describes has to be one of them or the other.
     /// </para>
     /// </remarks>
-    private static int ComponentsOf(byte[] profile, PdfColorMode mode)
+    internal static int ComponentsOf(byte[] profile, PdfColorMode mode)
     {
         var space = DataColorSpaceOf(profile);
         var components = space == null ? null : ComponentsOfSpace(space);
@@ -738,34 +738,9 @@ internal static class PdfConformanceWriter
             ? options.OutputIntentIdentifier ?? "Custom"
             : PdfOutputIntents.SrgbIdentifier;
 
-        var profile = new PdfDictionary(document);
-        profile.Elements.SetInteger("/N", ComponentsOf(bytes, options.ColorMode));
-        profile.CreateStream(bytes);
-        document._irefTable.Add(profile);
-
-        var intent = new PdfDictionary(document);
-        intent.Elements.SetName(Keys.Type, "/OutputIntent");
-
-        // /GTS_PDFA1 for every part of PDF/A, not only the first. The subtype names the family
-        // rather than the part — a quirk of the standard that reads like a mistake and is not.
-        intent.Elements.SetName(Keys.S, "/GTS_PDFA1");
-        intent.Elements.SetString(Keys.OutputConditionIdentifier, identifier);
-        intent.Elements[Keys.DestOutputProfile] = profile.Reference;
-        document._irefTable.Add(intent);
-
+        var intent = new PdfOutputIntent(document, bytes, identifier);
         var intents = new PdfArray(document);
         intents.Elements.Add(intent.Reference);
         document.Catalog.Elements[PdfCatalog.Keys.OutputIntents] = intents;
-    }
-
-    /// <summary>
-    /// The entries of an output intent dictionary.
-    /// </summary>
-    private static class Keys
-    {
-        public const string Type = "/Type";
-        public const string S = "/S";
-        public const string OutputConditionIdentifier = "/OutputConditionIdentifier";
-        public const string DestOutputProfile = "/DestOutputProfile";
     }
 }
