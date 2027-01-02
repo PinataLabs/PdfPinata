@@ -399,13 +399,24 @@ public class SoftMaskTests
         var set = Array.FindIndex(lines, start, line => line.EndsWith(" gs", StringComparison.Ordinal));
         var painted = Array.FindIndex(lines, start, line => line.EndsWith(" Do", StringComparison.Ordinal));
 
+        // The transform the page has in force there is the last one written before the group.
+        var inForce = Concatenated([lines[..start].Last(line => line.EndsWith(" cm", StringComparison.Ordinal))]);
+        ShouldBe(inForce, new XMatrix(scaleX, 0, 0, scaleY, 20, 30));
+        var recordedIn = new XMatrix(recorded, 0, 0, recorded, 0, 0);
+
         var toMask = Concatenated(lines[start..set]);
-        toMask.M11.Should().BeApproximately(recorded / scaleX, 1e-3 * recorded / scaleX);
-        toMask.M22.Should().BeApproximately(recorded / scaleY, 1e-3 * recorded / scaleY);
+        ShouldBe(toMask, recordedIn * Inverse(inForce));
 
         var back = Concatenated(lines[set..painted]);
-        back.M11.Should().BeApproximately(scaleX / recorded, 1e-3 * scaleX / recorded);
-        back.M22.Should().BeApproximately(scaleY / recorded, 1e-3 * scaleY / recorded);
+        ShouldBe(back, inForce * Inverse(recordedIn));
+
+        var both = back * toMask;
+        both.M11.Should().BeApproximately(1, 1e-3);
+        both.M12.Should().BeApproximately(0, 1e-9);
+        both.M21.Should().BeApproximately(0, 1e-9);
+        both.M22.Should().BeApproximately(1, 1e-3);
+        both.OffsetX.Should().BeApproximately(0, 1e-3 * 20 / scaleX, "the content is back where it was");
+        both.OffsetY.Should().BeApproximately(0, 1e-3 * 30 / scaleY, "the content is back where it was");
     }
 
     [Test]
@@ -521,6 +532,18 @@ public class SoftMaskTests
         using var stream = new MemoryStream();
         document.Save(stream, false);
         return stream.ToArray();
+    }
+
+    private static void ShouldBe(XMatrix actual, XMatrix expected)
+    {
+        foreach (var (value, wanted) in actual.GetElements().Zip(expected.GetElements()))
+            value.Should().BeApproximately(wanted, 1e-3 * Math.Abs(wanted), $"{actual} should be {expected}");
+    }
+
+    private static XMatrix Inverse(XMatrix matrix)
+    {
+        matrix.Invert();
+        return matrix;
     }
 
     private static XMatrix Concatenated(string[] lines)
