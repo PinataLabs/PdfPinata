@@ -54,6 +54,10 @@ internal sealed class StandardFontMetrics(PdfDictionary font)
                 widths[code] = width;
         }
 
+        // An encoding can name no glyph the face has. The entries are required all the same.
+        if (Array.TrueForAll(widths, width => width == null))
+            widths[0] = 0;
+
         var first = Array.FindIndex(widths, width => width != null);
         var last = Array.FindLastIndex(widths, width => width != null);
 
