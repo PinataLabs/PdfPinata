@@ -2847,9 +2847,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     }
 
     /// <summary>
-    /// A number as <see cref="Config.SignificantFigures4"/> writes it.
+    /// A number rounded to the four decimals of <see cref="Config.SignificantFigures4"/>.
     /// </summary>
-    private static double AsWritten(double value) => Math.Round(value, 4, MidpointRounding.AwayFromZero);
+    /// <remarks>
+    /// Scaled by hand rather than by <c>Math.Round(value, 4)</c>, which sends values halfway between
+    /// two decimals the other way on .NET 11 than on .NET 8 and 10. The file is the same on each.
+    /// </remarks>
+    private static double AsWritten(double value) =>
+        Math.Round(value * 10000, MidpointRounding.AwayFromZero) / 10000;
 
     /// <summary>
     /// Makes the specified image to the current graphics object.
