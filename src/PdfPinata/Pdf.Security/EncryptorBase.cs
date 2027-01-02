@@ -92,6 +92,8 @@ internal abstract class EncryptorBase
 
     public bool HaveOwnerPermission { get; protected set; }
 
+    public byte[] PasswordBytes { get; protected set; }
+
     public void Initialize(PdfDocument document, PdfDictionary encryptionDictionary)
     {
         doc = document;

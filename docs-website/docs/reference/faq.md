@@ -110,8 +110,8 @@ work out columns or reading order. See [Text extraction](../existing-pdfs/text-e
 ### Can it sign and encrypt PDFs?
 
 Yes. The `PdfPinata.Signing` package signs documents with a certificate and can add a trusted
-timestamp. The core package encrypts documents with a password, using RC4. It opens documents
-encrypted with RC4 or AES, but it does not write AES. See
+timestamp. The core package encrypts documents with a password, using AES-256 or RC4. It opens
+documents encrypted with either, or with AES-128. See
 [Digital signatures](../standards/digital-signatures.md) and [Encryption](../standards/encryption.md).
 
 ### Can it merge and split PDFs?

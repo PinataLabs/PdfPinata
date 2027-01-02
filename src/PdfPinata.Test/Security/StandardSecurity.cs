@@ -9,7 +9,7 @@ namespace PdfPinata.Test.Security;
 
 /// <summary>
 ///   An independent implementation of the standard security handler, enough of it to decrypt the
-///   strings of a document encrypted with RC4. Tests that check what PdfPinata writes need a
+///   strings of a document encrypted with RC4 or AES. Tests that check what PdfPinata writes need a
 ///   reader that does not share its assumptions: a writer and a reader that make the same mistake
 ///   agree with each other perfectly, which is how the fault in issue 460 survived a round trip
 ///   test.
@@ -23,12 +23,23 @@ internal sealed class StandardSecurity
 {
     private readonly string _pdf;
     private readonly byte[] _fileKey;
+    private readonly bool _aes;
 
     public StandardSecurity(byte[] document, string userPassword = "")
     {
         _pdf = Encoding.Latin1.GetString(document);
         Entries = EncryptionEntries.Read(document);
         Revision = Entries.Revision;
+        _aes = Entries.Dictionary.Contains("/AESV");
+
+        if (Revision >= 5)
+        {
+            var user = Entries.User;
+            DerivedKeyMatchesTheDocument = StartsWith(user, Aes256Security.Hash(userPassword, user[32..40], [], Revision), 32);
+            _fileKey = Aes256Security.UnwrapKey(Aes256Security.Hash(userPassword, user[40..48], [], Revision),
+                StringValue(Entries.Dictionary, "/UE"));
+            return;
+        }
 
         _fileKey = FileKey(Pad(userPassword), Entries.Owner, Entries.Permissions, Entries.Id, Revision,
             Entries.KeyLength, Entries.EncryptMetadata);
@@ -45,13 +56,27 @@ internal sealed class StandardSecurity
     /// <summary>Whether this class agrees with the document about the file encryption key.</summary>
     public bool DerivedKeyMatchesTheDocument { get; }
 
+    /// <summary>The file key as this class derived it, or took it out of <c>/UE</c>.</summary>
+    public byte[] FileKeyInUse => _fileKey;
+
+    /// <summary>Algorithm 1 and, from revision 5 on, 1.A: a string or stream of an object, decrypted.</summary>
+    private byte[] Decrypt(int objectNumber, byte[] data)
+    {
+        if (!_aes)
+            return Rc4(ObjectKey(_fileKey, objectNumber, 0), data);
+
+        using var aes = Aes.Create();
+        aes.Key = Revision >= 5 ? _fileKey : ObjectKey(_fileKey, objectNumber, 0, aes: true);
+        return aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), PaddingMode.PKCS7);
+    }
+
     /// <summary>
     ///   The entry of the /Info dictionary with the whole of it decrypted, byte order mark and
     ///   all. What a conforming reader has in hand before it decides how to decode it.
     /// </summary>
     public byte[] DecryptedInfoBytes(string key)
     {
-        return Rc4(ObjectKey(_fileKey, InfoObjectNumber, 0), StringValue(InfoDictionary, key));
+        return Decrypt(InfoObjectNumber, StringValue(InfoDictionary, key));
     }
 
     /// <summary>The entry of the /Info dictionary, decrypted and decoded the way a reader decodes it.</summary>
@@ -112,7 +137,7 @@ internal sealed class StandardSecurity
 
     /// <summary>A string entry of an object, decrypted with that object's own key.</summary>
     public byte[] DecryptedObjectBytes(int objectNumber, string key) =>
-        Rc4(ObjectKey(_fileKey, objectNumber, 0), RawObjectBytes(objectNumber, key));
+        Decrypt(objectNumber, RawObjectBytes(objectNumber, key));
 
     /// <summary>
     ///   Every hex string in an object, in the order they stand in the file, each decrypted with that
@@ -120,9 +145,8 @@ internal sealed class StandardSecurity
     /// </summary>
     public IReadOnlyList<byte[]> DecryptedHexStrings(int objectNumber)
     {
-        var key = ObjectKey(_fileKey, objectNumber, 0);
         return Regex.Matches(ObjectBody(objectNumber), "<([0-9A-Fa-f]+)>")
-            .Select(hex => Rc4(key, Convert.FromHexString(hex.Groups[1].Value)))
+            .Select(hex => Decrypt(objectNumber, Convert.FromHexString(hex.Groups[1].Value)))
             .ToList();
     }
 
@@ -372,6 +396,9 @@ internal sealed class StandardSecurity
 /// </summary>
 internal sealed class EncryptionEntries
 {
+    /// <summary>The encryption dictionary as it stands in the file.</summary>
+    public string Dictionary { get; private init; }
+
     public byte[] Id { get; private init; }
     public byte[] Owner { get; private init; }
     public byte[] User { get; private init; }
@@ -401,6 +428,7 @@ internal sealed class EncryptionEntries
         int? bits = length.Success ? int.Parse(length.Groups[1].Value) : null;
         return new EncryptionEntries
         {
+            Dictionary = body,
             Id = StandardSecurity.FromHex(StandardSecurity.Last(pdf, @"/ID\s*\[\s*<([0-9A-Fa-f]+)>").Groups[1].Value),
             Owner = StandardSecurity.StringValue(own, "/O"),
             User = StandardSecurity.StringValue(own, "/U"),
