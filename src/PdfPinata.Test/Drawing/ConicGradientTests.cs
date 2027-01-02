@@ -128,6 +128,25 @@ public class ConicGradientTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void HardEdgesDoNotCountTowardsTheWedgesARepeatingListMayHave(bool repeat)
+    {
+        const int sectors = 10_001;
+        var stops = Enumerable.Range(0, sectors).SelectMany(sector =>
+        {
+            var color = sector % 2 == 0 ? XColors.Black : XColors.White;
+            return new XGradientStop[]
+            {
+                new(color, sector / (double)sectors), new(color, (sector + 1) / (double)sectors)
+            };
+        }).ToArray();
+
+        WedgesOf(new XConicGradientBrush(Centre, 0, stops) { Repeat = repeat })
+            .Count.Should().BeInRange(sectors, sectors + 10);
+    }
+
+    [Test]
     public void ColoursThatChangeFasterThanAWedgeCanBeAreCutNoFinerThanTheCeiling()
     {
         var stops = Enumerable.Range(0, 1001)

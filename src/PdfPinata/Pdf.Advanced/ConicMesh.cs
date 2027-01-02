@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Internal;
 
@@ -209,8 +210,9 @@ internal static class ConicMesh
 
         if (brush.Repeat)
         {
-            if (!(period * GradientRepeat.MaximumPeriods >= 1)
-                || Math.Ceiling(1 / period) * (stops.Length - 1) > Resolution)
+            var blends = Enumerable.Range(1, stops.Length - 1)
+                .Count(index => stops[index].Offset > stops[index - 1].Offset);
+            if (!(period * GradientRepeat.MaximumPeriods >= 1) || Math.Ceiling(1 / period) * blends > Resolution)
                 return Averaged(stops, period == 0);
 
             // From the repeat that starts at or before the start of the turn.
