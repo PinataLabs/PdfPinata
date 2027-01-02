@@ -252,8 +252,10 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
 
         new PdfName(PdfStream.Keys.Filter).WriteObject(writer);
         writer.WriteRaw("[/Crypt");
+        // A name that is an object of its own is written out, because this library does not follow a
+        // reference inside the array when it reads one.
         foreach (var filter in filters)
-            filter.WriteObject(writer);
+            (PdfItemValues.TryGetName(filter, out var name) ? new PdfName(name) : filter).WriteObject(writer);
         writer.WriteRaw("]\n");
 
         new PdfName(PdfStream.Keys.DecodeParms).WriteObject(writer);
@@ -265,15 +267,16 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         writer.WriteRaw("]\n");
     }
 
-    /// <summary>The items of an entry that holds either one item or an array of them.</summary>
+    /// <summary>
+    /// The items of an entry that holds either one item or an array of them. One that is an object of
+    /// its own is answered as the reference to it, which is what can be written inside an array.
+    /// </summary>
     private List<PdfItem> ItemsOf(string key)
     {
         var item = Elements[key];
-        if (item is PdfReference reference)
-            item = reference.Value;
-        return item switch
+        return PdfReference.Dereference(item) switch
         {
-            null => [],
+            null or PdfNull or PdfNullObject => [],
             PdfArray array => [..array.Elements],
             _ => [item]
         };

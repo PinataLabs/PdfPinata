@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -245,6 +246,30 @@ public class FullSaveOfAesDocumentTests
         ShouldRead(saved, user, fixture);
         if (revision >= 5)
             PermsOf(saved, FileKeyOf(saved, user))[8].Should().Be((byte)'F');
+    }
+
+    [Test]
+    [Arguments("/Filter 8 0 R /DecodeParms 9 0 R", "/FlateDecode", "<< /Predictor 1 >>")]
+    [Arguments("/Filter 8 0 R /DecodeParms 9 0 R", "[/FlateDecode]", "[<< /Predictor 1 >>]")]
+    [Arguments("/Filter [8 0 R] /DecodeParms [9 0 R]", "/FlateDecode", "<< /Predictor 1 >>")]
+    public void FiltersHeldInObjectsOfTheirOwnGoBehindTheCryptFilter(string entries, string filter, string parms)
+    {
+        var plain = new CryptFilterDocument().Metadata;
+        var deflated = new MemoryStream();
+        using (var zlib = new ZLibStream(deflated, CompressionMode.Compress, leaveOpen: true))
+            zlib.Write(plain);
+        var fixture = new CryptFilterDocument
+        {
+            Method = "/AESV2", UserPassword = User, EncryptMetadata = false, Metadata = deflated.ToArray(),
+            MetadataEntries = " " + entries, ExtraObjects = [filter, parms]
+        };
+
+        var saved = Save(fixture.Build(), Owner, _ => { });
+
+        var header = Regex.Match(Text(saved), @"/Type\s*/Metadata.*?stream\r?\n", RegexOptions.Singleline).Value;
+        header.Should().Contain("/Crypt").And.NotContain("endobj", "a stream's dictionary holds no object of its own");
+        var metadata = (PdfDictionary)((PdfReference)Open(saved, User).Internals.Catalog.Elements["/Metadata"]).Value;
+        metadata.Stream.UnfilteredValue.Should().Equal(plain);
     }
 
     [Test]
