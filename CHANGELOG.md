@@ -59,6 +59,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### PDF Reader & Writer
 
+#### Added
+
+- **A file can be associated with a part of a document.** PDF 2.0 puts `/AF` on a page, a form or image XObject, an annotation and a structure element, not only on the document. `PdfDocument.Attachments.Embed` embeds a file without attaching it to anything, `Associate` takes the part, or the `XImage` or `XForm`, as a second argument, and `AssociatedWith` reads a part's files back. No version is raised. A PDF/A claim now holds these files to the same rules as the document's own: PDF/A-1 and 2 refuse them, and PDF/A-3 accepts a file that only a part lists, which it used to refuse as associated with nothing. (#743)
+- **`PdfAFRelationship` has `EncryptedPayload`, `FormData` and `Schema`**, the three values ISO 32000-2 adds. A file that carries one used to read as `Unspecified`. (#743)
+
+#### Fixed
+
+- **Associating a file no longer drops what a single-valued `/AF` held.** Where another program had written the catalog's `/AF` as one file specification and not an array, `Attachments.Associate` and `Add` replaced it. (#743)
+
 #### Changed
 
 - **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
