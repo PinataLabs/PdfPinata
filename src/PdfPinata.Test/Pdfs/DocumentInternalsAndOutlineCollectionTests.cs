@@ -122,6 +122,40 @@ public class DocumentInternalsAndOutlineCollectionTests
         read.Internals.SecondDocumentGuid.Should().Be(GuidOf(second));
     }
 
+    /// <summary>
+    ///   An identifier that opens with a mark and would decode as text is answered as its bytes, and a
+    ///   save writes the first one back as it was read.
+    /// </summary>
+    [Test]
+    [Arguments("EFBBBF0102030405060708090A0B0C0D")]
+    [Arguments("EFBBBF41C3A9E8A1A8F0A08080424344")]
+    [Arguments("FEFF0102030405060708090A0B0C0D0E")]
+    public void AnIdentifierThatCouldBeTextIsItsBytes(string hex)
+    {
+        var bytes = Convert.FromHexString(hex);
+        var saved = System.Text.Encoding.Latin1.GetString(Saved.Bytes(ADocumentOf(1)));
+        var patched = System.Text.Encoding.Latin1.GetBytes(System.Text.RegularExpressions.Regex.Replace(saved,
+            @"/ID\s*\[\s*<[0-9A-Fa-f]*>\s*<[0-9A-Fa-f]*>", $"/ID [<{hex}> <{hex}>"));
+
+        var read = Saved.Open(patched, PdfDocumentOpenMode.Import);
+        ShouldBeTheBytes(read.Internals.FirstDocumentID, read.Internals.FirstDocumentGuid);
+        ShouldBeTheBytes(read.Internals.SecondDocumentID, read.Internals.SecondDocumentGuid);
+
+        // Opened to be changed, a document has a new second identifier already.
+        var appending = Saved.Open(patched, PdfDocumentOpenMode.Append);
+        appending.Info.Title = "changed";
+        using var appended = new System.IO.MemoryStream();
+        appending.SaveIncremental(appended);
+        foreach (var again in new[] { Saved.Open(appended.ToArray()), Saved.Open(patched).Reopened() })
+            ShouldBeTheBytes(again.Internals.FirstDocumentID, again.Internals.FirstDocumentGuid);
+
+        void ShouldBeTheBytes(string identifier, Guid guid)
+        {
+            System.Text.Encoding.Latin1.GetBytes(identifier).Should().Equal(bytes);
+            guid.Should().Be(GuidOf(bytes));
+        }
+    }
+
     private static Guid GuidOf(byte[] identifier) => new(Convert.ToHexString(identifier));
 
     /// <summary>

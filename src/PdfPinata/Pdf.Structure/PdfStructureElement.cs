@@ -253,10 +253,11 @@ public sealed class PdfStructureElement : PdfDictionary
         public const string A = "/A";
 
         /// <summary>
-        /// (Optional; PDF 2.0) The namespace this element's structure type is defined in. An element
-        /// without one inherits its nearest ancestor's, all the way up to the tree root's single
-        /// child — which is what lets <see cref="PdfStructureBuilder"/> put a whole tree in the
-        /// PDF 2.0 namespace by setting this once, on that one element, for ISO 14289-2's sake.
+        /// (Optional; PDF 2.0) The namespace this element's structure type is defined in, one of those
+        /// the tree root lists in <c>/Namespaces</c>. Do not count on an element without one inheriting
+        /// an ancestor's: veraPDF held such an element to the PDF 1.7 default. So
+        /// <see cref="PdfStructureBuilder"/> sets this, for PDF/UA-2, on each element that needs it: the
+        /// root's single <c>/Document</c> child and every <c>/FENote</c>.
         /// </summary>
         [KeyInfo(KeyType.Dictionary | KeyType.Optional)]
         public const string NS = "/NS";
