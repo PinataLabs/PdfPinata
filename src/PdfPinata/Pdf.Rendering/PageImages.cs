@@ -399,7 +399,7 @@ internal static partial class PageImages
             unfiltered = data;
             codec = Codec.None;
 
-            var filters = FiltersOf(image);
+            var filters = Filtering.NamesOf(image.Elements["/Filter"]);
             var parameters = filters.Length == 0 || PdfItemValues.IsNull(image.Elements["/DecodeParms"])
                 ? new PdfItem[filters.Length]
                 : Filtering.ParametersForEach(filters.Length, PdfReference.Dereference(image.Elements["/DecodeParms"]));
@@ -411,7 +411,7 @@ internal static partial class PageImages
 
             for (var index = 0; index < filters.Length; index++)
             {
-                if (!PdfItemValues.TryGetName(filters[index], out var name))
+                if (filters[index] is not { } name)
                 {
                     Report(PageRenderProblem.InvalidValue, what + "'s /Filter is not a name or an array of names.");
                     return false;
@@ -478,15 +478,6 @@ internal static partial class PageImages
             }
 
             return true;
-        }
-
-        /// <summary>The image's <c>/Filter</c> as a list of its entries, which need not be names.</summary>
-        private static PdfItem[] FiltersOf(PdfDictionary image)
-        {
-            var filter = PdfReference.Dereference(image.Elements["/Filter"]);
-            if (PdfItemValues.IsNull(filter))
-                return [];
-            return filter is PdfArray array ? [.. array.Elements] : [filter];
         }
 
         /// <summary>

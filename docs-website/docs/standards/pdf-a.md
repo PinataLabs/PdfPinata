@@ -47,7 +47,7 @@ document.ClaimConformance(PdfAConformance.PdfA2B);   // throws now if the title 
 ```
 
 `ClaimConformance` checks what it can at once: the title, encryption, the colour mode, the PDF
-version under PDF/A-1, and, for an `A` level, whether the document is tagged. It then sets
+version, and, for an `A` level, whether the document is tagged. It then sets
 `Options.Conformance`. The save still checks everything again, because you can change the document
 after the claim.
 
@@ -139,6 +139,7 @@ the rule can be checked early). The message names the rule and tells you what to
 | A CMYK or `Undefined` document has an output-intent profile | all |
 | The output intent describes every device colour the pages paint | all |
 | No image is set to interpolate (`XImage.Interpolate`) | all |
+| The PDF version is below 2.0, and the document does not claim PDF/UA-2 | all |
 | No transparency, including transparency reached through a form or a soft mask | PDF/A-1 |
 | No JPEG 2000 image | PDF/A-1 |
 | The PDF version is no higher than 1.4, and `CrossReferenceFormat` is `Classic` | PDF/A-1 |

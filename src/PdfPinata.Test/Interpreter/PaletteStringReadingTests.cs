@@ -23,6 +23,8 @@ public class PaletteStringReadingTests
     private static readonly byte[] LittleEndianMark = [0xFF, 0xFE, 0x00, 0x01, 0x02, 0x03];
     private static readonly byte[] BigEndianMark = [0xFE, 0xFF, 0x00, 0x01, 0x02, 0x03];
 
+    private static readonly byte[] Utf8Mark = [0xEF, 0xBB, 0xBF, 0x01, 0x02, 0x03];
+
     private static PagePaint Rgb(int red, int green, int blue) => new(red / 255.0, green / 255.0, blue / 255.0);
 
     [Test, Timeout(30_000)]
@@ -74,6 +76,19 @@ public class PaletteStringReadingTests
 
         Contains(saved, [(byte)'(', .. LittleEndianMark, (byte)')']).Should().BeTrue("the string is written as it was read");
         (await Draw(saved)).Should().Equal(Rgb(255, 254, 0), Rgb(1, 2, 3));
+    }
+
+    [Test, Timeout(30_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task APaletteThatOpensEfBbBfIsReadAndSavedByteForByte(bool indirect)
+    {
+        var file = Document(Utf8Mark, indirect);
+        var saved = await Interruptibly.Run(() => Save(file));
+
+        (await Draw(file)).Should().Equal(Rgb(239, 187, 191), Rgb(1, 2, 3));
+        Contains(saved, [(byte)'(', .. Utf8Mark, (byte)')']).Should().BeTrue("the string is written as it was read");
+        (await Draw(saved)).Should().Equal(Rgb(239, 187, 191), Rgb(1, 2, 3));
     }
 
     [Test, Timeout(30_000)]
