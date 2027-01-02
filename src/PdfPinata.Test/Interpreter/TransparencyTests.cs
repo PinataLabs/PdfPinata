@@ -569,6 +569,25 @@ public class TransparencyTests
         drawn.Problems.Should().Equal("LimitReached /SMask");
     }
 
+    // The mask is drawn for the fill and for the stroke, and not for the group that was declined.
+    [Test]
+    public void AMaskIsNotChargedForAFillAndStrokeTheDeviceDoesNotTakeWhole()
+    {
+        var mask = new StringBuilder();
+        for (var call = 0; call < 60_000; call++)
+            mask.Append("0 0 1 1 re f ");
+        var paints = (int)(MaximumSoftMaskWork / 60_001) / 2;
+        var content = new StringBuilder("/GS1 gs ");
+        for (var paint = 0; paint < paints; paint++)
+            content.Append("10 10 20 20 re B ");
+
+        var drawn = Page(content.ToString(), Everything, (document, resources) =>
+            Masked("/GS1", mask.ToString(), Group, ("/S", "/Alpha"))(document, resources));
+
+        drawn.Device.Groups.Should().HaveCount(2 * paints);
+        drawn.Problems.Should().Equal("UnsupportedFeature /K");
+    }
+
     private static Drawn Tiled(Func<PageGroup, bool> composes) =>
         Page("/Pattern cs /T0 scn 0 0 100 100 re f", composes, (document, resources) =>
         {

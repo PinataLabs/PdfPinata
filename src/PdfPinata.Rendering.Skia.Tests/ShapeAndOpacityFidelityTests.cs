@@ -242,8 +242,7 @@ public class ShapeAndOpacityFidelityTests
     // fill. The letters are set apart, because Ghostscript strokes a whole string after it has
     // filled it, so that a later letter's fill does not replace an earlier one's stroke, where
     // here each glyph is filled and stroked in its turn. The page that is far from Ghostscript's
-    // is this one drawn with text knockout off: Ghostscript's own is the same either way, because
-    // it fills and strokes as one object whatever /TK says.
+    // is this one filled by one text object and stroked by another, which do blend.
     [Test]
     public void TheStrokeOfAGlyphReplacesItsFillWhereTextKnocksOut()
     {
@@ -251,8 +250,8 @@ public class ShapeAndOpacityFidelityTests
         const string name = nameof(TheStrokeOfAGlyphReplacesItsFillWhereTextKnocksOut);
         var options = new PageRenderOptions { Scale = 2 };
 
-        var laidOver = Fidelity.Of(Text("HalfApart", "2", apart), name + "Control", options, ghostscriptDraws: Text("Half", "2", apart));
-        Console.WriteLine($"{name}: mean channel difference with text knockout off {laidOver.MeanChannelDifference:0.000}");
+        var laidOver = Fidelity.Of(Text("Half", "0", apart + " ET BT 1 Tr " + apart), name + "Control", options, ghostscriptDraws: Text("Half", "2", apart));
+        Console.WriteLine($"{name}: mean channel difference of a fill and a stroke apart {laidOver.MeanChannelDifference:0.000}");
         Fidelity.Of(Text("Half", "2", apart), name, options).ShouldBeWithin(1.3, 0.008);
         laidOver.MeanChannelDifference.Should().BeGreaterThan(2.5);
     }
