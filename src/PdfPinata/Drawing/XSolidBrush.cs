@@ -79,7 +79,8 @@ public sealed class XSolidBrush : XBrush
     internal XColor _color;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the brush enables overprint when used in a PDF document.
+    /// Gets or sets a value indicating whether what the brush fills overprints when used in a PDF
+    /// document. Nothing else does: not a stroke, and not what is drawn after it with another brush.
     /// Experimental, takes effect only on CMYK color mode.
     /// </summary>
     public bool Overprint

@@ -190,11 +190,9 @@ public sealed class PdfExtGState : PdfDictionary
                (_strokeOverprint ? "S" : "s") + (_nonStrokeOverprint ? "N" : "n");
     }
 
-    internal static string MakeKey(double alpha, bool overPaint)
-    {
-        var key = ((int)(1000 * alpha)).ToString(CultureInfo.InvariantCulture) + (overPaint ? "O" : "0");
-        return key;
-    }
+    internal static string MakeKey(double alpha, bool? overprint) =>
+        ((int)(1000 * alpha)).ToString(CultureInfo.InvariantCulture)
+        + overprint switch { true => "on", false => "off", null => "" };
 
     /// <summary>
     /// Common keys for all streams.

@@ -36,6 +36,14 @@ internal static class PdfConformanceWriter
     /// </summary>
     public static void SettlePdf20(PdfDocument document)
     {
+        foreach (var page in document.Pages)
+        {
+            if (!page.OutputIntentWasAskedFor)
+                continue;
+            PdfVersionRequirements.Require(document, 20);
+            break;
+        }
+
         if (document.Options.UAConformance != PdfUAConformance.PdfUA2 && document._version < 20)
             return;
 
@@ -120,7 +128,7 @@ internal static class PdfConformanceWriter
         }
     }
 
-    private static string ClaimName(PdfDocumentOptions options) =>
+    internal static string ClaimName(PdfDocumentOptions options) =>
         options.Conformance != PdfAConformance.None ? options.Conformance.ToString() : options.UAConformance.ToString();
 
     /// <summary>
@@ -266,7 +274,8 @@ internal static class PdfConformanceWriter
                 conformance + " is defined against PDF " + VersionName(BaseVersion(conformance))
                 + ", and this document is written as PDF " + VersionName(document._version)
                 + ". Either drop the claim, or set PdfDocument.Version to " + BaseVersion(conformance)
-                + " and stop asking for the feature that needs PDF 2.0.");
+                + " and stop asking for the feature that needs PDF 2.0. A page with an output "
+                + "intent of its own is one, and an imported page brings its own along.");
 
         if (!IsPart1(conformance))
             return;
@@ -575,7 +584,7 @@ internal static class PdfConformanceWriter
     /// this method describes has to be one of them or the other.
     /// </para>
     /// </remarks>
-    private static int ComponentsOf(byte[] profile, PdfColorMode mode)
+    internal static int ComponentsOf(byte[] profile, PdfColorMode mode)
     {
         var space = DataColorSpaceOf(profile);
         var components = space == null ? null : ComponentsOfSpace(space);
@@ -688,9 +697,28 @@ internal static class PdfConformanceWriter
     }
 
     /// <summary>
+    /// Gives a document of PDF 2.0 that has no XMP packet one, and answers it, or null where the
+    /// document is older, has a packet or asked for none.
+    /// </summary>
+    public static PdfDictionary AttachDefaultMetadata(PdfDocument document)
+    {
+        if (document.Version < 20
+            || document.Options.MetadataStrategy == PdfMetadataStrategy.NoMetadata
+            || document.Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) != null)
+            return null;
+
+        // The library's own addition is no change to the document, so a later incremental save does
+        // not take the catalog for changed.
+        var changed = document.Catalog.IsDirty;
+        var stream = AttachMetadata(document);
+        document.Catalog.IsDirty = changed;
+        return stream;
+    }
+
+    /// <summary>
     /// Builds the XMP packet from the information dictionary and hangs it off the catalog.
     /// </summary>
-    private static void AttachMetadata(PdfDocument document)
+    private static PdfDictionary AttachMetadata(PdfDocument document)
     {
         var metadata = XmpMetadata.FromDocument(document);
 
@@ -715,6 +743,7 @@ internal static class PdfConformanceWriter
 
         document._irefTable.Add(stream);
         document.Catalog.Elements[PdfCatalog.Keys.Metadata] = stream.Reference;
+        return stream;
     }
 
     /// <summary>
@@ -738,34 +767,9 @@ internal static class PdfConformanceWriter
             ? options.OutputIntentIdentifier ?? "Custom"
             : PdfOutputIntents.SrgbIdentifier;
 
-        var profile = new PdfDictionary(document);
-        profile.Elements.SetInteger("/N", ComponentsOf(bytes, options.ColorMode));
-        profile.CreateStream(bytes);
-        document._irefTable.Add(profile);
-
-        var intent = new PdfDictionary(document);
-        intent.Elements.SetName(Keys.Type, "/OutputIntent");
-
-        // /GTS_PDFA1 for every part of PDF/A, not only the first. The subtype names the family
-        // rather than the part — a quirk of the standard that reads like a mistake and is not.
-        intent.Elements.SetName(Keys.S, "/GTS_PDFA1");
-        intent.Elements.SetString(Keys.OutputConditionIdentifier, identifier);
-        intent.Elements[Keys.DestOutputProfile] = profile.Reference;
-        document._irefTable.Add(intent);
-
+        var intent = new PdfOutputIntent(document, bytes, identifier);
         var intents = new PdfArray(document);
         intents.Elements.Add(intent.Reference);
         document.Catalog.Elements[PdfCatalog.Keys.OutputIntents] = intents;
-    }
-
-    /// <summary>
-    /// The entries of an output intent dictionary.
-    /// </summary>
-    private static class Keys
-    {
-        public const string Type = "/Type";
-        public const string S = "/S";
-        public const string OutputConditionIdentifier = "/OutputConditionIdentifier";
-        public const string DestOutputProfile = "/DestOutputProfile";
     }
 }
