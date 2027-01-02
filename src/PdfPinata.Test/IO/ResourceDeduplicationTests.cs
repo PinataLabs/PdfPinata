@@ -189,6 +189,26 @@ public class ResourceDeduplicationTests
     }
 
     [Test]
+    public void TheProfilesOfThePagesOwnOutputIntentsAreMerged()
+    {
+        var document = Saved(Build(
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
+            Page("/OutputIntents[<</S/GTS_PDFX/OutputConditionIdentifier(A)/DestOutputProfile 5 0 R>>]"),
+            Page("/OutputIntents[7 0 R]"),
+            RawPdf.Stream("/N 4", "the same profile"),
+            RawPdf.Stream("/N 4", "the same profile"),
+            "<</S/GTS_PDFX/OutputConditionIdentifier(B)/DestOutputProfile 6 0 R>>"), deduplicate: true);
+
+        var first = document.Pages[0].OutputIntent;
+        var second = document.Pages[1].OutputIntent;
+
+        (first.Identifier, second.Identifier).Should().Be(("A", "B"));
+        first.Elements["/DestOutputProfile"].Should().BeSameAs(second.Elements["/DestOutputProfile"]);
+        second.IccProfile.Should().Equal("the same profile"u8.ToArray());
+    }
+
+    [Test]
     public void AnAppendedRevisionRefusesTheOption()
     {
         using var source = new MemoryStream(TwoPagesDrawing(Image("same bytes"), Image("same bytes")));
