@@ -487,9 +487,13 @@ way to say that one glyph stands for two characters. It is now built from the cl
 is the only place that fact exists. A glyph meaning one character still goes in a `bfrange` exactly
 as before, so nothing about an unshaped document changes; a glyph meaning several needs a `bfchar`,
 whose destination is a UTF-16BE string of any length. Where one glyph is reachable meaning two
-different things, the **shorter** reading wins — a glyph reachable as one character is better
-described by that character — and choosing by length rather than by arrival keeps the written file
-the same whichever string was drawn first.
+different things, the use that says most about the glyph on its own wins: alone for one character,
+then alone for several, then as one of several glyphs. Noto Sans Arabic draws س, and the base of ش,
+with one glyph, and that glyph means س (#719). Between equal uses the **shorter** reading wins, then
+the lower one, so neither depends on which string was drawn first. A glyph *alone for one character*
+is the exception: nothing but `/ToUnicode` says what it is there, so the first such reading stays,
+and a later use for another character is given an `/ActualText`. `CMapInfo.SpeaksFor` is the one
+place that decides which.
 
 While there: the blocks are now chunked at a hundred entries, which ISO 32000-1 section 9.10.3 has
 always required of both `bfrange` and `bfchar` and which was never applied. Every document of any

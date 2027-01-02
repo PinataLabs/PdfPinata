@@ -614,7 +614,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         foreach (var segment in shaped.Segments)
             realizedFont.AddShapedRun(segment.Run, segment.TextIn(s));
 
-        return ShowTextOperators(s, shaped, font, format, NamesClusters(pass));
+        return ShowTextOperators(s, shaped, font, format, NamesClusters(pass) ? realizedFont.CMapInfo : null);
     }
 
     /// <summary>
@@ -2211,18 +2211,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// produced before there were segments at all.
     /// </remarks>
     private static string ShowTextOperators(string text, ShapedText shaped, XFont font, XStringFormat format,
-        bool namesClusters)
+        CMapInfo meanings)
     {
         var segments = shaped.Segments;
         if (segments.Count == 1)
-            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format, namesClusters);
+            return SegmentOperators(segments[0].TextIn(text), segments[0].Run, font, format, meanings);
 
         var parts = new StringBuilder();
         for (var idx = 0; idx < segments.Count; idx++)
         {
             if (idx > 0)
                 parts.Append('\n');
-            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format, namesClusters));
+            parts.Append(SegmentOperators(segments[idx].TextIn(text), segments[idx].Run, font, format, meanings));
         }
 
         return parts.ToString();
@@ -2303,7 +2303,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
             var of = segment.TextIn(text);
             pdfFont.AddShapedRun(segment.Run, of);
-            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format, namesClusters));
+            parts.Append(SegmentOperators(of, segment.Run, segment.Font, format,
+                namesClusters ? pdfFont.CMapInfo : null));
             parts.Append('\n');
         }
 
@@ -2380,17 +2381,25 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// altogether because the graphics state has been lied to.
     /// </para>
     /// </remarks>
+    /// <param name="text">The text the run was shaped from.</param>
+    /// <param name="run">The glyphs to show.</param>
+    /// <param name="font">The font they are shown in.</param>
+    /// <param name="format">The word spacing and the rise the text is drawn with.</param>
+    /// <param name="meanings">
+    /// What <c>/ToUnicode</c> says the font's glyphs stand for, or null where the clusters are not to
+    /// say which characters they are.
+    /// </param>
     private static string SegmentOperators(string text, ShapedRun run, XFont font, XStringFormat format,
-        bool namesClusters)
+        CMapInfo meanings)
     {
         var glyphs = TextShaping.GlyphIds(run);
-        var first = namesClusters ? FirstClusterToName(text, run, 0) : -1;
+        var first = meanings != null ? FirstClusterToName(text, run, 0, meanings) : -1;
 
-        // A glyph for every character, which is every run of every document written before there was
-        // a shaper and nearly every Latin run written since. Straight through, byte for byte as before.
+        // A glyph for every character that says which it is, which is nearly every run of text drawn
+        // without a shaper and nearly every Latin run drawn with one. Straight through, in one piece.
         return first < 0
             ? PlacedOperators(text, run, glyphs, font, format, 0, run.Glyphs.Count)
-            : NamedClusterOperators(text, run, glyphs, font, format, first);
+            : NamedClusterOperators(text, run, glyphs, font, format, first, meanings);
     }
 
     /// <summary>
@@ -2405,16 +2414,17 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         && _openSequence?.Element.Elements.ContainsKey(PdfStructureElement.Keys.ActualText) != true;
 
     /// <summary>
-    /// The operators for a run holding clusters that are not one glyph for one character, with each
+    /// The operators for a run holding clusters that <c>/ToUnicode</c> does not speak for, with each
     /// such cluster wrapped in a marked-content sequence saying which characters it stands for.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <c>/ToUnicode</c> cannot say it. It speaks for one glyph at a time, so every glyph of a
     /// cluster is given all of the cluster's characters, and a reader taking them in turn reads the
-    /// cluster once per glyph. The sequence says it once for all of them, and says it to assistive
-    /// technology as well. The two have to agree, so both are answered from
-    /// <see cref="TextShaping.CharactersOf"/>.
+    /// cluster once per glyph. Nor can it give one glyph two meanings, and a face may draw two letters
+    /// with one glyph: <see cref="CMapInfo.SpeaksFor"/> says which of them it gets right. The
+    /// sequence says it once for all of them, and says it to assistive technology as well. The two
+    /// have to agree, so both are answered from <see cref="TextShaping.CharactersOf"/>.
     /// </para>
     /// <para>
     /// <b>The sequence stays inside the text object</b>, which is the opposite of what
@@ -2431,13 +2441,13 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// </para>
     /// </remarks>
     private static string NamedClusterOperators(string text, ShapedRun run, string glyphs, XFont font,
-        XStringFormat format, int first)
+        XStringFormat format, int first, CMapInfo meanings)
     {
         var shaped = run.Glyphs;
         var parts = new StringBuilder();
         var at = 0;
 
-        for (var cluster = first; cluster >= 0; cluster = FirstClusterToName(text, run, at))
+        for (var cluster = first; cluster >= 0; cluster = FirstClusterToName(text, run, at, meanings))
         {
             // Whatever lies between the last such cluster and this one is shown as it always was.
             if (cluster > at)
@@ -2446,12 +2456,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
                 parts.Append('\n');
             }
 
-            var end = ClusterEnd(run, cluster);
-            var characters = ClusterTextOf(run, cluster, text);
+            var end = TextShaping.ClusterEnd(run, cluster);
+            var characters = TextShaping.ClusterTextOf(run, cluster, text);
 
             // PDFium drops a space that is all an operator shows between two sequences, and the
             // words either side of it are then copied as one.
-            if (IsSpaceBetweenNamedClusters(text, run, end))
+            if (IsSpaceBetweenNamedClusters(text, run, end, meanings))
             {
                 characters += " ";
                 end++;
@@ -2478,16 +2488,16 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// Whether the glyph at <paramref name="index"/>, which follows a named cluster, is a space with
     /// another named cluster after it.
     /// </summary>
-    private static bool IsSpaceBetweenNamedClusters(string text, ShapedRun run, int index) =>
+    private static bool IsSpaceBetweenNamedClusters(string text, ShapedRun run, int index, CMapInfo meanings) =>
         run.Direction == XTextDirection.LeftToRight
         && index + 1 < run.Glyphs.Count
-        && ClusterEnd(run, index) == index + 1
-        && ClusterTextOf(run, index, text) == " "
-        && FirstClusterToName(text, run, index + 1) == index + 1;
+        && TextShaping.ClusterEnd(run, index) == index + 1
+        && TextShaping.ClusterTextOf(run, index, text) == " "
+        && FirstClusterToName(text, run, index + 1, meanings) == index + 1;
 
     /// <summary>
-    /// The first glyph of the first cluster at or after <paramref name="from"/> that is not one glyph
-    /// for one character, or -1 if there is none.
+    /// The first glyph of the first cluster at or after <paramref name="from"/> that
+    /// <c>/ToUnicode</c> does not speak for, or -1 if there is none.
     /// </summary>
     /// <remarks>
     /// Whole clusters are stepped over rather than single glyphs, so that what comes back is always
@@ -2495,79 +2505,18 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// cover the tail of a cluster and leave its head outside — saying of some of the glyphs what is
     /// only true of all of them together.
     /// </remarks>
-    private static int FirstClusterToName(string text, ShapedRun run, int from)
+    private static int FirstClusterToName(string text, ShapedRun run, int from, CMapInfo meanings)
     {
         var shaped = run.Glyphs;
         for (var idx = from; idx < shaped.Count;)
         {
-            var end = ClusterEnd(run, idx);
-            if (end - idx > 1 || ClusterTextOf(run, idx, text).Length > 1)
+            if (!meanings.SpeaksFor(run, idx, text))
                 return idx;
 
-            idx = end;
+            idx = TextShaping.ClusterEnd(run, idx);
         }
 
         return -1;
-    }
-
-    /// <summary>
-    /// One past the last glyph sharing the cluster of the glyph at <paramref name="from"/>.
-    /// </summary>
-    /// <remarks>
-    /// Equality rather than an ordering, so that it holds for a right-to-left run too: those glyphs
-    /// come back in visual order and their clusters descend.
-    /// </remarks>
-    private static int ClusterEnd(ShapedRun run, int from)
-    {
-        var shaped = run.Glyphs;
-        var end = from + 1;
-        while (end < shaped.Count && shaped[end].Cluster == shaped[from].Cluster)
-            end++;
-
-        return end;
-    }
-
-    /// <summary>
-    /// What a cluster would have to report as its <c>/ActualText</c>: the characters it stands for,
-    /// without the joining controls among them.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The controls come out for two reasons that point the same way. U+200C and U+200D are zero width
-    /// by definition and <c>TextShaping.Unshaped</c> already draws no glyph for either, so a
-    /// reader told that a glyph spells "letter, zero-width joiner" is being told about a character
-    /// nothing on the page stands for.
-    /// </para>
-    /// <para>
-    /// And a joining control is what makes a cluster span two characters without anything having been
-    /// ligated: a letter followed by one is a single letter that was told how to join, not a pair that
-    /// became one glyph. Counting it would wrap most of a word of Arabic in sequences that say no more
-    /// than <c>/ToUnicode</c> does — and would split a run that has been one show-text operator since
-    /// before there was a shaper.
-    /// </para>
-    /// </remarks>
-    private static string ClusterTextOf(ShapedRun run, int index, string text)
-    {
-        var characters = TextShaping.CharactersOf(run, index, text);
-
-        var controls = 0;
-        foreach (var character in characters)
-        {
-            if (Text.UnicodeProperties.IsJoiningControl(character))
-                controls++;
-        }
-
-        if (controls == 0)
-            return characters;
-
-        var kept = new StringBuilder(characters.Length - controls);
-        foreach (var character in characters)
-        {
-            if (!Text.UnicodeProperties.IsJoiningControl(character))
-                kept.Append(character);
-        }
-
-        return kept.ToString();
     }
 
     /// <summary>

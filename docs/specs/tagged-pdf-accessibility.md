@@ -220,7 +220,7 @@ question about the document.
 
 **A cluster says what it stands for, in a sequence inside the text object.** `ShapedGlyph.Cluster`
 says which characters a glyph came from. Where the glyphs of a cluster and its characters do not pair
-off, one glyph for one character, `/Span <</ActualText …>> BDC … EMC` goes around the cluster's
+off, one glyph for one character, or `/ToUnicode` has the glyph as another, `/Span <</ActualText …>> BDC … EMC` goes around the cluster's
 glyphs. It is what assistive technology reads, and it is what a text extractor needs as well. The
 characters are answered from `TextShaping.CharactersOf`, as `/ToUnicode` is, one implementation,
 because two would eventually disagree and the document would then say one thing to an extractor and
@@ -246,6 +246,15 @@ came back as `किकिताब`. An Arabic letter drawn as a base and its d
 was read twice in the same way. Now any cluster of more than one glyph, or of more than one character,
 is wrapped. The cost is the one the old rule avoided: a marked-content sequence and a show-text
 operator for most syllables of a page of Hindi, where the run used to be a single `Tj`.
+
+**One character is one code point, not one `char` (#720).** An emoji that is one glyph used to be
+wrapped, because its surrogate pair counted as two. `/ToUnicode` already said the same, and PDFium on
+Linux drops a surrogate pair from `/ActualText`, so the emoji was lost when copied. An emoji sequence
+of several characters is still wrapped, and is still lost there.
+
+**One glyph for one character is wrapped too where `/ToUnicode` has the glyph as another character
+(#719).** Two letters can share a glyph, and the map has room for one of them. Spaces are left alone:
+a face draws U+0020 and U+00A0 with one glyph, and a reader shows no difference.
 
 Giving the characters to the first glyph and none to the rest was the other way, and is not open to
 us. `/ToUnicode` is keyed by glyph and not by occurrence, and the same glyph stands for different
