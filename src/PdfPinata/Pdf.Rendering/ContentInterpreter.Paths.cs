@@ -93,13 +93,14 @@ internal sealed partial class ContentInterpreter
         _path = new PathInProgress();
         _pendingClip = null;
 
-        if (!path.IsEmpty)
+        // A pen is a width in user space, and a transform with no inverse leaves it none: the
+        // stroke paints nothing, as in Ghostscript and pdf.js, while the fill and clip stand.
+        var strokes = stroke && State.Ctm.HasInverse;
+        if (!path.IsEmpty && (fill == null || !strokes || !FillAndStrokeIsComposed || !TryPaintAsOneObject(path, transform, fill.Value)))
         {
             if (fill != null)
                 _device.Fill(path, transform, fill.Value, State.FillPaint);
-            // A pen is a width in user space, and a transform with no inverse leaves it none: the
-            // stroke paints nothing, as in Ghostscript and pdf.js, while the fill and clip stand.
-            if (stroke && State.Ctm.HasInverse)
+            if (strokes)
                 _device.Stroke(path, transform, State.Stroke, State.StrokePaint);
         }
 
@@ -107,4 +108,11 @@ internal sealed partial class ContentInterpreter
         if (clip != null)
             _device.Clip(path, transform, clip.Value);
     }
+
+    private bool TryPaintAsOneObject(PagePath path, XMatrix transform, XFillMode fill) =>
+        TryPaintAsOneObject(() =>
+        {
+            _device.Fill(path, transform, fill, State.FillPaint);
+            _device.Stroke(path, transform, State.Stroke, State.StrokePaint);
+        });
 }

@@ -930,12 +930,16 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         // template drawn here (XForm) is left as it was.
         var defaultColours = form is XPdfForm ? "0 g 0 G " : "";
 
+        // The text state is inherited as well, and the content of either sort of form takes it to
+        // be at its defaults and writes only what differs.
+        var defaultTextState = _gfxState.DefaultTextStateOperators();
+
         if (_gfx.PageDirection != XPageDirection.Downwards)
         {
             // No MediaBox offset here, unlike Downwards: Upwards is obsolete and was never finished.
             AppendFormatImage(
                 "q {2:" + format + "} 0 0 {3:" + format + "} {0:" + format + "} {1:" + format +
-                "} cm " + defaultColours + "{4} Do Q\n",
+                "} cm " + defaultColours + defaultTextState + "{4} Do Q\n",
                 x, y, cx, cy, name);
             return;
         }
@@ -952,7 +956,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         AppendFormatImage(
             "q {2:" + format + "} 0 0 {3:" + format + "} {0:" + format + "} {1:" + format +
-            "} cm " + defaultColours + "100 Tz {4} Do Q\n",
+            "} cm " + defaultColours + "100 Tz " + defaultTextState + "{4} Do Q\n",
             xDraw, yDraw + height, cx, cy, name);
     }
 
