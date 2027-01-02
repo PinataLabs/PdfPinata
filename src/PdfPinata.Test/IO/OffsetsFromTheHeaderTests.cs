@@ -131,6 +131,29 @@ public partial class OffsetsFromTheHeaderTests
         actual.Pages.Should().Be(1);
     }
 
+    /// <summary>
+    ///   The end of an earlier revision's <c>startxref</c> spells <c>xref</c>, and no table begins there.
+    /// </summary>
+    [Test, Timeout(20_000)]
+    [Arguments(PdfDocumentOpenMode.Modify)]
+    [Arguments(PdfDocumentOpenMode.Lazy)]
+    public async Task TheEndOfAnEarlierStartxrefIsNotTakenForATable(PdfDocumentOpenMode mode)
+    {
+        var first = Encoding.Latin1.GetString(WithAClassicTable());
+        var keyword = first.LastIndexOf("startxref", StringComparison.Ordinal);
+        var previous = first.LastIndexOf("xref\n0 ", StringComparison.Ordinal);
+        var revised = first + "5 0 obj\n<</Title(" + SecondTitle + ")>>\nendobj\n";
+        var table = revised.Length;
+        revised += "xref\n5 1\n" + first.Length.ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n"
+                   + "trailer\n<</Size 6/Root 1 0 R/Info 5 0 R/Prev " + previous + ">>\nstartxref\n" + table + "\n%%EOF\n";
+        var file = new string('#', table - (keyword + "start".Length)) + revised;
+        file.Substring(table - "start".Length, "startxref".Length).Should().Be("startxref");
+
+        var actual = await Interruptibly.Run(() => WhatIsIn(Encoding.Latin1.GetBytes(file), mode));
+
+        actual.Title.Should().Be(SecondTitle);
+    }
+
     [Test, Timeout(20_000)]
     [Arguments("9223372036854775807")]
     [Arguments("3")]
