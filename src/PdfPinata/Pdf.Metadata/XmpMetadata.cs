@@ -181,18 +181,34 @@ public sealed class XmpMetadata
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var info = document.Info;
         return new XmpMetadata
         {
-            Title = NullIfEmpty(info.Title),
-            Author = NullIfEmpty(info.Author),
-            Subject = NullIfEmpty(info.Subject),
-            Keywords = NullIfEmpty(info.Keywords),
-            CreatorTool = NullIfEmpty(info.Creator),
-            Producer = NullIfEmpty(info.Producer),
-            CreationDate = NullIfDefault(info.CreationDate),
-            ModificationDate = NullIfDefault(info.ModificationDate)
+            Title = Text(PdfDocumentInformation.Keys.Title),
+            Author = Text(PdfDocumentInformation.Keys.Author),
+            Subject = Text(PdfDocumentInformation.Keys.Subject),
+            Keywords = Text(PdfDocumentInformation.Keys.Keywords),
+            CreatorTool = Text(PdfDocumentInformation.Keys.Creator),
+            Producer = Text(PdfDocumentInformation.Keys.Producer),
+            CreationDate = Date(PdfDocumentInformation.Keys.CreationDate),
+            ModificationDate = Date(PdfDocumentInformation.Keys.ModDate)
         };
+
+        // A file can hold anything under these keys, and an entry of the wrong type has nothing to
+        // say in the packet. It is no reason to refuse the save.
+        string Text(string key) =>
+            document.Info.Elements.TryGetString(key, out var value) ? NullIfEmpty(value) : null;
+
+        DateTime? Date(string key)
+        {
+            try
+            {
+                return NullIfDefault(document.Info.Elements.GetDateTime(key, default));
+            }
+            catch (InvalidCastException)
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>
