@@ -272,6 +272,51 @@ public class DeprecatedAtPdf20Tests : IDisposable
     }
 
     [Test]
+    [Arguments(PdfCrossReferenceFormat.Classic)]
+    [Arguments(PdfCrossReferenceFormat.Stream)]
+    public void ADocumentOpenForAppendingCanBeFullySavedTwice(PdfCrossReferenceFormat format)
+    {
+        var document = Saved.Open(Bare20(), PdfDocumentOpenMode.Append);
+        document.Options.CrossReferenceFormat = format;
+        Saved.Bytes(document);
+        document.Info.Title = "Second";
+        _ = document.AddPage();
+
+        var reopened = Saved.Open(Saved.Bytes(document));
+
+        reopened.PageCount.Should().Be(2);
+        Packet(reopened).Descendants(Dc + "title").Single().Value.Trim().Should().Be("Second");
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ASaveThatAddsNoPacketHoldsNothingOfTheOneBefore(
+        [Matrix(PdfDocumentOpenMode.Modify, PdfDocumentOpenMode.Append)] PdfDocumentOpenMode mode,
+        [Matrix("NoMetadata", "a lower version", "a packet of the caller's")] string reason)
+    {
+        var document = Saved.Open(Bare20(), mode);
+        Text(Saved.Bytes(document)).Should().Contain("<x:xmpmeta").And.Contain(">Bare<");
+        document.Info.Title = "Second";
+        switch (reason)
+        {
+            case "NoMetadata":
+                document.Options.MetadataStrategy = PdfMetadataStrategy.NoMetadata;
+                break;
+            case "a lower version":
+                document.Version = 17;
+                break;
+            default:
+                AttachPacket(document, "OWN-PACKET");
+                break;
+        }
+
+        var bytes = Saved.Bytes(document);
+
+        Text(bytes).Should().NotContain("<x:xmpmeta").And.NotContain(">Bare<");
+        Saved.Open(bytes).Info.Title.Should().Be("Second");
+    }
+
+    [Test]
     [Arguments(17, true)]
     [Arguments(20, false)]
     public void ACertificationThatLocksFieldsVerifies(int version, bool digestMethod)
@@ -359,13 +404,18 @@ public class DeprecatedAtPdf20Tests : IDisposable
     {
         var document = Drawn(20);
         document.Pages[0].Resources.Elements[ProcSet] = new PdfArray(document, new PdfName(procedure));
+        AttachPacket(document, packet);
+        return Saved.Bytes(document);
+    }
+
+    private static void AttachPacket(PdfDocument document, string packet)
+    {
         var metadata = new PdfDictionary(document);
         metadata.Elements.SetName("/Type", "/Metadata");
         metadata.Elements.SetName("/Subtype", "/XML");
         metadata.CreateStream(Encoding.UTF8.GetBytes(packet));
         document.Internals.AddObject(metadata);
         document.Internals.Catalog.Elements["/Metadata"] = metadata.Reference;
-        return Saved.Bytes(document);
     }
 
     private static XDocument Packet(PdfDocument document) =>

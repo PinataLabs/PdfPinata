@@ -817,19 +817,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void WriteWithCrossReferenceTable(PdfWriter writer)
     {
         writer.WriteFileHeader(this);
-        var irefs = _irefTable.AllReferences;
-        var count = irefs.Length;
-        for (var idx = 0; idx < count; idx++)
+        foreach (var iref in _irefTable.AllReferences)
         {
-            var iref = irefs[idx];
             iref.Position = writer.Position;
             iref.Value.WriteObject(writer);
         }
 
         var startxref = writer.Position;
-        _irefTable.WriteObject(writer);
+        var size = _irefTable.WriteObject(writer);
         writer.WriteRaw("trailer\n");
-        _trailer.Elements.SetInteger("/Size", count + 1);
+        _trailer.Elements.SetInteger("/Size", size);
         _trailer.WriteObject(writer);
         writer.WriteEof(startxref);
     }
