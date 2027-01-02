@@ -9,9 +9,11 @@ using PdfPinata.HarfBuzz;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Rendering;
 using PdfPinata.Pdf.Structure;
 using PdfPinata.Test.Fonts;
 using PdfPinata.Test.Helpers;
+using PdfPinata.Test.Interpreter;
 using TUnit.Core;
 
 namespace PdfPinata.Test.Drawing;
@@ -194,6 +196,87 @@ public class DrawShapedRunTests
         HarfBuzz(Kerned).Width.Should().BeLessThan(CharacterByCharacter(Kerned).Width);
         StringContent(Kerned, Arial()).Should().Contain("] TJ",
             "the text is measured with its kerning, so it has to be drawn with it");
+    }
+
+    // ----- letter spacing ---------------------------------------------------------------------------
+
+    private static string SpacedContent(ShapedRun run, string text, double spacing, XFont font = null) =>
+        ContentOf(gfx => gfx.DrawShapedRun(run, text, font ?? Arial(), XBrushes.Black, Origin, spacing));
+
+    [Test]
+    public void LetterSpacingIsWrittenAsDrawStringWritesIt()
+    {
+        const string text = "spaced";
+        var format = XStringFormats.Default;
+        format.CharacterSpacing = 3;
+
+        var content = SpacedContent(CharacterByCharacter(text), text, 3, Arial(XFontStyle.Underline));
+
+        content.Should().Be(ContentOf(gfx =>
+            gfx.DrawString(text, Arial(XFontStyle.Underline), XBrushes.Black, Origin, format)));
+        content.Should().Contain("3 Tc").And.NotContain("TJ");
+    }
+
+    [Test]
+    public void NoLetterSpacingWritesWhatTheRunAloneWrites()
+    {
+        SpacedContent(HarfBuzz(Kerned), Kerned, 0).Should().Be(RunContent(HarfBuzz(Kerned), Kerned, Arial()));
+    }
+
+    // The mark is a glyph of its own in both, and has the letter's cluster in one and its own in the other.
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public void AMarkIsNotSpacedFromItsBase(int clusterOfTheMark)
+    {
+        var (letter, mark) = (CharacterByCharacter("b").Glyphs[0], CharacterByCharacter("\u0301").Glyphs[0]);
+        ShapedRun Run(double extra) => new([
+            new ShapedGlyph(letter.GlyphId, 0, letter.Advance),
+            new ShapedGlyph(mark.GlyphId, clusterOfTheMark, extra, -100),
+            new ShapedGlyph(letter.GlyphId, 2, letter.Advance + extra)
+        ], 2048);
+
+        // Three points of spacing at a size of twenty is 307.2 design units.
+        var advances = PenPositionsOf(gfx => gfx.DrawShapedRun(Run(307.2), "b\u0301b", Arial(), XBrushes.Black, Origin));
+        var spacing = PenPositionsOf(gfx => gfx.DrawShapedRun(Run(0), "b\u0301b", Arial(), XBrushes.Black, Origin, 3));
+
+        advances.Should().HaveCount(3);
+        for (var idx = 0; idx < advances.Length; idx++)
+        {
+            spacing[idx].X.Should().BeApproximately(advances[idx].X, 0.001, "glyph {0}", idx);
+            spacing[idx].Y.Should().BeApproximately(advances[idx].Y, 0.001, "glyph {0}", idx);
+        }
+    }
+
+    // Painted from left to right, so the mark comes before its base and the space goes after the base.
+    [Test]
+    public void AMarkIsNotSpacedFromItsBaseInARightToLeftRun()
+    {
+        const string text = "\u0628\u064E\u0628";
+        var run = new ShapedRun([new ShapedGlyph(10, 2, 1000), new ShapedGlyph(11, 1, 0), new ShapedGlyph(10, 0, 1000)],
+            2048, XTextDirection.RightToLeft);
+
+        var pens = PenPositionsOf(gfx => gfx.DrawShapedRun(run, text, Arial(), XBrushes.Black, Origin, 3));
+
+        (pens[1].X - pens[0].X).Should().BeApproximately(1000 * Size / 2048 + 3, 0.001);
+        (pens[2].X - pens[1].X).Should().BeApproximately(0, 0.001);
+    }
+
+    /// <summary>Where the page paints the origin of each glyph.</summary>
+    private static XPoint[] PenPositionsOf(Action<XGraphics> draw)
+    {
+        var device = new RecordingDevice();
+        PageRendering.Render(DrawnText.PageShowing(draw).Owner.Reopened().Pages[0], device);
+        return [.. device.Fills.Select(fill => new XPoint(fill.Transform.OffsetX, fill.Transform.OffsetY))];
+    }
+
+    [Test]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    public void LetterSpacingThatIsNotAFiniteNumberThrows(double spacing)
+    {
+        ((Action)(() => SpacedContent(OneGlyph(68, 0), "a", spacing))).Should().Throw<ArgumentException>()
+            .WithParameterName("characterSpacing");
     }
 
     // ----- what the file says about the glyphs ----------------------------------------------------
