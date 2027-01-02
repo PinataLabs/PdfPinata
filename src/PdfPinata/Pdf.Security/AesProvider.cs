@@ -20,9 +20,9 @@ namespace PdfPinata.Pdf.Security;
 /// hashes all still work there, so a revision 2 or 3 document is unaffected.
 /// </para>
 /// <para>
-/// Writing uses AES for a document that was read encrypted with it: an appended revision, and a full
-/// save that keeps the document's encryption. Such a document cannot be opened where there is no AES,
-/// so the refusal comes from reading it. A new document is written with RC4, and never reaches here.
+/// Writing uses AES for a document that was read encrypted with it, which cannot be opened where there
+/// is no AES, and for one that is given a password at AES-256. That save is refused before anything is
+/// written. A document encrypted with RC4 never reaches here.
 /// </para>
 /// </remarks>
 internal static class AesProvider
@@ -110,8 +110,8 @@ internal static class AesProvider
     /// </summary>
     internal static string RefusalMessage(string encryption, string platform)
         => $"{encryption} encryption is not supported on this platform, {platform}: its .NET runtime "
-           + $"provides no AES. This document is encrypted with {encryption}, so it cannot be opened "
-           + "here. Open it on a server or desktop instead, or use a copy that is not encrypted or is "
+           + $"provides no AES. A document encrypted with {encryption} can be neither opened nor written "
+           + "here. Do that on a server or desktop instead, or use a document that is not encrypted or is "
            + "encrypted with RC4, which works on every platform.";
 
     private static string PlatformName()

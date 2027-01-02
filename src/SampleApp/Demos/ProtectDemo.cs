@@ -39,7 +39,7 @@ internal sealed class ProtectDemo : PdfDemo
         $"A genuinely encrypted PDF - it opens with the password '{ReaderPassword}'",
         "The two passwords and what each is for: one opens the file, the other lifts its limits",
         "All eight permission flags, set to a deliberately mixed set a reader's dialog will show",
-        "PdfDocumentSecurityLevel - 40-bit and 128-bit RC4 are what a new document can have",
+        "PdfDocumentSecurityLevel - RC4 at 40 or 128 bits, or AES-256, which makes the document PDF 2.0",
         "Reading a protected document back, and which open modes each password permits",
         "PdfPasswordProvider, for when the password is not known before the file is opened",
         "HasOwnerPermissions, which says which of the two passwords a document was opened with"
@@ -114,10 +114,10 @@ internal sealed class ProtectDemo : PdfDemo
 
         gfx1.DrawString("What this library writes", label, XBrushes.Black, new XPoint(50, y + 90));
         prose1.DrawString(
-            "PdfDocumentSecurityLevel offers None, Encrypted40Bit and Encrypted128Bit, and 128-bit "
-            + "RC4 is what this document uses. A document somebody else encrypted with AES opens "
-            + "here, and is saved with AES again at the strength it had. A new document cannot be "
-            + "given AES yet.",
+            "PdfDocumentSecurityLevel offers None, Encrypted40Bit, Encrypted128Bit and "
+            + "EncryptedAes256, and 128-bit RC4 is what this document uses. EncryptedAes256 is the "
+            + "strong one, and saving with it raises the document to PDF 2.0. A document somebody "
+            + "else encrypted with AES opens here, and is saved with AES again.",
             body, XBrushes.Black, new XRect(50, y + 100, 495, 60));
 
         // ----- page 2: reading one back -----

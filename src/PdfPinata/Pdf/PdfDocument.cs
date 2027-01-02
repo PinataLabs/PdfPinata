@@ -273,6 +273,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     {
         EnsureCanModify("saving the document");
         EnsureCanDeduplicate();
+        SecuritySettings.EnsureLevelIsAllowed();
 
         var check = CanSave();
         if (!check.CanSave)
@@ -683,11 +684,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void PrepareToWrite()
     {
         EnsureCanDeduplicate();
+        SecuritySettings.EnsureLevelIsAllowed();
         EnsureHasPages();
 
         var encrypt = PrepareTrailerForSave();
 
         PrepareForSave();
+
+        // After what refuses a PDF/A claim on an encrypted document, so that a refused save does not
+        // leave the version raised, and before what asks for the version.
+        if (SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256)
+            PdfVersionRequirements.Require(this, 20);
 
         // Only a full save does this. A revision appended to a file holds what the caller changed,
         // and a packet nobody asked for can be more than a certified document allows.

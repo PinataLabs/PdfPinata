@@ -39,6 +39,12 @@ internal sealed class CryptFilterDocument
 
     public string UserPassword { get; init; } = "";
 
+    /// <summary>The owner password in place of <see cref="OwnerPassword"/>, at <c>/AESV3</c>.</summary>
+    public string OtherOwnerPassword { get; init; } = OwnerPassword;
+
+    /// <summary>Whether <c>/AESV3</c> is written from the passwords as they stand, by a writer that leaves SASLprep out.</summary>
+    public bool WithoutSaslPrep { get; init; }
+
     /// <summary>The <c>/P</c> entry, which permits everything by default.</summary>
     public int Permissions { get; init; } = -4;
 
@@ -186,10 +192,12 @@ internal sealed class CryptFilterDocument
         }
 
         var revision = Revision == 5 ? 5 : 6;
-        var u = Aes256Security.UserEntry(UserPassword, revision);
-        return $"/V 5 /R {revision} /Length 256 /O <{Hex(Aes256Security.OwnerEntry(OwnerPassword, u, revision))}> /U <{Hex(u)}> " +
-               $"/OE <{Hex(Aes256Security.OwnerKeyEntry(OwnerPassword, u, FileKey, revision))}> " +
-               $"/UE <{Hex(Aes256Security.UserKeyEntry(UserPassword, FileKey, revision))}> " +
+        var userPassword = WithoutSaslPrep ? UserPassword : Aes256Security.SaslPrep(UserPassword);
+        var ownerPassword = WithoutSaslPrep ? OtherOwnerPassword : Aes256Security.SaslPrep(OtherOwnerPassword);
+        var u = Aes256Security.UserEntry(userPassword, revision);
+        return $"/V 5 /R {revision} /Length 256 /O <{Hex(Aes256Security.OwnerEntry(ownerPassword, u, revision))}> /U <{Hex(u)}> " +
+               $"/OE <{Hex(Aes256Security.OwnerKeyEntry(ownerPassword, u, FileKey, revision))}> " +
+               $"/UE <{Hex(Aes256Security.UserKeyEntry(userPassword, FileKey, revision))}> " +
                $"/Perms <{Hex(Aes256Security.PermsEntry(Permissions, EncryptMetadata, FileKey))}>";
     }
 

@@ -53,8 +53,9 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
 
     /// <summary>
     /// Sets the user password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>See <see cref="PdfSecuritySettings.UserPassword"/> for the owner password it is saved with.</remarks>
     public string UserPassword
@@ -69,8 +70,9 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
 
     /// <summary>
     /// Sets the owner password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>See <see cref="PdfSecuritySettings.OwnerPassword"/>.</remarks>
     public string OwnerPassword
@@ -533,6 +535,10 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
     public void PrepareEncryption()
     {
         Debug.Assert(_document._securitySettings.EncryptsOnSave);
+        // PdfSecuritySettings.CanSave refuses this, and PdfDocument.Close does not ask it.
+        if (WhyPasswordsCannotBeWritten() is { } reason)
+            throw new PdfPinataException(reason);
+
         if (KeepsAes)
         {
             PrepareAesEncryption();
@@ -541,6 +547,12 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
 
         // What describes the AES is taken out of the dictionary below, so there is none to keep after.
         _readAsAes = null;
+        if (AsksForAes256)
+        {
+            PrepareNewAes256Encryption();
+            return;
+        }
+
         _writesThroughCryptFilters = false;
         var strongEncryption = StrongEncryption;
         var permissions = PermissionsToWrite;
@@ -596,7 +608,8 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
         new(PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length), PdfStringEncoding.RawEncoding);
 
     private bool StrongEncryption =>
-        KeepsAes || _document._securitySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.Encrypted128Bit;
+        KeepsAes || _document._securitySettings.DocumentSecurityLevel
+            is PdfDocumentSecurityLevel.Encrypted128Bit or PdfDocumentSecurityLevel.EncryptedAes256;
 
     /// <summary>
     /// The /P entry as it is written: the reserved bits set, bits 1 and 2 clear, and at revision 2
@@ -630,18 +643,18 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
     /// </summary>
     internal bool OwnerPasswordIsUserPassword =>
         !string.IsNullOrEmpty(_ownerPassword)
-        && (_ownerPassword == _userPassword || KeepsAes && _userPassword == null && OwnerPasswordReplaced && IsUserPassword(_ownerPassword));
+        && (_ownerPassword == _userPassword || PreparesBothPasswordsAlike || KeepsAes && _userPassword == null && OwnerPasswordReplaced && IsUserPassword(_ownerPassword));
 
     /// <summary>
-    /// An owner password nobody knows: 32 random bytes, which is all of the password the standard
-    /// security handler up to revision 4 reads, spelled one char per byte as a padded password is.
+    /// An owner password nobody knows: 32 random bytes in Base64, which SASLprep leaves as it is. The
+    /// standard security handler up to revision 4 reads 32 characters of it, which is 192 bits.
     /// </summary>
     private static string RandomOwnerPassword()
     {
         var bytes = new byte[32];
         using (var random = RandomNumberGenerator.Create())
             random.GetBytes(bytes);
-        return PdfEncoders.RawEncoding.GetString(bytes, 0, bytes.Length);
+        return Convert.ToBase64String(bytes);
     }
 
     /// <summary>

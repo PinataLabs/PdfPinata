@@ -18,6 +18,25 @@ internal static class Aes256Security
     private static readonly byte[] OwnerValidationSalt = Salt(0x33);
     private static readonly byte[] OwnerKeySalt = Salt(0x44);
 
+    /// <summary>
+    ///   SASLprep (RFC 4013) over the runtime's own form KC, for a password none of its characters is
+    ///   prohibited in. What a writer that follows the standard hands to Algorithms 8 and 9.
+    /// </summary>
+    public static string SaslPrep(string password)
+    {
+        var mapped = new StringBuilder();
+        foreach (var c in password)
+        {
+            // RFC 3454 tables C.1.2 and B.1.
+            if (c is '\u00A0' or '\u1680' or >= '\u2000' and <= '\u200B' or '\u202F' or '\u205F' or '\u3000')
+                mapped.Append(' ');
+            else if (c is not ('\u00AD' or '\u034F' or '\u1806' or >= '\u180B' and <= '\u180D' or '\u200C' or '\u200D'
+                     or '\u2060' or >= '\uFE00' and <= '\uFE0F' or '\uFEFF'))
+                mapped.Append(c);
+        }
+        return mapped.ToString().Normalize(NormalizationForm.FormKC);
+    }
+
     /// <summary>The 48-byte <c>/U</c> entry for <paramref name="userPassword"/> (Algorithm 8).</summary>
     public static byte[] UserEntry(string userPassword, int revision = 6) =>
         [..Hash(userPassword, UserValidationSalt, [], revision), ..UserValidationSalt, ..UserKeySalt];
@@ -61,7 +80,7 @@ internal static class Aes256Security
     /// <summary>Algorithm 2.B: the hash a revision 6 password is checked and a key unwrapped with.</summary>
     internal static byte[] Hash(string password, byte[] salt, byte[] userEntry, int revision = 6)
     {
-        var pwd = Encoding.UTF8.GetBytes(password);
+        var pwd = Encoding.UTF8.GetBytes(password).Take(127).ToArray();
         var k = SHA256.HashData([..pwd, ..salt, ..userEntry]);
         if (revision == 5)
             return k;

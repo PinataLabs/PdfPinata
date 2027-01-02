@@ -7,7 +7,8 @@ using PdfPinata.Pdf.IO;
 
 namespace PdfPinata.Pdf.Security;
 
-// A full save of a document that was read as AES, which is written as AES at the same strength.
+// A full save with AES: of a document that was read as AES, which keeps its strength, and of one that is
+// given AES-256.
 public sealed partial class PdfStandardSecurityHandler
 {
     /// <summary>
@@ -17,17 +18,32 @@ public sealed partial class PdfStandardSecurityHandler
     /// <param name="Entries">The entries of the encryption dictionary, and the file key.</param>
     /// <param name="DocumentId">The first document identifier, which the file key depends on up to revision 4.</param>
     /// <param name="OwnerPassword">The owner password, or null if the document was opened with the user password.</param>
-    /// <param name="UserPassword">The user password, or null if it is not known.</param>
+    /// <param name="UserPassword">
+    /// The user password, or null if it is not known. Up to revision 4 it is <see cref="UserPasswordBehind"/>,
+    /// padded, where the document was opened with its owner password.
+    /// </param>
+    /// <param name="PasswordBytes">The bytes of the password that opened the document, from revision 5 on.</param>
     private sealed record AesDocument(StandardSecurityEntries Entries, byte[] DocumentId, string OwnerPassword,
-        string UserPassword);
+        string UserPassword, byte[] PasswordBytes);
 
     private AesDocument _readAsAes;
 
     /// <summary>
-    /// Whether a full save keeps the AES the document was read with. It does unless the caller named a
-    /// security level, because those mean RC4, or none.
+    /// Whether a full save starts from the AES the document was read with. It does unless the caller named
+    /// a security level that means RC4, or none.
     /// </summary>
-    internal bool KeepsAes => _readAsAes != null && !_document.SecuritySettings.LevelSetByName;
+    internal bool KeepsAes => _readAsAes != null
+        && (!_document.SecuritySettings.LevelSetByName || AsksForAes256);
+
+    /// <summary>
+    /// Whether the document is to be AES-256 whatever it was read as, because the caller said so or
+    /// because it was given a password at PDF 2.0.
+    /// </summary>
+    private bool AsksForAes256 =>
+        _document.SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256;
+
+    /// <summary>Whether a full save writes the document with AES-256, at revision 6 or as it was read.</summary>
+    private bool WritesAes256 => AsksForAes256 || KeepsAes && _readAsAes.Entries.Revision >= 5;
 
     /// <summary>
     /// Whether the caller set an owner password other than the one the document was read with.
@@ -36,11 +52,72 @@ public sealed partial class PdfStandardSecurityHandler
         !string.IsNullOrEmpty(_ownerPassword) && _ownerPassword != _readAsAes.OwnerPassword;
 
     /// <summary>
-    /// Whether a save would need the user password of the document, which is not known: its owner
-    /// password alone is new, and the file is at revision 5, which is never written anew.
+    /// Whether a save with AES-256 makes a new file key and new entries for both passwords. A document at
+    /// revision 6 needs them for a new user password alone. Nothing is written anew at revision 5,
+    /// which is deprecated, so there and below they are needed for any new password.
     /// </summary>
-    internal bool NeedsUserPassword =>
-        KeepsAes && _readAsAes is { Entries.Revision: 5, UserPassword: null } && _userPassword == null && OwnerPasswordReplaced;
+    private bool NeedsNewEntries => _userPassword != null || !KeepsAes
+        || _readAsAes.Entries.Revision < Aes256Algorithms.Revision && (AsksForAes256 || OwnerPasswordReplaced);
+
+    /// <summary>
+    /// The user password new entries are made for, or null where the document has one that is not known.
+    /// </summary>
+    private string UserPasswordToWrite
+    {
+        get
+        {
+            if (_userPassword != null || !KeepsAes)
+                return _userPassword ?? "";
+            if (_readAsAes.Entries.Revision >= 5 || _readAsAes.OwnerPassword == null)
+                return _readAsAes.UserPassword;
+            // Padded, which is the password at revision 4 and not at revision 6. Only an empty one is
+            // sure to be told from it.
+            return StandardSecurityAlgorithms.PadPassword(_readAsAes.UserPassword)
+                .SequenceEqual(StandardSecurityAlgorithms.PasswordPadding) ? "" : null;
+        }
+    }
+
+    /// <summary>
+    /// The bytes of a password at revision 6. The one that opened the document keeps the bytes that did,
+    /// so that it still opens it for whoever wrote it without SASLprep; any other is prepared.
+    /// </summary>
+    private bool TryPasswordBytes(string password, bool openedTheDocument, out byte[] bytes)
+    {
+        bytes = openedTheDocument ? _readAsAes?.PasswordBytes : null;
+        return bytes != null || Aes256Algorithms.TryPrepare(password, out bytes);
+    }
+
+    private bool TryUserPasswordBytes(out byte[] bytes) =>
+        TryPasswordBytes(UserPasswordToWrite, _userPassword == null && _readAsAes is { OwnerPassword: null }, out bytes);
+
+    private bool TryOwnerPasswordBytes(out byte[] bytes) =>
+        TryPasswordBytes(_ownerPassword, _readAsAes is { OwnerPassword: { } known } && known == _ownerPassword, out bytes);
+
+    /// <summary>
+    /// Why a save with AES-256 cannot write the passwords of the document, or null when it can.
+    /// </summary>
+    internal string WhyPasswordsCannotBeWritten()
+    {
+        if (!WritesAes256)
+            return null;
+
+        if (NeedsNewEntries)
+        {
+            if (UserPasswordToWrite == null)
+                return PSSR.UserPasswordNotKnown(_readAsAes.Entries.Revision);
+            if (!TryUserPasswordBytes(out _))
+                return PSSR.PasswordNotAllowed(nameof(UserPassword));
+        }
+
+        // Left unset, it is a random one.
+        var ownerPasswordIsWritten = !string.IsNullOrEmpty(_ownerPassword) && (NeedsNewEntries || OwnerPasswordReplaced);
+        return ownerPasswordIsWritten && !TryOwnerPasswordBytes(out _) ? PSSR.PasswordNotAllowed(nameof(OwnerPassword)) : null;
+    }
+
+    /// <summary>Whether a save with AES-256 makes the same bytes of the two passwords, however they are spelled.</summary>
+    private bool PreparesBothPasswordsAlike =>
+        WritesAes256 && _userPassword != null
+        && TryUserPasswordBytes(out var user) && TryOwnerPasswordBytes(out var owner) && user.SequenceEqual(owner);
 
     /// <summary>
     /// Keeps what a save has to have to write the document as AES again, if that is what it was read
@@ -69,7 +146,8 @@ public sealed partial class PdfStandardSecurityHandler
         };
         var openedAsOwner = validity == PasswordValidity.OwnerPassword;
         _readAsAes = new AesDocument(entries, _document._trailer.DocumentIDBytes(0),
-            openedAsOwner ? password : null, openedAsOwner ? UserPasswordBehind(password, entries) : password);
+            openedAsOwner ? password : null, openedAsOwner ? UserPasswordBehind(password, entries) : password,
+            stringEncryptor.PasswordBytes);
     }
 
     /// <summary>
@@ -106,8 +184,83 @@ public sealed partial class PdfStandardSecurityHandler
     private void PrepareAesEncryption()
     {
         var read = _readAsAes.Entries;
-        var written = read.Revision >= 5 ? Aes256EntriesToWrite() : Aes128EntriesToWrite();
+        if (WritesAes256 && read.Revision < 5)
+        {
+            ReplaceAes128();
+            return;
+        }
 
+        var written = WritesAes256 ? Aes256EntriesToWrite() : Aes128EntriesToWrite();
+        SetEntries(written);
+        if (!ReferenceEquals(written, read))
+            Elements[PdfSecurityHandler.Keys.Length] = new PdfInteger(written.FileKey.Length * 8);
+        EncryptWith(written.FileKey);
+    }
+
+    /// <summary>
+    /// Prepares the handler to write a document with AES-256 that was not read as that, and answers the
+    /// entries it is written with.
+    /// </summary>
+    private StandardSecurityEntries PrepareNewAes256Encryption()
+    {
+        DescribeAes256();
+        var written = NewAes256Entries();
+        SetEntries(written);
+        EncryptorFactory.Create(_document, this, out stringEncryptor, out streamEncryptor);
+        EncryptWith(written.FileKey);
+        return written;
+    }
+
+    /// <summary>
+    /// Writes a document that was read as AES-128 with AES-256. Later saves start from that, as they
+    /// would from a file at revision 6.
+    /// </summary>
+    private void ReplaceAes128()
+    {
+        var userPassword = UserPasswordToWrite;
+        var written = PrepareNewAes256Encryption();
+        _readAsAes = new AesDocument(written, _readAsAes.DocumentId, _ownerPassword, userPassword, null);
+    }
+
+    /// <summary>
+    /// Makes the encryption dictionary describe AES-256 for every string and every stream, as Table 20 and
+    /// Table 25 of ISO 32000-2 have it.
+    /// </summary>
+    private void DescribeAes256()
+    {
+        foreach (var key in KeysNotWrittenByRc4)
+            Elements.Remove(key);
+        // They belong to the crypt filters just removed.
+        _ownCryptFilters.Clear();
+
+        var filter = new PdfDictionary(_document);
+        filter.Elements.SetName(PdfSecurityHandler.Keys.CFM, "/AESV3");
+        filter.Elements.SetName("/AuthEvent", "/DocOpen");
+        // In bytes, where the other is in bits.
+        filter.Elements.SetInteger(PdfSecurityHandler.Keys.Length, 32);
+        var filters = new PdfDictionary(_document);
+        filters.Elements[StandardCryptFilter] = filter;
+
+        Elements.SetName(PdfSecurityHandler.Keys.Filter, "/Standard");
+        Elements.SetInteger(PdfSecurityHandler.Keys.V, 5);
+        // PDF 2.0 deprecates it, and it says nothing at /V 5, but qpdf warns about a file without it.
+        Elements.SetInteger(PdfSecurityHandler.Keys.Length, 256);
+        Elements[PdfSecurityHandler.Keys.CF] = filters;
+        Elements.SetName(PdfSecurityHandler.Keys.StmF, StandardCryptFilter);
+        Elements.SetName(PdfSecurityHandler.Keys.StrF, StandardCryptFilter);
+    }
+
+    private const string StandardCryptFilter = "/StdCF";
+
+    private void EncryptWith(byte[] fileKey)
+    {
+        stringEncryptor.EncryptionKey = fileKey;
+        streamEncryptor.EncryptionKey = fileKey;
+        _writesThroughCryptFilters = true;
+    }
+
+    private void SetEntries(StandardSecurityEntries written)
+    {
         // The bytes are written again even when nothing changed: an entry whose bytes open with
         // FE FF by chance was read as text, and need not come out as it went in.
         Elements[Keys.R] = new PdfInteger(written.Revision);
@@ -117,12 +270,6 @@ public sealed partial class PdfStandardSecurityHandler
         SetKeyBytes(Keys.OE, written.OE);
         SetKeyBytes(Keys.UE, written.UE);
         SetKeyBytes(Keys.Perms, written.Perms);
-        if (!ReferenceEquals(written, read))
-            Elements[PdfSecurityHandler.Keys.Length] = new PdfInteger(written.FileKey.Length * 8);
-
-        stringEncryptor.EncryptionKey = written.FileKey;
-        streamEncryptor.EncryptionKey = written.FileKey;
-        _writesThroughCryptFilters = true;
     }
 
     private void SetKeyBytes(string key, byte[] bytes)
@@ -173,20 +320,25 @@ public sealed partial class PdfStandardSecurityHandler
     private StandardSecurityEntries Aes256EntriesToWrite()
     {
         var read = _readAsAes.Entries;
-        var userPassword = _userPassword;
-        if (userPassword == null && OwnerPasswordReplaced)
-        {
-            if (read.Revision == Aes256Algorithms.Revision)
-                return Aes256Algorithms.WithOwnerPassword(read, _ownerPassword, PermissionsToWrite, EncryptsMetadata);
-
-            Debug.Assert(!NeedsUserPassword, "PdfSecuritySettings.CanSave refuses this.");
-            userPassword = _readAsAes.UserPassword;
-        }
-
-        if (userPassword != null)
-            return Aes256Algorithms.NewEntries(userPassword, OwnerPasswordToWrite(), PermissionsToWrite, EncryptsMetadata);
+        if (NeedsNewEntries)
+            return NewAes256Entries();
+        if (OwnerPasswordReplaced)
+            return Aes256Algorithms.WithOwnerPassword(read, OwnerPasswordBytes(), PermissionsToWrite, EncryptsMetadata);
 
         return PermissionsChanged ? Aes256Algorithms.WithPermissions(read, PermissionsToWrite, EncryptsMetadata) : read;
+    }
+
+    private StandardSecurityEntries NewAes256Entries()
+    {
+        _ = TryUserPasswordBytes(out var user);
+        return Aes256Algorithms.NewEntries(user, OwnerPasswordBytes(), PermissionsToWrite, EncryptsMetadata);
+    }
+
+    private byte[] OwnerPasswordBytes()
+    {
+        _ = OwnerPasswordToWrite();
+        _ = TryOwnerPasswordBytes(out var bytes);
+        return bytes;
     }
 
     /// <summary>

@@ -5,12 +5,12 @@ demos: [Protect]
 ---
 
 A PDF can be encrypted so that it opens only with a password, and it can carry permission flags that
-ask a reader not to print, copy or change it. PdfPinata writes RC4-encrypted documents and reads
-documents encrypted with RC4 or AES. Everything on this page is in the core `PdfPinata` package, in
+ask a reader not to print, copy or change it. PdfPinata writes and reads documents encrypted with
+AES-256 or RC4, and reads those encrypted with AES-128. Everything on this page is in the core `PdfPinata` package, in
 namespaces `PdfPinata.Pdf.Security` and `PdfPinata.Pdf.IO`.
 
-Use encryption to keep a document from casual readers, or to state how its author wants it used. Do
-not rely on it to protect secrets: see [Things to know](#things-to-know).
+Use AES-256 to protect what a document says. RC4, which a document below PDF 2.0 gets unless you ask for
+AES-256, keeps out casual readers only: see [Things to know](#things-to-know).
 
 ## Two passwords
 
@@ -39,18 +39,50 @@ when the document is saved, so you can set them at any point before that:
 ```
 
 Setting either password turns encryption on. If `DocumentSecurityLevel` is still `None`, it becomes
-`Encrypted128Bit`. If you set a security level but no password, the save fails.
+`Encrypted128Bit`, or `EncryptedAes256` if the document's `Version` is 20. If you set a security level
+but no password, the save fails.
 
-`PdfDocumentSecurityLevel` has three values:
+`PdfDocumentSecurityLevel` has four values:
 
 | Value | Meaning |
 |---|---|
 | `None` | Not encrypted. The default. |
 | `Encrypted40Bit` | 40-bit RC4. Use it only for a reader that cannot open anything newer. |
 | `Encrypted128Bit` | 128-bit RC4. |
+| `EncryptedAes256` | AES-256. Saving the document raises its version to PDF 2.0. |
 
-A new document cannot be encrypted with AES. A document that was read with AES keeps it: see
-[Save a protected document](#save-a-protected-document).
+### Use AES-256
+
+Name the level, and set the passwords as before:
+
+```csharp
+document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.EncryptedAes256;
+document.SecuritySettings.UserPassword = "the user password";
+document.SecuritySettings.OwnerPassword = "the owner password";
+document.Save("protected.pdf");
+```
+
+The file is PDF 2.0, because AES-256 as PdfPinata writes it (revision 6 of the standard security
+handler) is part of that version. Current readers open it. An old one may not.
+
+PDF 2.0 deprecates RC4. If you set `Version` to 20 and name `Encrypted40Bit` or `Encrypted128Bit`, `Save`
+throws `InvalidOperationException`. It does not matter which of the two you set first.
+
+An AES-256 password can hold any letters, not only Latin ones. PdfPinata prepares it with SASLprep
+(RFC 4013), as the standard requires, so that the same password typed on another keyboard opens the
+file. For example, `é` typed as one character or as `e` and an accent is the same password. Only the first
+127 bytes of its UTF-8 form count. `Save` throws `PdfPinataException` for a password that SASLprep refuses:
+
+- one with a control character, a private-use character or half of a surrogate pair in it
+- one with a character that is newer than Unicode 3.2 in it, which includes most emoji
+- one that mixes left-to-right letters with right-to-left ones
+
+Some programs leave SASLprep out. PdfPinata opens their files too: it tries the prepared password
+first and then the password as you gave it.
+
+AES-256 does not work in Blazor WebAssembly, because .NET in the browser has no AES.
+
+A document that was read with AES keeps it: see [Save a protected document](#save-a-protected-document).
 
 ## Permission flags
 
@@ -128,14 +160,17 @@ change them before you save:
 - Set only `OwnerPassword`, and the user password is kept.
 - Set a permission flag, and both passwords are kept.
 
-Two cases are different:
+Three cases are different:
 
 - **AES-256 at revision 5** is an older form that PDF 2.0 deprecates. It is kept until you set a
   password. The file is then written at revision 6, the current form. That needs the user password.
   If the file has one and you set only `OwnerPassword`, `Save` throws `PdfPinataException`. Set
   `UserPassword` too.
+- **AES-128 at PDF 2.0** is deprecated as well. If you set a password and the document's `Version` is 20,
+  the file is written with AES-256. If you set no password, it keeps AES-128. Here too, set
+  `UserPassword` if the file has one and you opened it with the owner password.
 - **If you set `DocumentSecurityLevel` yourself**, you get what you ask for: `None` removes the
-  protection, and the other two values mean RC4.
+  protection, `EncryptedAes256` writes AES-256, and the other two values mean RC4.
 
 A document that was read from an **RC4-encrypted** file is not saved until you choose its security.
 Before you save, do one of these:
@@ -159,11 +194,10 @@ PdfPinata does not help to open a document without its password.
   reader honours them. A program that has the user password can ignore them. Only the encryption
   itself stops someone reading the content.
 - **RC4 is a broken cipher.** A determined attacker can recover the content of an RC4-encrypted PDF.
-  Treat PdfPinata's encryption as a statement to honest readers, not as protection for sensitive
-  data. If you need strong protection, encrypt the file with another tool after PdfPinata writes it.
-- **AES is kept, not added.** A new document is encrypted with RC4. Documents encrypted by other
-  tools with AES-128 or AES-256 open normally when you give the password, and are saved with AES
-  again. In Blazor WebAssembly they do not open, because .NET in the browser has no AES. See [Blazor WebAssembly](../reference/blazor-webassembly.md#encrypted-documents).
+  Treat it as a statement to honest readers, not as protection for sensitive data. For that,
+  [use AES-256](#use-aes-256) and a password that cannot be guessed.
+- **AES does not work in Blazor WebAssembly**, because .NET in the browser has none. A document encrypted
+  with AES-128 or AES-256 does not open there, and none can be written. See [Blazor WebAssembly](../reference/blazor-webassembly.md#encrypted-documents).
 - **PDF/A forbids encryption.** A document that claims a [PDF/A](./pdf-a.md) level and has a password
   will not save.
 - **Saving rewrites the whole file.** If you open a signed document and save it again, with or

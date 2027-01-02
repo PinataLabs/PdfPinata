@@ -57,6 +57,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### PDF Reader & Writer
 
+#### Added
+
+- **A document can be encrypted with AES-256.** Set `SecuritySettings.DocumentSecurityLevel` to the new `PdfDocumentSecurityLevel.EncryptedAes256` and give a password. The document is written at revision 6 of the standard security handler, and saving it raises its version to PDF 2.0. A document whose `Version` is already 20 gets AES-256 from a password alone, where it got 128-bit RC4, and this includes a document read as AES-128. Naming `Encrypted40Bit` or `Encrypted128Bit` at PDF 2.0, which deprecates RC4, throws an `InvalidOperationException` when the document is saved. Below PDF 2.0 a password still means RC4 unless you name the new level. .NET in the browser has no AES, so such a save throws a `NotSupportedException` there. (#742)
+- **An AES-256 password is prepared with SASLprep (RFC 4013).** The same password typed in another Unicode form opens the document, as ISO 32000-2 requires. A password with a control character, a private-use character, a character newer than Unicode 3.2 or a mix of right-to-left and left-to-right letters is refused when the document is saved. `PdfReader.Open` tries the prepared password and then the password as given, so a file whose writer left SASLprep out still opens. (#742)
+
 #### Changed
 
 - **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.

@@ -10,27 +10,32 @@ internal class AESEncryptor : RC4Encryptor
 {
     public override void InitEncryptionKey(string password)
     {
-        if (rValue == 5)
+        if (rValue is not (5 or 6))
         {
-            InitVersion5(password);
+            base.InitEncryptionKey(password);
             return;
         }
-        if (rValue == 6)
+
+        foreach (var bytes in Aes256Algorithms.PasswordsToTry(password))
         {
-            // http://esec-lab.sogeti.com/post/The-undocumented-password-validation-algorithm-of-Adobe-Reader-X
-            InitVersion6(password);
+            if (rValue == 5)
+                InitVersion5(bytes);
+            else
+                // http://esec-lab.sogeti.com/post/The-undocumented-password-validation-algorithm-of-Adobe-Reader-X
+                InitVersion6(bytes);
+            if (!PasswordValid)
+                continue;
+            PasswordBytes = bytes;
             return;
         }
-        base.InitEncryptionKey(password);
     }
 
     /// <summary>
     /// Pdf Reference 1.7 Extension Level 3, Chapter 3.5.2, Algorithm 3.2a
     /// </summary>
-    /// <param name="password"></param>
-    protected void InitVersion5(string password)
+    /// <param name="pwdBytes">The bytes of the password, 127 at most.</param>
+    private void InitVersion5(byte[] pwdBytes)
     {
-        var pwdBytes = Aes256Algorithms.PasswordBytes(password);
         // split O and U into their components
         var oHash = new byte[32];
         var oValidation = new byte[8];
@@ -103,9 +108,8 @@ internal class AESEncryptor : RC4Encryptor
         }
     }
 
-    private void InitVersion6(string password)
+    private void InitVersion6(byte[] pwdBytes)
     {
-        var pwdBytes = Aes256Algorithms.PasswordBytes(password);
         // The owner password is hashed with the whole of /U as well.
         byte[] userEntry = [..userValue.Take(48)];
 

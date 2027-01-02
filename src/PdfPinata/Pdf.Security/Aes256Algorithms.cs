@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -27,7 +28,11 @@ internal static class Aes256Algorithms
     /// Everything a new document, or one given a new user password, needs: a new file key, and the
     /// entries that let each password open it.
     /// </summary>
-    public static StandardSecurityEntries NewEntries(string userPassword, string ownerPassword, int permissions,
+    /// <param name="userPassword">The bytes of the password, as <see cref="TryPrepare"/> makes them.</param>
+    /// <param name="ownerPassword">The same of the owner password.</param>
+    /// <param name="permissions">The <c>/P</c> entry.</param>
+    /// <param name="encryptMetadata">What the document says in <c>/EncryptMetadata</c>.</param>
+    public static StandardSecurityEntries NewEntries(byte[] userPassword, byte[] ownerPassword, int permissions,
         bool encryptMetadata)
     {
         var fileKey = RandomBytes(FileKeyLength);
@@ -41,7 +46,7 @@ internal static class Aes256Algorithms
     /// <paramref name="entries"/> with another owner password: the same file key, and the same user
     /// password, which need not be known.
     /// </summary>
-    public static StandardSecurityEntries WithOwnerPassword(StandardSecurityEntries entries, string ownerPassword,
+    public static StandardSecurityEntries WithOwnerPassword(StandardSecurityEntries entries, byte[] ownerPassword,
         int permissions, bool encryptMetadata)
     {
         // Algorithm 9. The first 48 bytes are the whole of /U; some writers pad the entry with zeros.
@@ -57,8 +62,39 @@ internal static class Aes256Algorithms
         bool encryptMetadata) =>
         entries with { Permissions = permissions, Perms = PermsEntry(permissions, encryptMetadata, entries.FileKey) };
 
-    /// <summary>The bytes of a password: its UTF-8, cut to the 127 bytes the algorithms read.</summary>
-    public static byte[] PasswordBytes(string password)
+    /// <summary>
+    /// The bytes of a password to be written (7.6.4.3.3): prepared with SASLprep, as UTF-8, cut to 127
+    /// bytes. Answers false where SASLprep refuses it, and where it leaves nothing of it, because an
+    /// empty password opens the document for anybody.
+    /// </summary>
+    public static bool TryPrepare(string password, out byte[] bytes)
+    {
+        bytes = null;
+        if (!SaslPrep.TryPrepare(password, stored: true, out var prepared) || prepared.Length == 0 && password.Length != 0)
+            return false;
+        bytes = PasswordBytes(prepared);
+        return true;
+    }
+
+    /// <summary>
+    /// What to try of a password a document is opened with: prepared as the standard has it, and then as
+    /// it stands, for a document whose writer left SASLprep out.
+    /// </summary>
+    public static IEnumerable<byte[]> PasswordsToTry(string password)
+    {
+        var asGiven = PasswordBytes(password);
+        if (SaslPrep.TryPrepare(password, stored: false, out var prepared))
+        {
+            var bytes = PasswordBytes(prepared);
+            yield return bytes;
+            if (bytes.AsSpan().SequenceEqual(asGiven))
+                yield break;
+        }
+        yield return asGiven;
+    }
+
+    /// <summary>UTF-8, cut to the 127 bytes the algorithms read.</summary>
+    private static byte[] PasswordBytes(string password)
     {
         var bytes = Encoding.UTF8.GetBytes(password);
         return bytes.Length > 127 ? bytes[..127] : bytes;
@@ -68,17 +104,16 @@ internal static class Aes256Algorithms
     /// Algorithm 8, and Algorithm 9 when <paramref name="userEntry"/> is the <c>/U</c> entry rather
     /// than empty: the 48 bytes that validate a password, and the file key wrapped under it.
     /// </summary>
-    private static (byte[] Entry, byte[] KeyEntry) PasswordEntries(string password, byte[] userEntry, byte[] fileKey)
+    private static (byte[] Entry, byte[] KeyEntry) PasswordEntries(byte[] password, byte[] userEntry, byte[] fileKey)
     {
-        var bytes = PasswordBytes(password);
         var validationSalt = RandomBytes(SaltLength);
         var keySalt = RandomBytes(SaltLength);
 
         using var aes = FileKeyCipher();
         #pragma warning disable S3329 // Algorithms 8 and 9 prescribe an IV of zeros, under a key that is used once.
-        using var encryptor = aes.CreateEncryptor(Hash(bytes, keySalt, userEntry), new byte[16]);
+        using var encryptor = aes.CreateEncryptor(Hash(password, keySalt, userEntry), new byte[16]);
         #pragma warning restore S3329
-        return ([..Hash(bytes, validationSalt, userEntry), ..validationSalt, ..keySalt],
+        return ([..Hash(password, validationSalt, userEntry), ..validationSalt, ..keySalt],
             encryptor.TransformFinalBlock(fileKey, 0, fileKey.Length));
     }
 
@@ -131,7 +166,7 @@ internal static class Aes256Algorithms
     /// <summary>
     /// Algorithm 2.B: the hash a password is validated with, and the file key wrapped under.
     /// </summary>
-    /// <param name="password">What <see cref="PasswordBytes"/> answers.</param>
+    /// <param name="password">The bytes of the password, 127 at most.</param>
     /// <param name="salt">The validation salt or the key salt, 8 bytes.</param>
     /// <param name="userEntry">The 48 bytes of <c>/U</c> for an owner password, and empty for a user password.</param>
     public static byte[] Hash(byte[] password, byte[] salt, byte[] userEntry)
