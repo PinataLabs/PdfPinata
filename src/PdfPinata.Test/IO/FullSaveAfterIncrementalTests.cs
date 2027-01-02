@@ -31,6 +31,56 @@ public class FullSaveAfterIncrementalTests
     private const string NotEncrypted = "none";
 
     [Test]
+    [MatrixDataSource]
+    public void AFullSaveAfterAnIncrementalOneNamesNoEarlierRevision(
+        [Matrix(NotEncrypted, "/AESV2", "/AESV3")] string cipher,
+        [Matrix] PdfCrossReferenceFormat readFrom,
+        [Matrix] PdfCrossReferenceFormat savedAs)
+    {
+        var document = Open(Original(cipher, readFrom));
+        document.Info.Title = NewTitle;
+        document.SaveIncremental(new MemoryStream());
+
+        document.Options.CrossReferenceFormat = savedAs;
+        var whole = Saved.Bytes(document);
+
+        Encoding.Latin1.GetString(whole).Should().NotContain("/Prev").And.NotContain("/XRefStm");
+        ShouldReadBack(whole);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void AnIncrementalSaveAfterThatFullSaveStillAppendsToTheOriginal(
+        [Matrix(NotEncrypted, "/AESV2", "/AESV3")] string cipher,
+        [Matrix] PdfCrossReferenceFormat readFrom,
+        [Matrix] PdfCrossReferenceFormat savedAs)
+    {
+        var original = Original(cipher, readFrom);
+        var document = Open(original);
+        document.SaveIncremental(new MemoryStream());
+        document.Options.CrossReferenceFormat = savedAs;
+        _ = Saved.Bytes(document);
+
+        document.Info.Title = NewTitle;
+        using var output = new MemoryStream();
+        document.SaveIncremental(output);
+        var updated = output.ToArray();
+
+        updated.Take(original.Length).Should().Equal(original);
+        var startOfLastSection = Regex.Match(Encoding.Latin1.GetString(original), @"startxref\s+(\d+)", RegexOptions.RightToLeft).Groups[1].Value;
+        Regex.Matches(Revisions.Appended(updated, original.Length), @"/Prev\s+(\d+)")
+            .Select(match => match.Groups[1].Value).Should().Equal(startOfLastSection);
+        ShouldReadBack(updated);
+
+        // The title is all that changed, so neither the index of the original nor the object streams
+        // and the index the full save made belong to the revision. A classic index is no object.
+        var appended = Revisions.Appended(updated, original.Length);
+        appended.Should().NotContain("/ObjStm");
+        appended.Contains("trailer").Should().Be(readFrom == PdfCrossReferenceFormat.Classic);
+        Regex.Count(appended, @"/Type\s*/XRef").Should().Be(readFrom == PdfCrossReferenceFormat.Stream ? 1 : 0);
+    }
+
+    [Test]
     [Arguments(PdfCrossReferenceFormat.Classic)]
     [Arguments(PdfCrossReferenceFormat.Stream)]
     public void AnObjectAddedAfterAFullSaveIndexedByAStreamIsInBothKindsOfSave(PdfCrossReferenceFormat readFrom)

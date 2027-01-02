@@ -69,12 +69,18 @@ and `/Encrypt` carried over. Three choices in it:
 
 - **The new stream is not added to the object table**, just as the classic path adds nothing, so a
   second `SaveIncremental` from the same document still appends to the same original.
+  A full save does add its object streams and its cross-reference stream, to number them, and takes
+  them out again when the file is written. It also replaces a trailer that is a cross-reference stream
+  with a classic one, so which kind indexes the original is kept when the document is opened
+  (`_originalCrossReferenceStream`) and not asked of the trailer. And it takes out the `/Prev` a
+  revision left on the trailer, which names an offset in the original (#774).
 - **The changed objects stand on their own** (type 1 entries) rather than going into an object stream.
   A revision is usually a handful of objects, where packing saves little.
 - **A classic section after a stream is not written**, though ISO 32000-1 does not forbid it: this is
   the convention this note set out from — a file is updated in the form it was written in.
 
-`IncrementalUpdateOfCrossReferenceStreamTests` covers it.
+`IncrementalUpdateOfCrossReferenceStreamTests` covers it, and `FullSaveAfterIncrementalTests` the two
+kinds of save made from one document.
 
 ## An encrypted document is appended to with the keys it already has (#412)
 
