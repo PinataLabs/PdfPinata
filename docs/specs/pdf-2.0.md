@@ -12,6 +12,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | The others, listed in #735 | | see #735 |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | #757 | The annotation appearances and standard font metrics 2.0 requires | done |
+| #790 | The appearance of an annotation that shows nothing | done, but for the buttons named below |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -195,24 +196,40 @@ object, so neither can wait until the entry is written. A later save below 2.0 t
 except an `/AP` the caller has since added an `/R` or a `/D` to.
 
 - **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty.
-  `IconAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
+  `RequiredAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
   `PdfFileAttachmentAnnotation` that has none. The icons are this library's own (`AnnotationIcons`), and
   a stamp's words are drawn as lines, because a save must not need a font resolver. An icon is fitted
   into the top left of the rectangle and a stamp fills it. A name that is not a standard one gives a
   note or an attachment its default icon, and a stamp a frame with no words. The next save draws the
   icon again if its name, colour, opacity or size has changed.
+- **An annotation that shows nothing needs an `/AP` too** (#790), and gets one that paints nothing. That is
+  an annotation that draws itself and was asked for nothing, such as a square with no border and no fill,
+  and the widget of a text or choice field with no value, of a signature field, or of a push button. A
+  viewer shows an appearance and not the box it would build from `/MK`, so a widget whose `/MK` names a
+  background or a border has that box drawn. Without it the box goes from Ghostscript and PDFium alike. A
+  text or choice field also has its empty `/Tx BMC EMC`. PDFium shows the same box before and after, and
+  still lets the field be filled in. What it stops showing is the arrow it draws on an empty combo box.
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
   `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
   in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Widths or a
   descriptor the caller supplied is left alone, and the other is added. Another name for one of the 14, such as Arial, gets the metrics of that
   font. Any other `/BaseFont` has no published metrics and gets none.
 
+**These are still saved without an `/AP`**, because a viewer draws them itself and would stop if they had
+one that says less:
+
+- a push button whose `/MK` has a caption or an icon. Drawing a caption needs a font, and fonts are
+  subset before this runs.
+- a check box or a radio button the caller drew nothing for. Its `/AP` has to hold an appearance for each
+  state, with a mark in the "on" one, and with a single empty appearance PDFium no longer lets it be ticked.
+- a field whose value was not drawn because there was no font resolver
+- a `PdfGenericAnnotation`. It is the caller's dictionary, and the library cannot know what it should look
+  like. `SetAppearance` gives it one.
+
 **What a file came with is left alone.** An annotation or a font read from a file without these is written
 back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
-
-**Still without an `/AP` at 2.0:** a widget the library has nothing to draw for, such as an empty text field
-with no colours, or a button the caller drew nothing for; an annotation that draws itself and was asked to
-draw nothing; and a `PdfGenericAnnotation` whose caller gave it none.
+The exception is an annotation whose appearance the library took away after a change, such as a field
+whose value was cleared, merged with its widget or not.
 
 ## The example files
 

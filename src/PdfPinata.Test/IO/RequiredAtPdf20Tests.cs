@@ -339,6 +339,25 @@ public sealed class RequiredAtPdf20Tests : IDisposable
     }
 
     [Test]
+    public void AnEncodingThatNamesNoGlyphOfTheFaceStillSaves()
+    {
+        var document = new PdfDocument { Version = 20 };
+        document.AddPage();
+        var font = StandardFont(document, "Helvetica");
+        var differences = new PdfArray(document, new global::PdfPinata.Pdf.PdfInteger(0));
+        for (var code = 0; code < 256; code++)
+            differences.Elements.Add(new PdfName("/.notdef"));
+        var encoding = new PdfDictionary(document);
+        encoding.Elements["/Differences"] = differences;
+        font.Elements["/Encoding"] = encoding;
+
+        var widths = Font(document.Reopened()).Elements.GetArray("/Widths");
+
+        widths.Elements.Should().ContainSingle();
+        widths.Elements.GetInteger(0).Should().Be(0);
+    }
+
+    [Test]
     public void ADescriptorOfTheCallersOwnLeavesTheWidths()
     {
         var document = new PdfDocument { Version = 20 };
