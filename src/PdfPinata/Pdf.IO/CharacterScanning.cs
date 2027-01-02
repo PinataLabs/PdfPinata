@@ -198,4 +198,48 @@ internal static class CharacterScanning
     /// </summary>
     public static bool StartsWithUtf16LittleEndianMark(ReadOnlySpan<byte> bytes) =>
         bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
+
+    /// <summary>
+    /// The text of bytes that open with EF BB BF, the mark ISO 32000-2 7.9.2.2 opens a UTF-8 text
+    /// string with. False when they do not, and when what follows the mark is not valid UTF-8.
+    /// </summary>
+    /// <remarks>
+    /// Only bytes the text encodes back to are decoded, so a string that is refused keeps all its
+    /// bytes, and one that is decoded can be written as the bytes it was read from.
+    /// </remarks>
+    public static bool TryDecodeUtf8(ReadOnlySpan<byte> bytes, out string text)
+    {
+        text = null;
+        if (!bytes.StartsWith(Utf8Mark))
+            return false;
+
+        var encoded = bytes[Utf8Mark.Length..];
+        var decoded = Encoding.UTF8.GetString(encoded);
+        if (!encoded.SequenceEqual(Encoding.UTF8.GetBytes(decoded)))
+            return false;
+
+        text = decoded;
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="TryDecodeUtf8(ReadOnlySpan{byte}, out string)"/> for bytes held one per character.
+    /// </summary>
+    public static bool TryDecodeUtf8(StringBuilder bytes, out string text)
+    {
+        text = null;
+        if (bytes.Length < 3 || bytes[0] != '\xEF' || bytes[1] != '\xBB' || bytes[2] != '\xBF')
+            return false;
+
+        var characters = bytes.ToString();
+        var raw = new byte[characters.Length];
+        for (var idx = 0; idx < raw.Length; idx++)
+            raw[idx] = (byte)characters[idx];
+        return TryDecodeUtf8(raw, out text);
+    }
+
+    /// <summary>The bytes of a UTF-8 text string, mark first.</summary>
+    public static byte[] Utf8Bytes(string text) => [.. Utf8Mark, .. Encoding.UTF8.GetBytes(text)];
+
+    private static ReadOnlySpan<byte> Utf8Mark => [0xEF, 0xBB, 0xBF];
 }
