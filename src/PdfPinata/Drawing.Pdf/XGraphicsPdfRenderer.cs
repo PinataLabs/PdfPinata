@@ -1752,32 +1752,41 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <remarks>
     /// The page is not one of them while a soft mask is recorded. A mask can be applied on another
     /// page, of another size, so only the bounds it is recorded in say what is seen of it.
+    /// <para>
+    /// A box whose place cannot be worked out, because a scope was opened under so extreme a scale
+    /// that its matrix has no inverse, is left out. The repeats may then reach further than is seen, and
+    /// never less far. The box of the innermost scope needs no inverse, so there is always one.
+    /// </para>
     /// </remarks>
     internal List<XPoint[]> VisibleAreas()
     {
         var areas = new List<XPoint[]>();
         for (var scope = _redirection; scope != null; scope = scope.Outer)
         {
-            areas.Add(CornersOf(scope.Box, scope.ViewToForm));
+            AddCorners(areas, scope.Box, scope.ViewToForm);
             if (scope.RecordsSoftMask)
                 return areas;
         }
 
-        areas.Add(CornersOf(PaintableArea, ViewToPage));
+        AddCorners(areas, PaintableArea, ViewToPage);
         return areas;
     }
 
-    private XPoint[] CornersOf(XRect box, XMatrix viewToBox)
+    private void AddCorners(List<XPoint[]> areas, XRect box, XMatrix viewToBox)
     {
         XPoint[] corners = [box.TopLeft, box.TopRight, box.BottomRight, box.BottomLeft];
-        if (viewToBox == ViewToContentStream)
-            return corners;
+        if (viewToBox != ViewToContentStream)
+        {
+            if (!viewToBox.HasInverse)
+                return;
 
-        var boxToContentStream = viewToBox;
-        boxToContentStream.Invert();
-        boxToContentStream.Append(ViewToContentStream);
-        boxToContentStream.Transform(corners);
-        return corners;
+            var boxToContentStream = viewToBox;
+            boxToContentStream.Invert();
+            boxToContentStream.Append(ViewToContentStream);
+            boxToContentStream.Transform(corners);
+        }
+
+        areas.Add(corners);
     }
 
     /// <summary>

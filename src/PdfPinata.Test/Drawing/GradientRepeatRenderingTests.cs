@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using ImageMagick;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 using static PdfPinata.Test.Helpers.PageInk;
@@ -638,6 +639,90 @@ public sealed class GradientRepeatRenderingTests : IDisposable
 
         var pages = _rasterized.Of(document, "turned_page");
         ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    // The matrix of a scope opened under such a scale is too small to be inverted.
+    [Test, GoldenImage]
+    [Arguments("group", 3e7)]
+    [Arguments("group", 1e8)]
+    [Arguments("mask", 3e7)]
+    [Arguments("mask", 1e8)]
+    public void ARepeatInNestedScopesUnderAnExtremeScaleIsDrawnAsItIsOutsideThem(string scope, double scale)
+    {
+        // A box is written to three decimals, so nothing smaller than this is left of it.
+        var everywhere = new XRect(-1, -1, 2, 2);
+        var brush = new XLinearGradientBrush(new XPoint(100 / scale, 0), new XPoint(200 / scale, 0), Smooth)
+            { Repeat = true };
+
+        var document = new PdfDocument();
+        foreach (var scoped in new[] { false, true })
+        {
+            using var gfx = XGraphics.FromPdfPage(APage(document));
+            gfx.ScaleTransform(scale);
+            if (!scoped)
+            {
+                gfx.DrawRectangle(brush, everywhere);
+                continue;
+            }
+
+            XSoftMask mask = null;
+            if (scope == "mask")
+            {
+                using (gfx.BeginSoftMask(everywhere, XSoftMaskKind.Alpha, out mask))
+                    gfx.DrawRectangle(XBrushes.Black, everywhere);
+            }
+
+            using (mask == null ? gfx.BeginTransparencyGroup(everywhere) : gfx.ApplySoftMask(mask))
+            {
+                gfx.RotateTransform(33);
+                using (gfx.BeginTransparencyGroup(everywhere))
+                {
+                    gfx.RotateTransform(-33);
+                    gfx.DrawRectangle(brush, everywhere);
+                }
+            }
+        }
+
+        var pages = _rasterized.Of(document, $"extreme_{scope}_{scale}");
+        ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    [Test]
+    [Arguments(1d)]
+    [Arguments(3e7)]
+    public void ARepeatInAMaskIsNotNarrowedToThePageItIsRecordedOnWhateverTheScale(double scale)
+    {
+        var document = new PdfDocument();
+        var small = document.AddPage();
+        small.Width = 200;
+        small.Height = 150;
+
+        var box = new XRect(0, 0, 500 / scale, 500 / scale);
+        XPoint At(double x, double y) => new(x / scale, y / scale);
+        XSoftMask mask;
+        using (var gfx = XGraphics.FromPdfPage(small))
+        {
+            gfx.ScaleTransform(scale);
+            using (gfx.BeginSoftMask(new XRect(-1000 / scale, -1000 / scale, 3000 / scale, 3000 / scale),
+                       XSoftMaskKind.Luminosity, out mask))
+            {
+                gfx.RotateTransform(33);
+                using (gfx.BeginTransparencyGroup(box))
+                {
+                    // A spline states no bounds of its own.
+                    gfx.DrawClosedCurve(new XLinearGradientBrush(At(100, 0), At(150, 0), Smooth) { Repeat = true },
+                        [At(0, 0), At(500, 0), At(500, 500), At(0, 500)]);
+                }
+            }
+        }
+
+        using (var gfx = XGraphics.FromPdfPage(APage(document)))
+        using (gfx.ApplySoftMask(mask))
+            gfx.DrawRectangle(XBrushes.Black, 0, 0, 595, 842);
+
+        var pattern = document.Internals.GetAllObjects().OfType<PdfShadingPattern>().Single();
+        pattern.Elements.GetDictionary("/Shading").Elements.GetDictionary("/Function").Elements.GetArray("/Functions")
+            .Elements.Count.Should().Be(10, "the box of the group is 500 points wide, and a period is 50");
     }
 
     [Test, GoldenImage]
