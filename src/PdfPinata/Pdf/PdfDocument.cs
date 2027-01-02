@@ -689,8 +689,36 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         PrepareForSave();
 
+        // Only a full save does this. A revision appended to a file holds what the caller changed,
+        // and a packet nobody asked for can be more than a certified document allows.
+        _defaultMetadata = Metadata.PdfConformanceWriter.AttachDefaultMetadata(this);
+
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    /// <summary>
+    /// The XMP packet the last full save added because the document is PDF 2.0, or null.
+    /// </summary>
+    private PdfDictionary _defaultMetadata;
+
+    /// <summary>
+    /// Takes the packet the last save added out again, so that this one is built from the
+    /// information dictionary as it is now, and is not taken for a packet the document came with.
+    /// </summary>
+    private void RemoveDefaultMetadata()
+    {
+        if (_defaultMetadata == null)
+            return;
+
+        if (Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) == _defaultMetadata)
+        {
+            var changed = Catalog.IsDirty;
+            Catalog.Elements.Remove(PdfCatalog.Keys.Metadata);
+            Catalog.IsDirty = changed;
+        }
+        _irefTable.Remove(_defaultMetadata.Reference);
+        _defaultMetadata = null;
     }
 
     private void Write(PdfWriter writer)
@@ -792,6 +820,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal override void PrepareForSave()
     {
+        RemoveDefaultMetadata();
+
         var info = Info;
 
         StampCreatorAndProducer(info);
