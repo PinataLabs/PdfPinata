@@ -7,7 +7,7 @@ using SampleApp.Infrastructure;
 namespace SampleApp.Demos;
 
 /// <summary>
-///   Linear and radial gradient brushes: where a gradient starts and stops, what is painted past
+///   Linear, radial and conic gradient brushes: where a gradient starts and stops, what is painted past
 ///   its ends, how a transform of its own moves and stretches it, and how a list of colour stops
 ///   takes it through more than two colours.
 /// </summary>
@@ -17,7 +17,7 @@ internal sealed class GradientsDemo : PdfDemo
 
     public override string Name => "Gradients";
 
-    public override string Summary => "Radial and linear gradients, extended, transformed, repeating, and through lists of colour stops.";
+    public override string Summary => "Radial, linear and conic gradients, extended, transformed, repeating, and through lists of colour stops.";
 
     public override IReadOnlyList<string> Shows => [
         "XRadialGradientBrush with one centre, and with two for an off-centre highlight",
@@ -27,7 +27,8 @@ internal sealed class GradientsDemo : PdfDemo
         "A radial gradient that fades to transparent over the drawing beneath it",
         "Linear and radial brushes through a list of XGradientStop, on the second page",
         "Two stops at one offset for a hard edge, and end colours held where the stops stop short",
-        "Repeat: a list of stops over and over, along a line and outwards from a centre"
+        "Repeat: a list of stops over and over, along a line and outwards from a centre",
+        "XConicGradientBrush: a colour wheel, a pie of hard edges and a repeating one, on the second page"
     ];
 
     public override int PageCount => 2;
@@ -310,6 +311,51 @@ internal sealed class GradientsDemo : PdfDemo
             gfx.DrawRectangle(brush, r);
         });
         // docs:end repeat-radial
+
+        // ----- conic gradients -----
+
+        // docs:begin conic-wheel
+        Panel(2, 2, "Conic, colour wheel", r =>
+        {
+            // Offsets are fractions of one turn, clockwise from the start angle. -90 degrees is
+            // straight up, where CSS starts its conic gradients.
+            XGradientStop[] hues =
+            [
+                new(XColors.Red, 0), new(XColors.Yellow, 1 / 6.0), new(XColors.Lime, 2 / 6.0),
+                new(XColors.Cyan, 3 / 6.0), new(XColors.Blue, 4 / 6.0), new(XColors.Magenta, 5 / 6.0),
+                new(XColors.Red, 1)
+            ];
+            var brush = new XConicGradientBrush(Middle(r), -90, hues);
+            gfx.DrawEllipse(brush, Middle(r).X - 55, Middle(r).Y - 55, 110, 110);
+        });
+        // docs:end conic-wheel
+
+        // docs:begin conic-pie
+        Panel(0, 3, "Conic, a pie", r =>
+        {
+            // Two stops at one offset make each slice end where the next begins.
+            XGradientStop[] shares =
+            [
+                new(XColors.SteelBlue, 0), new(XColors.SteelBlue, 0.45), new(XColors.Coral, 0.45),
+                new(XColors.Coral, 0.75), new(XColors.Gold, 0.75), new(XColors.Gold, 1)
+            ];
+            var brush = new XConicGradientBrush(Middle(r), -90, shares);
+            gfx.DrawEllipse(brush, Middle(r).X - 55, Middle(r).Y - 55, 110, 110);
+        });
+        // docs:end conic-pie
+
+        // docs:begin conic-repeat
+        Panel(1, 3, "Conic, repeating", r =>
+        {
+            // One period is a twelfth of a turn, and fills the rectangle out to its corners.
+            XGradientStop[] rays =
+            [
+                new(XColors.Orange, 0), new(XColors.LightYellow, 1 / 24.0), new(XColors.Orange, 1 / 12.0)
+            ];
+            var brush = new XConicGradientBrush(Middle(r), 0, rays) { Repeat = true };
+            gfx.DrawRectangle(brush, r);
+        });
+        // docs:end conic-repeat
         #endregion
 
         return document;
