@@ -164,6 +164,7 @@ public class SignatureFieldLockTests
     [Arguments(new byte[] { 0xFE, 0xFF, 0x30, 0x82 })]
     [Arguments(new byte[] { 0xFE, 0xFF, 0x30, 0x82, 0x01 })]
     [Arguments(new byte[] { 0xFF, 0xFE, 0x30, 0x82 })]
+    [Arguments(new byte[] { 0xEF, 0xBB, 0xBF, 0x30, 0xC2, 0x82 })]
     public void ACertificateOpeningWithAByteOrderMarkSurvivesTheFile(byte[] certificate)
     {
         var document = FormWithSignatureField(out var field);

@@ -24,7 +24,7 @@ they cannot show.
 | Bytes before the header | The header is found in the first 1,024 bytes, but every offset is counted from byte 0 of the file. Under `Strict`, the default, such a file does not open when its offsets count from the header. Under `Moderate` it opens by a rebuild. | `Parser.ReadTrailer` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. An AES-256 password is tried prepared with SASLprep, and then as it was given. | `EncryptorFactory`, `AESEncryptor`, `SaslPrep` |
 | Encryption, writing | A full save writes RC4, 40 or 128 bits, or AES-256 at `/R` 6. At 2.0 it writes AES-256 alone for a new password. A file read as AES keeps its cipher, and so does every incremental save. See "AES-256". | `PdfStandardSecurityHandler.PrepareEncryption` |
-| Strings | UTF-16 is read, with either byte order mark, and UTF-16BE is written. A UTF-8 string (`EF BB BF`) is read as three stray characters and mojibake. | `Lexer.DecodeLiteralString`, `PdfString` |
+| Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
 | Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
 | `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
 | Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
@@ -246,6 +246,24 @@ that under `InvariantGlobalization` it answers every string as it stands, and th
 and nothing would say so. In the browser form KC is marked unsupported, though there is no AES there
 either. Unity's runtime was not run. The tables of `SaslPrepTables.g.cs` come from
 `tools/SaslPrepTableGenerator` and **do not move on a Unicode bump**, because RFC 3454 fixes the version.
+
+## UTF-8 strings
+
+A string that opens `EF BB BF` is read as UTF-8, literal or hex, at any version, and after decryption in
+an encrypted file.
+
+- **What was read is written back.** The mark does not say that a string is text: a palette, a digest or
+  an `/ID` can open with it by chance, and the reader cannot tell. So a string read as UTF-8 remembers
+  it (`PdfStringFlags.Utf8Mark`), is written as the bytes it was read from, and becomes UTF-16BE when it
+  is given a new value. UTF-16LE was already treated so. Code that wants the bytes asks
+  `PdfItemValues.TryGetBytes`, never `Value`: the encryption entries, `/ID`, a signature's `/Contents`, a
+  seed value's certificates and Indexed palettes all do.
+- **Invalid UTF-8 after the mark is not decoded.** The string stays its bytes, one character each, mark
+  included. Replacement characters would lose the bytes, and refusing would lose the file.
+- **The content lexer does not decode it.** An operand that opens with these bytes is character codes for
+  `Tj`, and decoded it would be written back as UTF-16. The one text string of a content stream that the
+  library reads, `/ActualText` in an inline property list, is decoded by its reader,
+  `InlineMarkedContentProperties`.
 
 ## How a child is proved
 
