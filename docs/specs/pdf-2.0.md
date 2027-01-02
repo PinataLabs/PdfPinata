@@ -166,8 +166,8 @@ except an `/AP` the caller has since added an `/R` or a `/D` to.
   icon again if its name, colour, opacity or size has changed.
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
   `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
-  in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Where the caller supplied any
-  of the four, none is added. Another name for one of the 14, such as Arial, gets the metrics of that
+  in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Widths or a
+  descriptor the caller supplied is left alone, and the other is added. Another name for one of the 14, such as Arial, gets the metrics of that
   font. Any other `/BaseFont` has no published metrics and gets none.
 
 **What a file came with is left alone.** An annotation or a font read from a file without these is written
