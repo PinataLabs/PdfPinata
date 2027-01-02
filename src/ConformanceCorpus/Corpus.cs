@@ -97,6 +97,11 @@ internal static class Corpus
                 [new(XColors.Red, 0), new(XColors.Lime, 0.5), new(XColors.Blue, 1)],
                 XLinearGradientMode.Horizontal), band);
 
+            // A conic gradient is a type 4 shading, a mesh in a stream of its own, and opaque here so
+            // that every part of PDF/A allows it.
+            gfx.DrawEllipse(new XConicGradientBrush(new XPoint(480, 180), -90, XColors.Red, XColors.Blue),
+                440, 140, 80, 80);
+
             if (transparency)
             {
                 // Forbidden by PDF/A-1b and allowed by the two after it, which is the one thing
