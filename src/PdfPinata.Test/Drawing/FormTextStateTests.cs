@@ -104,23 +104,6 @@ public sealed class FormTextStateTests : IDisposable
 
     private static bool IsDark(IMagickColor<byte> c) => c.R < 128;
 
-    private static int PixelsThatDiffer(IMagickImage<byte> expected, IMagickImage<byte> actual, XRect area)
-    {
-        var scale = ScaleOf(expected);
-        using var left = expected.GetPixels();
-        using var right = actual.GetPixels();
-        var count = 0;
-        for (var y = (int)(area.Top * scale); y < (int)(area.Bottom * scale); y++)
-        {
-            for (var x = (int)(area.Left * scale); x < (int)(area.Right * scale); x++)
-            {
-                if (!left.GetPixel(x, y).ToColor()!.Equals(right.GetPixel(x, y).ToColor()))
-                    count++;
-            }
-        }
-        return count;
-    }
-
     [Test, GoldenImage]
     [Arguments(SimulatedBold)]
     [Arguments(Stroked)]
@@ -141,6 +124,30 @@ public sealed class FormTextStateTests : IDisposable
         using var imported = AnImportedPageWithText();
         DrawsTheSameAfterAnyText(kind, (_, gfx) => gfx.DrawImage(imported, FormArea));
     }
+
+    // Obsolete, but FromPdfPage still reaches it, and its horizontal scaling was left as it was.
+    #pragma warning disable CS0618
+    [Test, GoldenImage]
+    public void TextOnAnImportedPageOnAnUpwardsPageLooksAsItDoesAfterPlainText()
+    {
+        using var imported = AnImportedPageWithText();
+        var expected = _rasterized.FirstPageOf(Upwards(Plain), "upwards_after_plain");
+        var actual = _rasterized.FirstPageOf(Upwards(HorizontalScaling), "upwards_after_scaled");
+
+        var area = new XRect(FormArea.X, 442, FormArea.Width, FormArea.Height);
+        Count(expected, area, IsDark).Should().BePositive("there is text in the form to compare");
+        PixelsThatDiffer(expected, actual, area).Should().Be(0);
+
+        PdfDocument Upwards(string kind)
+        {
+            var document = new PdfDocument();
+            using var gfx = XGraphics.FromPdfPage(document.AddPage(), XPageDirection.Upwards);
+            DrawText(gfx, kind, 60);
+            gfx.DrawImage(imported, FormArea.X, 400, FormArea.Width, FormArea.Height);
+            return document;
+        }
+    }
+    #pragma warning restore CS0618
 
     [Test, GoldenImage]
     [Arguments(SimulatedBold)]

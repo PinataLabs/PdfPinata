@@ -9,6 +9,8 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
 | 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
 | The others, listed in #735 | | see #735 |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
+| #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
 they cannot show.
@@ -19,12 +21,12 @@ they cannot show.
 |---|---|---|
 | Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
-| Bytes before the header | The header is found in the first 1,024 bytes, but every offset is counted from byte 0 of the file. Under `Strict`, the default, such a file does not open when its offsets count from the header. Under `Moderate` it opens by a rebuild. | `Parser.ReadTrailer` |
+| Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
-| Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
-| `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
+| Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
+| `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
 | Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
@@ -121,10 +123,27 @@ wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, 
 
 | construct | when | at 2.0 |
 |---|---|---|
-| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out (#740) |
-| `/DigestMethod` in a `/DocMDP` signature reference | When the caller certifies a document. The caller asks for the certification, not for the key. `PdfSigner.Certify`. | To leave out (#740). Erratum 117 deprecated the key, so it is no longer required. The `/FieldMDP` reference, in `PdfSigner.Lock`, writes the same key, `/SHA256`. The model does not mark it deprecated there, though the erratum's reasons cover both. |
+| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
 | `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
 | `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
+
+**The version is asked when an entry is written**, not when its dictionary is made, because
+`Version = 20` can come after the pages are drawn and a save can raise it. `PdfResources` knows its own
+`/ProcSet` by type: one read from a file, an imported page's included, is a plain array and is written
+back.
+
+**The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
+second save does not take it for one the document came with, and lowering the version removes it. Info is
+not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
+is missing from the packet. An Info entry of the wrong type is left out of the packet.
+
+**`SaveIncremental` adds no default packet**, for any document and at any version. A revision holds what
+the caller changed, and a packet changes the catalog and adds an object, which is more than a certified
+document may allow. A 2.0 document this library built has its packet before it is signed, because it is
+saved first. To put a packet in a revision, set `AutoGenerate`. Nor does a revision rewrite an object
+only to drop something from it.
 
 ### Written only when the caller asks
 
@@ -191,13 +210,40 @@ them for text. `Pdf20ExampleFilesTests` opens each one.
 | `PDF 2.0 via incremental save.pdf` | catalog `/Version /2.0` | 1 | The header says 1.7. An incremental save raised it. |
 | `PDF 2.0 with offset start.pdf` | header, at byte 656 | 1 | Commentary before the header |
 
-**One file does not open.** `PDF 2.0 with offset start.pdf` counts its offsets from the header: its
-`startxref` says 4248, and the table is at byte 4904, which is 656 more. The library looks at byte 4248
-and throws `PdfReaderException`. Its test is skipped with that reason. Under `PdfReadAccuracy.Moderate`
-the file opens, because the table is rebuilt by a scan, and a test pins that.
+All seven open under `Strict`. `PDF 2.0 with offset start.pdf` counts its offsets from the header: its
+`startxref` says 4248, and the table is at byte 4904, which is 656 more.
 
 The repository's README describes an eighth file, updated to 2.0 by an incremental save *and* with data
 before its header. The repository does not have it. The incremental file it does have starts at byte 0.
+
+## Bytes before the header
+
+Files are written both ways: with offsets that count from the `%PDF-` header, and with offsets that
+count from byte 0 of the file. `Parser.ReadTrailer` decides by what the file holds. Only when the first
+`%PDF-` is past byte 0, it looks where `startxref` points, counted from byte 0. If a cross-reference
+table or stream is there, nothing changes. If there is none, and one is there counted from the header,
+it calls `Lexer.CountFrom`. Any other object at either place does not count as a section.
+
+From then on the lexer reads through a view of the file that begins at the header
+(`StreamFromOrigin`), so an offset in the file is a position in that view. `/Prev`, `/XRefStm`, table
+entries, cross-reference stream entries, lazy reading and the rebuild scan need no change of their own.
+
+- **An incremental save counts from the same byte.** `PdfWriter.Origin` takes the origin off every
+  position it gives, so the new `startxref`, `/Prev` and entries agree with the old ones.
+- **A signature's `/ByteRange` counts from byte 0 of the file in both kinds.** It names the bytes that
+  were hashed, so the bytes before the header are signed with the rest. A file that gets such bytes
+  after it was signed opens, and its signature does not verify.
+- **One file, one origin.** A file updated by a program that counted from the other byte has two. Its
+  newest section decides, and the older one does not read.
+- **Only the first `%PDF-` is looked at.** Where the bytes in front have a `%PDF-` of their own,
+  the file is rebuilt under `Moderate`, as before.
+
+**Ghostscript counts from byte 0 alone.** It repairs a file that counts from the header, by a scan that
+does not find a catalog in an object stream. So it reads such a file when its catalog is an object of
+its own, before and after an incremental save, and refuses one with a packed catalog, also before any
+save. `qpdf --check` reads all of them. Seen with Ghostscript 10.08.0 and qpdf 12.4.2.
+
+`OffsetsFromTheHeaderTests` has the tests.
 
 ## Left out
 
