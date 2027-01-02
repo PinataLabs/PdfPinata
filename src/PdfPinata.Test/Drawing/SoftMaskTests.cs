@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -362,6 +363,52 @@ public class SoftMaskTests
     }
 
     [Test]
+    [Arguments(1d, 3e7, 3e7)]
+    [Arguments(1d, 1e9, 1e9)]
+    [Arguments(1d, 1e16, 1d)]
+    [Arguments(1d, 1e-7, 1e-7)]
+    [Arguments(1e-7, 10d, 10d)]
+    [Arguments(1e5, 1e-5, 1e-5)]
+    public void AMaskAppliedUnderAnExtremeScaleIsSetInTheSpaceItWasRecordedIn(double recorded, double scaleX,
+        double scaleY)
+    {
+        var saved = Saved(gfx =>
+        {
+            var outside = gfx.Save();
+            gfx.ScaleTransform(recorded);
+            var area = new XRect(0, 0, 100 / recorded, 100 / recorded);
+            XSoftMask mask;
+            using (gfx.BeginSoftMask(area, XSoftMaskKind.Alpha, out mask))
+                gfx.DrawRectangle(XBrushes.Black, area);
+            gfx.Restore(outside);
+
+            gfx.TranslateTransform(20, 30);
+            gfx.ScaleTransform(scaleX, scaleY);
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawRectangle(XBrushes.Red, 0, 0, 1, 1);
+        }, out var page);
+
+        using var reopened = Pdf.IO.PdfReader.Open(new MemoryStream(saved), Pdf.IO.PdfDocumentOpenMode.Import);
+        reopened.PageCount.Should().Be(1);
+
+        // The last q holds the painting of the group: what puts the mask in place, the gs that sets it,
+        // what puts the transform back, and the Do.
+        var content = Latin1(page.Contents.CreateSingleContent().Stream.UnfilteredValue);
+        var lines = content.Split('\n');
+        var start = Array.LastIndexOf(lines, "q");
+        var set = Array.FindIndex(lines, start, line => line.EndsWith(" gs", StringComparison.Ordinal));
+        var painted = Array.FindIndex(lines, start, line => line.EndsWith(" Do", StringComparison.Ordinal));
+
+        var toMask = Concatenated(lines[start..set]);
+        toMask.M11.Should().BeApproximately(recorded / scaleX, 1e-3 * recorded / scaleX);
+        toMask.M22.Should().BeApproximately(recorded / scaleY, 1e-3 * recorded / scaleY);
+
+        var back = Concatenated(lines[set..painted]);
+        back.M11.Should().BeApproximately(scaleX / recorded, 1e-3 * scaleX / recorded);
+        back.M22.Should().BeApproximately(scaleY / recorded, 1e-3 * scaleY / recorded);
+    }
+
+    [Test]
     public void ALuminosityGroupNamesTheColourSpaceOfTheDocumentAndAnAlphaGroupNamesNone()
     {
         GroupOfAMask(XSoftMaskKind.Luminosity, PdfColorMode.Rgb).Elements.GetName("/CS").Should().Be("/DeviceRGB");
@@ -474,6 +521,18 @@ public class SoftMaskTests
         using var stream = new MemoryStream();
         document.Save(stream, false);
         return stream.ToArray();
+    }
+
+    private static XMatrix Concatenated(string[] lines)
+    {
+        var all = new XMatrix();
+        foreach (var line in lines.Where(line => line.EndsWith(" cm", StringComparison.Ordinal)))
+        {
+            var n = line.Split(' ').Take(6).Select(number => double.Parse(number, CultureInfo.InvariantCulture)).ToArray();
+            all.Prepend(new XMatrix(n[0], n[1], n[2], n[3], n[4], n[5]));
+        }
+
+        return all;
     }
 
     private static int UnrestoredSaves(string content)

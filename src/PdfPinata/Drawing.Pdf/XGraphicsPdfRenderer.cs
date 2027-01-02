@@ -3456,13 +3456,48 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         }
 
         var back = toUser;
-        back.Invert();
+        if (back.HasInverse)
+        {
+            back.Invert();
+        }
+        else
+        {
+            // What lies between two spaces can be too small to be inverted where neither space is.
+            var topLeftPointsToMask = mask.ToTopLeftPoints;
+            topLeftPointsToMask.Invert();
+            back = UserToTopLeftPoints;
+            back.Append(topLeftPointsToMask);
+        }
+
         AppendTransform(toUser);
         Append(state + " gs\n");
         AppendTransform(back);
     }
 
+    /// <summary>
+    /// Seven decimals hold little or nothing of a very small scale, so one is written as several
+    /// transforms, each of which they hold.
+    /// </summary>
     private void AppendTransform(XMatrix matrix)
+    {
+        const double least = 0.0001;
+        static double Step(double a, double b) =>
+            Math.Max(Math.Abs(a), Math.Abs(b)) is > 0 and < least ? least : 1;
+
+        var x = Step(matrix.M11, matrix.M21);
+        var y = Step(matrix.M12, matrix.M22);
+        if (x < 1 || y < 1)
+        {
+            AppendMatrix(new XMatrix(x, 0, 0, y, 0, 0));
+            matrix.Append(new XMatrix(1 / x, 0, 0, 1 / y, 0, 0));
+            AppendTransform(matrix);
+            return;
+        }
+
+        AppendMatrix(matrix);
+    }
+
+    private void AppendMatrix(XMatrix matrix)
     {
         const string format = Config.SignificantFigures7;
         var cm = matrix.GetElements();
