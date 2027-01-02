@@ -35,7 +35,12 @@ correct plaintext by accident.
 **The AES-256 round-trip test in the proposal could not be written.** `PdfDocumentSecurityLevel`
 offers `Encrypted40Bit` and `Encrypted128Bit` and nothing else; AES-256 (AESV3) is supported for
 *reading* only, in `Pdf.Security/EncryptorFactory.cs`. The test covers both levels the writer
-actually has. Writing AES-256 is a separate piece of work and is not part of this.
+actually has. Writing AES-256 is a separate piece of work and is not part of this. Since #741 a
+document *read* as AES is saved as AES, and `FullSaveOfAesDocumentTests` covers that with both
+kinds of cross-reference. Such a document can encrypt its strings and leave its streams in plain. It
+is then written with a cross-reference stream and no object streams, because the strings in those
+would be in plain. Object streams that name a crypt filter of their own are allowed and qpdf reads
+them, but Ghostscript 10 opens no file that has them.
 
 ---
 

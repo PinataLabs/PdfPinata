@@ -23,6 +23,9 @@ internal class RC4Encryptor : EncryptorBase, IEncryptor
         // AESEncryptor sets these
         if (HaveOwnerPermission || PasswordValid)
             return true;
+        // and from revision 5 on it has tried both passwords. What follows is for an MD5 key.
+        if (rValue >= 5)
+            return false;
 
         ValidateOwnerPassword(password);
         if (!PasswordValid)

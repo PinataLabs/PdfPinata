@@ -84,9 +84,10 @@ prepared for writing by `PrepareEncryption`, which a full save calls and which m
 appended revision cannot have new keys. The revisions before it stay encrypted under the old ones,
 and a file has one encryption dictionary and one first identifier (ISO 32000-1 7.5.6).
 
-So `SaveIncremental` calls `PdfStandardSecurityHandler.PrepareToAppend`, and the writer then
-encrypts with the encryptors the reader decrypted with: the same file key, the same crypt filters
-for strings (`/StrF`) and streams (`/StmF`), `/Identity` left plain, a metadata stream left plain
+So opening for `Append` takes a copy of the handler (`PdfStandardSecurityHandler.CopyForAppending`),
+and `SaveIncremental` encrypts with that, whatever a full save has made of the document's own handler
+since. The copy has what the reader decrypted with: the same file key, the same crypt filters for
+strings (`/StrF`) and streams (`/StmF`), `/Identity` left plain, a metadata stream left plain
 under `/EncryptMetadata false`. RC4 at revisions 2 to 4, AES-128 (`/AESV2`) and AES-256 (`/AESV3`,
 revisions 5 and 6) are all written. The encryption dictionary is not rewritten, and `/Encrypt` and
 `/ID[0]` carry over in the new trailer.
@@ -100,8 +101,9 @@ Two details:
 - **The object key is made per string and per stream**, not once per object, because the encryptors
   are the reader's too, and anything read while an object is written would leave its key behind.
 
-A new password set on the document before an incremental save is not applied: changing the keys
-means rewriting every revision, which is a full save. `IncrementalSaveOfEncryptedDocumentTests`
+A new password, permission or security level set on the document before an incremental save is not
+applied, whether or not a full save came between: changing the keys means rewriting every revision,
+which is a full save. `IncrementalSaveOfEncryptedDocumentTests`
 checks the ciphertext with the independent `StandardSecurity` and `Aes256Security`, not only by
 reopening, because the reader hands back as it stands an AES string it cannot decrypt.
 
