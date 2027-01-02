@@ -178,6 +178,63 @@ public class AssociatedFileTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public void ASpecificationWrittenDirectlyIsReferredToOnceItIsAssociated(bool inAnArray, bool elsewhere)
+    {
+        var reread = Saved.Open(Save(document =>
+        {
+            var first = document.Pages[0];
+            var second = document.AddPage();
+            WriteDirectly(document, first, inAnArray);
+            var file = document.Attachments.AssociatedWith(first).Single();
+
+            document.Attachments.Associate(file, elsewhere ? second : first).Should().Be(elsewhere);
+        }));
+
+        ShouldReferToTheFile(reread, elsewhere);
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public void AnAppendedRevisionRefersToItToo(bool inAnArray, bool elsewhere)
+    {
+        var original = Save(document =>
+        {
+            document.AddPage();
+            WriteDirectly(document, document.Pages[0], inAnArray);
+        });
+        var document = Pdf.IO.PdfReader.Open(new MemoryStream(original), Pdf.IO.PdfDocumentOpenMode.Append);
+        var first = document.Pages[0];
+        var file = document.Attachments.AssociatedWith(first).Single();
+
+        document.Attachments.Associate(file, elsewhere ? document.Pages[1] : first);
+        using var appended = new MemoryStream();
+        document.SaveIncremental(appended);
+
+        ShouldReferToTheFile(Saved.Open(appended.ToArray()), elsewhere);
+    }
+
+    [Test]
+    public void AnUnassociatedFileIsLeftOutByAFullSaveButNotByAnIncrementalOne()
+    {
+        var full = Save(document => Embed(document, PdfAFRelationship.Data));
+
+        var document = Pdf.IO.PdfReader.Open(new MemoryStream(full), Pdf.IO.PdfDocumentOpenMode.Append);
+        Embed(document, PdfAFRelationship.Data);
+        using var appended = new MemoryStream();
+        document.SaveIncremental(appended);
+
+        Latin1(full).Should().NotContain("/Filespec");
+        Latin1(appended.ToArray()).Should().Contain("/Filespec");
+    }
+
+    [Test]
     public void AResourceThatHappensToBeNamedAfIsLeftAlone()
     {
         var document = Claiming(PdfAConformance.PdfA3B);
@@ -270,6 +327,34 @@ public class AssociatedFileTests
     }
 
     // ── Arranging ───────────────────────────────────────────────────────────────────────────────
+
+    private static void WriteDirectly(PdfDocument document, PdfPage page, bool inAnArray)
+    {
+        var specification = new PdfDictionary(document);
+        specification.Elements.SetName("/Type", "/Filespec");
+        specification.Elements.SetString("/F", "direct.txt");
+
+        if (!inAnArray)
+        {
+            page.Elements["/AF"] = specification;
+            return;
+        }
+
+        var array = new PdfArray(document);
+        array.Elements.Add(specification);
+        page.Elements["/AF"] = array;
+    }
+
+    private static void ShouldReferToTheFile(PdfDocument document, bool onBothPages)
+    {
+        var entries = document.Pages.Cast<PdfPage>().Take(onBothPages ? 2 : 1)
+            .Select(page => page.Elements["/AF"] is PdfArray array ? array.Elements[0] : page.Elements["/AF"])
+            .ToList();
+
+        entries.Should().AllBeOfType<PdfReference>();
+        entries.Distinct().Should().ContainSingle();
+        document.Attachments.AssociatedWith(document.Pages[0]).Single().FileName.Should().Be("direct.txt");
+    }
 
     private static PdfFileSpecification Embed(PdfDocument document, PdfAFRelationship relationship) =>
         document.Attachments.Embed("rows.csv", [1, 2, 3], relationship, mimeType: "text/csv");

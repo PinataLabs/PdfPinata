@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PdfPinata.Drawing;
+using PdfPinata.Pdf.Rendering;
 
 namespace PdfPinata.Pdf.Advanced;
 
@@ -133,7 +134,8 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// <param name="description">What a viewer shows beside the name, or null for none.</param>
     /// <param name="mimeType">The media type, or null for <c>application/octet-stream</c>.</param>
     /// <remarks>
-    /// A file that is never associated with anything is left out when the document is saved. Neither
+    /// A file that is never associated with anything is left out by a full save, though
+    /// <see cref="PdfDocument.SaveIncremental"/> writes it, as it writes every new object. Neither
     /// this nor associating the file with a part raises the document's version.
     /// </remarks>
     public PdfFileSpecification Embed(string fileName, byte[] bytes,
@@ -226,8 +228,7 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
             throw new InvalidOperationException(
                 "The file specification belongs to another document. Embed the file in this one.");
 
-        if (!specification.IsIndirect)
-            _document._irefTable.Add(specification);
+        MakeIndirect(specification);
 
         if (AssociatedWith(part).Contains(specification))
             return false;
@@ -248,7 +249,8 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// </param>
     /// <remarks>
     /// Every place that draws the same image shares one XObject, and so shares the association. An
-    /// image that is never drawn is left out when the document is saved, and its file with it.
+    /// image that is never drawn is left out by a full save, and its file with it;
+    /// <see cref="PdfDocument.SaveIncremental"/> writes both.
     /// </remarks>
     public bool Associate(PdfFileSpecification specification, XImage image)
     {
@@ -460,34 +462,15 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     {
         var found = new List<PdfFileSpecification>();
 
-        var open = new Stack<PdfObject>();
-        open.Push(_document.Catalog);
-        foreach (var reference in _document._irefTable.TransitiveClosure(_document.Catalog, null))
-            open.Push(reference.Value);
-
-        // The closure answers the indirect objects; a direct dictionary, such as an annotation
-        // written inside its page's array, is reached through the one that holds it.
-        while (open.Count != 0)
+        var reachable = _document._irefTable.TransitiveClosure(_document.Catalog, null);
+        foreach (var current in WithDirectValues(reachable.Select(reference => reference.Value)
+                     .Prepend(_document.Catalog)))
         {
-            var current = open.Pop();
-            if (current is PdfDictionary dictionary)
-            {
-                foreach (var specification in AssociatedWith(dictionary))
-                    AddOnce(found, specification);
-                foreach (var value in dictionary.Elements.Values)
-                {
-                    if (value is PdfObject direct)
-                        open.Push(direct);
-                }
-            }
-            else if (current is PdfArray array)
-            {
-                foreach (var value in array.Elements)
-                {
-                    if (value is PdfObject direct)
-                        open.Push(direct);
-                }
-            }
+            if (current is not PdfDictionary dictionary)
+                continue;
+
+            foreach (var specification in AssociatedWith(dictionary))
+                AddOnce(found, specification);
         }
 
         return found;
@@ -509,6 +492,70 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
                 var annotation = Dictionary(item);
                 if (annotation != null)
                     AddOnce(found, annotation.Elements["/FS"]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives a file specification an object number. One read from inside an array or a dictionary
+    /// stands there still, and everything holding it has to hold its reference instead: an array
+    /// would otherwise write the whole object where the reference belongs.
+    /// </summary>
+    private void MakeIndirect(PdfFileSpecification specification)
+    {
+        if (specification.IsIndirect)
+            return;
+
+        _document._irefTable.Add(specification);
+
+        var objects = _document._irefTable.AllReferences.Select(reference => reference.Value);
+        foreach (var current in WithDirectValues(objects))
+        {
+            if (current is PdfDictionary dictionary)
+            {
+                foreach (var key in dictionary.Elements.Keys.ToList())
+                {
+                    if (ReferenceEquals(dictionary.Elements[key], specification))
+                        dictionary.Elements[key] = specification.Reference;
+                }
+            }
+            else if (current is PdfArray array)
+            {
+                for (var idx = 0; idx < array.Elements.Count; idx++)
+                {
+                    if (ReferenceEquals(array.Elements[idx], specification))
+                        array.Elements[idx] = specification.Reference;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The objects given and every direct dictionary and array written inside them, each once.
+    /// </summary>
+    private static IEnumerable<PdfObject> WithDirectValues(IEnumerable<PdfObject> objects)
+    {
+        var seen = new HashSet<PdfObject>(ReferenceIdentity.Instance);
+        var open = new Stack<PdfObject>(objects);
+        while (open.Count != 0)
+        {
+            var current = open.Pop();
+            if (!seen.Add(current))
+                continue;
+
+            yield return current;
+
+            // Read after the caller has had the object, which may have replaced what it holds.
+            IEnumerable<PdfItem> values = current switch
+            {
+                PdfDictionary dictionary => dictionary.Elements.Values,
+                PdfArray array => array.Elements,
+                _ => []
+            };
+            foreach (var value in values)
+            {
+                if (value is PdfObject direct)
+                    open.Push(direct);
             }
         }
     }
@@ -569,8 +616,7 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         var associated = new PdfArray(_document);
         foreach (var specification in AssociatedWith(part))
         {
-            if (!specification.IsIndirect)
-                _document._irefTable.Add(specification);
+            MakeIndirect(specification);
             associated.Elements.Add(specification.Reference);
         }
 
