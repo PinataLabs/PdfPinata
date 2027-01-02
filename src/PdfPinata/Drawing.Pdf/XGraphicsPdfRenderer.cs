@@ -32,6 +32,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using PdfPinata.Fonts;
 using PdfPinata.Fonts.OpenType;
@@ -78,6 +79,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     private string GetContent()
     {
         EndPage();
+        RestoreActualTextOfWhatPaintedNothing();
         return _content.ToString();
     }
 
@@ -152,7 +154,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         AppendFormatPoint("{0:" + format + "} {1:" + format + "} m\n", points[0].X, points[0].Y);
         for (var idx = 1; idx < count; idx++)
             AppendFormatPoint("{0:" + format + "} {1:" + format + "} l\n", points[idx].X, points[idx].Y);
-        _content.Append("S\n");
+        Paint("S\n");
     }
 
     // ----- DrawBezier ---------------------------------------------------------------------------
@@ -262,11 +264,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             y + height, width, height);
 
         if (pen != null && brush != null)
-            _content.Append("B\n");
+            Paint("B\n");
         else if (pen != null)
-            _content.Append("S\n");
+            Paint("S\n");
         else
-            _content.Append("f\n");
+            Paint("f\n");
     }
 
     // ----- DrawRectangles -----------------------------------------------------------------------
@@ -606,6 +608,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         // Map absolute position to PDF world space.
         AppendShowText(WorldToView(origin), skew, text);
+        _painted = true;
     }
 
     /// <summary>
@@ -1441,6 +1444,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             throw NotAFiniteNumber(format, result.X, result.Y, width, height, name);
 
         _content.AppendFormat(CultureInfo.InvariantCulture, format, result.X, result.Y, width, height, name);
+        _painted = true;
     }
 
     /// <summary>
@@ -1510,8 +1514,23 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (closePath)
             _content.Append("h ");
 
-        _content.Append(PaintOperator(pen != null, brush != null, fillMode == XFillMode.Winding));
+        Paint(PaintOperator(pen != null, brush != null, fillMode == XFillMode.Winding));
     }
+
+    /// <summary>
+    /// Writes an operator that paints, or several that end in one.
+    /// </summary>
+    private void Paint(string operators)
+    {
+        _content.Append(operators);
+        _painted = true;
+    }
+
+    /// <summary>
+    /// Whether anything was painted in the content being written since it began, or since the last
+    /// sequence of an element was opened in it. State operators and artifact brackets do not count.
+    /// </summary>
+    private bool _painted;
 
     /// <summary>
     /// The operator that paints the current path: stroked, filled, or both. Without a pen the path
@@ -1944,43 +1963,105 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginPage();
         BeginGraphicMode();
 
-        var form = _redirection?.Form;
-        var mcid = Owner.Structure.AddMarkedContent(Page, stretch, form);
-        var opening = BeginningOfSequence(stretch.Element, mcid, out var declaresActualText);
-        _openSequence = new OpenSequence(stretch, mcid, form, _content, _content.Length, opening.Length,
-            _gfxStateStack.Count, removableIfEmpty, declaresActualText);
-        _content.Append(opening);
+        _openSequence = NewSequence(stretch, _redirection?.Form, _content, _content.Length, removableIfEmpty);
+        _content.Append(_openSequence.Opening);
+        _painted = false;
     }
 
     /// <summary>
-    /// The operator that opens a sequence of an element, with the element's own
-    /// <c>/ActualText</c> beside <c>/MCID</c> where <see cref="XGraphics"/> says this sequence is
-    /// the one to carry it. A reader of the content stream alone, which never resolves the parent
-    /// tree back to the element, then reads the same replacement a reader of the structure tree
-    /// does. The element keeps its own <c>/ActualText</c> as well.
+    /// The next sequence of a stretch, whose opening operator the caller then writes at
+    /// <paramref name="start"/>. The operator has the element's own <c>/ActualText</c> beside
+    /// <c>/MCID</c> where <see cref="XGraphics"/> says this sequence is the one to carry it. A
+    /// reader of the content stream alone, which never resolves the parent tree back to the
+    /// element, then reads the same replacement a reader of the structure tree does. The element
+    /// keeps its own <c>/ActualText</c> as well.
     /// </summary>
-    /// <param name="element">The element the sequence belongs to.</param>
-    /// <param name="mcid">The identifier of the sequence in its content stream.</param>
-    /// <param name="declaresActualText">
-    /// Whether this is the one sequence that carries the element's replacement text, and not an
-    /// empty one that says a later sequence stands for nothing more.
-    /// </param>
-    private string BeginningOfSequence(PdfStructureElement element, int mcid, out bool declaresActualText)
+    private OpenSequence NewSequence(PdfContentStretch stretch, PdfFormXObject form, StringBuilder content,
+        int start, bool removableIfEmpty)
     {
-        var opening = new StringBuilder(element.Tag.Name).Append(" <</MCID ").Append(mcid);
-        var actualText = _gfx.ActualTextForThisSequence(element);
-        declaresActualText = !string.IsNullOrEmpty(actualText);
+        var mcid = Owner.Structure.AddMarkedContent(Page, stretch, form);
+        var opening = new StringBuilder(stretch.Element.Tag.Name).Append(" <</MCID ").Append(mcid);
+        var actualText = _gfx.ActualTextForThisSequence(stretch.Element);
+        CarriedActualText carried = null;
         if (actualText != null)
         {
-            // Null for the security handler: a string inside a content stream is not encrypted on
-            // its own, because the stream around it already is - the same reasoning the cluster
-            // path beside this one uses for the same call.
-            opening.Append(" /ActualText ")
-                .Append(PdfEncoders.ToStringLiteral(actualText, PdfStringEncoding.Unicode, null));
+            opening.Append(" /ActualText ");
+            if (actualText.Length > 0)
+                carried = new CarriedActualText(start + opening.Length, ActualTextLiteral(actualText));
+
+            opening.Append(ActualTextLiteral(actualText));
         }
 
-        return opening.Append(">> BDC\n").ToString();
+        opening.Append(">> BDC\n");
+        return new OpenSequence(stretch, mcid, form, content, start, opening.ToString(), _gfxStateStack.Count,
+            removableIfEmpty, carried);
     }
+
+    /// <remarks>
+    /// Null for the security handler: a string inside a content stream is not encrypted on its
+    /// own, because the stream around it already is - the same reasoning the cluster path beside
+    /// this one uses for the same call.
+    /// </remarks>
+    private static string ActualTextLiteral(string actualText) =>
+        PdfEncoders.ToStringLiteral(actualText, PdfStringEncoding.Unicode, null);
+
+    /// <summary>
+    /// Closes a sequence in the content it was opened in. One that carries its element's
+    /// replacement text and painted nothing gives the text up, so that the element's first
+    /// sequence that does paint carries it.
+    /// </summary>
+    private void WriteEnd(OpenSequence sequence, bool painted)
+    {
+        sequence.Content.Append("EMC\n");
+        if (sequence.Carried is not { } carried)
+            return;
+
+        if (painted)
+        {
+            _paintedNothing.Remove(sequence.Element);
+            return;
+        }
+
+        var empty = ActualTextLiteral("");
+        sequence.Content.Replace(carried.Literal, empty, carried.Start, carried.Literal.Length);
+        foreach (var artifact in _openArtifacts)
+        {
+            if (artifact.Content == sequence.Content && artifact.Start > carried.Start)
+                artifact.Start += empty.Length - carried.Literal.Length;
+        }
+
+        _gfx.ActualTextWasTakenBack(sequence.Element);
+        _paintedNothing.TryAdd(sequence.Element, sequence);
+    }
+
+    /// <summary>
+    /// Puts the replacement text of each element that painted nothing at all back on its first
+    /// sequence. Only once nothing more can be drawn is it known which those are.
+    /// </summary>
+    private void RestoreActualTextOfWhatPaintedNothing()
+    {
+        var empty = ActualTextLiteral("");
+
+        // Last first, so that the positions of those still to come stay right.
+        foreach (var sequence in _paintedNothing.Values.OrderByDescending(sequence => sequence.Start))
+        {
+            sequence.Content.Replace(empty, sequence.Carried.Literal, sequence.Carried.Start, empty.Length);
+            sequence.Form?.SetStreamContent(PdfEncoders.RawEncoding.GetBytes(sequence.Content.ToString()),
+                Owner.Options.CompressContentStreams);
+        }
+    }
+
+    /// <summary>
+    /// The first sequence of each element that has replacement text and has painted nothing yet.
+    /// </summary>
+    private readonly Dictionary<PdfStructureElement, OpenSequence> _paintedNothing = [];
+
+    /// <summary>
+    /// The replacement text of an element as a sequence of it was opened with.
+    /// </summary>
+    /// <param name="Start">Where in the content the text begins.</param>
+    /// <param name="Literal">The text as written, its delimiters included.</param>
+    private sealed record CarriedActualText(int Start, string Literal);
 
     /// <summary>
     /// The structural sequence that is open. There is never more than one, in the page's content
@@ -1994,20 +2075,21 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <param name="Form">The form whose content it was opened in, or null for the page's own.</param>
     /// <param name="Content">The content it was opened in, which need not be the one being written.</param>
     /// <param name="Start">Where in <paramref name="Content"/> its opening operator begins.</param>
-    /// <param name="OpeningLength">How long the opening operator is.</param>
+    /// <param name="Opening">The opening operator.</param>
     /// <param name="StateDepth">How many graphics states were saved when it was opened.</param>
     /// <param name="RemovableIfEmpty">Whether it is taken back if nothing is drawn inside it.</param>
-    /// <param name="DeclaresActualText">
-    /// Whether it carries the element's replacement text, which taking it back has to give back.
+    /// <param name="Carried">
+    /// The element's replacement text where it was opened with it, and null where it was not: the
+    /// element has none, or a sequence before this one carries it.
     /// </param>
     private sealed record OpenSequence(PdfContentStretch Stretch, int Mcid, PdfFormXObject Form,
-        StringBuilder Content, int Start, int OpeningLength, int StateDepth, bool RemovableIfEmpty,
-        bool DeclaresActualText)
+        StringBuilder Content, int Start, string Opening, int StateDepth, bool RemovableIfEmpty,
+        CarriedActualText Carried)
     {
         public PdfStructureElement Element => Stretch.Element;
 
         /// <summary>Whether nothing has been written to the content since the sequence opened.</summary>
-        public bool HoldsNothing => Content.Length == Start + OpeningLength;
+        public bool HoldsNothing => Content.Length == Start + Opening.Length;
     }
 
     private OpenSequence _openSequence;
@@ -2027,8 +2109,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     /// <para>
     /// Where the sequence held nothing when the first of those forms opened, everything in its
     /// scope so far was drawn in the forms. It is then taken back, whoever opened it, and the
-    /// stretch starts in the form. Left in place it would keep the element's replacement text,
-    /// away from the glyphs the text stands for.
+    /// stretch starts in the form.
     /// </para>
     /// </remarks>
     internal void SuspendMarkedContent()
@@ -2046,27 +2127,30 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _openSequence = null;
         BeginGraphicMode();
 
-        var formsSince = new Stack<(Redirection Redirection, StringBuilder Content)>();
+        var formsSince = new Stack<(Redirection Redirection, StringBuilder Content, bool Painted)>();
         var innermost = _redirection;
         var content = _content;
+        var painted = _painted;
         while (content != suspended.Content)
         {
-            formsSince.Push((innermost, content));
+            formsSince.Push((innermost, content, painted));
             content = innermost.OuterContent;
+            painted = innermost.OuterPainted;
             innermost = innermost.Outer;
         }
 
         if (!(formsSince.Peek().Redirection.OpenedInASequenceHoldingNothing && TakeBack(suspended)))
-            suspended.Content.Append("EMC\n");
+            WriteEnd(suspended, painted);
 
         // Outermost first, which is the order it was drawn in.
-        foreach (var (redirection, drawn) in formsSince)
+        foreach (var (redirection, drawn, drawnPainted) in formsSince)
         {
             if (drawn.Length == 0)
                 continue;
 
-            var mcid = Owner.Structure.AddMarkedContent(Page, suspended.Stretch, redirection.Form);
-            drawn.Insert(0, BeginningOfSequence(suspended.Element, mcid, out _)).Append("EMC\n");
+            var sequence = NewSequence(suspended.Stretch, redirection.Form, drawn, 0, removableIfEmpty: false);
+            drawn.Insert(0, sequence.Opening);
+            WriteEnd(sequence, drawnPainted);
         }
     }
 
@@ -2084,8 +2168,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         if (!Owner.Structure.RemoveMarkedContent(Page, sequence.Stretch, sequence.Mcid, sequence.Form))
             return false;
 
-        sequence.Content.Remove(sequence.Start, sequence.OpeningLength);
-        if (sequence.DeclaresActualText)
+        sequence.Content.Remove(sequence.Start, sequence.Opening.Length);
+        if (sequence.Carried != null)
             _gfx.ActualTextWasTakenBack(sequence.Element);
 
         return true;
@@ -2124,7 +2208,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         BeginPage();
         BeginGraphicMode();
-        _openArtifacts.Push(new OpenArtifact(_content.Length, _gfxStateStack.Count));
+        _openArtifacts.Push(new OpenArtifact(_content, _content.Length, _gfxStateStack.Count));
         _content.Append(ArtifactPrologue);
     }
 
@@ -2143,7 +2227,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         BeginGraphicMode();
 
         if (!(sequence.RemovableIfEmpty && sequence.HoldsNothing && TakeBack(sequence)))
-            _content.Append("EMC\n");
+            WriteEnd(sequence, _painted);
     }
 
     /// <summary>
@@ -2180,11 +2264,15 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
     private const string ArtifactPrologue = "/Artifact BMC\n";
 
+    /// <param name="Content">The content it was opened in.</param>
     /// <param name="Start">
     /// Where its opening operator begins in the content, so that an empty one can be undone.
     /// </param>
     /// <param name="StateDepth">How many graphics states were saved when it was opened.</param>
-    private sealed record OpenArtifact(int Start, int StateDepth);
+    private sealed record OpenArtifact(StringBuilder Content, int Start, int StateDepth)
+    {
+        public int Start { get; set; } = Start;
+    }
 
     private readonly Stack<OpenArtifact> _openArtifacts = new();
 
@@ -3184,6 +3272,9 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         /// </summary>
         public bool OuterTransparencyUsed;
 
+        /// <summary>What <see cref="_painted"/> was in the outer content when the form began.</summary>
+        public bool OuterPainted;
+
         /// <summary>
         /// How much of the content the redirection wrote for itself. Content no longer than this
         /// holds nothing the caller drew, and the form is written empty.
@@ -3266,12 +3357,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             Marks = Stricter(RedirectedMarks, marks),
             OpenedInASequenceHoldingNothing = openedInASequenceHoldingNothing,
             OuterTransparencyUsed = Page?.TransparencyUsed ?? false,
+            OuterPainted = _painted,
             Completed = completed
         };
 
         _gfxState = _gfxState.CloneForTransparencyGroup();
         _gfxState.Level = _gfxStateStack.Count;
         _content = new StringBuilder();
+        _painted = false;
         _clipLevel = 0;
     }
 
@@ -3307,8 +3400,14 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _clipLevel = redirection.OuterClipLevel;
         _redirection = redirection.Outer;
         Page?.TransparencyUsed = redirection.OuterTransparencyUsed;
+        var formPainted = _painted;
+        _painted = redirection.OuterPainted;
 
         redirection.Completed(redirection.Form);
+
+        // A Do of a form that holds only state operators paints nothing.
+        if (!formPainted)
+            _painted = redirection.OuterPainted;
 
         if (resumed != null && resumeMarkedContent)
             BeginSequence(resumed, removableIfEmpty: true);
@@ -3336,7 +3435,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         if (Owner.Version < 14)
         {
-            Append(name + " Do\n");
+            Paint(name + " Do\n");
             Page?.NoteTransparencyOf(form);
             return;
         }
@@ -3354,7 +3453,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             AppendSoftMask(mask);
 
         var alpha = Resources.AddExtGState(Owner.ExtGStateTable.GetExtGStateNonStroke(opacity, false));
-        Append(alpha + " gs\n" + name + " Do\nQ\n");
+        Paint(alpha + " gs\n" + name + " Do\nQ\n");
 
         Page?.TransparencyUsed = true;
     }

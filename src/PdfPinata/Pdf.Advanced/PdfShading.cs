@@ -103,7 +103,7 @@ public sealed class PdfShading : PdfDictionary
     private XMatrix SetupFromBrush(XConicGradientBrush brush, XMatrix viewToContentStream,
         XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
     {
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         var brushToView = BrushToView(brush, renderer);
         var brushToContentStream = brushToView;
         brushToContentStream.Append(viewToContentStream);
@@ -157,7 +157,7 @@ public sealed class PdfShading : PdfDictionary
     {
         ArgumentNullException.ThrowIfNull(brush);
 
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         Elements[Keys.ShadingType] = new PdfInteger(3);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -209,7 +209,7 @@ public sealed class PdfShading : PdfDictionary
     {
         ArgumentNullException.ThrowIfNull(brush);
 
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         Elements[Keys.ShadingType] = new PdfInteger(2);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -304,7 +304,7 @@ public sealed class PdfShading : PdfDictionary
     private bool TryRepeat(XBaseGradientBrush brush, XPoint p1, XPoint p2, double r1, double r2, bool radial,
         XMatrix shadingToView, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
     {
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         var stops = brush.Stops;
 
         // Unrounded, or the error would add up from one period to the next.
@@ -531,6 +531,26 @@ public sealed class PdfShading : PdfDictionary
         var turns = Math.Abs(a - d) <= slack && Math.Abs(b + c) <= slack;
         var mirrors = Math.Abs(a + d) <= slack && Math.Abs(b - c) <= slack;
         return scale > 0 && (turns || mirrors);
+    }
+
+    /// <summary>
+    /// The colour mode everything about a gradient is written in, its colour space included.
+    /// </summary>
+    /// <remarks>
+    /// A shading has one colour space for all its colours, so where the document leaves it to each
+    /// colour the stops answer together. They are CMYK if every one of them is, and RGB if some are.
+    /// Where none is, the mode is left as it is: RGB and grey are both written as RGB, and converting
+    /// a grey would round its alpha.
+    /// </remarks>
+    private PdfColorMode ColorModeOf(XBaseGradientBrush brush)
+    {
+        static bool IsCmyk(XGradientStop stop) => stop.Color.ColorSpace == XColorSpace.Cmyk;
+
+        var colorMode = _document.Options.ColorMode;
+        if (colorMode != PdfColorMode.Undefined || !Array.Exists(brush.Stops, IsCmyk))
+            return colorMode;
+
+        return Array.TrueForAll(brush.Stops, IsCmyk) ? PdfColorMode.Cmyk : PdfColorMode.Rgb;
     }
 
     /// <summary>
