@@ -60,8 +60,7 @@ public class DrawShapedRunTests
     {
         var face = GlobalFontSettings.FontResolver.ResolveTypeface(family,
             (style & XFontStyle.Bold) != 0, (style & XFontStyle.Italic) != 0).FaceName;
-        using var stream = new System.IO.MemoryStream(GlobalFontSettings.FontResolver.GetFont(face));
-        using var blob = Blob.FromStream(stream);
+        using var blob = FontBlob.Of(GlobalFontSettings.FontResolver.GetFont(face));
         using var hbFace = new Face(blob, 0);
         using var hbFont = new Font(hbFace);
         hbFont.SetFunctionsOpenType();
