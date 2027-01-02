@@ -11,11 +11,9 @@ namespace PdfPinata.Pdf;
 /// from a rendering of it without opening either, and a reader deciding what to do with an
 /// attachment has nothing else to go on.
 /// <para>
-/// These are the values ISO 19005-3 defines. ISO 32000-2 adds <c>/EncryptedPayload</c>,
-/// <c>/FormData</c> and <c>/Schema</c>, and they are deliberately absent: a PDF/A-3 validator
-/// rejects them, so offering them here would be offering a way to write a file that fails the one
-/// profile this enumeration exists for. A document that wants one and claims no conformance can
-/// write the name itself with <c>Elements.SetName("/AFRelationship", …)</c>.
+/// ISO 19005-3 defines the first five. <see cref="EncryptedPayload"/>, <see cref="FormData"/> and
+/// <see cref="Schema"/> come from ISO 32000-2, and a document claiming PDF/A-3 is better kept to
+/// the first five.
 /// </para>
 /// </remarks>
 public enum PdfAFRelationship
@@ -51,5 +49,17 @@ public enum PdfAFRelationship
     /// The attached file supplements the document — the full dataset behind a summary, or the
     /// working that a figure was drawn from.
     /// </summary>
-    Supplement
+    Supplement,
+
+    /// <summary>
+    /// The attached file is an encrypted payload, the document around it being an unencrypted
+    /// wrapper for it. PDF 2.0.
+    /// </summary>
+    EncryptedPayload,
+
+    /// <summary>The attached file holds the data of the document's form. PDF 2.0.</summary>
+    FormData,
+
+    /// <summary>The attached file is a schema for what it is associated with. PDF 2.0.</summary>
+    Schema
 }

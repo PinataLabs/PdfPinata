@@ -1272,7 +1272,9 @@ internal sealed class Parser
     /// Reads the cross-reference table(s) and their trailer dictionary or
     /// cross-reference streams.
     /// </summary>
-    internal PdfTrailer ReadTrailer(PdfReadAccuracy accuracy)
+    /// <param name="accuracy">What to do about a fault in them.</param>
+    /// <param name="headerOffset">Where the file's <c>%PDF-</c> is, or 0 when it is first.</param>
+    internal PdfTrailer ReadTrailer(PdfReadAccuracy accuracy, long headerOffset)
     {
         // Implementation note 18 Appendix H:
         // Acrobat viewers require only that the %%EOF marker appear somewhere within the last 1024
@@ -1294,9 +1296,33 @@ internal sealed class Parser
 
         ReadSymbol(Symbol.StartXRef);
         StartXref = ReadLong();
+        // With bytes before its header, a file may count its offsets from the header or from its
+        // own first byte, and both are written. What stands where startxref points says which.
+        if (headerOffset > 0 && !IsSectionAt(StartXref) && IsSectionAt(headerOffset + StartXref))
+            _lexer.CountFrom(headerOffset);
         _lexer.Position = StartXref;
 
         return ReadRevisions(accuracy);
+    }
+
+    /// <summary>
+    /// Whether a cross-reference table or a cross-reference stream begins at the position. Any
+    /// other object does not count: a position counted from the wrong byte can hit one.
+    /// </summary>
+    private bool IsSectionAt(long position)
+    {
+        if (position < 0 || position >= _lexer.PdfLength)
+            return false;
+
+        var at = _lexer.SkipWhiteSpace(position);
+        var start = _lexer.ReadRawString(at, 4);
+        // The end of an earlier revision's startxref spells the keyword too.
+        if (start == "xref")
+            return at < 5 || _lexer.ReadRawString(at - 5, 5) != "start";
+
+        return start[0] is >= '0' and <= '9'
+               && DictionaryAt(position, false, new PdfDictionary(_document))?.Elements["/Type"]
+                   is PdfName { Value: "/XRef" };
     }
 
     /// <summary>

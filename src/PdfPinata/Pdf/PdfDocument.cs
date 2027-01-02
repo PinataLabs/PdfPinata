@@ -349,7 +349,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </remarks>
     private MemoryStream BufferForSavingInPlace(Stream stream)
     {
-        var inPlace = _lexer != null && ReferenceEquals(_lexer.PdfStream, stream) && stream.CanSeek && stream.CanWrite;
+        var inPlace = _lexer != null && ReferenceEquals(_lexer.SourceStream, stream) && stream.CanSeek && stream.CanWrite;
         return inPlace ? new MemoryStream() : null;
     }
 
@@ -440,7 +440,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         var strayHandler = _readEncrypted ? null : _trailer._securityHandler;
         if (!_readEncrypted)
             _trailer.Elements.Remove(PdfTrailer.Keys.Encrypt);
-        var writer = new PdfWriter(stream, securityHandler);
+        var writer = new PdfWriter(stream, securityHandler) { Origin = _lexer.Origin };
         try
         {
             var changed = ChangedReferences(strayHandler);
