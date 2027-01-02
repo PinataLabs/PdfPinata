@@ -9,13 +9,11 @@ namespace PdfPinata.Pdf.Security;
 /// <see cref="AESEncryptor"/>) and what writes one (<see cref="PdfStandardSecurityHandler"/>).
 /// </summary>
 /// <remarks>
-/// The two sides do not ask for the same things. The writer produces revision 2 at 40 bits and
-/// revision 3 at 128 bits and nothing else, while the reader takes revisions 2 to 4 at any key
-/// length from 40 to 128 bits, so each algorithm takes the revision and the key length rather
-/// than a choice between two security levels. What only a reader can meet - unencrypted metadata
-/// at revision 4, and a revision 3 key shorter than 128 bits - is a branch the writer never takes,
-/// not a branch it lacks. Revisions 5 and 6 are AES-256 and hash with SHA-2, so they do not come
-/// through here.
+/// The two sides do not ask for the same things. The writer produces revision 2 at 40 bits,
+/// revision 3 at 128 bits, and revision 4 for a document it was read from as AES-128, while the
+/// reader takes revisions 2 to 4 at any key length from 40 to 128 bits, so each algorithm takes the
+/// revision and the key length rather than a choice between two security levels. Revisions 5 and 6
+/// are AES-256 and hash with SHA-2: see <see cref="Aes256Algorithms"/>.
 /// </remarks>
 internal static class StandardSecurityAlgorithms
 {
@@ -75,7 +73,7 @@ internal static class StandardSecurityAlgorithms
         permission[3] = (byte)(permissions >> 24);
         md5.TransformBlock(permission, 0, 4, permission, 0);
         md5.TransformBlock(documentId, 0, documentId.Length, documentId, 0);
-        // Step (f). Only a reader meets it: the writer produces nothing past revision 3.
+        // Step (f).
         if (revision >= 4 && !encryptMetadata)
         {
             var ff = new byte[] { 0xff, 0xff, 0xff, 0xff };

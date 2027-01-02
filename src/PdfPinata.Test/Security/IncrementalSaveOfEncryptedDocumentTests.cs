@@ -114,6 +114,28 @@ public class IncrementalSaveOfEncryptedDocumentTests
             .Should().BeEquivalentTo(originalId, "the file key is derived from the first identifier");
     }
 
+    [Test]
+    [Arguments("/V2", 4)]
+    [Arguments("/AESV2", 4)]
+    [Arguments("/AESV3", 6)]
+    public void AChangedStreamThatEncryptsItselfIsNotAppendedInPlain(string method, int revision)
+    {
+        // The document leaves its streams in plain, and its metadata names the crypt filter that encrypts it.
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, Revision = revision, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+        var changed = Encoding.ASCII.GetBytes("<?xpacket changed?>");
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+            document.Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.Value = changed);
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket changed?>");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(changed);
+    }
+
     private static byte[] AppendChange(byte[] original, string password, Action<PdfDocument> change)
     {
         var document = Reader.Open(new MemoryStream(original), password, PdfDocumentOpenMode.Append);

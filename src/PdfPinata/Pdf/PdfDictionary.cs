@@ -217,18 +217,66 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         // The stream's own length is the one the file has to declare, whatever the entry says by
         // now. A stream keeps /Length current only in the dictionary that owns it, so one shared
         // with this dictionary through the Stream setter can have changed since it was assigned.
-        // The writer encrypts the data as it writes it, after this entry, and AES - which an appended
-        // revision of an AES document is written with - makes it longer, so the entry stays the
+        // The writer encrypts the data as it writes it, after this entry, and AES - which a document
+        // read as AES is written with - makes it longer, so the entry stays the
         // plain length here and WriteDictionaryElement writes the encrypted one. Before the keys are
         // listed, or an entry this adds would not be among them.
         DeclareStreamLength();
         var keys = Elements.KeyNames;
 
+        var cryptFilter = _stream == null ? null : writer.SecurityHandler?.CryptFilterFor(this);
         foreach (var key in keys)
-            WriteDictionaryElement(writer, key);
+        {
+            if (cryptFilter == null || key.Value is not (PdfStream.Keys.Filter or PdfStream.Keys.DecodeParms))
+                WriteDictionaryElement(writer, key);
+        }
+        if (cryptFilter != null)
+            WriteFiltersBehind(writer, cryptFilter);
         if (Stream != null)
             WriteDictionaryStream(writer);
         writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// Writes the filters of this dictionary's stream with a <c>/Crypt</c> filter naming
+    /// <paramref name="cryptFilter"/> ahead of them (ISO 32000-1 7.4.10).
+    /// </summary>
+    /// <remarks>
+    /// Written rather than put into the entries, because nothing that reads a stream in memory knows
+    /// how to apply a crypt filter, and the data there is plain.
+    /// </remarks>
+    private void WriteFiltersBehind(PdfWriter writer, string cryptFilter)
+    {
+        var filters = ItemsOf(PdfStream.Keys.Filter);
+        var parms = ItemsOf(PdfStream.Keys.DecodeParms);
+
+        new PdfName(PdfStream.Keys.Filter).WriteObject(writer);
+        writer.WriteRaw("[/Crypt");
+        foreach (var filter in filters)
+            filter.WriteObject(writer);
+        writer.WriteRaw("]\n");
+
+        new PdfName(PdfStream.Keys.DecodeParms).WriteObject(writer);
+        writer.WriteRaw("[<</Type/CryptFilterDecodeParms/Name");
+        new PdfName(cryptFilter).WriteObject(writer);
+        writer.WriteRaw(">>");
+        for (var i = 0; i < filters.Count; i++)
+            (i < parms.Count ? parms[i] : PdfNull.Value).WriteObject(writer);
+        writer.WriteRaw("]\n");
+    }
+
+    /// <summary>The items of an entry that holds either one item or an array of them.</summary>
+    private List<PdfItem> ItemsOf(string key)
+    {
+        var item = Elements[key];
+        if (item is PdfReference reference)
+            item = reference.Value;
+        return item switch
+        {
+            null => [],
+            PdfArray array => [..array.Elements],
+            _ => [item]
+        };
     }
 
     /// <summary>

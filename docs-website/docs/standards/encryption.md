@@ -49,7 +49,8 @@ Setting either password turns encryption on. If `DocumentSecurityLevel` is still
 | `Encrypted40Bit` | 40-bit RC4. Use it only for a reader that cannot open anything newer. |
 | `Encrypted128Bit` | 128-bit RC4. |
 
-PdfPinata does not write AES encryption.
+A new document cannot be encrypted with AES. A document that was read with AES keeps it: see
+[Save a protected document](#save-a-protected-document).
 
 ## Permission flags
 
@@ -116,20 +117,36 @@ document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.None;
 document.Save("unprotected.pdf");
 ```
 
-A document read from an encrypted file is not saved until you choose its security. Before you
-save, do one of these:
+## Save a protected document
+
+A document that was read from an **AES-encrypted** file is saved with AES again, at the strength the
+file had. If you change nothing, the passwords and the permissions stay as they are. You can also
+change them before you save:
+
+- Set `UserPassword`, `OwnerPassword` or both. A password that you replace no longer opens the file.
+  The owner password that you opened the file with is kept unless you set a new one.
+- Set only `OwnerPassword`, and the user password is kept.
+- Set a permission flag, and both passwords are kept.
+
+Two cases are different:
+
+- **AES-256 at revision 5** is an older form that PDF 2.0 deprecates. It is kept until you set a
+  password. The file is then written at revision 6, the current form. That needs the user password.
+  If the file has one and you set only `OwnerPassword`, `Save` throws `PdfPinataException`. Set
+  `UserPassword` too.
+- **If you set `DocumentSecurityLevel` yourself**, you get what you ask for: `None` removes the
+  protection, and the other two values mean RC4.
+
+A document that was read from an **RC4-encrypted** file is not saved until you choose its security.
+Before you save, do one of these:
 
 - To keep the file protected, set `UserPassword` or `OwnerPassword`. The owner password you opened
   it with, and its permissions, are kept unless you set new ones. To keep the owner password and
-  set no user password, set `DocumentSecurityLevel` to `Encrypted128Bit` instead. The file is
-  written with RC4, whatever cipher it was read with.
+  set no user password, set `DocumentSecurityLevel` to `Encrypted128Bit` instead.
 - To remove the protection, set `DocumentSecurityLevel` to `None`, as above.
 
 If you do not, `Save` throws `PdfPinataException` and `CanSave()` gives the reason. The file you
 named is not changed.
-
-PdfPinata does not keep the original encryption by itself, because it writes only RC4. For an
-AES-256 file it cannot recover the user password from the owner password.
 
 `SaveIncremental` on a document opened with `PdfDocumentOpenMode.Append` is different. It appends a
 revision with the file's own encryption, so it needs no choice.
@@ -144,9 +161,9 @@ PdfPinata does not help to open a document without its password.
 - **RC4 is a broken cipher.** A determined attacker can recover the content of an RC4-encrypted PDF.
   Treat PdfPinata's encryption as a statement to honest readers, not as protection for sensitive
   data. If you need strong protection, encrypt the file with another tool after PdfPinata writes it.
-- **AES is read, not written.** Documents encrypted by other tools with AES-128 or AES-256 open
-  normally when you give the password. In Blazor WebAssembly they do not open, because .NET in the
-  browser has no AES. See [Blazor WebAssembly](../reference/blazor-webassembly.md#encrypted-documents).
+- **AES is kept, not added.** A new document is encrypted with RC4. Documents encrypted by other
+  tools with AES-128 or AES-256 open normally when you give the password, and are saved with AES
+  again. In Blazor WebAssembly they do not open, because .NET in the browser has no AES. See [Blazor WebAssembly](../reference/blazor-webassembly.md#encrypted-documents).
 - **PDF/A forbids encryption.** A document that claims a [PDF/A](./pdf-a.md) level and has a password
   will not save.
 - **Saving rewrites the whole file.** If you open a signed document and save it again, with or

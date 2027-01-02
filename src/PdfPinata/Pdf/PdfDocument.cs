@@ -328,7 +328,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// The security handler to write with, or null when the document is not encrypted.
     /// </summary>
     private PdfStandardSecurityHandler SecurityHandlerForWriting =>
-        SecuritySettings.DocumentSecurityLevel != PdfDocumentSecurityLevel.None
+        SecuritySettings.EncryptsOnSave
             ? SecuritySettings.SecurityHandler
             : null;
 
@@ -431,7 +431,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // the revision along with the entry that pointed at it.
         //
         // The revision is encrypted with the keys the document was read with, not with new ones as
-        // a full save makes: the revisions before it stay encrypted under the old keys and the
+        // a full save can make: the revisions before it stay encrypted under the old keys and the
         // encryption dictionary that describes them, and a file has only one (ISO 32000-1 7.5.6).
         var securityHandler = _readEncrypted ? _trailer.SecurityHandler : null;
         securityHandler?.PrepareToAppend();
@@ -738,7 +738,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
             _trailer = new PdfTrailer(crossReferenceStream) { _securityHandler = securityHandler };
         }
 
-        var encrypt = _securitySettings.DocumentSecurityLevel != PdfDocumentSecurityLevel.None;
+        var encrypt = _securitySettings.EncryptsOnSave;
         if (!encrypt)
         {
             _trailer.Elements.Remove(PdfTrailer.Keys.Encrypt);

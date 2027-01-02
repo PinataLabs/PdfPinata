@@ -262,6 +262,14 @@ internal static class PdfConformanceWriter
 
         CheckClaimable(document, options.Conformance);
 
+        // Not a claim-time check, because a document read as AES is at the level None until it is
+        // given one, and the caller may still set None to drop the encryption.
+        if (document.SecuritySettings.EncryptsOnSave)
+            throw new InvalidOperationException(
+                "A PDF/A document may not be encrypted, and this one was read from an encrypted file whose "
+                + "encryption a save keeps. Either drop the conformance claim or set "
+                + "SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel.None.");
+
         var attachments = EmbeddedFiles(document);
 
         if (!IsPart3(options.Conformance) && attachments.Count != 0)
