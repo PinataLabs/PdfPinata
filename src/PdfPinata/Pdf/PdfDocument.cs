@@ -690,7 +690,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// <summary>
     /// Whether a save has drawn an appearance PDF 2.0 requires, which a later one below 2.0 removes.
     /// </summary>
-    internal bool HasDrawnIcons { get; set; }
+    internal bool HasRequiredAppearances { get; set; }
 
     /// <summary>
     /// The XMP packet the last full save added because the document is PDF 2.0, or null.
@@ -856,7 +856,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         Metadata.PdfConformanceWriter.PrepareForSave(this);
 
         // After everything that can raise the version.
-        IconAppearances.Prepare(this);
+        RequiredAppearances.Prepare(this);
         foreach (var font in StandardFonts)
             font.Prepare();
 

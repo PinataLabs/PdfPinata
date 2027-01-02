@@ -52,6 +52,8 @@ public sealed class PdfSignatureField : PdfAcroField
         : base(dict)
     { }
 
+    internal override bool ShowsOnlyItsBox(PdfDictionary widget) => true;
+
     internal override bool IsSigned => InheritedFrom(this, Keys.V) != null;
 
     /// <summary>

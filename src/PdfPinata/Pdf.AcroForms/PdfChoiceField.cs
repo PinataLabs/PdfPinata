@@ -457,6 +457,8 @@ public abstract class PdfChoiceField : PdfAcroField
 
     private protected override bool DrawsOwnAppearance => true;
 
+    internal override bool ShowsOnlyItsBox(PdfDictionary widget) => !HasContent;
+
     private protected override string WhyAppearanceCannotBeDrawn() => WhyVariableTextCannotBeDrawn(_font);
 
     private protected override void RenderOwnAppearance()
@@ -487,8 +489,7 @@ public abstract class PdfChoiceField : PdfAcroField
             return;
         }
 
-        var back = BackColorOf(widget);
-        var border = BorderColorOf(widget);
+        var (back, border) = BoxOf(widget);
 
         // Nothing to draw. Writing an empty appearance would blank the field rather than leave a
         // reader to build it, so the one it had is taken away instead.
@@ -500,15 +501,9 @@ public abstract class PdfChoiceField : PdfAcroField
 
         var form = new XForm(Owner, rect.Size);
         var gfx = XGraphics.FromForm(form);
-        var box = new XRect(0, 0, rect.Width, rect.Height);
+        DrawBox(gfx, widget, rect.Size);
 
-        if (!back.IsEmpty)
-            gfx.DrawRectangle(new XSolidBrush(back), box);
-
-        if (!border.IsEmpty)
-            gfx.DrawRectangle(new XPen(border, 1), new XRect(0.5, 0.5, box.Width - 1, box.Height - 1));
-
-        var inside = new XRect(1, 1, Math.Max(box.Width - 2, 0), Math.Max(box.Height - 2, 0));
+        var inside = new XRect(1, 1, Math.Max(rect.Width - 2, 0), Math.Max(rect.Height - 2, 0));
         using (gfx.BeginVariableText())
         {
             gfx.Save();

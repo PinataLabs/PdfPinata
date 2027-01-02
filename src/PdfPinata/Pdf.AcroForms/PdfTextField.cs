@@ -207,6 +207,8 @@ public sealed class PdfTextField : PdfAcroField
 
     private protected override bool DrawsOwnAppearance => true;
 
+    internal override bool ShowsOnlyItsBox(PdfDictionary widget) => Text.Length == 0;
+
     private protected override string WhyAppearanceCannotBeDrawn() => WhyVariableTextCannotBeDrawn(_font);
 
     private protected override void RenderOwnAppearance()
@@ -258,8 +260,7 @@ public sealed class PdfTextField : PdfAcroField
         // The colours set on the field, or else the ones the widget's /MK names - which are all a
         // field read from a file has, since BackColor and BorderColor answer what was set on this
         // object. Drawing from those two alone took the box away from every such field redrawn.
-        var back = BackColorOf(annotation);
-        var border = BorderColorOf(annotation);
+        var (back, border) = BoxOf(annotation);
 
         // Nothing asked for. An appearance is what a reader shows in place of building one from
         // /MK, so writing an empty one here would blank a field decorated that way rather than
@@ -273,16 +274,7 @@ public sealed class PdfTextField : PdfAcroField
         var form = new XForm(_document, rect.Size);
         var gfx = XGraphics.FromForm(form);
 
-        if (!back.IsEmpty)
-            gfx.DrawRectangle(new XSolidBrush(back), rect.ToXRect() - rect.Location);
-
-        if (!border.IsEmpty)
-        {
-            // Inside the rectangle rather than centred on its edge, so that the outer half of the
-            // stroke is not clipped by the annotation's own bounds.
-            gfx.DrawRectangle(new XPen(border, 1),
-                new XRect(0.5, 0.5, rect.Width - 1, rect.Height - 1));
-        }
+        DrawBox(gfx, annotation, rect.Size);
 
         // The bracket is written even with no text in it, so that a viewer editing the field
         // knows where its text goes.

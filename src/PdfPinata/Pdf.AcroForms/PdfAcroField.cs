@@ -843,6 +843,43 @@ public abstract class PdfAcroField : PdfDictionary
     }
 
     /// <summary>
+    /// Whether the box around a widget, in the colours of its <c>/MK</c>, is all there is to show of
+    /// this field. False for a kind of field whose drawing is not this library's.
+    /// </summary>
+    internal virtual bool ShowsOnlyItsBox(PdfDictionary widget) => false;
+
+    /// <summary>The colours of the box around a widget.</summary>
+    internal (XColor Back, XColor Border) BoxOf(PdfDictionary widget) => (BackColorOf(widget), BorderColorOf(widget));
+
+    /// <summary>
+    /// Draws the box around a widget and nothing in it, for a field that
+    /// <see cref="ShowsOnlyItsBox"/>.
+    /// </summary>
+    internal void DrawEmpty(XGraphics gfx, PdfDictionary widget, XSize size)
+    {
+        DrawBox(gfx, widget, size);
+
+        // The bracket tells a viewer that edits the field where its text goes.
+        if (DrawsOwnAppearance)
+            gfx.BeginVariableText().Dispose();
+    }
+
+    /// <summary>
+    /// Fills a widget and draws its border, in the colours of <see cref="BoxOf"/>.
+    /// </summary>
+    private protected void DrawBox(XGraphics gfx, PdfDictionary widget, XSize size)
+    {
+        var (back, border) = BoxOf(widget);
+        if (!back.IsEmpty)
+            gfx.DrawRectangle(new XSolidBrush(back), new XRect(size));
+
+        // Inside the rectangle rather than centred on its edge, so that the outer half of the
+        // stroke is not clipped by the annotation's own bounds.
+        if (!border.IsEmpty)
+            gfx.DrawRectangle(new XPen(border, 1), new XRect(0.5, 0.5, size.Width - 1, size.Height - 1));
+    }
+
+    /// <summary>
     /// Takes away a widget's appearance, for a field of variable text that is asked to draw
     /// nothing, or cannot draw at all - its <c>/AP</c>, and the <c>/AS</c> that would be left
     /// naming a state in an appearance dictionary that is no longer there.
@@ -854,6 +891,12 @@ public abstract class PdfAcroField : PdfDictionary
     /// </remarks>
     internal static void RemoveVariableTextAppearance(PdfDictionary widget)
     {
+        if (widget is PdfAnnotation annotation)
+        {
+            annotation.RemoveAppearance();
+            return;
+        }
+
         widget.Elements.Remove(PdfAnnotation.Keys.AP);
         widget.Elements.Remove(PdfAnnotation.Keys.AS);
     }

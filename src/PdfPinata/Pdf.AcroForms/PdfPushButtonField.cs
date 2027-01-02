@@ -94,6 +94,14 @@ public sealed class PdfPushButtonField : PdfButtonField
 
     private string _caption;
 
+    /// <summary>
+    /// False while the button has a caption (<c>/CA</c>) or an icon (<c>/I</c>), which a viewer
+    /// shows only where there is no appearance to show instead.
+    /// </summary>
+    internal override bool ShowsOnlyItsBox(PdfDictionary widget) =>
+        widget.Elements.GetDictionary(PdfWidgetAnnotation.Keys.MK) is not { } characteristics
+        || (!characteristics.Elements.ContainsKey("/CA") && !characteristics.Elements.ContainsKey("/I"));
+
     private protected override void WriteAppearanceCharacteristics(PdfDictionary widget)
     {
         base.WriteAppearanceCharacteristics(widget);

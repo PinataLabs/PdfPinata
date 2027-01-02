@@ -155,6 +155,12 @@ public abstract class PdfAnnotation : PdfDictionary
     internal bool IsMadeHere { get; private set; }
 
     /// <summary>
+    /// Whether the annotation, or the field it is a widget of, draws itself and has been asked to
+    /// draw nothing, so that it has no appearance because it shows nothing.
+    /// </summary>
+    internal bool WasAskedForNothing { get; private set; }
+
+    /// <summary>
     /// Gets or sets the annotation flags of this instance.
     /// </summary>
     public PdfAnnotationFlags Flags
@@ -670,6 +676,7 @@ public abstract class PdfAnnotation : PdfDictionary
     /// </remarks>
     internal void RemoveAppearance()
     {
+        WasAskedForNothing = true;
         Elements.Remove(Keys.AP);
         Elements.Remove(Keys.AS);
     }
