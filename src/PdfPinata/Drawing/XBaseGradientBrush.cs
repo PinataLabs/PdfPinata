@@ -71,7 +71,8 @@ public class XBaseGradientBrush : XBrush
     /// of an <see cref="XRadialGradientBrush"/>. Left false, nothing is painted before it, which
     /// for a radial gradient whose first radius is not zero is a hole in the middle. The name is
     /// the one PdfPinata gives it; it is written as the first half of the shading's
-    /// <c>/Extend</c>.
+    /// <c>/Extend</c>. An <see cref="XConicGradientBrush"/> has no use for it: its end colours
+    /// always hold.
     /// </remarks>
     public bool ExtendLeft { get; set; }
 
@@ -82,13 +83,15 @@ public class XBaseGradientBrush : XBrush
     /// The end is the second point of an <see cref="XLinearGradientBrush"/>, or the second circle
     /// of an <see cref="XRadialGradientBrush"/>. Left false, nothing is painted beyond it, so a
     /// radial gradient filling a rectangle leaves the corners outside its outer circle unpainted;
-    /// set it to give them the last stop's colour.
+    /// set it to give them the last stop's colour. It has no effect on an
+    /// <see cref="XConicGradientBrush"/>.
     /// </remarks>
     public bool ExtendRight { get; set; }
 
     /// <summary>
     /// Gets or sets whether the list of stops repeats over and over, as in the CSS functions
-    /// <c>repeating-linear-gradient</c> and <c>repeating-radial-gradient</c>. The default is false.
+    /// <c>repeating-linear-gradient</c>, <c>repeating-radial-gradient</c> and
+    /// <c>repeating-conic-gradient</c>. The default is false.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -110,6 +113,12 @@ public class XBaseGradientBrush : XBrush
     /// the page after drawing on it does not add repeats.
     /// </para>
     /// <para>
+    /// An <see cref="XConicGradientBrush"/> repeats its period round the turn in both directions.
+    /// It is painted in the average colour where the period is zero, where the turn would hold more
+    /// than 1000 of them, or where they would cut the turn into more than 20,000 stretches. The rest
+    /// of these remarks is about linear and radial gradients.
+    /// </para>
+    /// <para>
     /// Chrome and Edge sample a shading at 256 points along everything it covers, so a short period
     /// over a long shape shows there with uneven stripes.
     /// </para>
@@ -118,7 +127,7 @@ public class XBaseGradientBrush : XBrush
 
     /// <summary>
     /// Gets or sets an XMatrix that defines a local geometric transform for this gradient. It is
-    /// applied to the gradient's points and radii before the transform of the graphics the
+    /// applied to the gradient's points, radii and angles before the transform of the graphics the
     /// gradient is drawn with.
     /// </summary>
     public XMatrix Transform

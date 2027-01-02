@@ -36,6 +36,8 @@ public enum PdfColorMode
 {
     /// <summary>
     /// All color values are written as specified in the XColor objects they come from.
+    /// A gradient has one color space for all its colors: it is written in CMYK if every stop is a
+    /// CMYK color, and otherwise in RGB, with each CMYK stop converted as <see cref="Rgb"/> converts it.
     /// </summary>
     Undefined,
 
