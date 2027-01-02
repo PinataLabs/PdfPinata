@@ -87,6 +87,19 @@ public sealed class PdfResources : PdfDictionary
     { }
 
     /// <summary>
+    /// Leaves the procedure sets this library adds out of a document of PDF 2.0, which deprecates
+    /// them. Asked as the entry is written, because the version can be set after the page is drawn.
+    /// An array read from a file is a plain one, and is written back.
+    /// </summary>
+    internal override void WriteDictionaryElement(PdfWriter writer, PdfName key)
+    {
+        if (Owner.Version >= 20 && Elements[key] is ProcSetArray)
+            return;
+
+        base.WriteDictionaryElement(writer, key);
+    }
+
+    /// <summary>
     /// Adds the specified font to this resource dictionary and returns its local resource name.
     /// </summary>
     public string AddFont(PdfFont font)

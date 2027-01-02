@@ -7,6 +7,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | 2, #737 to 12, #747 | The rest, listed in #735 | not started |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
@@ -23,8 +24,8 @@ they cannot show.
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
-| Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
-| `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
+| Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
+| `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
 | Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
@@ -89,10 +90,27 @@ wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, 
 
 | construct | when | at 2.0 |
 |---|---|---|
-| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out (#740) |
-| `/DigestMethod` in a `/DocMDP` signature reference | When the caller certifies a document. The caller asks for the certification, not for the key. `PdfSigner.Certify`. | To leave out (#740). Erratum 117 deprecated the key, so it is no longer required. The `/FieldMDP` reference, in `PdfSigner.Lock`, writes the same key, `/SHA256`. The model does not mark it deprecated there, though the erratum's reasons cover both. |
+| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
 | `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
 | `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
+
+**The version is asked when an entry is written**, not when its dictionary is made, because
+`Version = 20` can come after the pages are drawn and a save can raise it. `PdfResources` knows its own
+`/ProcSet` by type: one read from a file, an imported page's included, is a plain array and is written
+back.
+
+**The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
+second save does not take it for one the document came with, and lowering the version removes it. Info is
+not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
+is missing from the packet. An Info entry of the wrong type is left out of the packet.
+
+**`SaveIncremental` adds no default packet**, for any document and at any version. A revision holds what
+the caller changed, and a packet changes the catalog and adds an object, which is more than a certified
+document may allow. A 2.0 document this library built has its packet before it is signed, because it is
+saved first. To put a packet in a revision, set `AutoGenerate`. Nor does a revision rewrite an object
+only to drop something from it.
 
 ### Written only when the caller asks
 
