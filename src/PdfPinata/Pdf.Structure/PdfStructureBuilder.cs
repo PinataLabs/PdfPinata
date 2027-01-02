@@ -116,28 +116,14 @@ public sealed class PdfStructureBuilder
     /// decides what is written, and no sooner, because <see cref="PdfStructureTreeRoot.RoleMap"/>
     /// may name a type as the caller's own at any time until then.
     /// </summary>
-    internal void PlacePdf20Types() => PlacePdf20Types(Root.Elements[PdfStructureTreeRoot.Keys.K], 0);
-
-    private void PlacePdf20Types(PdfItem item, int depth)
+    internal void PlacePdf20Types()
     {
-        if (item == null || depth > MaxTreeDepth)
-            return;
-
-        item = PdfReference.Dereference(item);
-
-        if (item is PdfArray array)
+        foreach (var element in ElementsOfTheTree())
         {
-            foreach (var kid in array.Elements)
-                PlacePdf20Types(kid, depth + 1);
-            return;
-        }
+            if (!element.Tag.IsPdf20Only || element.Elements.ContainsKey(PdfStructureElement.Keys.NS)
+                                         || Root.Maps(element.Tag.Name))
+                continue;
 
-        if (item is not PdfStructureElement element)
-            return;
-
-        if (element.Tag.IsPdf20Only && !element.Elements.ContainsKey(PdfStructureElement.Keys.NS)
-                                    && !Root.Maps(element.Tag.Name))
-        {
             // Before the version is raised, so that the refusal leaves it where it was.
             if (_document.Options.UAConformance == PdfUAConformance.PdfUA1)
                 throw new InvalidOperationException(
@@ -148,8 +134,6 @@ public sealed class PdfStructureBuilder
             PdfVersionRequirements.Require(_document, 20);
             element.Namespace = Pdf20Namespace;
         }
-
-        PlacePdf20Types(element.Elements[PdfStructureElement.Keys.K], depth + 1);
     }
 
     /// <summary>
@@ -403,34 +387,15 @@ public sealed class PdfStructureBuilder
             document.Namespace = pdf20;
         }
 
-        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], pdf20, 0);
-    }
-
-    private static void RetagNotes(PdfItem item, PdfStructureNamespace pdf20, int depth)
-    {
-        if (item == null || depth > MaxTreeDepth)
-            return;
-
-        item = PdfReference.Dereference(item);
-
-        if (item is PdfArray array)
+        foreach (var element in ElementsOfTheTree())
         {
-            foreach (var kid in array.Elements)
-                RetagNotes(kid, pdf20, depth + 1);
-            return;
-        }
+            // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
+            if (element.Tag != PdfTag.Note || element.Namespace != null)
+                continue;
 
-        if (item is not PdfStructureElement element)
-            return;
-
-        // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
-        if (element.Tag == PdfTag.Note && element.Namespace == null)
-        {
             element.Retag(PdfTag.FootnoteOrEndnote);
             element.Namespace = pdf20;
         }
-
-        RetagNotes(element.Elements[PdfStructureElement.Keys.K], pdf20, depth + 1);
     }
 
     /// <summary>
@@ -466,7 +431,12 @@ public sealed class PdfStructureBuilder
     private List<KeyValuePair<string, PdfStructureElement>> NamedElements()
     {
         var named = new List<KeyValuePair<string, PdfStructureElement>>();
-        Collect(Root.Elements[PdfStructureTreeRoot.Keys.K], named, 0);
+        foreach (var element in ElementsOfTheTree())
+        {
+            var id = element.Id;
+            if (!string.IsNullOrEmpty(id))
+                named.Add(new KeyValuePair<string, PdfStructureElement>(id, element));
+        }
 
         // Ordinal, because a reader is entitled to binary-search the tree and compares the keys as
         // bytes.
@@ -488,43 +458,32 @@ public sealed class PdfStructureBuilder
     }
 
     /// <summary>
-    /// Walks the kids of an element, collecting the named ones. Kids hold three different things, and
-    /// only a structure element can carry an identifier or have kids of its own.
+    /// Every element of the tree, each once however often the tree lists it, and however deep it is.
+    /// Kids hold three different things, and only a structure element can have kids of its own.
     /// </summary>
-    private static void Collect(PdfItem item, List<KeyValuePair<string, PdfStructureElement>> named, int depth)
+    private IEnumerable<PdfStructureElement> ElementsOfTheTree()
     {
-        // The same guard the readers of a name tree carry, for the same reason: an element made its
-        // own ancestor would otherwise be walked forever.
-        if (item == null || depth > MaxTreeDepth)
-            return;
+        // An element made its own ancestor would otherwise be walked forever.
+        var seen = new HashSet<PdfStructureElement>();
+        var pending = new Stack<PdfItem>();
+        pending.Push(Root.Elements[PdfStructureTreeRoot.Keys.K]);
 
-        switch (PdfReference.Dereference(item))
+        while (pending.Count > 0)
         {
-            case PdfArray array:
-                foreach (var kid in array.Elements)
-                    Collect(kid, named, depth + 1);
-                break;
+            switch (PdfReference.Dereference(pending.Pop()))
+            {
+                case PdfArray array:
+                    for (var index = array.Elements.Count - 1; index >= 0; index--)
+                        pending.Push(array.Elements[index]);
+                    break;
 
-            case PdfStructureElement element:
-                CollectElement(element, named, depth);
-                break;
+                case PdfStructureElement element when seen.Add(element):
+                    yield return element;
+                    pending.Push(element.Elements[PdfStructureElement.Keys.K]);
+                    break;
+            }
         }
     }
-
-    private static void CollectElement(PdfStructureElement element, List<KeyValuePair<string, PdfStructureElement>> named,
-        int depth)
-    {
-        var id = element.Id;
-        if (!string.IsNullOrEmpty(id))
-            named.Add(new KeyValuePair<string, PdfStructureElement>(id, element));
-
-        Collect(element.Elements[PdfStructureElement.Keys.K], named, depth + 1);
-    }
-
-    /// <summary>
-    /// How deep into the structure tree to go before giving up on it.
-    /// </summary>
-    private const int MaxTreeDepth = 256;
 
     /// <summary>
     /// What one content stream, a page's own or a form's, contributes to the parent tree: the key

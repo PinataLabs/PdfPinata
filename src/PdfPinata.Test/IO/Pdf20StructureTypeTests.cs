@@ -248,6 +248,23 @@ public class Pdf20StructureTypeTests
     }
 
     [Test]
+    public void AnElementIsPlacedAndIndexedHoweverDeepItIs()
+    {
+        var document = Tagged(out var parent);
+        document.Version = 17;
+        for (var depth = 0; depth < 200; depth++)
+            parent = document.Structure.CreateElement(PdfTag.Section, parent);
+        var title = document.Structure.CreateElement(PdfTag.Title, parent);
+        title.Id = "deep";
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        title.Namespace.Should().NotBeNull();
+        TreeRoot(saved).Elements.ContainsKey("/IDTree").Should().BeTrue();
+    }
+
+    [Test]
     public void APdfUa1ClaimStandsWithATitleAndAnH7OfTheCallersOwn()
     {
         var document = Headed(1);
