@@ -148,7 +148,7 @@ a PDF/UA-1 claim are then refused. PinataLayout does not use these types. A name
 
 For types of your own, add a namespace and map each type to a standard one. Set the namespace on each
 element that needs it, because a child does not inherit it. Namespaces are PDF 2.0, so adding one
-raises the document to PDF 2.0. In this example, `document` is a `PdfDocument` and `root` is its
+raises the document to PDF 2.0, and the same claims are refused. In this example, `document` is a `PdfDocument` and `root` is its
 `/Document` element:
 
 ```csharp

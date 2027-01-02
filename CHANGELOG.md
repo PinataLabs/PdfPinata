@@ -66,7 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Changed
 
-- **An element with a structure type that only PDF 2.0 defines is saved in the PDF 2.0 namespace, and the document as PDF 2.0.** This applies to `PdfTag.FootnoteOrEndnote` and `PdfTag.Artifact` too, which an element could carry with no namespace and under any version. A name that `Structure.Root.RoleMap` maps is a type of your own and is written as before. A PDF/UA-1 claim on a document with an unmapped 2.0 type is refused. (#745)
+- **An element with a structure type that only PDF 2.0 defines is saved in the PDF 2.0 namespace, and the document as PDF 2.0.** This applies to `PdfTag.FootnoteOrEndnote` and `PdfTag.Artifact` too, which an element could carry with no namespace and under any version. A name that `Structure.Root.RoleMap` maps is a type of your own and is written as before. A PDF/UA-1 or PDF/A claim on a document with an unmapped 2.0 type, or with a namespace from `AddNamespace`, is refused. (#745)
 - **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
 
 #### Fixed
@@ -80,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A tagged document at `Version = 20` is tagged as PDF 2.0.** The PDF 2.0 structure namespace and the `/FENote` type, which replaces `/Note`, were written only under a PDF/UA-2 claim. They now follow the version, so every document that PinataLayout renders at PDF 2.0 has them. A tagged document below PDF 2.0 is written as before, with or without a PDF/UA-1 claim. (#739)
 - **A PDF/A claim on a PDF 2.0 document is refused.** PDF/A-1 is defined on PDF 1.4, and PDF/A-2 and PDF/A-3 on PDF 1.7, so such a file could not conform. PDF/A-2 and PDF/A-3 were accepted. `ClaimConformance` and `Save` now throw an `InvalidOperationException` that names the profile and the version, and do the same for a PDF/A claim beside a PDF/UA-2 claim. (#739)
 - **Saving a tagged PDF 2.0 document a second time no longer leaves an element naming a namespace that the file does not list.** Each save made a new namespace dictionary. (#745)
+- **A tagged document saved at PDF 2.0 and then at `Version = 17` is tagged as PDF 1.7.** The second file kept the PDF 2.0 namespace and `/FENote` under a 1.7 header. (#745)
 
 ## [0.7.0] - 2026-12-27
 
