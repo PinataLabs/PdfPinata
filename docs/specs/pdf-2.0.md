@@ -192,7 +192,7 @@ one that says less:
 **What a file came with is left alone.** An annotation or a font read from a file without these is written
 back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
 The exception is an annotation whose appearance the library took away after a change, such as a field
-whose value was cleared.
+whose value was cleared, merged with its widget or not.
 
 ## The example files
 

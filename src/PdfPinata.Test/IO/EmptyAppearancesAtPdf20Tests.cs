@@ -132,6 +132,53 @@ public sealed class EmptyAppearancesAtPdf20Tests : IDisposable
     }
 
     [Test]
+    [Arguments("/Tx", false)]
+    [Arguments("/Tx", true)]
+    [Arguments("/Ch", false)]
+    [Arguments("/Ch", true)]
+    public void AFieldMergedWithItsWidgetStillHasAnAppearanceOnceCleared(string type, bool incremental)
+    {
+        var saved = Changed(MergedField(type), incremental, document =>
+        {
+            var field = document.AcroForm.Fields["field"];
+            if (field is PdfTextField text)
+                text.Text = "";
+            else
+                field.Value = new PdfString("");
+        });
+
+        ShouldHaveANormalAppearance(saved);
+        saved.Pages[0].Annotations[0].Elements.GetDictionary("/AP").Elements.GetDictionary("/N").Elements
+            .ContainsKey("/Marker").Should().BeFalse("the drawing of the old value is gone");
+        saved.AcroForm.Fields["field"].Widgets.Should().ContainSingle()
+            .Which.Reference.Should().BeSameAs(saved.AcroForm.Fields["field"].Reference, "it is still merged");
+    }
+
+    [Test]
+    [Arguments("/Tx", false)]
+    [Arguments("/Tx", true)]
+    [Arguments("/Ch", false)]
+    [Arguments("/Ch", true)]
+    public void AMergedFieldNobodyChangesStaysAsTheFileHasIt(string type, bool incremental)
+    {
+        foreach (var withAppearance in new[] { true, false })
+        {
+            var saved = Changed(MergedField(type, withAppearance), incremental, document =>
+            {
+                _ = document.AcroForm.Fields["field"].Widgets[0];
+                _ = document.Pages[0].Annotations[0];
+            });
+
+            HasAppearance(saved).Should().Be(withAppearance);
+            if (withAppearance)
+            {
+                saved.Pages[0].Annotations[0].Elements.GetDictionary("/AP").Elements.GetDictionary("/N").Elements
+                    .ContainsKey("/Marker").Should().BeTrue();
+            }
+        }
+    }
+
+    [Test]
     public void TheEmptyAppearanceOfAFieldSaysWhereItsTextGoes()
     {
         var content = Content(With(owner => new PdfTextField(owner), out _, out _, 20));
@@ -231,6 +278,55 @@ public sealed class EmptyAppearancesAtPdf20Tests : IDisposable
         document.GetOrCreateAcroForm().Fields.Add(field);
         widget = field.AddWidget(page, OnA4(Where));
         return document;
+    }
+
+    /// <summary>
+    ///   A 2.0 file with one field that is its own widget, as other programs write a field with one.
+    /// </summary>
+    private static byte[] MergedField(string type, bool withAppearance = true)
+    {
+        var document = new PdfDocument { Version = 20 };
+        var page = document.AddPage();
+        page.Size = PageSize.A4;
+
+        var field = new PdfDictionary(document);
+        field.Elements.SetName("/Type", "/Annot");
+        field.Elements.SetName("/Subtype", "/Widget");
+        field.Elements.SetName("/FT", type);
+        field.Elements.SetString("/T", "field");
+        field.Elements.SetString("/V", "Value");
+        field.Elements.SetRectangle("/Rect", OnA4(Where));
+        if (type == "/Ch")
+        {
+            field.Elements.SetInteger("/Ff", (int)PdfAcroFieldFlags.Combo);
+            field.Elements["/Opt"] = new PdfArray(document, new PdfString("Value"), new PdfString("Other"));
+        }
+
+        if (withAppearance)
+        {
+            var normal = new PdfDictionary(document);
+            normal.Elements.SetName("/Subtype", "/Form");
+            normal.Elements.SetName("/Marker", "/FromTheFile");
+            normal.Elements.SetRectangle("/BBox", new PdfRectangle(new XRect(0, 0, Where.Width, Where.Height)));
+            normal.CreateStream([]);
+            document.Internals.AddObject(normal);
+            field.Elements["/AP"] = new PdfDictionary(document) { Elements = { ["/N"] = normal.Reference } };
+        }
+
+        document.Internals.AddObject(field);
+        page.Elements["/Annots"] = new PdfArray(document, field.Reference);
+        document.GetOrCreateAcroForm().Elements["/Fields"] = new PdfArray(document, field.Reference);
+        return Saved.Bytes(document);
+    }
+
+    private static PdfDocument Changed(byte[] original, bool incremental, Action<PdfDocument> change)
+    {
+        if (incremental)
+            return Saved.Open(Revisions.AppendChange(original, change));
+
+        var document = Saved.Open(original);
+        change(document);
+        return document.Reopened();
     }
 
     private static PdfRectangle OnA4(XRect world) =>

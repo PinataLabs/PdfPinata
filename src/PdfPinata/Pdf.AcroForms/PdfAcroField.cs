@@ -182,7 +182,7 @@ public abstract class PdfAcroField : PdfDictionary
     /// Whether this field is its own widget annotation - merged with it into one dictionary, as
     /// ISO 32000-1 section 12.7.3.1 allows for a field with exactly one widget.
     /// </summary>
-    private bool IsOwnWidget => Elements.GetName(PdfAnnotation.Keys.Subtype) == "/Widget";
+    internal bool IsOwnWidget => Elements.GetName(PdfAnnotation.Keys.Subtype) == "/Widget";
 
     /// <summary>
     /// Gets the widget annotations this field is drawn as: the widgets under its <c>/Kids</c>, or,
@@ -891,14 +891,10 @@ public abstract class PdfAcroField : PdfDictionary
     /// </remarks>
     internal static void RemoveVariableTextAppearance(PdfDictionary widget)
     {
-        if (widget is PdfAnnotation annotation)
-        {
-            annotation.RemoveAppearance();
-            return;
-        }
-
-        widget.Elements.Remove(PdfAnnotation.Keys.AP);
-        widget.Elements.Remove(PdfAnnotation.Keys.AS);
+        // A field merged with its widget comes as itself. Its view keeps the record that the
+        // appearance was taken away, for a save that has to put one back.
+        var annotation = widget as PdfAnnotation ?? ((PdfAcroField)widget).WidgetView;
+        annotation.RemoveAppearance();
     }
 
     /// <summary>

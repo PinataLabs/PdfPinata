@@ -1,5 +1,6 @@
 using System;
 using PdfPinata.Drawing;
+using PdfPinata.Pdf.AcroForms;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Annotations;
@@ -36,8 +37,11 @@ internal static class RequiredAppearances
 
         foreach (var reference in document._irefTable.AllReferences)
         {
-            if (reference.ValueIfRead is PdfAnnotation annotation
-                && (annotation.IsMadeHere || annotation.WasAskedForNothing))
+            // A field merged with its widget is in the table as the field.
+            var annotation = reference.ValueIfRead is PdfAcroField { IsOwnWidget: true } field
+                ? field.WidgetView
+                : reference.ValueIfRead as PdfAnnotation;
+            if (annotation is { IsMadeHere: true } or { WasAskedForNothing: true })
                 Prepare(document, annotation, required);
         }
     }
