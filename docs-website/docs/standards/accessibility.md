@@ -176,6 +176,10 @@ total.Namespace = invoice;
   claim PDF/A beside it. PDF/UA-2 also requires every link and bookmark inside the document to go to
   tagged content. PdfPinata finds the structure element at each destination when it saves. If no
   tagged content is at the destination or below it on the page, the save is refused.
+- **PDF/UA-1 cannot be claimed on a PDF 2.0 document.** PDF/UA-1 is defined on PDF 1.7, so the save is
+  refused when `Version` is 20, whether you set it or a feature raised it. Set `Version` to 17 and do
+  not use the feature, or drop the claim. `SaveIncremental` cannot lower the version of a file that is
+  already PDF 2.0.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 

@@ -76,6 +76,35 @@ public class IncrementalSaveVersionTests
             "the header wins when it names the later version (ISO 32000-1 7.7.2)");
     }
 
+    [Test]
+    public void AFullSaveThatLowersTheVersionIsNotRaisedAgainByTheCatalog()
+    {
+        var document = Saved.Open(RaisedTo20ByItsCatalog(), PdfDocumentOpenMode.Append);
+        document.Version = 17;
+
+        Saved.Open(Saved.Bytes(document)).Version.Should().Be(17);
+
+        document.Version = 20;
+        using var appended = new System.IO.MemoryStream();
+        document.SaveIncremental(appended);
+        Saved.Open(appended.ToArray()).Version.Should().Be(20, "a full save takes nothing out of the document");
+    }
+
+    [Test]
+    public void AFullSaveThatDoesNotLowerTheVersionKeepsTheCatalogsEntry()
+    {
+        var document = Saved.Open(RaisedTo20ByItsCatalog());
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        saved.Internals.Catalog.Elements.GetName("/Version").Should().Be("/2.0");
+    }
+
+    /// <summary>A file whose header says 1.4 and whose catalog says 2.0.</summary>
+    private static byte[] RaisedTo20ByItsCatalog() =>
+        AppendChange(Pdf14Document(), document => document.Version = 20);
+
     private static byte[] Pdf14Document()
     {
         var document = new PdfDocument();

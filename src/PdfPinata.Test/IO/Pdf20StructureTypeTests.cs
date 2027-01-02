@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
@@ -298,25 +299,12 @@ public class Pdf20StructureTypeTests
     }
 
     [Test]
-    public void APdfUa1ClaimAtPdf20StillTakesANote()
-    {
-        var document = Headed(1);
-        var note = document.Structure.CreateElement(PdfTag.Note, (PdfStructureElement)Kid(document));
-        note.Id = "note1";
-        document.Version = 20;
-        document.Options.UAConformance = PdfUAConformance.PdfUA1;
-
-        var saving = () => Saved.Bytes(document);
-
-        saving.Should().NotThrow();
-    }
-
-    [Test]
     public void APdfUa1ClaimMadeAfterASaveIsRefusedForATypeOnlyPdf20Defines()
     {
         var document = Headed(1);
         document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
         Saved.Bytes(document);
+        document.Version = 17;
         document.Options.UAConformance = PdfUAConformance.PdfUA1;
 
         var saving = () => Saved.Bytes(document);
@@ -473,6 +461,62 @@ public class Pdf20StructureTypeTests
         var validating = () => PdfUaValidator.Validate(document);
 
         validating.Should().Throw<InvalidOperationException>().WithMessage("*level 3*skips level 2.*");
+    }
+
+    [Test]
+    public void ARoleMappedH7DoesNotHideALevelSkippedByATypeOfACallersNamespace()
+    {
+        var document = Headed(1);
+        document.Structure.Root.RoleMap["H7"] = "/P";
+        var own = document.Structure.AddNamespace("https://example.com/ns/book");
+        own.RoleMap["Chapter"] = PdfTag.Heading(7);
+        document.Structure.CreateElement(new PdfTag("Chapter"), (PdfStructureElement)Kid(document)).Namespace = own;
+
+        var validating = () => PdfUaValidator.Validate(document);
+
+        validating.Should().Throw<InvalidOperationException>().WithMessage("*level 7*skips levels 2 to 6.*");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ANamespaceTakenFromAnotherElementMakesTheDocumentPdf20(bool savedAsPdf17Between)
+    {
+        var document = Tagged(out var root);
+        var paragraph = document.Structure.CreateElement(PdfTag.P, root);
+        document.Version = 20;
+        Saved.Bytes(document);
+        var taken = root.Namespace;
+        taken.Should().NotBeNull();
+        document.Version = 17;
+        if (savedAsPdf17Between)
+            Saved.Bytes(document);
+
+        paragraph.Namespace = taken;
+        document.Version = 17;
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        var listed = Namespaces(saved).Elements.Cast<PdfReference>().Should().ContainSingle().Subject;
+        NameOf(listed).Should().Be(Pdf2);
+        Kid(saved, 0).Elements["/NS"].Should().BeSameAs(listed);
+    }
+
+    [Test, Timeout(20_000)]
+    public async Task AnArrayOfKidsThatHoldsItselfIsWalkedOnce()
+    {
+        var document = Tagged(out var root);
+        var paragraph = document.Structure.CreateElement(PdfTag.P, root);
+        var kids = new PdfArray(document);
+        document.Internals.AddObject(kids);
+        kids.Elements.Add(kids.Reference);
+        kids.Elements.Add(paragraph.Reference);
+        root.Elements["/K"] = kids.Reference;
+        paragraph.Id = "found";
+
+        var saved = await Interruptibly.Run(() => Saved.Open(Saved.Bytes(document)));
+
+        TreeRoot(saved).Elements.ContainsKey("/IDTree").Should().BeTrue();
     }
 
     private static PdfDocument Headed(params int[] levels)

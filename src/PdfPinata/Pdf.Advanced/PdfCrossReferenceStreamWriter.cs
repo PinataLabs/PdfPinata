@@ -30,9 +30,12 @@ internal static class PdfCrossReferenceStreamWriter
         // streams built below join it, and an object stream may not live inside another one.
         var uncompressed = new List<PdfReference>();
         var compressible = new List<PdfReference>();
+        // An object stream is under the document's stream encryption, and its strings have none of
+        // their own. Ghostscript opens no file whose object streams name a crypt filter instead.
+        var compress = writer.SecurityHandler?.WouldBareStringsInObjectStreams != true;
         foreach (var iref in irefTable.AllReferences)
         {
-            if (PdfObjectStreamWriter.MayBeCompressed(iref, encryptionDictionary))
+            if (compress && PdfObjectStreamWriter.MayBeCompressed(iref, encryptionDictionary))
                 compressible.Add(iref);
             else
                 uncompressed.Add(iref);

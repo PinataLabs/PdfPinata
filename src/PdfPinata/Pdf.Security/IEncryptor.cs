@@ -5,6 +5,12 @@ internal interface IEncryptor
     bool HaveOwnerPermission { get; }
 
     /// <summary>
+    /// The bytes of the password that opened the document, at revision 5 and 6, where one password can
+    /// be read as more than one sequence of bytes. Null up to revision 4.
+    /// </summary>
+    byte[] PasswordBytes { get; }
+
+    /// <summary>
     /// The file encryption key. A document has a single one, even when its strings and
     /// streams are covered by different crypt filters.
     /// </summary>

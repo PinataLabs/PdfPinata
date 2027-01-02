@@ -7,7 +7,7 @@ namespace PdfPinata.Pdf;
 /// </summary>
 /// <remarks>
 /// <see cref="Advanced.PdfAttachments"/> raises the floor for <c>/AF</c> and <c>/UF</c>,
-/// <see cref="PdfDocument"/> raises it for a cross-reference stream,
+/// <see cref="PdfDocument"/> raises it for a cross-reference stream and for AES-256 asked for by name,
 /// <see cref="Metadata.PdfConformanceWriter"/> raises it for the PDF/A profile claimed, and
 /// <see cref="Advanced.PdfFont"/> raises it for a PostScript-outline font embedded as
 /// <c>/FontFile3 /OpenType</c>. All only ever raise: a document that has already asked for
@@ -17,9 +17,9 @@ namespace PdfPinata.Pdf;
 /// only when the caller uses it by name: a file read with the feature keeps the version it came
 /// with. What the document writes for PDF 2.0 is keyed on the version and never on the feature, so
 /// the floor has to be raised before anything reads it. Raise it where the caller sets the feature,
-/// or, for a setting read only at save, at the start of <see cref="PdfDocument.PrepareForSave"/>
-/// beside the PDF/UA-2 claim. Raising it refuses nothing by itself:
-/// <see cref="Metadata.PdfConformanceWriter"/> refuses a PDF/A claim on a document at PDF 2.0.
+/// or, for a setting read only at save, in <see cref="Metadata.PdfConformanceWriter.SettlePdf20"/>
+/// beside the PDF/UA-2 claim. Raising it refuses nothing by itself: that method refuses a PDF/A or
+/// PDF/UA-1 claim on a document at PDF 2.0, and a version raised after it has run is not checked.
 /// </para>
 /// </remarks>
 internal static class PdfVersionRequirements
