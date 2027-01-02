@@ -30,6 +30,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Security.Cryptography;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
@@ -290,7 +291,7 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
         var filterArray = filter as PdfArray;
         var first = filterArray is { Elements.Count: > 0 } ? filterArray.Elements[0] : filter;
-        if ((first as PdfName)?.Value != CryptFilter)
+        if (!PdfItemValues.TryGetName(first, out var firstName) || firstName != CryptFilter)
             return null;
 
         var parmsArray = parms as PdfArray;
@@ -303,9 +304,10 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
         if (filterArray is { Elements.Count: > 1 })
         {
-            filterArray.Elements.RemoveAt(0);
+            // Arrays of the stream's own, because another stream may share the ones it was read with.
+            dict.Elements[PdfStream.Keys.Filter] = WithoutFirst(filterArray);
             if (parmsArray is { Elements.Count: > 0 })
-                parmsArray.Elements.RemoveAt(0);
+                dict.Elements[PdfStream.Keys.DecodeParms] = WithoutFirst(parmsArray);
         }
         else
         {
@@ -313,6 +315,9 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
             dict.Elements.Remove(PdfStream.Keys.DecodeParms);
         }
         return name;
+
+        PdfArray WithoutFirst(PdfArray array) =>
+            new(dict.Owner, [.. array.Elements.Skip(1).Select(item => item is PdfObject ? item.Clone() : item)]);
     }
 
     private const string CryptFilter = "/Crypt";
