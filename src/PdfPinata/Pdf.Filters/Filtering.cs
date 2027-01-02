@@ -29,6 +29,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Linq;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Filters;
@@ -173,26 +174,40 @@ public static class Filtering
     /// </summary>
     public static byte[] Decode(byte[] data, PdfItem filterItem, PdfItem decodeParms, DecodeLimit limit)
     {
+        if (PdfItemValues.IsNull(filterItem))
+            return null;
+
         // Either entry, and any element of either, may be an indirect object, and a filter with
         // default parameters has null in its place in a parameter array (ISO 32000-1 Table 5).
-        filterItem = Direct(filterItem);
-        decodeParms = Direct(decodeParms);
+        var names = NamesOf(filterItem);
+        var parameters = ParametersForEach(names.Length, Direct(decodeParms));
+        if (parameters == null)
+            return null;
 
-        if (filterItem is PdfName)
+        for (var idx = 0; idx < names.Length && data != null; idx++)
         {
-            return ParametersForEach(1, decodeParms) is [var parms and (null or PdfDictionary)]
-                ? CapTo(GetFilter(filterItem.ToString())?.Decode(data, parms as PdfDictionary, limit), limit)
+            data = names[idx] != null && parameters[idx] is var parms and (null or PdfDictionary)
+                ? CapTo(GetFilter(names[idx])?.Decode(data, parms as PdfDictionary, limit), limit)
                 : null;
         }
+        return data;
+    }
 
-        if (filterItem is PdfArray filters)
-        {
-            return ParametersForEach(filters.Elements.Count, decodeParms) is { } each
-                ? DecodeWithEach(data, filters, each, limit)
-                : null;
-        }
+    /// <summary>
+    /// The name of each filter a stream's <c>/Filter</c> entry holds, in the order they are undone,
+    /// whether it holds one name or an array of them, and with every reference followed. Null stands
+    /// in for an element that is not a name, and there are none where there is no entry.
+    /// </summary>
+    internal static string[] NamesOf(PdfItem filterItem)
+    {
+        if (PdfItemValues.IsNull(filterItem))
+            return [];
 
-        return null;
+        return PdfReference.Dereference(filterItem) is PdfArray filters
+            ? [.. filters.Elements.Select(NameOf)]
+            : [NameOf(filterItem)];
+
+        static string NameOf(PdfItem item) => PdfItemValues.TryGetName(item, out var name) ? name : null;
     }
 
     /// <summary>
@@ -237,16 +252,6 @@ public static class Filtering
 
         limit.Truncated = true;
         return decoded[..(int)limit.MaximumLength];
-    }
-
-    /// <summary>
-    /// Decodes the data with each filter of an array in turn, each with its own parameters.
-    /// </summary>
-    private static byte[] DecodeWithEach(byte[] data, PdfArray filters, PdfItem[] parameters, DecodeLimit limit)
-    {
-        for (var idx = 0; idx < filters.Elements.Count; idx++)
-            data = Decode(data, filters.Elements[idx], parameters[idx], limit);
-        return data;
     }
 
     /// <summary>
