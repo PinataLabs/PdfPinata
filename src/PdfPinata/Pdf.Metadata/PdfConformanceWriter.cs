@@ -266,7 +266,8 @@ internal static class PdfConformanceWriter
                 conformance + " is defined against PDF " + VersionName(BaseVersion(conformance))
                 + ", and this document is written as PDF " + VersionName(document._version)
                 + ". Either drop the claim, or set PdfDocument.Version to " + BaseVersion(conformance)
-                + " and stop asking for the feature that needs PDF 2.0.");
+                + " and stop asking for the feature that needs PDF 2.0. A page with an output "
+                + "intent of its own is one, and an imported page brings its own along.");
 
         if (!IsPart1(conformance))
             return;
