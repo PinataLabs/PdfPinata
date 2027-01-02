@@ -562,8 +562,10 @@ The interpreter asks for the same picture in a cheaper form: an isolated knockou
 painted as Normal and unmasked, laid down in the blend mode and through the soft mask. Only one of
 the two is left at any point, so blending it inside the group or with the group is the same. The
 group is recorded, offered to `TryDrawGroup`, and bounded by the fill and by the farthest a miter of
-the stroke may reach. **A soft mask under `/AIS true` stays on each of the two**, because it is then
-shape, and says how much of the fill the stroke replaces.
+the stroke may reach. **Under `/AIS true` the mode and the soft mask stay on each of the two**, because an
+alpha is then shape, and says how much of the fill the stroke replaces: both may be left at a point,
+and each is blended with the backdrop by itself. The group is not isolated then, unless the mode is
+Normal.
 
 **No group is asked for where the fill painted and then the stroke is the same picture:** where the
 stroke is opaque, Normal and unmasked, whatever the alpha of the fill is; where one of the two
@@ -791,6 +793,12 @@ bound.
   that lies over nothing, which is exact. To compose the others exactly, it takes what is under
   the knockout group once more after its other objects are drawn over it, and no layer still has
   that. Ghostscript 10.08 draws (127, 0, 0) whatever `/AIS` says.
+- **`/AIS` in a blend mode, over an earlier object.** The objects of one blend mode share a layer in
+  a knockout group that is not isolated. Where an alpha that is shape leaves part of the object under
+  it, the two are mixed on that layer and then blended, where each ought to be blended by itself: a
+  black fill under a white stroke at a half, in Difference over half gray, is black and ought to be
+  half gray (#678). It takes a layer for each object. Every object painted so is reported as
+  `UnsupportedFeature`, subject `/Group`, also one that lies over nothing, which is exact.
 - **Glyphs painted before the first that knocks out.** An opaque glyph shown before the first
   translucent one in the same text object is drawn as it comes and is not replaced by a later
   glyph over it. ISO 32000-1 9.3.8 has it replaced. Reported, as above, and declined (#511),

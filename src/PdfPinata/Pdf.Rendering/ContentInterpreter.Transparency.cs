@@ -630,8 +630,9 @@ internal sealed partial class ContentInterpreter
     /// The standard has each painted in the blend mode and through the soft mask in a group that is
     /// not isolated. An isolated group of the two painted plainly, which is then laid down in that
     /// mode and through that mask, is the same picture, because only one of them is left at any
-    /// point, and a device composes it for less. A mask that is shape is the exception: it says how
-    /// much of the fill the stroke replaces, so it stays on each.
+    /// point, and a device composes it for less. An alpha or a mask that is shape is the exception: it
+    /// says how much of the fill the stroke replaces, so both may be left, and each keeps the mask
+    /// and the mode.
     /// </remarks>
     /// <param name="paint">Fills and strokes.</param>
     /// <returns>
@@ -642,11 +643,10 @@ internal sealed partial class ContentInterpreter
     {
         var state = State;
         var (mode, mask) = (state.BlendMode, state.SoftMask);
-        var laidDownThrough = state.AlphaIsShape ? null : mask;
+        var (groupMode, groupMask) = state.AlphaIsShape ? (PageBlendMode.Normal, null) : (mode, mask);
         var kept = KeepObjects(new DeviceArea());
-        state.BlendMode = PageBlendMode.Normal;
-        if (laidDownThrough != null)
-            state.SoftMask = null;
+        if (!state.AlphaIsShape)
+            (state.BlendMode, state.SoftMask) = (PageBlendMode.Normal, null);
         try
         {
             paint();
@@ -657,17 +657,21 @@ internal sealed partial class ContentInterpreter
             LeaveObjects(kept);
         }
 
-        if (laidDownThrough != null && !_device.TrySpend(laidDownThrough))
-            laidDownThrough = null;
+        var workLeft = _context.SoftMaskWorkLeft;
+        if (groupMask != null && !_device.TrySpend(groupMask))
+            groupMask = null;
 
+        // What is blended in the group is blended with what is under the group.
+        var isIsolated = !state.AlphaIsShape || mode == PageBlendMode.Normal;
         _device.NoteComposed();
-        var asked = new PageGroup(mode, 1, isIsolated: true, isKnockout: true, laidDownThrough, kept.Bounds);
+        var asked = new PageGroup(groupMode, 1, isIsolated, isKnockout: true, groupMask, kept.Bounds);
         if (_device.Device.TryDrawGroup(asked, kept.Recorder.ToPicture(), XMatrix.Identity))
         {
             kept.WasFollowed?.Add(kept.Bounds, mode != PageBlendMode.Normal);
             return true;
         }
 
+        _context.SoftMaskWorkLeft = workLeft;
         _sink.Report(PageRenderProblem.UnsupportedFeature, "/K",
             "The device does not compose what one operator fills and strokes as one object. The stroke is laid over the fill.");
         return false;

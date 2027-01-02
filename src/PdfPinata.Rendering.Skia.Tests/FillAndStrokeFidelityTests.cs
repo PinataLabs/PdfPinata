@@ -204,6 +204,21 @@ public class FillAndStrokeFidelityTests
         ShouldBe(pixels[1], masked ? 189 : 150, 178, 228, "the inner half, over the fill,");
     }
 
+    // What such a stroke leaves of the fill ought to be blended with the page by itself. The device
+    // mixes the two first, and says so.
+    [Test]
+    [Arguments("/ca 1 /CA 0.5")]
+    [Arguments("masked 0.5")]
+    public void AStrokeWhoseAlphaIsShapeInABlendModeIsReported(string state)
+    {
+        using var bitmap = new SKBitmap(200, 150);
+        using var canvas = new SKCanvas(bitmap);
+
+        var result = Page("/GS0 gs " + Colours + Path + "B", "/BM /Difference " + AlphaIsShape + " " + state).Reopened().Pages[0].Render(canvas);
+
+        result.Diagnostics.Select(diagnostic => diagnostic.Problem + " " + diagnostic.Subject).Should().Equal("UnsupportedFeature /Group");
+    }
+
     // The fill and stroke of a glyph are one object whatever /TK says, as in Ghostscript.
     [Test]
     [Arguments("Knockout", "/TK true")]

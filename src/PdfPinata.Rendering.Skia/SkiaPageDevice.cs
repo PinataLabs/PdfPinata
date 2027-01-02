@@ -547,7 +547,9 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
     /// past that is composed isolated, which is counted in <see cref="PageDevice.IncompleteReplays"/>,
     /// as is one in a knockout group nested deeper than <see cref="MaximumComposingDepth"/>. One
     /// composed apart whose alpha is shape is counted too: where it lies over what the knockout
-    /// group painted before it, some of what is under both shows through.
+    /// group painted before it, some of what is under both shows through. So is an object whose alpha
+    /// is shape, painted in a blend mode: what it leaves of an object of that mode under it is mixed
+    /// with it before the two are blended.
     /// </para>
     /// <para>
     /// What stays approximate, none of it reported: where two objects of a knockout group in
@@ -808,6 +810,11 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
             // that to blend with, and here it is drawn on nothing.
             NoteIncompleteReplay();
         }
+
+        // An alpha that is shape may leave part of an object under this one on the same layer, and
+        // the two are then mixed before the layer is blended, where each ought to be blended first.
+        if (pass.OverBackdrop && group.AlphaIsShape && group.BlendMode != PageBlendMode.Normal)
+            NoteIncompleteReplay();
 
         var bounds = BoundsOf(group);
         var saved = _canvas.SaveCount;

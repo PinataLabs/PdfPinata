@@ -122,6 +122,18 @@ public class FillAndStrokeTests
             "group Normal isolated shape under Alpha", "stroke", "end");
     }
 
+    // Part of the fill is left under the stroke then, and each is blended with the page by itself.
+    [Test]
+    public void ABlendModeStaysOnEachPaintWhereAlphaIsShape()
+    {
+        var whole = Page("/MaskIsShape gs /Multiply gs " + Box, Whole()).Device.Wholes.Single();
+
+        whole.ToString().Should().Be("whole Normal knockout");
+        Replayed(whole.Content).Select(line => line.Split(" M2")[0]).Should().Equal(
+            "group Multiply a0.7 isolated shape under Alpha", "fill nonzero", "end",
+            "group Multiply a0.3 isolated shape under Alpha", "stroke", "end");
+    }
+
     // A miter reaches its limit, 10 unless the content says otherwise, times half the width.
     [Test]
     public void TheGroupReachesAsFarAsAMiterOfTheStrokeMay()
