@@ -457,8 +457,9 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
             // A revision is indexed the way the one before it was. The trailer of a file whose last
             // revision is a cross-reference stream is that stream, read back in, and it cannot be
-            // written as a trailer dictionary - see WriteIncrementalSection.
-            if (_trailer is PdfCrossReferenceStream)
+            // written as a trailer dictionary - see WriteIncrementalSection. The live trailer cannot
+            // be asked, because a full save in between has replaced it with a classic one.
+            if (_originalCrossReferenceStream != null)
             {
                 writer.WriteEof(
                     PdfCrossReferenceStreamWriter.WriteIncrementalSection(this, writer, changed, _originalStartXref));
@@ -531,10 +532,10 @@ public sealed class PdfDocument : PdfObject, IDisposable
             // setting an entry on it - /Info, created on save for a file that had none - marks
             // it changed. It is the previous revision's index and is never written again: the
             // new revision gets an index of its own. Nor is the security handler ever written.
-            if (iref.Value == _trailer || (_trailer._securityHandler != null && iref.Value == _trailer._securityHandler))
+            if (iref.Value == null || iref.Value == _originalCrossReferenceStream || iref.Value == _trailer._securityHandler)
                 continue;
 
-            if (iref.Value != null && (iref.Value.IsDirty || !_originalObjectNumbers.Contains(iref.ObjectNumber)))
+            if (iref.Value.IsDirty || !_originalObjectNumbers.Contains(iref.ObjectNumber))
                 changed.Add(iref);
         }
         return changed;
@@ -611,6 +612,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         stream.Position = position;
 
         _originalStartXref = startXref;
+        _originalCrossReferenceStream = _trailer as PdfCrossReferenceStream;
 
         _originalObjectNumbers = [];
         foreach (var iref in _irefTable.AllReferences)
@@ -628,6 +630,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
     private byte[] _originalBytes;
     private long _originalStartXref;
+
+    /// <summary>
+    /// The cross-reference stream that indexes the last revision of the file this document was
+    /// read from, or null when a classic table does.
+    /// </summary>
+    private PdfCrossReferenceStream _originalCrossReferenceStream;
     private HashSet<int> _originalObjectNumbers;
 
     /// <summary>What encrypts an appended revision, or null when the file was read unencrypted.</summary>
@@ -837,6 +845,10 @@ public sealed class PdfDocument : PdfObject, IDisposable
             _trailer = new PdfTrailer(crossReferenceStream) { _securityHandler = securityHandler };
         }
 
+        // An incremental save leaves the offset of the original's last section here, and a file
+        // written whole has no section before its own.
+        _trailer.Elements.Remove(PdfTrailer.Keys.Prev);
+
         var encrypt = _securitySettings.EncryptsOnSave;
         if (!encrypt)
         {
@@ -862,21 +874,58 @@ public sealed class PdfDocument : PdfObject, IDisposable
         PdfVersionRequirements.Require(this, 15);
 
         writer.WriteFileHeader(this);
-        var startxref = PdfCrossReferenceStreamWriter.WriteBody(this, writer);
-        writer.WriteEof(startxref);
+
+        // The object streams and the cross-reference stream are added to the table to be numbered,
+        // and are about this one file alone. Left there, a document that is not compacted on save
+        // would write them again in its next revision or its next full save.
+        var highestOfDocument = _irefTable.MaxObjectNumber;
+        try
+        {
+            var startxref = PdfCrossReferenceStreamWriter.WriteBody(this, writer);
+            writer.WriteEof(startxref);
+        }
+        finally
+        {
+            _irefTable.RemoveNumberedAfter(highestOfDocument);
+        }
+    }
+
+    /// <summary>
+    /// Every object a file written whole holds, in the order of their numbers: all of them, but for
+    /// the object streams and cross-reference streams of the file a document open for appending was
+    /// read from.
+    /// </summary>
+    /// <remarks>
+    /// Those describe the revisions of that file and nothing in this one, and an object stream holds
+    /// the objects in it as they were before any change. They stay in the table, because their
+    /// numbers are still taken in the file <see cref="SaveIncremental"/> appends to.
+    /// <para>
+    /// The name is asked for rather than the class. The reader makes a <see cref="PdfObjectStream"/>
+    /// of whatever has the number an entry gives, and a later revision may have given the number of
+    /// an old object stream to something the document uses.
+    /// </para>
+    /// </remarks>
+    internal PdfReference[] ReferencesForFullSave()
+    {
+        var references = _irefTable.AllReferences;
+        return _originalBytes == null
+            ? references
+            : Array.FindAll(references, iref => iref.Value is not PdfDictionary { Stream: not null } dictionary
+                || dictionary.Elements.GetNameOrEmpty(PdfObjectStream.Keys.Type) is not ("/ObjStm" or "/XRef"));
     }
 
     private void WriteWithCrossReferenceTable(PdfWriter writer)
     {
         writer.WriteFileHeader(this);
-        foreach (var iref in _irefTable.AllReferences)
+        var references = ReferencesForFullSave();
+        foreach (var iref in references)
         {
             iref.Position = writer.Position;
             iref.Value.WriteObject(writer);
         }
 
         var startxref = writer.Position;
-        var size = _irefTable.WriteObject(writer);
+        var size = PdfCrossReferenceTable.WriteObject(writer, references);
         writer.WriteRaw("trailer\n");
         _trailer.Elements.SetInteger("/Size", size);
         _trailer.WriteObject(writer);

@@ -33,7 +33,7 @@ internal static class PdfCrossReferenceStreamWriter
         // An object stream is under the document's stream encryption, and its strings have none of
         // their own. Ghostscript opens no file whose object streams name a crypt filter instead.
         var compress = writer.SecurityHandler?.WouldBareStringsInObjectStreams != true;
-        foreach (var iref in irefTable.AllReferences)
+        foreach (var iref in document.ReferencesForFullSave())
         {
             if (compress && PdfObjectStreamWriter.MayBeCompressed(iref, encryptionDictionary))
                 compressible.Add(iref);

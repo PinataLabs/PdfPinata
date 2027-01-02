@@ -98,6 +98,20 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     }
 
     /// <summary>
+    /// Takes out every object numbered after <paramref name="objectNumber"/>, and gives those
+    /// numbers to the objects added next.
+    /// </summary>
+    internal void RemoveNumberedAfter(int objectNumber)
+    {
+        foreach (var iref in AllReferences)
+        {
+            if (iref.ObjectNumber > objectNumber)
+                Remove(iref);
+        }
+        MaxObjectNumber = objectNumber;
+    }
+
+    /// <summary>
     /// Puts an object of this document back into the table after it was taken out - a page
     /// removed and inserted again, an outline removed and added again.
     /// </summary>
@@ -164,7 +178,8 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     internal int MaxObjectNumber;
 
     /// <summary>
-    /// Writes the xref section in pdf stream, and answers the <c>/Size</c> that goes with it.
+    /// Writes the xref section for the objects given, which are in the order of their numbers, and
+    /// answers the <c>/Size</c> that goes with it.
     /// </summary>
     /// <remarks>
     /// The first section of a file has one subsection, which begins at object 0, and an entry in it
@@ -178,9 +193,8 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     /// them, as in a revision, and a number with no entry is a null object to a reader all the same.
     /// </para>
     /// </remarks>
-    internal int WriteObject(PdfWriter writer)
+    internal static int WriteObject(PdfWriter writer, PdfReference[] irefs)
     {
-        var irefs = AllReferences;
         var size = irefs[^1].ObjectNumber + 1;
 
         if (irefs[^1].ObjectNumber - irefs.Length > MostFreeEntries)
