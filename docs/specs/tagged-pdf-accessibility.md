@@ -611,14 +611,24 @@ tree to the extractor's runs through `/Stm`. The corpus document `pdfua-1-tagged
 106 PDF/UA-1 rules in veraPDF with no warning. The same document with one string in the group left
 untagged fails rule 7.1, test 3, so veraPDF does read into the form.
 
-Three things are left as they were:
+Two things are left as they were:
 
 - **A group on an `XForm` refuses marked content**, as the form itself does. A form drawn by
   `DrawImage` may be painted more than once, and a form painted more than once may only join the
   tree whole.
-- **Importing a page** copies a form's `/StructParents` with the form, as it copies an annotation's
-  `/StructParent`, into a document whose parent tree does not hold that key (#688).
 - **PinataLayout draws no group**, so its tagger is unchanged.
+
+**Importing a page leaves every key into the parent tree behind (#688).** The structure tree is not
+imported, so a `/StructParent` or `/StructParents` that came along would name whatever the importing
+document files under that number. `PdfObject.RemoveStructureKeys` takes both off each form, image and
+annotation as it is cloned, at any depth, for a page import and for a page drawn through `XPdfForm`.
+
+- It changes the clone and never the source.
+- It changes a clone once, when it is made. Imports from one document share their clones, and one
+  tagged here since the first import keeps its new key through the next.
+- It leaves every other dictionary alone. A `/PieceInfo` entry, for example, may use either name for
+  data of its own.
+- The marks in the imported content stay. Without a parent tree entry they name no element.
 
 ---
 
