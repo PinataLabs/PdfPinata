@@ -63,7 +63,8 @@ document.Save("protected.pdf");
 ```
 
 The file is PDF 2.0, because AES-256 as PdfPinata writes it (revision 6 of the standard security
-handler) is part of that version. Current readers open it. An old one may not.
+handler) is part of that version. Current readers open it. An old one may not. [PDF 2.0](./pdf-2-0.md) says
+what else that version changes in the file.
 
 PDF 2.0 deprecates RC4. If you set `Version` to 20 and name `Encrypted40Bit` or `Encrypted128Bit`, `Save`
 throws `InvalidOperationException`. It does not matter which of the two you set first.

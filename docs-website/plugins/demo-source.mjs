@@ -103,7 +103,7 @@ function openPassword(source) {
 
 /**
  * Every demo in registry order, with its name, one-line summary and the password its output is
- * encrypted with (null for all but one).
+ * encrypted with, or null.
  */
 export function listDemos() {
   const registry = fs.readFileSync(registryFile, 'utf8');

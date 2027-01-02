@@ -1,23 +1,27 @@
 # Spec: PDF 2.0 (ISO 32000-2), issue #735
 
-What the library does for PDF 2.0 today, what it will do, and what is left out. The goal is two
-things. A 2.0 file opens and is saved without loss and without being downgraded. A caller who asks
-for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
+What the library does for PDF 2.0, what was decided, and what is left out. The goal was two things. A
+2.0 file opens and is saved without loss and without being downgraded. A caller who asks for 2.0 gets a
+valid 2.0 file. A typed API for every new feature was not a goal.
 
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
-| 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
-| 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
-| #784 | A PDF/UA-1 claim on a 2.0 file is refused. See "Structure types and namespaces" | done |
-| The others, listed in #735 | | see #735 |
+| 2, #737 | A UTF-8 text string is read. See "UTF-8 strings" | done |
+| 3, #738 | What survives of a 2.0 file in each open mode, `Pdf20RoundTripTests` | done |
+| 4, #739 | A PDF/UA-2 claim raises the version, and 2.0 tagging depends on the version | done |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | 6, #741 | A document read as AES is saved as AES | done |
-| 7, #742 | `EncryptedAes256`, AES-256 for a new password at 2.0, and SASLprep | done |
-| The rest, up to #747 | Listed in #735 | not started |
-| #757 | The annotation appearances and standard font metrics 2.0 requires | done |
-| #790 | The appearance of an annotation that shows nothing | done, but for the buttons named below |
+| 7, #742 | `EncryptedAes256`, AES-256 for a new password at 2.0, and SASLprep. See "AES-256" | done |
+| 8, #743 | `/AF` on pages, XObjects, annotations and structure elements | done |
+| 9, #744 | A page's own output intent, and both it and `/AF` kept on import | done |
+| 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
+| 12, #747 | The `Pdf20` demo, and the PDF 2.0 page of the documentation site | done |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
+| #757 | The annotation appearances and standard font metrics 2.0 requires | done |
+| #784 | A PDF/UA-1 claim on a 2.0 file is refused. See "Structure types and namespaces" | done |
+| #790 | The appearance of an annotation that shows nothing | done, but for the buttons that #797 is about |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
 they cannot show.
@@ -26,7 +30,7 @@ they cannot show.
 
 | area | today | where |
 |---|---|---|
-| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. AES-256 asked for by name, a page-level output intent, a PDF/UA-2 claim, a structure type only 2.0 defines and a namespace of the caller's own each raise a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
+| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. AES-256 asked for by name, a page-level output intent, a PDF/UA-2 claim, a structure type only 2.0 defines and a namespace of the caller's own each raise a document to 2.0, and so does an imported page that has an output intent. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
 | Full save at a lower version | An entry in the catalog's `/Version` that is later than `Version` is written as `Version`. | `PdfDocument.Write` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
@@ -35,11 +39,12 @@ they cannot show.
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
 | Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
 | `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
-| Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
-| Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
+| Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. A page destination has a structure destination beside it where there is tagged content to name. | `PdfStructureBuilder`, `PdfStructureNamespace`, `PdfStructureDestinations` |
+| Associated files | `/AF` on the catalog, a page, a form or image XObject, an annotation and a structure element, at any version. `Add` raises the version to 1.7, and `Embed` and `Associate` raise nothing. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | `PdfPage.OutputIntent` gives a page its own and reads it back, and rendering uses it. Assigned to several pages, one `PdfOutputIntent` is written once. The document's is written for a PDF/A claim alone. | `PdfOutputIntent`, `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
 | Page import | A page's `/OutputIntents` and `/AF` come along, and what several pages of one source share is written once. `DeduplicateResources` also merges equal profiles of pages from different sources. | `PdfPages.ImportExternalPage`, `PdfResourceDeduplicator` |
-| Conformance | PDF/UA-2 can be claimed, and `pdfua-2` in the veraPDF corpus passes. | [conformance-completeness.md](conformance-completeness.md) |
+| Required at 2.0 | An annotation made here gets the `/AP` it lacks, and a standard 14 font its metrics. "Required at 2.0" below has the exceptions. | `RequiredAppearances`, `StandardFontMetrics` |
+| Conformance | PDF/UA-2 can be claimed, and `pdfua-2` in the veraPDF corpus passes. A PDF/UA-1 or PDF/A claim is refused on a file that would be 2.0. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
 
@@ -49,8 +54,8 @@ they cannot show.
 2. **`document.Version = 20` is the switch.** Every 2.0 write behaviour depends on `Version >= 20`.
    A second option could disagree with the header.
 3. **A 2.0-only feature used by name raises the version to 2.0**, through `PdfVersionRequirements`, as
-   `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type and
-   a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
+   `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type, a
+   structure namespace and a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
    the version: a 1.7 file read with AES-256 keeps its 1.7 header, because the caller asked for nothing.
    An imported page is different, because it changes the document it is added to: one with an output
    intent of its own raises that document to 2.0.
@@ -67,9 +72,10 @@ they cannot show.
    mark says what the string is whatever the header says, and 2.0 still allows UTF-16BE, which every
    reader understands.
 8. **Every child works on the netstandard2.1 leg.** Unity has no other build to fall back on.
-9. **Page rendering is not part of this.** Black point compensation, the CMYK blending space from the
-   page's output intent and the 2.0 fill-and-stroke rule get a ticket of their own. None changes what is
-   written.
+9. **Page rendering is not part of this**, because it changes nothing that is written.
+   [page-rendering-interpreter.md](page-rendering-interpreter.md) says what it does: a fill and a stroke
+   of one operator are one object (#678), and a CMYK blending space is not used (#494). It does not read
+   `/UseBlackPtComp`.
 
 ## Structure types and namespaces
 
@@ -133,14 +139,15 @@ restricting extraction for assistive technology, permission bit 10
 (`PdfSecuritySettings.PermitAccessibilityExtractContent`).
 
 **How the writer was checked.** By reading the code, and by scanning the object syntax of 54 files it
-wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, for the names below.
+wrote for #736, the 42 demos `SampleApp` had then and the 12 documents of `ConformanceCorpus`, for the
+names below.
 
 ### Written by the library on its own
 
 | construct | when | at 2.0 |
 |---|---|---|
-| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
-| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
+| `/ProcSet` in a resource dictionary | Below 2.0, always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | Below 2.0, when the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
 | `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
 | `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
 
@@ -200,8 +207,8 @@ PinataLayout's `/Reference` and `/Note` are valid as they are.
 
 ### Required at 2.0
 
-The model also marks what 2.0 makes required. Two of these the library left out, because earlier versions
-allow it, and a save at 2.0 now writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
+The model also marks what 2.0 makes required. Two of these the library leaves out below 2.0, because
+earlier versions allow it, and a save at 2.0 writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
 everything that can raise the version and before unreachable objects are dropped: each needs an indirect
 object, so neither can wait until the entry is written. A later save below 2.0 takes them away again,
 except an `/AP` the caller has since added an `/R` or a `/D` to.
@@ -226,8 +233,8 @@ except an `/AP` the caller has since added an `/R` or a `/D` to.
   descriptor the caller supplied is left alone, and the other is added. Another name for one of the 14, such as Arial, gets the metrics of that
   font. Any other `/BaseFont` has no published metrics and gets none.
 
-**These are still saved without an `/AP`**, because a viewer draws them itself and would stop if they had
-one that says less:
+**These are still saved without an `/AP` at 2.0**, because a viewer draws them itself and would stop if
+they had one that says less. Whether the library should draw the first two itself is undecided, #797:
 
 - a push button whose `/MK` has a caption or an icon. Drawing a caption needs a font, and fonts are
   subset before this runs.
@@ -241,10 +248,6 @@ one that says less:
 back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
 The exception is an annotation whose appearance the library took away after a change, such as a field
 whose value was cleared, merged with its widget or not.
-
-**Still without an `/AP` at 2.0:** a widget the library has nothing to draw for, such as an empty text field
-with no colours, or a button the caller drew nothing for; an annotation that draws itself and was asked to
-draw nothing; and a `PdfGenericAnnotation` whose caller gave it none.
 
 ## The example files
 
@@ -303,7 +306,7 @@ save. `qpdf --check` reads all of them. Seen with Ghostscript 10.08.0 and qpdf 1
 
 | what | why |
 |---|---|
-| Black point compensation (`/UseBlackPtComp`) and halftone origin (`/HTO`) | Both are instructions to a device. They pass through, and honouring the first belongs to the rendering ticket. |
+| Black point compensation (`/UseBlackPtComp`) and halftone origin (`/HTO`) | Both are instructions to a device. They pass through. Page rendering does not read the first: see decision 9. |
 | `/ca`, `/BM` and `/Lang` on an annotation | The annotations this library draws put opacity and blending in their appearance, which older readers honour too. `Elements` can set all three. |
 | The unencrypted wrapper document | A delivery convention for an encryption scheme a reader may not have. This library writes the standard handler alone, which needs no wrapper. |
 | Document parts, rich media, 3D, projection annotations, geospatial, CxF, `/Requirements` | Each is a feature of its own, and a round trip needs none of them typed. They pass through, decision 6. |

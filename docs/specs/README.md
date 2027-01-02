@@ -9,7 +9,7 @@ investigation turned up. All three are tracked the same way, because what a read
 first is the same in each case: is this the code as it stands, or the code as somebody hoped it
 would be?
 
-**56 done · 6 in progress · 13 not started · 75 total.**
+**57 done · 5 in progress · 13 not started · 75 total.**
 
 Read the relevant spec before extending that feature area.
 
@@ -54,6 +54,7 @@ decisions, not outstanding work.
 - [x] [page-boxes.md](page-boxes.md) — reading a page box no longer writes an empty one; `Has…Box` and `Effective…Box` (ISO 32000-1 14.11.2)
 - [x] [page-resize.md](page-resize.md) — resizing a page that already has content on it
 - [x] [parser-document-decoupling.md](parser-document-decoupling.md) — narrowing what the parser needs of a document (T13)
+- [x] [pdf-2.0.md](pdf-2.0.md) — PDF 2.0 read and written, #735: what the library does, the decisions, what 2.0 deprecates and requires, and what is left out
 - [x] [pdf-a-conformance.md](pdf-a-conformance.md) — PDF/A, XMP metadata and hybrid e-invoicing (G4)
 - [x] [pdfdocument-thin-forwarders.md](pdfdocument-thin-forwarders.md) — the page-tree guard moved to the page tree
 - [x] [pdfpage-responsibility-split.md](pdfpage-responsibility-split.md) — the print sheet given a type of its own (T11)
@@ -85,7 +86,6 @@ Part of the spec has landed. Each entry says what is left.
 - [ ] [generated-serialization.md](generated-serialization.md) — generating the flat attribute writes inside the DOM's `Serialize`. **Step 1 of 6 shipped** — the `MDG007` diagnostic exists and fires. Steps 2–6 have not started: no `SerializeValues` is emitted anywhere.
 - [ ] [interactive-layer-gaps.md](interactive-layer-gaps.md) — gaps found writing the Forms, Annotations and Outline demos. Five fixed, one partly. **Open:** authoring a form through the typed AcroForm API, `PdfAcroFieldFlags.Comb`, `PdfInternals.CreateIndirectObject<T>()` returning null, bookmarks and links not surviving page import.
 - [ ] [linq-and-enumeration.md](linq-and-enumeration.md) — what LINQ over the public collections gives, prompted by ClosedXML#2867. The audit and the DOM's defaults documented as defaults have landed. **Open:** `PdfContents` and the AcroForm field collection enumerating references, `doc.Pages.OfType<PdfPage>()` finding nothing, three enumerators that skip members when the collection changes under them, the DOM's explicit `IList` members, and three small items.
-- [ ] [pdf-2.0.md](pdf-2.0.md) — PDF 2.0 read and written, #735: what the library does today, the decisions, what 2.0 deprecates and which of it the writer adds. Its first table says which parts are done.
 - [ ] [pdfkit-text-parity.md](pdfkit-text-parity.md) — text feature parity against PDFKit's 25 `doc.text()` options. **Sections A–E are built.** Section F is not, and is deliberately left: it is a shaping engine, and bigger than everything above it put together.
 
 ## Not started

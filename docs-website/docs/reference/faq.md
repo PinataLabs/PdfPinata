@@ -138,7 +138,8 @@ outlines are embedded whole, which can add several megabytes for a large CJK fon
 ### Which PDF versions does it write?
 
 PDF 1.4 by default. You can set `PdfDocument.Version` to a value from 12 to 17 (PDF 1.2 to 1.7) or
-20 (PDF 2.0). Some features raise the version on their own. A PDF/UA-2 claim raises it to PDF 2.0.
+20 (PDF 2.0). Some features raise the version on their own. AES-256, an output intent on a page and a
+PDF/UA-2 claim raise it to PDF 2.0. See [PDF 2.0](../standards/pdf-2-0.md).
 
 ### What unit are coordinates in? How do I set the DPI?
 

@@ -33,7 +33,7 @@ for you.
   digital signatures, password protection, and Factur-X and ZUGFeRD e-invoices. See
   [PDF/A](./standards/pdf-a.md), [Accessibility](./standards/accessibility.md),
   [Digital signatures](./standards/digital-signatures.md), [Encryption](./standards/encryption.md)
-  and [E-invoicing](./standards/e-invoicing.md).
+  and [E-invoicing](./standards/e-invoicing.md). [PDF 2.0](./standards/pdf-2-0.md) is there when you ask for it.
 
 The [demo gallery](./demos.mdx) shows each of these as a PDF, with the code that made it.
 

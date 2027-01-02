@@ -14,7 +14,7 @@ namespace SampleApp.Demos;
 ///   Passwords, permissions, and reading a protected document back.
 /// </summary>
 /// <remarks>
-///   The only demo whose own output is encrypted. Anything less would be a page about encryption
+///   The output of this demo is itself encrypted. Anything less would be a page about encryption
 ///   rather than an encrypted page, and the difference is the whole point of the demo.
 /// </remarks>
 internal sealed class ProtectDemo : PdfDemo

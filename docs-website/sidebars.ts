@@ -85,6 +85,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'standards/pdf-a',
         'standards/accessibility',
+        'standards/pdf-2-0',
         'standards/digital-signatures',
         'standards/encryption',
         'standards/e-invoicing',

@@ -118,6 +118,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Setting `Left`, `Top`, `Right`, `Bottom` or `Zoom` on an outline entry whose action leads on to another takes effect.** Such an entry is written back as it was found until it is changed, and these five did not count as a change. (#746)
 - **A tagged document saved at PDF 2.0 and then at `Version = 17` is tagged as PDF 1.7.** The second file kept the PDF 2.0 namespace and `/FENote` under a 1.7 header. (#745)
 
+### Documentation & Samples
+
+#### Added
+
+- **A Pdf20 demo and a "PDF 2.0" documentation page.** The demo writes a PDF 2.0 document with AES-256, the structure types `Title` and `Aside`, and a page with its own output intent and associated file. The page says how to ask for PDF 2.0, what the library writes differently there and what it does not cover. (#747)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
