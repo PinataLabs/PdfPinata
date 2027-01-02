@@ -1,16 +1,17 @@
 ---
 title: Gradients
-description: Fill shapes with linear and radial gradients through two or more colours, extend them past their ends or repeat them, and move or stretch them with a transform of their own.
+description: Fill shapes with linear, radial and conic gradients through two or more colours, extend them past their ends or repeat them, and move or stretch them with a transform of their own.
 demos: [Gradients]
 ---
 
-A gradient brush blends between colours. `XLinearGradientBrush` blends along a line, and
-`XRadialGradientBrush` blends outwards from one circle to another. Use a gradient brush anywhere a
-brush goes: to fill a shape, a path or text, or as the brush of an `XPen`. Both brushes are in the
-core `PdfPinata` package and need no backend.
+A gradient brush blends between colours. `XLinearGradientBrush` blends along a line,
+`XRadialGradientBrush` blends outwards from one circle to another, and `XConicGradientBrush` blends
+round a centre. Use a gradient brush anywhere a brush goes: to fill a shape, a path or text, or as
+the brush of an `XPen`. All three are in the core `PdfPinata` package and need no backend.
 
 A gradient is written into the PDF as a shading pattern: type 2 (axial) for a linear gradient and
-type 3 (radial) for a radial one. A reader draws the blend itself, so it stays smooth at every zoom.
+type 3 (radial) for a radial one. A conic gradient is a shading of type 4, a mesh of thin triangles.
+A reader draws the blend itself, so it stays smooth at every zoom.
 
 ## Radial gradients
 
@@ -142,6 +143,29 @@ or to turn a linear gradient without calculating new end points:
 
 A brush's rotation turns about the origin, not about the shape. To turn a brush about a point, move
 that point to the origin first and back afterwards, as the example does.
+
+## Conic gradients
+
+`XConicGradientBrush` takes a centre, a start angle and the colours. The offsets of its stops are
+fractions of one full turn, clockwise on the page. The start angle is in degrees, clockwise from the
+positive x axis, as `DrawPie` takes it. CSS counts from straight up, so the CSS `from 30deg` is a
+start angle of `30 - 90`:
+
+```csharp demo=Gradients snippet=conic-wheel
+```
+
+Two stops at one offset make a hard edge, which draws a pie:
+
+```csharp demo=Gradients snippet=conic-pie
+```
+
+With `Repeat` set, the period from the first stop to the last goes round the turn again and again:
+
+```csharp demo=Gradients snippet=conic-repeat
+```
+
+A conic gradient has no radius: it paints everything you fill or stroke with it. Its end colours
+hold before the first stop and after the last, so `ExtendLeft` and `ExtendRight` have no effect.
 
 ## Transparency
 
