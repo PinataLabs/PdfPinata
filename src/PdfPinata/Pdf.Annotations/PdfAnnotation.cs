@@ -146,7 +146,13 @@ public abstract class PdfAnnotation : PdfDictionary
         Elements.SetName(Keys.Type, "/Annot");
         Elements.SetString(Keys.NM, Guid.NewGuid().ToString("D"));
         Elements.SetDateTime(Keys.M, GlobalTimeSettings.Now);
+        IsMadeHere = true;
     }
+
+    /// <summary>
+    /// Whether the annotation was made by this library rather than read from a file.
+    /// </summary>
+    internal bool IsMadeHere { get; private set; }
 
     /// <summary>
     /// Gets or sets the annotation flags of this instance.
@@ -518,7 +524,7 @@ public abstract class PdfAnnotation : PdfDictionary
     /// no set of states left it names nothing, and goes, as <see cref="SetAppearance(XForm)"/>
     /// takes it.
     /// </remarks>
-    private protected void ShowRedrawnAppearance(XForm form) => ShowRedrawnAppearance(FinishedForm(form).Reference);
+    internal void ShowRedrawnAppearance(XForm form) => ShowRedrawnAppearance(FinishedForm(form).Reference);
 
     /// <inheritdoc cref="ShowRedrawnAppearance(XForm)"/>
     /// <param name="normal">A reference to the form drawn.</param>
@@ -662,7 +668,7 @@ public abstract class PdfAnnotation : PdfDictionary
     /// <c>/AS</c> goes too: it names one of a set of appearances, and would be left pointing at a
     /// state in an <c>/AP</c> that is no longer there.
     /// </remarks>
-    private protected void RemoveAppearance()
+    internal void RemoveAppearance()
     {
         Elements.Remove(Keys.AP);
         Elements.Remove(Keys.AS);

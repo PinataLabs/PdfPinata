@@ -62,6 +62,17 @@ internal static class PdfNameTree
     internal static IEnumerable<KeyValuePair<string, PdfItem>> Walk(PdfDictionary node, int depth,
         HashSet<PdfDictionary> seen)
     {
+        foreach (var (name, leaves, index) in Places(node, depth, seen))
+            yield return new KeyValuePair<string, PdfItem>(name, leaves.Elements[index]);
+    }
+
+    /// <summary>
+    /// As <see cref="Walk"/>, but answers the array each value stands in and its index there, for a
+    /// reader that puts something in its place.
+    /// </summary>
+    internal static IEnumerable<(string Name, PdfArray Leaves, int Index)> Places(PdfDictionary node, int depth,
+        HashSet<PdfDictionary> seen)
+    {
         if (node == null || depth > MaxDepth || !seen.Add(node))
             yield break;
 
@@ -74,7 +85,7 @@ internal static class PdfNameTree
 
         for (var idx = 0; idx < kids.Elements.Count; idx++)
         {
-            foreach (var entry in Walk(kids.Elements.GetDictionary(idx), depth + 1, seen))
+            foreach (var entry in Places(kids.Elements.GetDictionary(idx), depth + 1, seen))
                 yield return entry;
         }
     }
@@ -83,7 +94,7 @@ internal static class PdfNameTree
     /// The names a node holds itself, in the order written. An odd one at the end has no value,
     /// and a key that is not a string names nothing.
     /// </summary>
-    private static IEnumerable<KeyValuePair<string, PdfItem>> LeavesOf(PdfDictionary node)
+    private static IEnumerable<(string Name, PdfArray Leaves, int Index)> LeavesOf(PdfDictionary node)
     {
         var leaves = node.Elements.GetArray("/Names");
         if (leaves == null)
@@ -94,7 +105,7 @@ internal static class PdfNameTree
         {
             var name = TextOf(leaves.Elements[idx]);
             if (name != null)
-                yield return new KeyValuePair<string, PdfItem>(name, leaves.Elements[idx + 1]);
+                yield return (name, leaves, idx + 1);
         }
     }
 

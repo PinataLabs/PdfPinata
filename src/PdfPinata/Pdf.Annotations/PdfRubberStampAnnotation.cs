@@ -35,7 +35,14 @@ namespace PdfPinata.Pdf.Annotations;
 /// <summary>
 /// Represents a rubber stamp annotation.
 /// </summary>
-public sealed class PdfRubberStampAnnotation : PdfMarkupAnnotation
+/// <remarks>
+/// A viewer draws the icon itself, so the annotation has no appearance in a document below PDF 2.0.
+/// PDF 2.0 requires one, and saving such a document draws one from <see cref="Icon"/>,
+/// <see cref="PdfAnnotation.Color"/> and <see cref="PdfAnnotation.Opacity"/>, filling <see cref="PdfAnnotation.Rectangle"/>. An
+/// appearance set with <see cref="PdfAnnotation.SetAppearance(XForm)"/>, and an annotation
+/// read from a file, are kept as they are.
+/// </remarks>
+public sealed class PdfRubberStampAnnotation : PdfMarkupAnnotation, IIconAnnotation
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="PdfRubberStampAnnotation"/> class.
@@ -86,6 +93,20 @@ public sealed class PdfRubberStampAnnotation : PdfMarkupAnnotation
                 Elements.Remove(Keys.Name);
         }
     }
+
+    XColor IIconAnnotation.DefaultColor => XColors.Yellow;
+
+    void IIconAnnotation.DrawIcon(XGraphics gfx, XSize size, XColor color) =>
+        AnnotationIcons.DrawStamp(gfx, size, color, StampName);
+
+    /// <summary>
+    /// The standard name the stamp shows: <c>Draft</c>, the default ISO 32000-2 gives the entry,
+    /// where there is none, and null where the name is not a standard one.
+    /// </summary>
+    private string StampName =>
+        Icon != PdfRubberStampAnnotationIcon.NoIcon ? Icon.ToString()
+        : Elements.ContainsKey(Keys.Name) ? null
+        : nameof(PdfRubberStampAnnotationIcon.Draft);
 
     /// <summary>
     /// Predefined keys of this dictionary.

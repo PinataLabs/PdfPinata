@@ -1,4 +1,5 @@
-﻿using PdfPinata.Pdf.Advanced;
+﻿using PdfPinata.Drawing;
+using PdfPinata.Pdf.Advanced;
 using System;
 
 namespace PdfPinata.Pdf.Annotations;
@@ -6,7 +7,14 @@ namespace PdfPinata.Pdf.Annotations;
 /// <summary>
 /// Represent a file that is attached to the PDF
 /// </summary>
-public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation
+/// <remarks>
+/// A viewer draws the icon itself, so the annotation has no appearance in a document below PDF 2.0.
+/// PDF 2.0 requires one, and saving such a document draws one from <see cref="Icon"/>,
+/// <see cref="PdfAnnotation.Color"/> and <see cref="PdfAnnotation.Opacity"/>, fitted into the top left of <see cref="PdfAnnotation.Rectangle"/>. An
+/// appearance set with <see cref="PdfAnnotation.SetAppearance(XForm)"/>, and an annotation
+/// read from a file, are kept as they are.
+/// </remarks>
+public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation, IIconAnnotation
 {
     /// <summary>
     /// Name of icons used in displaying the annotation.
@@ -74,12 +82,7 @@ public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation
     /// </summary>
     public PdfFileSpecification File
     {
-        get
-        {
-            var reference = Elements.GetReference(Keys.FS);
-
-            return reference?.Value as PdfFileSpecification;
-        }
+        get => PdfAttachments.Resolve(this, Keys.FS);
         set
         {
             if (value == null)
@@ -89,12 +92,16 @@ public class PdfFileAttachmentAnnotation : PdfMarkupAnnotation
             else
             {
                 if (!value.IsIndirect)
-                    Owner._irefTable.Add(value);
+                    Owner.Attachments.MakeIndirect(value);
 
                 Elements.SetReference(Keys.FS, value);
             }
         }
     }
+
+    XColor IIconAnnotation.DefaultColor => XColors.LightSteelBlue;
+
+    void IIconAnnotation.DrawIcon(XGraphics gfx, XSize size, XColor color) => AnnotationIcons.DrawAttachment(gfx, size, color, Icon);
 
     /// <summary>
     /// Predefined keys of this dictionary.
