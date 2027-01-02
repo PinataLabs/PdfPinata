@@ -71,6 +71,16 @@ public class ResourceConformanceRulesTests
     }
 
     [Test]
+    [Arguments("6 0 R")]
+    [Arguments("[6 0 R]")]
+    public void AJpeg2000ImageWhoseFilterIsNamedThroughAReferenceBreaksPdfA1(string filter)
+    {
+        var saving = Saving(PdfAConformance.PdfA1B, PageWithAJpeg2000ImageNamedThroughAReference(filter));
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*PDF/A-1*JPEG 2000*");
+    }
+
+    [Test]
     public void TheSameJpeg2000ImageIsFineUnderPdfA2()
     {
         var saving = Saving(PdfAConformance.PdfA2B, PageWithAJpeg2000Image());
