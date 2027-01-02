@@ -32,19 +32,8 @@ internal sealed class StreamFromOrigin(Stream source, long origin) : Stream
 
     public override int ReadByte() => source.ReadByte();
 
-    public override long Seek(long offset, SeekOrigin from)
-    {
-        var target = from switch
-        {
-            SeekOrigin.Begin => offset,
-            SeekOrigin.Current => Position + offset,
-            SeekOrigin.End => Length + offset,
-            _ => throw new ArgumentOutOfRangeException(nameof(from))
-        };
-
-        Position = target;
-        return target;
-    }
+    public override long Seek(long offset, SeekOrigin from) =>
+        Position = offset + (from == SeekOrigin.Begin ? 0 : from == SeekOrigin.Current ? Position : Length);
 
     public override void Flush()
     { }
