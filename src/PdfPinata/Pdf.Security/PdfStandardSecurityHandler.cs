@@ -290,7 +290,7 @@ public sealed class PdfStandardSecurityHandler : PdfSecurityHandler
 
         var filterArray = filter as PdfArray;
         var first = filterArray is { Elements.Count: > 0 } ? filterArray.Elements[0] : filter;
-        if ((first as PdfName)?.Value != CryptFilter)
+        if (!PdfItemValues.TryGetName(first, out var firstName) || firstName != CryptFilter)
             return null;
 
         var parmsArray = parms as PdfArray;

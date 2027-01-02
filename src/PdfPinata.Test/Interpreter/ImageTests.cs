@@ -386,6 +386,21 @@ public class ImageTests
         Gray(image).Should().Equal(7, 8, 9);
     }
 
+    [Test]
+    public void AReferenceInAnArrayOfFiltersIsFollowed()
+    {
+        var hex = Encoding.ASCII.GetBytes(Convert.ToHexString(Filtering.FlateDecode.Encode([7, 8, 9])) + ">");
+        var image = DrawnImage(hex, (document, entries) =>
+        {
+            Set(entries, ("/Width", 3), ("/Height", 1), ("/ColorSpace", "/DeviceGray"), ("/BitsPerComponent", 8));
+            var flate = new PdfNameObject(document, "/FlateDecode");
+            document.Internals.AddObject(flate);
+            entries.Elements["/Filter"] = new PdfArray(document, new PdfName("/ASCIIHexDecode"), flate.Reference);
+        });
+
+        Gray(image).Should().Equal(7, 8, 9);
+    }
+
     // ----- CCITTFax ----------------------------------------------------------------------------
 
     [Test]

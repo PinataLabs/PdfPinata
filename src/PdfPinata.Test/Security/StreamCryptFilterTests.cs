@@ -1,6 +1,7 @@
 using System.IO;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Filters;
 using PdfPinata.Pdf.IO;
 using TUnit.Core;
 
@@ -36,6 +37,41 @@ public class StreamCryptFilterTests
         metadata.Elements.ContainsKey("/DecodeParms").Should().BeFalse();
         metadata.Stream.UnfilteredValue.Should().Equal(document.Metadata);
         ContentOf(read).Should().Equal(document.Content, "every other stream is under /Identity");
+    }
+
+    [Test]
+    [Arguments("/V2", "/Filter 8 0 R /DecodeParms 9 0 R")]
+    [Arguments("/V2", "/Filter [8 0 R] /DecodeParms [9 0 R]")]
+    [Arguments("/AESV2", "/Filter [8 0 R] /DecodeParms [9 0 R]")]
+    [Arguments("/AESV3", "/Filter [8 0 R] /DecodeParms [9 0 R]")]
+    public void ACryptFilterNamedThroughAReferenceIsFollowed(string method, string entries)
+    {
+        var document = new CryptFilterDocument
+        {
+            Method = method, StreamFilter = "/Identity", MetadataUnderStdCF = true, MetadataEntries = " " + entries,
+            ExtraObjects = ["/Crypt", "<< /Name /StdCF >>"]
+        };
+
+        var metadata = Metadata(Open(document.Build()));
+
+        metadata.Stream.UnfilteredValue.Should().Equal(document.Metadata);
+        metadata.Elements.ContainsKey("/Filter").Should().BeFalse("the crypt filter has been applied");
+    }
+
+    [Test]
+    [Arguments("[/Crypt 8 0 R]", "/FlateDecode")]
+    [Arguments("[8 0 R /FlateDecode]", "/Crypt")]
+    public void AChainBehindACryptFilterIsFollowedThroughAReference(string filters, string extraObject)
+    {
+        var plain = new CryptFilterDocument().Metadata;
+        var document = new CryptFilterDocument
+        {
+            Method = "/AESV2", StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = $" /Filter {filters} /DecodeParms [<< /Name /StdCF >> null]",
+            Metadata = Filtering.FlateDecode.Encode(plain), ExtraObjects = [extraObject]
+        };
+
+        Metadata(Open(document.Build())).Stream.UnfilteredValue.Should().Equal(plain);
     }
 
     [Test]
