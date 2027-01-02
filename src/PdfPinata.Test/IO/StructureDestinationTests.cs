@@ -311,6 +311,26 @@ public class StructureDestinationTests
     // ── Saving again ──────────────────────────────────────────────────────────────────────────────
 
     [Test]
+    public void ALinkWrittenBelowPdf20FirstIsGivenOneByTheNextSave()
+    {
+        var document = TwoPages(out _);
+        document.Info.Title = "Saved twice";
+        document.Structure.Language = "en-GB";
+        var made = document.Pages[0].AddDocumentLink(Somewhere, 2);
+        made.Contents = "To the second page";
+        document.Structure.AddAnnotation(document.Structure.CreateElement(PdfTag.Link), document.Pages[0], made);
+        document.Version = 17;
+        Saved.Bytes(document);
+
+        document.Version = 20;
+        document.Options.UAConformance = PdfUAConformance.PdfUA2;
+        var link = document.Reopened().Pages[0].Annotations[0];
+
+        link.Elements.ContainsKey("/Dest").Should().BeFalse();
+        ElementOf(link.Elements.GetDictionary("/A")).Should().Be("heading");
+    }
+
+    [Test]
     public void ASecondSaveStartsFromWhatTheCallerSaid()
     {
         var document = TwoPages(out var elements);

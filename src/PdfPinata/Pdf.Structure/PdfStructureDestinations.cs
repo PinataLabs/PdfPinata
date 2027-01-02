@@ -123,6 +123,9 @@ internal sealed class PdfStructureDestinations
         if (link.PageDestination() is not { } destination)
             return;
 
+        // What an earlier save wrote. The link writes it again unless it goes by an action.
+        link.Elements.Remove(PdfLinkAnnotation.Keys.Dest);
+
         if (link.Elements.ContainsKey(PdfAnnotation.Keys.A) || StructureDestinationFor(destination) is not { } structured)
         {
             Refuse(who);
