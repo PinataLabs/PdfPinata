@@ -820,7 +820,7 @@ may ask the question at a moment of their own choosing.
 
 ## What this deliberately does not cover
 
-- **PDF/UA-2 (ISO 14289-2:2024).** Worth tracking; UA-1 is what tools validate against today.
+- **PDF/UA-2 (ISO 14289-2:2024).** Built since, and described in `docs/specs/conformance-completeness.md`.
 - **Automatic alt text.** If the caller does not supply `AlternativeText`, the image is an artifact or
   the build fails — it is not the library's business to invent a description.
 - **Retro-tagging an imported page.** Untagged content coming in through `XPdfForm` or page import

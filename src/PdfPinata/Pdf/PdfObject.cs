@@ -29,9 +29,11 @@
 
 using System;
 using System.Diagnostics;
+using PdfPinata.Pdf.Actions;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Annotations;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Structure;
 
 namespace PdfPinata.Pdf;
 
@@ -218,7 +220,7 @@ public abstract class PdfObject : PdfItem
     internal static PdfObject DeepCopyClosure(PdfDocument owner, PdfObject externalObject)
     {
         // Get transitive closure.
-        var elements = externalObject.Owner.Internals.GetClosure(externalObject, IsPageOf(externalObject.Owner));
+        var elements = externalObject.Owner.Internals.GetClosure(externalObject, StaysBehindIn(externalObject.Owner));
         var count = elements.Length;
         // 1st loop. Replace all objects by their clones.
         var iot = new PdfImportedObjectTable(owner, externalObject.Owner);
@@ -261,18 +263,19 @@ public abstract class PdfObject : PdfItem
     }
 
     /// <summary>
-    /// Whether an object of <paramref name="external"/> is one of its pages or page tree nodes,
-    /// which an imported closure does not follow into. An annotation's /P, a link's /Dest and a
-    /// go-to action's /D all name a page, whose /Parent is the page tree, so following them copies
-    /// every page of the document. A page is known by its /Type or, since some writers leave that
+    /// Whether an object of <paramref name="external"/> is one an imported closure does not follow
+    /// into: an element of its structure tree, or one of its pages or page tree nodes. An
+    /// annotation's /P, a link's /Dest and a go-to action's /D all name a page, whose /Parent is the
+    /// page tree, so following them copies every page of the document. A page is known by its /Type or, since some writers leave that
     /// out, by its /Parent: reading the page tree flattens it, so the /Parent of every page is the
-    /// root of the tree.
+    /// root of the tree. A structure destination names an element, which leads to the whole tree.
     /// </summary>
-    private static Func<PdfObject, bool> IsPageOf(PdfDocument external)
+    private static Func<PdfObject, bool> StaysBehindIn(PdfDocument external)
     {
         var pageTree = external.Pages.ObjectID;
         return obj => obj is PdfDictionary dictionary
-                      && (dictionary.Elements.GetName(PdfPage.Keys.Type) is "/Page" or "/Pages"
+                      && (IsStructureElement(dictionary)
+                          || dictionary.Elements.GetName(PdfPage.Keys.Type) is "/Page" or "/Pages"
                           || dictionary.Elements[PdfPage.Keys.Parent] is PdfReference parent
                           && parent.ObjectID == pageTree);
     }
@@ -291,7 +294,7 @@ public abstract class PdfObject : PdfItem
             "The ExternalDocument of the importedObjectTable does not belong to the owner of object to be imported.");
 
         // Get transitive closure of external object.
-        var elements = externalObject.Owner.Internals.GetClosure(externalObject, IsPageOf(externalObject.Owner));
+        var elements = externalObject.Owner.Internals.GetClosure(externalObject, StaysBehindIn(externalObject.Owner));
         var count = elements.Length;
         // 1st loop. Already imported objects are reused and new ones are cloned.
         for (var idx = 0; idx < count; idx++)
@@ -350,7 +353,8 @@ public abstract class PdfObject : PdfItem
     /// <summary>
     /// Takes /StructParent and /StructParents off every form, image and annotation in a fresh clone.
     /// Each is a key into the parent tree of the external document, which is not imported, and the
-    /// owner hands the same numbers out to objects of its own.
+    /// owner hands the same numbers out to objects of its own. Takes /SD off every go-to action too:
+    /// it names an element of that document, and the /D beside it still says where the action goes.
     /// </summary>
     /// <remarks>
     /// This is for a clone just made and not for one an earlier import left in the table: that one
@@ -367,6 +371,8 @@ public abstract class PdfObject : PdfItem
                     dict.Elements.Remove(PdfFormXObject.Keys.StructParent);
                     dict.Elements.Remove(PdfFormXObject.Keys.StructParents);
                 }
+                if (dict.Elements.GetNameOrEmpty(PdfAction.Keys.S) == "/GoTo")
+                    dict.Elements.Remove(PdfGoToAction.Keys.SD);
                 foreach (var value in dict.Elements.Values)
                     RemoveStructureKeys(value);
                 break;
@@ -377,6 +383,19 @@ public abstract class PdfObject : PdfItem
                 break;
         }
     }
+
+    /// <summary>
+    /// Whether a dictionary is a structure element, by its /Type or, where that is left out as it may
+    /// be, by the two entries every one has.
+    /// </summary>
+    internal static bool IsStructureElement(PdfDictionary dict) =>
+        dict.Elements.GetNameOrEmpty(PdfStructureElement.Keys.Type) switch
+        {
+            "/StructElem" => true,
+            "" => dict.Elements.ContainsKey(PdfStructureElement.Keys.S)
+                  && dict.Elements[PdfStructureElement.Keys.P] is PdfReference,
+            _ => false
+        };
 
     private static bool IsXObject(PdfDictionary dict) =>
         dict.Stream != null && dict.Elements.GetNameOrEmpty(PdfFormXObject.Keys.Subtype) is "/Form" or "/Image";

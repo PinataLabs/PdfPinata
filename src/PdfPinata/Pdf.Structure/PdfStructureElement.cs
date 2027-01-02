@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Structure;
@@ -259,6 +260,49 @@ public sealed class PdfStructureElement : PdfDictionary
         Owner._irefTable.Add(objr);
 
         Kids().Elements.Add(objr.Reference);
+    }
+
+    /// <summary>
+    /// The page an element begins on, built in this session or read from a file: the page of the first
+    /// content item of it or of an element inside it. Null when it has none that says.
+    /// </summary>
+    /// <remarks>
+    /// The element's own <c>/Pg</c> does not answer this. It is the page the bare integers among the kids
+    /// are read against, so an element has none when all its content is in forms or in elements inside
+    /// it, and has a later page when only its first content is.
+    /// </remarks>
+    internal static PdfReference PageOfFirstContent(PdfDictionary element)
+    {
+        // A file may hold an element, or an array of kids, that is inside itself.
+        var seen = new HashSet<PdfItem>();
+        var pending = new Stack<(PdfItem Kid, PdfReference Page)>();
+        pending.Push((element, null));
+
+        while (pending.Count > 0)
+        {
+            var (kid, page) = pending.Pop();
+            switch (PdfReference.Dereference(kid))
+            {
+                case PdfInteger when page != null:
+                    return page;
+
+                case PdfArray kids when seen.Add(kids):
+                    for (var index = kids.Elements.Count - 1; index >= 0; index--)
+                        pending.Push((kids.Elements[index], page));
+                    break;
+
+                case PdfDictionary inside when PdfObject.IsStructureElement(inside):
+                    if (seen.Add(inside))
+                        pending.Push((inside.Elements[Keys.K], inside.Elements[Keys.Pg] as PdfReference));
+                    break;
+
+                // A marked-content reference or an object reference, which share the key.
+                case PdfDictionary item when (item.Elements[MarkedContentKeys.Pg] as PdfReference ?? page) is { } stated:
+                    return stated;
+            }
+        }
+
+        return null;
     }
 
     internal PdfArray Kids()
