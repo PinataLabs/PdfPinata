@@ -171,11 +171,25 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     /// says which object it is for by its place alone. So a number nothing has gets an entry too: a
     /// free one, which names the next free number, and the last of them names 0 (ISO 32000-1 7.5.4).
     /// Only a document open for appending can have such numbers, as any other is renumbered.
+    /// <para>
+    /// A file may number a handful of objects as high as it likes, and entries for all it skips would
+    /// make a file of gigabytes from one of a few hundred bytes. Past
+    /// <see cref="MostFreeEntries"/> the numbers in use are written as one subsection for each run of
+    /// them, as in a revision, and a number with no entry is a null object to a reader all the same.
+    /// </para>
     /// </remarks>
     internal int WriteObject(PdfWriter writer)
     {
         var irefs = AllReferences;
         var size = irefs[^1].ObjectNumber + 1;
+
+        if (irefs[^1].ObjectNumber - irefs.Length > MostFreeEntries)
+        {
+            writer.WriteRaw("xref\n0 1\n0000000000 65535 f \n");
+            WriteRuns(writer, irefs);
+            return size;
+        }
+
         var inUse = new PdfReference[size];
         foreach (var iref in irefs)
             inUse[iref.ObjectNumber] = iref;
@@ -202,6 +216,33 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
         }
 
         return size;
+    }
+
+    /// <summary>The most numbers without an object that a full save writes a free entry for, 20 bytes each.</summary>
+    private const int MostFreeEntries = 50_000;
+
+    /// <summary>
+    /// Writes a subsection for each run of consecutive object numbers in a sorted list of objects.
+    /// </summary>
+    internal static void WriteRuns(PdfWriter writer, IReadOnlyList<PdfReference> ordered)
+    {
+        var at = 0;
+        while (at < ordered.Count)
+        {
+            var runLength = 1;
+            while (at + runLength < ordered.Count
+                   && ordered[at + runLength].ObjectNumber == ordered[at].ObjectNumber + runLength)
+                runLength++;
+
+            writer.WriteRaw($"{ordered[at].ObjectNumber} {runLength}\n");
+            for (var index = at; index < at + runLength; index++)
+            {
+                // Exactly 20 bytes per line, as the classic table demands.
+                writer.WriteRaw($"{ordered[index].Position:0000000000} {ordered[index].GenerationNumber:00000} n \n");
+            }
+
+            at += runLength;
+        }
     }
 
     /// <summary>
