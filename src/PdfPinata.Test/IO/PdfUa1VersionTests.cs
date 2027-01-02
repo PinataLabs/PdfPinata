@@ -104,6 +104,25 @@ public class PdfUa1VersionTests
             "a file indexed by a cross-reference stream goes on being indexed by one");
     }
 
+    [Test]
+    [Arguments(PdfUAConformance.PdfUA1, PdfAConformance.None)]
+    [Arguments(PdfUAConformance.None, PdfAConformance.PdfA2A)]
+    public void AClaimOnAFileItsCatalogMadePdf20IsWrittenAsPdf17(PdfUAConformance accessible, PdfAConformance archival)
+    {
+        var raised = ReadAndTagged(17);
+        raised.Options.UAConformance = PdfUAConformance.None;
+        raised.Version = 20;
+        using var file = new MemoryStream();
+        raised.SaveIncremental(file);
+        var document = Tag(Saved.Open(file.ToArray()));
+        document.Version.Should().Be(20);
+        document.Version = 17;
+        document.Options.UAConformance = accessible;
+        document.Options.Conformance = archival;
+
+        Saved.Open(Saved.Bytes(document)).Version.Should().Be(17);
+    }
+
     private static Action Saving(PdfDocument document) => () => Saved.Bytes(document);
 
     private static Action AppendingTo(PdfDocument document) => () =>

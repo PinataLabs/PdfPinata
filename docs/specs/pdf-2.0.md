@@ -22,6 +22,7 @@ they cannot show.
 |---|---|---|
 | Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
+| Full save at a lower version | An entry in the catalog's `/Version` that is later than `Version` is written as `Version`. | `PdfDocument.Write` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
@@ -82,7 +83,7 @@ the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `E
   `/NS` of each element it placed, and `/FENote` where the caller wrote `/Note`. So `Version = 17` after
   a save at 2.0 writes a 1.7 tree.
 - **What the caller named is kept, and raises the version at every save**: a 2.0 type, or a namespace from
-  `AddNamespace`. Setting `Version` back to 17 does not remove either.
+  `AddNamespace` or given to an element, which adds it. Setting `Version` back to 17 does not remove either.
 - **A PDF/UA-1 or PDF/A claim beside either is refused** by `PlacePdf20Types`, before the version is
   raised. veraPDF fails a PDF/UA-1 file whose type only a namespace's role map explains (clause 7.1).
 - **A PDF/UA-1 claim on any file that would be 2.0 is refused** by `PdfConformanceWriter.SettlePdf20`,

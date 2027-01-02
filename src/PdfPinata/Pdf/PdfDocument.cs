@@ -477,9 +477,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void DeclareRaisedVersion()
     {
         if (_version > _declaredVersion)
-            Catalog.Elements.SetName(PdfCatalog.Keys.Version,
-                "/" + (_version / 10).ToString(CultureInfo.InvariantCulture) + "." + (_version % 10).ToString(CultureInfo.InvariantCulture));
+            DeclareVersionInCatalog();
     }
+
+    private void DeclareVersionInCatalog() =>
+        Catalog.Elements.SetName(PdfCatalog.Keys.Version,
+            "/" + (_version / 10).ToString(CultureInfo.InvariantCulture) + "." + (_version % 10).ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Refuses an incremental save this document cannot make, or one into a stream that already
@@ -724,8 +727,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
     private void Write(PdfWriter writer)
     {
+        // A reader takes the later of the header's version and the catalog's, so an entry the file
+        // came with would undo a Version the caller lowered. It is put back afterwards, because the
+        // bytes an incremental save appends to still have it.
+        var declared = Catalog.Elements[PdfCatalog.Keys.Version];
+        var catalogChanged = Catalog.IsDirty;
+        var lowers = PdfReader.CatalogVersion(Catalog) > _version;
         try
         {
+            if (lowers)
+                DeclareVersionInCatalog();
+
             if (Options.CrossReferenceFormat == PdfCrossReferenceFormat.Stream)
                 WriteWithCrossReferenceStream(writer);
             else
@@ -733,6 +745,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
         }
         finally
         {
+            if (lowers)
+            {
+                Catalog.Elements[PdfCatalog.Keys.Version] = declared;
+                Catalog.IsDirty = catalogChanged;
+            }
+
             writer?.Stream.Flush();
             // DO NOT CLOSE WRITER HERE
         }
