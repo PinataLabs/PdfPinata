@@ -69,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Associating a file no longer drops what a single-valued `/AF` held.** Where another program had written the catalog's `/AF` as one file specification and not an array, `Attachments.Associate` and `Add` replaced it. (#743)
 - **A file specification written inline is no longer duplicated when it is associated.** Some producers write it inside the `/EmbeddedFiles` name tree or an annotation's `/FS`, not as an object of its own. `Attachments` read a copy of it, so associating the file left the old one behind and the saved document listed the file twice. `Attachments.Remove` did not remove such a file either. (#773)
 - **`PdfFileAttachmentAnnotation.File` reads the file of an annotation opened from a document.** It answered null unless something else had read the file specification first, and always when the specification was inline. (#773)
+- **`Attachments.Remove` removes a file from a name tree split into `/Kids`.** Other programs split the `/EmbeddedFiles` tree when there are many files. Every file was listed, but `Remove` looked only at the root, so it answered false and left the file in the document. `Attachments.Add` put a new file beside the `/Kids`, where a reader that goes by `/Limits` does not look, and now puts it in the leaf it belongs in. Names are also sorted by their bytes, as the specification asks, so an accented name comes after the ASCII ones. (#789)
 
 #### Changed
 
