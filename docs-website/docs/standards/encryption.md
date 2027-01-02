@@ -184,7 +184,9 @@ If you do not, `Save` throws `PdfPinataException` and `CanSave()` gives the reas
 named is not changed.
 
 `SaveIncremental` on a document opened with `PdfDocumentOpenMode.Append` is different. It appends a
-revision with the file's own encryption, so it needs no choice.
+revision with the file's own encryption, so it needs no choice. It ignores any password, permission
+or security level you set, because the earlier revisions stay encrypted as they were. To change the
+encryption, use `Save`.
 
 PdfPinata does not help to open a document without its password.
 

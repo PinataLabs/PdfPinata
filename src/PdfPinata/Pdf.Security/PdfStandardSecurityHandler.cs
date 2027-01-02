@@ -456,19 +456,28 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
     }
 
     /// <summary>
-    /// Prepares the handler to write a revision appended to the document it was read from, with the
-    /// keys and the crypt filters it was read with (ISO 32000-1 7.5.6). Nothing in the encryption
-    /// dictionary changes, so the earlier revisions and the new one open with the same password.
+    /// A handler to write the revisions appended to the document with: the keys and the crypt filters
+    /// it was read with (ISO 32000-1 7.5.6), so the earlier revisions and the new one open with the
+    /// same password. Called as soon as the document has been read.
     /// </summary>
     /// <remarks>
-    /// <see cref="PrepareEncryption"/> is the other way, for a full save: it can make new keys, which
-    /// an appended revision cannot, because the revisions before it stay encrypted with the old ones.
+    /// It is a copy because this handler takes the passwords and permissions the caller sets, and a
+    /// full save makes new keys of them (<see cref="PrepareEncryption"/>). An appended revision can
+    /// have neither, because the revisions before it stay encrypted with the old keys.
     /// </remarks>
-    internal void PrepareToAppend()
+    internal PdfStandardSecurityHandler CopyForAppending()
     {
         // Set by ValidatePassword, which every document read encrypted has been through.
         Debug.Assert(stringEncryptor != null && streamEncryptor != null);
-        _writesThroughCryptFilters = true;
+
+        // The encryptors hold the file key, so the copy needs its own. It shares _ownCryptFilters.
+        var copy = (PdfStandardSecurityHandler)Clone();
+        copy._document = _document;
+        EncryptorFactory.Create(_document, copy, out copy.stringEncryptor, out copy.streamEncryptor);
+        copy.stringEncryptor.EncryptionKey = stringEncryptor.EncryptionKey;
+        copy.streamEncryptor.EncryptionKey = streamEncryptor.EncryptionKey;
+        copy._writesThroughCryptFilters = true;
+        return copy;
     }
 
     /// <summary>
