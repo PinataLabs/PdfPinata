@@ -23,11 +23,28 @@ namespace PdfPinata.Pdf.Metadata;
 /// that live where the thing they govern is written rather than in this file: <see cref="RequiresCidSet"/>
 /// is what <see cref="PdfCIDFont"/> asks before writing a subset's <c>/CIDSet</c>, and
 /// <see cref="PdfVersionRequirements"/> is the one place a floor the profile claimed implies gets
-/// raised, alongside the two other features that raise it for reasons of their own.
+/// raised, alongside the other features that raise it for reasons of their own.
 /// </para>
 /// </remarks>
 internal static class PdfConformanceWriter
 {
+    /// <summary>
+    /// Raises the document to PDF 2.0 when it claims PDF/UA-2, which ISO 14289-2 defines on that
+    /// version alone. Called first of all when a document is prepared to be saved, because the
+    /// structure tree is written for the version the document has by then.
+    /// </summary>
+    public static void RaiseVersionForAccessibilityClaim(PdfDocument document)
+    {
+        if (document.Options.UAConformance != PdfUAConformance.PdfUA2)
+            return;
+
+        // Before the version is raised, so that a caller refused for claiming both only has to drop
+        // one of them, and does not find the document left at PDF 2.0 for having asked.
+        CheckVersionAgainstProfile(document, document.Options.Conformance);
+
+        PdfVersionRequirements.Require(document, 20);
+    }
+
     /// <summary>
     /// Called while the document is preparing to be saved, after the information dictionary has
     /// been settled — the XMP packet is built from it and the two must agree.
@@ -225,12 +242,31 @@ internal static class PdfConformanceWriter
     }
 
     /// <summary>
-    /// The two rules that follow from PDF/A-1 being defined against an older PDF version than the
-    /// later parts are. Kept apart from <see cref="CheckClaimable"/> — see its remarks — so that
-    /// <see cref="Enforce"/> can check them after the attachment rule rather than before it.
+    /// The rules that follow from each part of PDF/A being defined against one PDF version: 1.4 for
+    /// PDF/A-1, and 1.7 for PDF/A-2 and PDF/A-3. None of them allows PDF 2.0. Kept apart
+    /// from <see cref="CheckClaimable"/> — see its remarks — so that <see cref="Enforce"/> can check
+    /// them after the attachment rule rather than before it.
     /// </summary>
     internal static void CheckVersionAgainstProfile(PdfDocument document, PdfAConformance conformance)
     {
+        if (conformance == PdfAConformance.None)
+            return;
+
+        // Checked against the claim as well as the version, because the version the claim implies is
+        // not raised until the document is saved.
+        if (document.Options.UAConformance == PdfUAConformance.PdfUA2)
+            throw new InvalidOperationException(
+                conformance + " is defined against PDF " + VersionName(BaseVersion(conformance))
+                + ", and this document also claims " + PdfUAConformance.PdfUA2 + ", which is defined "
+                + "against PDF 2.0. No document can be both, so drop one of the two claims.");
+
+        if (document._version >= 20)
+            throw new InvalidOperationException(
+                conformance + " is defined against PDF " + VersionName(BaseVersion(conformance))
+                + ", and this document is written as PDF " + VersionName(document._version)
+                + ". Either drop the claim, or set PdfDocument.Version to " + BaseVersion(conformance)
+                + " and stop asking for the feature that needs PDF 2.0.");
+
         if (!IsPart1(conformance))
             return;
 
@@ -240,7 +276,7 @@ internal static class PdfConformanceWriter
         if (document._version > 14)
             throw new InvalidOperationException(
                 "PDF/A-1 is defined against PDF 1.4, and this document is written as PDF "
-                + document._version / 10 + "." + document._version % 10 + ". Either claim "
+                + VersionName(document._version) + ". Either claim "
                 + "PDF/A-2 or later, or stop asking for the feature that raised the version.");
 
         // Checked directly against the setting that would raise it, rather than against the version
@@ -252,6 +288,13 @@ internal static class PdfConformanceWriter
                 + "construction, so the two cannot both be asked for. Either claim PDF/A-2 or later, "
                 + "or leave Options.CrossReferenceFormat as Classic.");
     }
+
+    /// <summary>
+    /// The PDF version the claimed part of ISO 19005 is defined against.
+    /// </summary>
+    private static int BaseVersion(PdfAConformance conformance) => IsPart1(conformance) ? 14 : 17;
+
+    private static string VersionName(int version) => version / 10 + "." + version % 10;
 
     /// <summary>
     /// The rules of the claimed profile that can be settled by looking at the document.
@@ -280,9 +323,8 @@ internal static class PdfConformanceWriter
         CheckResourceRules(document, options.Conformance);
 
         // Raise rather than set, so a document that has already asked for more keeps it. See
-        // PdfVersionRequirements for the other two features that raise this floor.
-        var floor = IsPart1(options.Conformance) ? 14 : 17;
-        PdfVersionRequirements.Require(document, floor);
+        // PdfVersionRequirements for the other features that raise this floor.
+        PdfVersionRequirements.Require(document, BaseVersion(options.Conformance));
     }
 
     /// <summary>

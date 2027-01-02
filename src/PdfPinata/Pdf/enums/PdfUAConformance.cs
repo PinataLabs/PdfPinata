@@ -28,10 +28,13 @@ public enum PdfUAConformance
     PdfUA1,
 
     /// <summary>
-    /// PDF/UA-2 (ISO 14289-2:2024). The current accessibility standard. Held to the same rules
-    /// <see cref="Structure.PdfUaValidator"/> already checks, plus four this claim adds of its own —
-    /// the <c>pdfuaid:rev</c> identifier, the PDF 2.0 structure namespace, retagging <c>/Note</c> as
-    /// <c>/FENote</c>, and a <c>/ListNumbering</c> attribute on every list — appended after
+    /// PDF/UA-2 (ISO 14289-2:2024). The current accessibility standard. It is defined on PDF 2.0, so
+    /// claiming it raises <see cref="PdfDocument.Version"/> to 20 when the document is saved, and it
+    /// cannot be claimed beside a PDF/A profile. Held to the same rules
+    /// <see cref="Structure.PdfUaValidator"/> already checks, plus four of its own — the
+    /// <c>pdfuaid:rev</c> identifier, the PDF 2.0 structure namespace, retagging <c>/Note</c> as
+    /// <c>/FENote</c>, and a <c>/ListNumbering</c> attribute on every list, the second and third of
+    /// which the version brings to any tagged document at PDF 2.0. Appended after
     /// <see cref="PdfUA1"/> rather than inserted, for the same reason <see cref="PdfAConformance"/>
     /// appends its own new members.
     /// </summary>

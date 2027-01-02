@@ -6,6 +6,7 @@ using PinataLayout.DocumentObjectModel;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Structure;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -301,6 +302,124 @@ public class PdfUaConformanceTests
         StructureTypesOf(saved).Should().Contain("/Note").And.NotContain("/FENote");
     }
 
+    // ── The version a claim implies, and what the version decides ─────────────────────────────────
+
+    [Test]
+    public void ClaimingPdfUa2WritesAPdf20Header()
+    {
+        // The claim is made after the pages were drawn, and no version is set anywhere.
+        var renderer = Tagged();
+        renderer.PdfDocument.Options.UAConformance = PdfUAConformance.PdfUA2;
+
+        var bytes = Saved.Bytes(renderer.PdfDocument);
+
+        HeaderOf(bytes).Should().Be("%PDF-2.0");
+        Saved.Open(bytes).Version.Should().Be(20);
+    }
+
+    [Test]
+    public void ClaimingPdfUa2WritesAPdf20HeaderWhenClosingWritesTheDocument()
+    {
+        using var output = new MemoryStream();
+        var document = new PdfDocument(output);
+        document.AddPage();
+        ClaimPdfUa2OnAFreshTree(document);
+
+        document.Close();
+
+        var bytes = output.ToArray();
+        HeaderOf(bytes).Should().Be("%PDF-2.0");
+        NamespacesOf(Saved.Open(bytes)).Should().NotBeNull();
+    }
+
+    [Test]
+    public void ClaimingPdfUa2InARevisionDeclaresPdf20InTheCatalog()
+    {
+        var plain = new PdfDocument();
+        plain.AddPage();
+        var original = Saved.Bytes(plain);
+
+        var updated = Revisions.AppendChange(original, ClaimPdfUa2OnAFreshTree);
+
+        HeaderOf(updated).Should().Be("%PDF-1.4");
+        Revisions.Appended(updated, original.Length).Should().Contain("/Version /2.0");
+
+        var saved = Saved.Open(updated);
+        saved.Version.Should().Be(20);
+        NamespacesOf(saved).Should().NotBeNull("the tree of the revision is a PDF 2.0 tree as well");
+    }
+
+    [Test]
+    public void ATaggedDocumentAtPdf20IsTaggedAsPdf20WithNoClaim()
+    {
+        var renderer = TaggedWithAFootnoteAndAList();
+        renderer.PdfDocument.Version = 20;
+
+        var saved = Save(renderer);
+
+        NamespacesOf(saved).Elements.Count.Should().Be(1);
+        StructureTypesOf(saved).Should().Contain("/FENote").And.NotContain("/Note");
+        FindByType(StructTreeRootKidsOf(saved), "/FENote").Elements.ContainsKey("/NS").Should().BeTrue();
+    }
+
+    [Test]
+    [Arguments(14, PdfUAConformance.None)]
+    [Arguments(17, PdfUAConformance.None)]
+    [Arguments(14, PdfUAConformance.PdfUA1)]
+    [Arguments(17, PdfUAConformance.PdfUA1)]
+    public void ATaggedDocumentBelowPdf20KeepsItsVersionAndItsPdf17Tags(int version, PdfUAConformance claim)
+    {
+        var renderer = TaggedWithAFootnoteAndAList();
+        renderer.PdfDocument.Version = version;
+        renderer.PdfDocument.Options.UAConformance = claim;
+
+        var saved = Save(renderer);
+
+        saved.Version.Should().Be(version);
+        NamespacesOf(saved).Should().BeNull();
+        StructureTypesOf(saved).Should().Contain("/Note").And.NotContain("/FENote");
+        FindByType(StructTreeRootKidsOf(saved), "/Document").Elements.ContainsKey("/NS").Should().BeFalse();
+    }
+
+    [Test]
+    [Arguments(PdfAConformance.PdfA1B)]
+    [Arguments(PdfAConformance.PdfA1A)]
+    [Arguments(PdfAConformance.PdfA2B)]
+    [Arguments(PdfAConformance.PdfA2A)]
+    [Arguments(PdfAConformance.PdfA3B)]
+    [Arguments(PdfAConformance.PdfA3A)]
+    public void AnArchivalClaimOnAPdf20DocumentIsRefused(PdfAConformance conformance)
+    {
+        var renderer = Tagged();
+        renderer.PdfDocument.Version = 20;
+
+        var claiming = () => renderer.PdfDocument.ClaimConformance(conformance);
+        claiming.Should().Throw<InvalidOperationException>().WithMessage("*" + conformance + "*PDF 2.0*");
+
+        renderer.PdfDocument.Options.Conformance = conformance;
+        Saving(renderer).Should().Throw<InvalidOperationException>()
+            .WithMessage("*" + conformance + "*PDF 2.0*");
+    }
+
+    [Test]
+    public void AnArchivalClaimBesideAPdfUa2ClaimIsRefusedAndDroppingEitherIsEnough()
+    {
+        var renderer = Tagged();
+        renderer.PdfDocument.Options.UAConformance = PdfUAConformance.PdfUA2;
+
+        var claiming = () => renderer.PdfDocument.ClaimConformance(PdfAConformance.PdfA2A);
+        claiming.Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*PdfUA2*PDF 2.0*");
+
+        renderer.PdfDocument.Options.Conformance = PdfAConformance.PdfA2A;
+        Saving(renderer).Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*PdfUA2*PDF 2.0*");
+
+        renderer.PdfDocument.Options.UAConformance = PdfUAConformance.None;
+        var saved = Save(renderer);
+
+        saved.Version.Should().Be(17, "the refused save left the version where it was");
+        NamespacesOf(saved).Should().BeNull();
+    }
+
     [Test]
     public void ABulletedListCarriesADiscListNumbering()
     {
@@ -319,6 +438,23 @@ public class PdfUaConformanceTests
         var attributes = (PdfDictionary)list.Elements["/A"];
         attributes.Elements.GetName("/O").Should().Be("/List");
         attributes.Elements.GetName("/ListNumbering").Should().Be("/Disc");
+    }
+
+    private static string HeaderOf(byte[] file) => Encoding.ASCII.GetString(file, 0, 8);
+
+    private static PdfArray NamespacesOf(PdfDocument saved) =>
+        saved.Internals.Catalog.Elements.GetDictionary("/StructTreeRoot").Elements.GetArray("/Namespaces");
+
+    /// <summary>
+    ///   Tags the first page of a document that has no structure tree, and claims PDF/UA-2 for it.
+    /// </summary>
+    private static void ClaimPdfUa2OnAFreshTree(PdfDocument document)
+    {
+        document.Info.Title = "Statement of account";
+        document.Structure.Language = "en-GB";
+        document.Structure.CreateElement(PdfTag.Document);
+        document.Structure.RegisterPage(document.Pages[0]);
+        document.Options.UAConformance = PdfUAConformance.PdfUA2;
     }
 
     /// <summary>

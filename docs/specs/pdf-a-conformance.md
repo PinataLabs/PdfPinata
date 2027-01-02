@@ -49,7 +49,8 @@ files are byte-for-byte the size they were when the profile was passed in by han
 present, an output intent profile present, embedded files only under PDF/A-3, every attachment of a
 PDF/A-3 document both associated and carrying a relationship, and the version floor
 and version ceiling for the claimed part — PDF/A-1 is refused outright for a document already past
-PDF 1.4, and for one asking for a cross-reference stream, which is a PDF 1.5 construction. The resource rules —
+PDF 1.4, and for one asking for a cross-reference stream, which is a PDF 1.5 construction, and every
+part is refused for a document at PDF 2.0 or one that claims PDF/UA-2 too. The resource rules —
 no transparency and no JPXDecode under PDF/A-1, no `/Interpolate true` on images, no colour space the
 output intent does not describe — were not checked when this was written, because each needs a walk
 of every page's resources. They are now: `PdfPageResourceUsage` is that walk, lifted out of the
