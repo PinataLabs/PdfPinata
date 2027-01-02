@@ -78,8 +78,9 @@ public class TallHeaderFooterTests
         var body = BaselinesOfTheWord(page, "Body");
         var header = BaselinesOfTheWord(page, "Zulu");
 
+        // The body begins one line below, give or take the four decimals a position is written with.
         header.Should().HaveCount(TallLines);
-        body.Max().Should().BeLessThan(header.Min() - PitchOf(header),
+        body.Max().Should().BeLessThan(header.Min() - PitchOf(header) + 0.0003,
             "the body's first line has to start below the header's last");
     }
 

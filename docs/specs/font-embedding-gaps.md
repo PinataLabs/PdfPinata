@@ -177,7 +177,7 @@ backend's `FontDescription.LoadDescription` does not do collections at all and n
 The rendering side is complete and has been all along:
 
 - `XGraphicsPdfRenderer.cs:513-537` — italic simulation applies `Const.ItalicSkewAngleSinus` through
-  a text matrix, with `AdjustTdOffset` compensating the offset while the skew is on.
+  a text matrix, with `MoveTextTo` compensating the offset while the skew is on.
 - `XGraphicsPdfRenderer.cs:400` — bold simulation calls `Realize(font, brush, 2)`, PDF text render
   mode 2, fill-then-stroke.
 - `FontHelper.MeasureString` widens the measurement by the face's `XBoldSimulation.CharacterSpacing`
