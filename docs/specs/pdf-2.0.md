@@ -1,0 +1,208 @@
+# Spec: PDF 2.0 (ISO 32000-2), issue #735
+
+What the library does for PDF 2.0 today, what it will do, and what is left out. The goal is two
+things. A 2.0 file opens and is saved without loss and without being downgraded. A caller who asks
+for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
+
+| child | what | status |
+|---|---|---|
+| 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
+| 2, #737 to 12, #747 | The rest, listed in #735 | not started |
+
+ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
+they cannot show.
+
+## What the library does today
+
+| area | today | where |
+|---|---|---|
+| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
+| Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
+| Bytes before the header | The header is found in the first 1,024 bytes, but every offset is counted from byte 0 of the file. Under `Strict`, the default, such a file does not open when its offsets count from the header. Under `Moderate` it opens by a rebuild. | `Parser.ReadTrailer` |
+| Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
+| Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
+| Strings | UTF-16 is read, with either byte order mark, and UTF-16BE is written. A UTF-8 string (`EF BB BF`) is read as three stray characters and mojibake. | `Lexer.DecodeLiteralString`, `PdfString` |
+| Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
+| `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
+| Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
+| Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
+| Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
+| Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
+| Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
+
+## Decisions
+
+1. **2.0 is opt-in.** A new document keeps today's default version, a document that is read keeps its
+   own, and existing output stays byte-identical. A file may be on its way to a reader or a print
+   workflow that expects 1.x, and an upgrade of the library is no reason to change it.
+2. **`document.Version = 20` is the switch.** Every 2.0 write behaviour depends on `Version >= 20`.
+   A second option could disagree with the header.
+3. **A 2.0-only feature used by name raises the version to 2.0**, through `PdfVersionRequirements`, as
+   `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type and
+   a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
+   the version: a 1.7 file read with AES-256 keeps its 1.7 header, because the caller asked for nothing.
+4. **At 2.0, a deprecated construct the writer adds on its own is left out, and one the caller asks for
+   by name is refused** with an `InvalidOperationException` that names the version and the construct. The
+   first costs the caller nothing. The second cannot be dropped quietly, because the caller would believe
+   it had been done; RC4 is the case that matters.
+5. **Info is still written in full at 2.0, with the XMP packet beside it by default.** Deprecated is not
+   forbidden, and a reader older than 2.0 shows no title without Info.
+6. **2.0 content with no typed class passes through.** Document parts, rich media and the like stay plain
+   dictionaries across open, modify and save, with no warning. A dictionary nobody touched is written
+   back as it was read, which is all that a round trip needs.
+7. **A UTF-8 text string is read at any version, and UTF-16BE is still what is written.** The `EF BB BF`
+   mark says what the string is whatever the header says, and 2.0 still allows UTF-16BE, which every
+   reader understands.
+8. **Every child works on the netstandard2.1 leg.** Unity has no other build to fall back on.
+9. **Page rendering is not part of this.** Black point compensation, the CMYK blending space from the
+   page's output intent and the 2.0 fill-and-stroke rule get a ticket of their own. None changes what is
+   written.
+
+## What 2.0 deprecates
+
+**Sources.** The list was derived from the PDF Association's
+[Arlington PDF Model](https://github.com/pdf-association/arlington-pdf-model), at commit
+`45b24c5b3a5cb201ae19064dad39432996fd523d`. It is a machine-readable form of the tables of ISO
+32000-2:2020, and it includes resolved errata. Each key has a `DeprecatedIn` column, and a deprecated value is
+marked `fn:Deprecated`. This prints the 462 rows that were sorted into the tables below:
+
+```bash
+awk -F'\t' 'FNR>1 && ($4 || /fn:Deprecated/) {print FILENAME, $1, $4}' tsv/latest/*.tsv
+```
+
+Use `tsv/latest`. The per-version folder `tsv/2.0` leaves out some removed keys, all of Web Capture's
+among them. The [errata](https://github.com/pdf-association/pdf-issues/issues) settled the cases named
+below.
+
+**What this cannot show.** The model covers dictionaries, arrays and streams. It does not
+cover content stream operators, lexical rules or FDF, and it cannot show a deprecation the standard states only in
+prose. It marks a removed feature and a deprecated one alike. The one prose-only item found is
+secondhand, so check it in the standard before anyone relies on it: 2.0 is reported to deprecate
+restricting extraction for assistive technology, permission bit 10
+(`PdfSecuritySettings.PermitAccessibilityExtractContent`).
+
+**How the writer was checked.** By reading the code, and by scanning the object syntax of 54 files it
+wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, for the names below.
+
+### Written by the library on its own
+
+| construct | when | at 2.0 |
+|---|---|---|
+| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
+| `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
+| `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
+
+**The version is asked when an entry is written**, not when its dictionary is made, because
+`Version = 20` can come after the pages are drawn and a save can raise it. `PdfResources` knows its own
+`/ProcSet` by type: one read from a file, an imported page's included, is a plain array and is written
+back.
+
+**The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
+second save does not take it for one the document came with, and lowering the version removes it. Info is
+not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
+is missing from the packet. An Info entry of the wrong type is left out of the packet.
+
+**`SaveIncremental` adds no default packet**, for any document and at any version. A revision holds what
+the caller changed, and a packet changes the catalog and adds an object, which is more than a certified
+document may allow. A 2.0 document this library built has its packet before it is signed, because it is
+saved first. To put a packet in a revision, set `AutoGenerate`. Nor does a revision rewrite an object
+only to drop something from it.
+
+### Written only when the caller asks
+
+| construct | asked for by |
+|---|---|
+| RC4: `/V` 1 and 2, `/R` 2 and 3, and the encryption dictionary's `/Length` | `DocumentSecurityLevel`, or a user or owner password, which turns encryption on. Also a full save of a file read encrypted. Refused at 2.0, decision 4. |
+| `/Title`, `/Author`, `/Subject`, `/Keywords` and custom entries in Info | `PdfDocument.Info`. Kept, decision 5. |
+| `/NeedAppearances` | `PdfAcroForm.NeedAppearances` |
+| The names `/adbe.pkcs7.sha1`, `/SHA1` and the like in a signature field's seed value | `PdfSignatureSeedValue.SubFilters` and `DigestMethods`, which take any name |
+| Anything else | The caller writes the key through `Elements` |
+
+For #739: only `/V` 5 with `/R` 6 and `/AESV3` is not deprecated, so AES-128 and `/R` 5 are. The
+`/Length` of a crypt filter is both deprecated and, for `/AESV3`, required to be 32. Erratum 785 is open
+on that contradiction.
+
+### Never written
+
+- **Forms:** `/XFA`, `/NeedsRendering`, `/AlternatePresentations`.
+- **Annotations and actions:** movie, sound and trap network annotations; movie and sound actions; the
+  `/Win`, `/Mac` and `/Unix` entries of a launch action.
+- **Fonts and XObjects:** `/CharSet`, `/Name` on a font, form or image, `/OPI`, `/ID` on an image,
+  PostScript XObjects.
+- **Graphics state:** `/TR`, `/TR2`, an array for `/BM`, the blend mode `/Compatible`. (`/TR` in a soft
+  mask is a different key, and is not deprecated.)
+- **Document level:** `/SpiderInfo` and the rest of Web Capture, slide shows, usage rights (`/UR3`),
+  `/ViewArea`, `/ViewClip`, `/PrintArea` and `/PrintClip`. `PdfViewerPreferences` has key names for the
+  last four and no property.
+- **Structure:** `/Suspects` in `/MarkInfo`, `/R` on an element and revision numbers in class arrays.
+- **Files and signatures:** `/DOS`, `/Mac` and `/Unix` in a file specification, `/Mac` in an embedded
+  file's parameters, the sub-filter `/adbe.pkcs7.sha1`, `/DigestValue` and `/DigestLocation`.
+- **Streams:** `/F`, `/FFilter` and `/FDecodeParms` on a cross-reference stream.
+
+Any of these in a file that is opened and saved is kept, because what a file came with is not the library's to drop.
+
+**Structure types are not deprecated.** `/TOC`, `/TOCI`, `/Reference` and `/Note` are missing from the
+2.0 namespace and remain in the 1.7 namespace, which is the default at 2.0 as well. Erratum 62 says so.
+PinataLayout's `/Reference` and `/Note` are valid as they are.
+
+### Required at 2.0, and not always written
+
+The model also marks what 2.0 makes required. These two are gaps in a file the library writes as 2.0,
+and no child of #735 covers them:
+
+- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty. `PdfTextAnnotation`,
+  `PdfRubberStampAnnotation` and `PdfFileAttachmentAnnotation` write none.
+- **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
+  `PdfAcroForm.AddStandardFont` writes none of them.
+
+## The example files
+
+Seven files from
+[pdf-association/pdf20examples](https://github.com/pdf-association/pdf20examples), in
+`src/PdfPinata.Test/Assets/Pdf20Examples`, whose `NOTICE.md` has the commit and the licence. They are
+checked in byte for byte, and `.gitattributes` marks `*.pdf` binary; left to guess, git takes two of
+them for text. `Pdf20ExampleFilesTests` opens each one.
+
+| file | 2.0 is said in | pages | what it has |
+|---|---|---|---|
+| `Simple PDF 2.0 file.pdf` | header | 1 | Text and paths, and an XMP packet |
+| `PDF 2.0 UTF-8 string and annotation.pdf` | header | 1 | A highlight whose `/Contents` is Thai in UTF-8 |
+| `pdf20-utf8-test.pdf` | header | 1 | UTF-8 in outlines, layer names, alternate text and Info. The only file with Info. |
+| `PDF 2.0 image with BPC.pdf` | header | 1 | `/UseBlackPtComp`, and two CalRGB spaces |
+| `PDF 2.0 with page level output intent.pdf` | header | 2 | An output intent on the catalog and a different one on page 1 |
+| `PDF 2.0 via incremental save.pdf` | catalog `/Version /2.0` | 1 | The header says 1.7. An incremental save raised it. |
+| `PDF 2.0 with offset start.pdf` | header, at byte 656 | 1 | Commentary before the header |
+
+**One file does not open.** `PDF 2.0 with offset start.pdf` counts its offsets from the header: its
+`startxref` says 4248, and the table is at byte 4904, which is 656 more. The library looks at byte 4248
+and throws `PdfReaderException`. Its test is skipped with that reason. Under `PdfReadAccuracy.Moderate`
+the file opens, because the table is rebuilt by a scan, and a test pins that.
+
+The repository's README describes an eighth file, updated to 2.0 by an incremental save *and* with data
+before its header. The repository does not have it. The incremental file it does have starts at byte 0.
+
+## Left out
+
+| what | why |
+|---|---|
+| Black point compensation (`/UseBlackPtComp`) and halftone origin (`/HTO`) | Both are instructions to a device. They pass through, and honouring the first belongs to the rendering ticket. |
+| `/ca`, `/BM` and `/Lang` on an annotation | The annotations this library draws put opacity and blending in their appearance, which older readers honour too. `Elements` can set all three. |
+| The unencrypted wrapper document | A delivery convention for an encryption scheme a reader may not have. This library writes the standard handler alone, which needs no wrapper. |
+| Document parts, rich media, 3D, projection annotations, geospatial, CxF, `/Requirements` | Each is a feature of its own, and a round trip needs none of them typed. They pass through, decision 6. |
+| The ISO/TS 32004 integrity entry (`/AuthCode`) | An extension in a separate specification, not part of ISO 32000-2. |
+| Writing UTF-8 strings | UTF-16BE says the same and every reader understands it, decision 7. |
+| An AES-128 level for new documents | 2.0 deprecates it, and AES-256 is being added. |
+| Validating `/Perms` on read | It would detect a changed `/P`. A reader that holds the file key can ignore `/P` anyway, and refusing such a file would lose documents that open today. |
+| Refusing an unknown `1.x` or `2.x` header, and the catalog's version under `Lazy` | Both stay as they are. The first is tolerance. The second would read an object, and a lazy open reads none. |
+
+Tracked elsewhere: PDF/A-4 is #748, and document timestamps, PAdES B-LTA and `/VRI` are #749. PDF/X is
+not a 2.0 gap, because the library claims no part of it.
+
+## How a child is proved
+
+veraPDF has no profile for plain PDF 2.0. So the library reopens its own output and reads back what was
+written, Ghostscript rasterizes it, and the example files read correctly. Where veraPDF has a profile,
+PDF/UA-2 or PDF/A-3, `./verapdf-check.ps1` has to pass as well.
