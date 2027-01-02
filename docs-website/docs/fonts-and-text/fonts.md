@@ -161,7 +161,7 @@ PdfPinata always embeds the fonts a document uses, and there is no setting to tu
 is subset: the PDF holds only the glyphs the document uses. This is so for TrueType outlines (most
 `.ttf` files) and for PostScript (CFF) outlines (many `.otf` files). If you set
 `document.Options.RespectFontEmbeddingRestrictions`, a font that is marked "No Subsetting" is embedded
-whole.
+whole. A PostScript font that PdfPinata cannot subset, such as a damaged one, is embedded whole too.
 
 [Unicode and font embedding](./unicode-and-embedding.md) shows what each choice writes to the file.
 
