@@ -91,7 +91,8 @@ PdfPinata does not check that the colours on the page suit the profile.
 ## Associate a file with a page
 
 `Attachments.Add` attaches a file to the whole document. A file can also belong to one part of it, such
-as the data behind a chart. Embed the file, then associate it with the part:
+as the data behind a chart. Embed the file, then associate it with the part. Here `figures` is the
+list of months and orders that the chart was drawn from, and `second` is the page with the chart:
 
 ```csharp demo=Pdf20 snippet=associate
 ```
@@ -104,7 +105,8 @@ This does not raise the version, because PDF/A-3 uses it at PDF 1.7.
 
 ## Read a PDF 2.0 file
 
-Open it as you open any PDF. This reads the page's output intent and files back:
+Open it as you open any PDF. This reads the page's output intent and files back. Here `buffer` is a
+stream that holds the file, `ReaderPassword` is its user password, and `found` is a list of strings:
 
 ```csharp demo=Pdf20 snippet=read-back
 ```
