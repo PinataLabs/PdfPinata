@@ -252,6 +252,7 @@ public sealed class PdfStructureBuilder
     /// </summary>
     internal void PrepareForSave()
     {
+        var entries = new List<KeyValuePair<int, PdfItem>>(_streams.Count + _annotations.Count);
         foreach (var pair in _streams)
         {
             var elements = new PdfArray(_document);
@@ -259,11 +260,15 @@ public sealed class PdfStructureBuilder
                 elements.Elements.Add(element.Reference);
 
             _document._irefTable.Add(elements);
-            Root.ParentTree.SetValue(pair.Value.StructParents, elements.Reference);
+            entries.Add(new KeyValuePair<int, PdfItem>(pair.Value.StructParents, elements.Reference));
         }
 
         foreach (var pair in _annotations)
-            Root.ParentTree.SetValue(pair.Key, pair.Value.Reference);
+            entries.Add(new KeyValuePair<int, PdfItem>(pair.Key, pair.Value.Reference));
+
+        // All the entries at once: the tree is written again whole each time one is put in, so putting
+        // them in one by one takes time that grows with the square of the page count.
+        Root.ParentTree.Update([], entries);
 
         // Greater than every key handed out, pages and annotations alike, because it is what a later
         // revision adding to the tree starts counting from. Derived from the page count it could
