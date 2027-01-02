@@ -247,6 +247,9 @@ public class AttachmentTests
     [Arguments(PdfAFRelationship.Alternative, "/Alternative")]
     [Arguments(PdfAFRelationship.Supplement, "/Supplement")]
     [Arguments(PdfAFRelationship.Unspecified, "/Unspecified")]
+    [Arguments(PdfAFRelationship.EncryptedPayload, "/EncryptedPayload")]
+    [Arguments(PdfAFRelationship.FormData, "/FormData")]
+    [Arguments(PdfAFRelationship.Schema, "/Schema")]
     public void EachRelationshipIsWrittenAsItsOwnName(PdfAFRelationship relationship, string name)
     {
         var bytes = Save(document => Attach(document, relationship));
@@ -266,15 +269,25 @@ public class AttachmentTests
     }
 
     [Test]
+    [Arguments(PdfAFRelationship.EncryptedPayload)]
+    [Arguments(PdfAFRelationship.FormData)]
+    [Arguments(PdfAFRelationship.Schema)]
+    public void APdf20RelationshipIsReadBack(PdfAFRelationship relationship)
+    {
+        var reread = SaveAndReopen(document => Attach(document, relationship));
+
+        reread.Attachments.Single().Relationship.Should().Be(relationship);
+    }
+
+    [Test]
     public void ARelationshipFromALaterStandardReadsAsUnspecifiedRatherThanThrowing()
     {
-        // ISO 32000-2 has three this enumeration does not, and a document is entitled to use one.
-        // Refusing to read the rest of the attachment over a name we do not know would help nobody.
+        // A document is entitled to use a name this enumeration does not have. Refusing to read the rest of the attachment over a name we do not know would help nobody.
         var document = new PdfDocument();
         _ = document.AddPage();
         var attachment = document.Attachments.Add("payload.bin", [1, 2, 3]);
 
-        attachment.Elements.SetName(PdfFileSpecification.Keys.AFRelationship, "/EncryptedPayload");
+        attachment.Elements.SetName(PdfFileSpecification.Keys.AFRelationship, "/Invented");
 
         attachment.Relationship.Should().Be(PdfAFRelationship.Unspecified);
         attachment.FileName.Should().Be("payload.bin", "the rest of the attachment still reads");

@@ -158,6 +158,15 @@ internal sealed class PdfGraphicsState : ICloneable
     private bool _inheritsStrokeColor;
     private bool _realizedStrokeOverPrint;
 
+    /// <summary>
+    /// Whether overprint has been switched on, for strokes or for fills, and not restored since.
+    /// </summary>
+    /// <remarks>
+    /// Apart from what the last pen and brush asked for, because the ExtGState of one that does not
+    /// overprint carries its alpha alone and leaves overprint as it was.
+    /// </remarks>
+    private bool _overprintInForce;
+
     public void RealizePen(XPen pen, PdfColorMode colorMode)
     {
         var patternBrush = StrokePaintOf(pen, colorMode, out var color, out var overPrint);
@@ -363,11 +372,14 @@ internal sealed class PdfGraphicsState : ICloneable
         var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateStroke(color.A, overPrint);
         var gs = _renderer.Resources.AddExtGState(extGState);
         _renderer.AppendFormatString("{0} gs\n", gs);
+        _overprintInForce |= overPrint;
 
         // Must create transparency group.
         if (_renderer.Page != null && color.A < 1)
             _renderer.Page.TransparencyUsed = true;
     }
+
+    private const string SolidLine = "[]0 d\n";
 
     /// <summary>
     /// The dash operator the pen strokes with, written out as it goes into the content stream.
@@ -401,7 +413,7 @@ internal sealed class PdfGraphicsState : ICloneable
                 return CustomDashPatternOf(pen);
 
             default:
-                return "[]0 d\n";
+                return SolidLine;
         }
 
         // The pen's width is checked before this is reached, where "w" is written.
@@ -458,6 +470,51 @@ internal sealed class PdfGraphicsState : ICloneable
     /// colour matched - and the black line was stroked with the pattern still in the state.
     /// </remarks>
     private bool _realizedStrokePattern;
+
+    /// <summary>
+    /// The operators that put the line style, the stroke alpha and overprint back to what a page
+    /// starts with (ISO 32000-1 Tables 52 and 53), for content that was written as a page's own.
+    /// Empty where none of them was changed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A form and the recording of a soft mask start in the state of wherever they are drawn, so
+    /// there a parameter that has not been written is unknown, and is written.
+    /// </para>
+    /// <para>
+    /// The blend mode is not here, because one in force was set by the caller for what is drawn
+    /// next. The fill alpha and a gradient's soft mask are put back for every image before this.
+    /// Nothing that draws writes the rendering intent, the flatness or the rest of those tables.
+    /// </para>
+    /// </remarks>
+    internal string DefaultStrokeStateOperators()
+    {
+        var inherits = _inheritsStrokeColor || _renderer.Form != null;
+
+        var operators = (Differs(_realizedLineWith, 1) ? "1 w " : "")
+            + (Differs(_realizedLineCap, (int)XLineCap.Flat) ? "0 J " : "")
+            + (Differs(_realizedLineJoin, (int)XLineJoin.Miter) ? "0 j " : "")
+            + (Differs(_realizedMiterLimit, 10) ? "10 M " : "")
+            + ((_realizedDashPattern == null ? inherits : _realizedDashPattern != SolidLine) ? "[] 0 d " : "");
+
+        // Neither is ever written into an older document.
+        if (_renderer.Owner.Version < 14)
+            return operators;
+
+        var table = _renderer.Owner.ExtGStateTable;
+        if (_realizedStrokeColor is { } realized ? realized.A < 1 : inherits)
+            operators += _renderer.Resources.AddExtGState(table.GetExtGStateStroke(1, false)) + " gs ";
+        if (_overprintInForce || inherits)
+            operators += _renderer.Resources.AddExtGState(table.GetExtGStateNoOverprint()) + " gs ";
+
+        return operators;
+
+        // Less than zero is a parameter not written yet.
+        #pragma warning disable S1244 // Exact on purpose: compared with the value last written, so any change at all is a change.
+        bool Differs(double realizedValue, double initial) =>
+            realizedValue < 0 ? inherits : realizedValue != initial;
+        #pragma warning restore S1244
+    }
 
     #endregion
 
@@ -718,6 +775,7 @@ internal sealed class PdfGraphicsState : ICloneable
         var gs = _renderer.Resources.AddExtGState(extGState);
         _renderer.AppendFormatString("{0} gs\n", gs);
         _realizedFillAlpha = alpha;
+        _overprintInForce |= overPrint;
     }
 
     /// <summary>
@@ -915,7 +973,7 @@ internal sealed class PdfGraphicsState : ICloneable
     /// for content that takes them all to be at it. Empty where none was changed.
     /// </summary>
     /// <remarks>
-    /// The horizontal scaling is not among them, because <c>Tz</c> is written for every form.
+    /// The horizontal scaling is apart, in <see cref="HasDefaultHorizontalScaling"/>.
     /// </remarks>
     internal string DefaultTextStateOperators()
     {
@@ -926,6 +984,10 @@ internal sealed class PdfGraphicsState : ICloneable
             + (_realizedTextRise != 0 ? "0 Ts " : "");
         #pragma warning restore S1244
     }
+
+    #pragma warning disable S1244 // Exact on purpose: compared with the value last written, so any change at all is a change.
+    internal bool HasDefaultHorizontalScaling => _realizedHorizontalScaling == 100;
+    #pragma warning restore S1244
 
     public XPoint RealizedTextPosition;
 

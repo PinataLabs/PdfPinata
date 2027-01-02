@@ -408,14 +408,14 @@ public static class PdfReader
         document._openMode = openmode;
         document.FileSize = stream.Length;
 
-        document._version = ReadHeaderVersion(stream);
+        document._version = ReadHeaderVersion(stream, out var headerOffset);
         if (document._version == 0)
             throw new InvalidOperationException(PSSR.InvalidPdf);
 
         var parser = new Parser(document);
         if (lazy)
             parser.DeferEntryChecks(accuracy);
-        ReadTrailers(document, parser, accuracy);
+        ReadTrailers(document, parser, accuracy, headerOffset);
 
         if (openmode == PdfDocumentOpenMode.Append && document._crossReferenceRebuildReason != null)
             throw new PdfReaderException(PSSR.AppendNeedsReadableCrossReference, document._crossReferenceRebuildReason);
@@ -492,37 +492,40 @@ public static class PdfReader
     }
 
     /// <summary>
-    /// Reads the version from the first kilobyte of the stream, or 0 when it has none.
+    /// Reads the version from the first kilobyte of the stream, or 0 when it has none, and where
+    /// the <c>%PDF-</c> it follows is, or 0 when the header is of another form.
     /// </summary>
-    private static int ReadHeaderVersion(Stream stream)
+    private static int ReadHeaderVersion(Stream stream, out long headerOffset)
     {
         var header = new byte[1024];
         stream.Position = 0;
         // A file shorter than the buffer is normal here; the remainder stays zero.
         PdfPinata.Internal.StreamHelper.ReadUpTo(stream, header, 0, 1024);
+        headerOffset = Math.Max(0, header.AsSpan().IndexOf("%PDF-"u8));
         return GetPdfFileVersion(header);
     }
 
     /// <summary>
     /// Reads all trailers or cross-reference streams, but no objects.
     /// </summary>
-    private static void ReadTrailers(PdfDocument document, Parser parser, PdfReadAccuracy accuracy)
+    private static void ReadTrailers(PdfDocument document, Parser parser, PdfReadAccuracy accuracy, long headerOffset)
     {
         document._irefTable.IsUnderConstruction = true;
 
-        document._trailer = ReadTrailerOrRebuild(document, parser, accuracy);
+        document._trailer = ReadTrailerOrRebuild(document, parser, accuracy, headerOffset);
 
         Debug.Assert(document._irefTable.IsUnderConstruction);
         document._irefTable.IsUnderConstruction = false;
     }
 
-    private static PdfTrailer ReadTrailerOrRebuild(PdfDocument document, Parser parser, PdfReadAccuracy accuracy)
+    private static PdfTrailer ReadTrailerOrRebuild(PdfDocument document, Parser parser, PdfReadAccuracy accuracy,
+        long headerOffset)
     {
         PdfTrailer trailer = null;
         Exception reason = null;
         try
         {
-            trailer = parser.ReadTrailer(accuracy);
+            trailer = parser.ReadTrailer(accuracy, headerOffset);
         }
         catch (Exception ex) when (IsSetAside(ex, accuracy))
         {
