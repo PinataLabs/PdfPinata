@@ -562,6 +562,8 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
         // which importing a page does not bring along, so here the entry would point at nothing
         // or at the wrong thing. The rest are actions, private data or advisory data written for
         // the page as it stood in that document, not as it stands in this one.
+        // The forms, images and annotations that do come along lose their own /StructParent and
+        // /StructParents for the same reason, in PdfObject.RemoveStructureKeys.
         // ReSharper restore AccessToStaticMemberViaDerivedType
         return page;
     }

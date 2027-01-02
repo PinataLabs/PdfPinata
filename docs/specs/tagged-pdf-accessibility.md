@@ -502,24 +502,29 @@ it out of `/K`: the stretch has nothing of its own left to give back. In both th
 empty. A document with no group is written as before except where it held stray items: they are
 gone, and each identifier after one is lower by the number of them before it on its page.
 
-**An element's `/ActualText` goes into the group with what it draws when its sequence on the page
-is empty.** The replacement text is written on the element's first sequence and an empty string on
-every later one. A sequence left empty on the page would keep the text while the glyphs it stands
-for sat in the group under an empty string, and an extractor would read nothing for the word. Taking
-the empty sequence back gives the text back with it, so the first sequence in the group carries it.
-A sequence counts as holding nothing by what it held when the group opened, because opening a group
-may write a `q` or a `cm` into it afterwards.
-`ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it.
+**An element's `/ActualText` goes on its first sequence that paints something.** That is text, a
+path, an image, a form or a group, wherever it is: on the page, in a group or in a group nested in
+another. Every other sequence of the element says `/ActualText ()`, so the text is read once. A
+sequence that holds only state operators does not count, and nor does a comment, an empty artifact,
+a mask being recorded, or a group that holds nothing but those. An extractor of the content stream
+alone, `PdfTextExtractor` among them, reads glyphs, so text left on a sequence with none was lost
+(#692). A sequence still counts when it paints no text, so a word whose first sequence holds only a
+rule and whose glyphs come after a nested scope is not read from the content stream. The element
+keeps its `/ActualText` in the tree in every case.
 
-**That is as far as it goes: empty means no byte written.** A sequence that holds a state operator
-and no glyph is not empty, stays where it is and keeps the text. A `Save`, a clip, a group that
-draws nothing or a mask recorded between the scope and the group that holds the nested mark does
-that, and so does a transform set before a group nested in the first. The element still carries its `/ActualText` in
-the tree, so a reader of the tree is right. A reader of the content stream alone, `PdfTextExtractor`
-among them, finds the text on a sequence with no glyphs and an empty string on the glyphs, and reads
-nothing for the word. It is the defect of #692, where a sequence the caller opened and left empty
-before a nested scope keeps the text on the page with no group at all. Telling a state operator from
-a mark needs the content read back, and #692 is where that is decided.
+The renderer does not read the content back to know. `XGraphicsPdfRenderer` sets a flag where it
+writes an operator that paints, and keeps one for each content stream being written. A sequence is
+opened with the text, and gives it up when it ends having painted nothing: the text in its opening
+operator becomes `()`, and the element's next sequence is opened with it. So a document whose first
+sequence paints is written as it was. An element that paints nothing at all has its text put back
+on its first sequence when the `XGraphics` is disposed, because only then is that known. Giving the
+text up moves what was written after it in the same content, and the only position kept there is
+where an open artifact began. `ActualTextPlacementTests` pins all of this.
+
+**A sequence on the page that holds nothing when a group opens is taken back.** What the element
+draws is then all in the group. A sequence counts as holding nothing by what it held when the group
+opened, because opening a group may write a `q` or a `cm` into it afterwards.
+`ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup` pins it.
 
 **Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
 none after it.** Nothing would be left to close one on the page. An artifact left open in the group
@@ -600,8 +605,7 @@ recorded, so the element's sequence is not ended for it, and since no mark can o
 it holds is ever wrapped as a sequence of that element. That is also why the clip a recording
 writes at the start of its own content, counted in `Redirection.OpeningLength`, never meets the
 sequence `SuspendMarkedContent` puts at the start of a form: that method only reaches forms a mark
-has opened in. A recording does leave a state operator in the sequence it was begun in, which is
-the `/ActualText` limit above.
+has opened in.
 
 `SoftMaskTaggingTests` has the cases, and the reading order of a drawing through applied masks is
 held by `TransparencyGroupReadingOrderTests` with the groups.
@@ -611,14 +615,24 @@ tree to the extractor's runs through `/Stm`. The corpus document `pdfua-1-tagged
 106 PDF/UA-1 rules in veraPDF with no warning. The same document with one string in the group left
 untagged fails rule 7.1, test 3, so veraPDF does read into the form.
 
-Three things are left as they were:
+Two things are left as they were:
 
 - **A group on an `XForm` refuses marked content**, as the form itself does. A form drawn by
   `DrawImage` may be painted more than once, and a form painted more than once may only join the
   tree whole.
-- **Importing a page** copies a form's `/StructParents` with the form, as it copies an annotation's
-  `/StructParent`, into a document whose parent tree does not hold that key (#688).
 - **PinataLayout draws no group**, so its tagger is unchanged.
+
+**Importing a page leaves every key into the parent tree behind (#688).** The structure tree is not
+imported, so a `/StructParent` or `/StructParents` that came along would name whatever the importing
+document files under that number. `PdfObject.RemoveStructureKeys` takes both off each form, image and
+annotation as it is cloned, at any depth, for a page import and for a page drawn through `XPdfForm`.
+
+- It changes the clone and never the source.
+- It changes a clone once, when it is made. Imports from one document share their clones, and one
+  tagged here since the first import keeps its new key through the next.
+- It leaves every other dictionary alone. A `/PieceInfo` entry, for example, may use either name for
+  data of its own.
+- The marks in the imported content stay. Without a parent tree entry they name no element.
 
 ---
 
