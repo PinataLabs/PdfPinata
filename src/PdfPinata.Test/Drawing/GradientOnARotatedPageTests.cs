@@ -1,13 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using AwesomeAssertions;
-using ImageMagick;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
-using static PdfPinata.Test.Helpers.PageInk;
 
 namespace PdfPinata.Test.Drawing;
 
@@ -111,7 +108,7 @@ public sealed class GradientOnARotatedPageTests : IDisposable
 
         var pages = _rasterized.Of(document, "trimmed");
 
-        ShouldShowTheSame(pages[0], pages[1], "a group that changes nothing moves nothing");
+        _rasterized.ShouldBeOnePicture(pages[0], pages[1], "a group that changes nothing moves nothing");
     }
 
     private void ShouldBeOnePicture(string name, XGraphicsUnit unit, Action<XGraphics> draw)
@@ -130,14 +127,7 @@ public sealed class GradientOnARotatedPageTests : IDisposable
         var pages = _rasterized.Of(document, name);
 
         for (var index = 1; index < Rotations.Length; index++)
-            ShouldShowTheSame(pages[0], pages[index], $"a /Rotate of {Rotations[index]} moves nothing");
-    }
-
-    private static void ShouldShowTheSame(IMagickImage<byte> expected, IMagickImage<byte> actual, string because)
-    {
-        Count(expected, c => c is { R: < 245 } or { G: < 245 } or { B: < 245 }).Should().BeGreaterThan(5000,
-            "two blank pages would agree");
-        (expected.Compare(actual, ErrorMetric.MeanAbsolute) * 255).Should().BeLessThan(0.1, because);
+            _rasterized.ShouldBeOnePicture(pages[0], pages[index], $"a /Rotate of {Rotations[index]} moves nothing");
     }
 
     private static XLinearGradientBrush Linear(XGradientStop[] stops) =>

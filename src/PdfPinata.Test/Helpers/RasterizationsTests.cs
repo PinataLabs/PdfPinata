@@ -1,7 +1,10 @@
+using System;
 using System.IO;
 using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.IO;
 using TUnit.Core;
 
 namespace PdfPinata.Test.Helpers;
@@ -68,5 +71,91 @@ public class RasterizationsTests
         // pixel of a disposed image, which is native memory already handed back.
         first.Should().BeEmpty();
         second.Should().BeEmpty();
+    }
+
+    // The page added after the document was rasterized is what tells the bytes that were drawn from
+    // a second save.
+    [Test, GoldenImage]
+    public void AFailedComparisonKeepsThePdfThatWasRasterizedAndNamesIt() => InAFolderOfItsOwn(folder =>
+    {
+        var document = TwoPages();
+        using (var gfx = XGraphics.FromPdfPage(document.Pages[1]))
+            gfx.DrawRectangle(XBrushes.Red, 300, 300, 100, 100);
+
+        using var rasterized = new Rasterizations(folder);
+        var pages = rasterized.Of(document, "apart");
+        document.AddPage();
+
+        var failure = Failure(() => rasterized.ShouldBeOnePicture(pages[0], pages[1], "they were made to differ"));
+
+        var kept = Path.Combine(folder, "apart.pdf");
+        failure.Should().Contain("they were made to differ")
+            .And.Contain($"The expected page is page 1 of {kept}.")
+            .And.Contain($"The actual page is page 2 of {kept}.");
+        File.Exists(Path.Combine(folder, "apart_2.png")).Should().BeTrue();
+
+        using var stream = File.OpenRead(kept);
+        Pdf.IO.PdfReader.Open(stream, PdfDocumentOpenMode.Import).PageCount.Should().Be(2);
+    });
+
+    [Test, GoldenImage]
+    public void AFailedComparisonSaysWhichPageIsBlank() => InAFolderOfItsOwn(folder =>
+    {
+        var document = TwoPages();
+        document.AddPage();
+
+        using var rasterized = new Rasterizations(folder);
+        var pages = rasterized.Of(document, "blank");
+
+        var failure = Failure(() => rasterized.ShouldBeOnePicture(pages[0], pages[2]));
+
+        var kept = Path.Combine(folder, "blank.pdf");
+        failure.Should().Contain($"The expected page is page 1 of {kept}.")
+            .And.Contain($"The actual page is page 3 of {kept}, and it came back fully blank.");
+    });
+
+    [Test, GoldenImage]
+    public void AFailedComparisonOfTwoDocumentsKeepsBoth() => InAFolderOfItsOwn(folder =>
+    {
+        using var rasterized = new Rasterizations(folder);
+        var before = rasterized.FirstPageOf(TwoPages(), "before");
+        var after = rasterized.FirstPageOf(TwoPages(), "after");
+
+        Failure(() => rasterized.Compare(before, after, () => true.Should().BeFalse()));
+
+        File.Exists(Path.Combine(folder, "before.pdf")).Should().BeTrue();
+        File.Exists(Path.Combine(folder, "after.pdf")).Should().BeTrue();
+    });
+
+    [Test, GoldenImage]
+    public void AComparisonThatHoldsKeepsNoPdf() => InAFolderOfItsOwn(folder =>
+    {
+        using var rasterized = new Rasterizations(folder);
+        var pages = rasterized.Of(TwoPages(), "alike");
+
+        rasterized.ShouldBeOnePicture(pages[0], pages[1]);
+
+        Directory.GetFiles(folder).Should().BeEquivalentTo(
+            [Path.Combine(folder, "alike_1.png"), Path.Combine(folder, "alike_2.png")]);
+    });
+
+    private static string Failure(Action comparison) =>
+        comparison.Should().Throw<AssertionFailedException>().Which.Message;
+
+    /// <summary>
+    ///   Hands the test a folder and deletes it after, so that a comparison failed on purpose leaves
+    ///   nothing among the files of the ones that failed by themselves.
+    /// </summary>
+    private static void InAFolderOfItsOwn(Action<string> test)
+    {
+        var folder = Directory.CreateTempSubdirectory("PdfPinata").FullName;
+        try
+        {
+            test(folder);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 }
