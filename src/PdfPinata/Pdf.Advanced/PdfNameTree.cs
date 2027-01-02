@@ -1,14 +1,17 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using PdfPinata.Pdf.Internal;
 
 namespace PdfPinata.Pdf.Advanced;
 
 /// <summary>
-/// Reads a name tree — the sorted, possibly-nested mapping from string to object that ISO 32000-1
+/// Reads and changes a name tree — the sorted, possibly-nested mapping from string to object that ISO 32000-1
 /// 7.9.6 defines, and that the catalog's <c>/Names</c> dictionary holds one of per kind of thing a
 /// document can name.
 /// </summary>
 /// <remarks>
-/// Two kinds are read here. <c>/Dests</c> holds the destinations a link can point at by name, and
+/// Two kinds are read here, and <c>/EmbeddedFiles</c> is changed too. <c>/Dests</c> holds the destinations a link can point at by name, and
 /// <c>/EmbeddedFiles</c> holds the files a document carries. The tree is the same shape in both
 /// cases and was walked twice before this existed; it is one walk now, so a tree that leads back
 /// into itself is guarded against once rather than in each reader that forgets to.
@@ -108,6 +111,185 @@ internal static class PdfNameTree
                 yield return (name, leaves, idx + 1);
         }
     }
+
+    /// <summary>
+    /// Takes out every entry whose value is the one meant, wherever in the tree it is, and answers
+    /// whether there was one.
+    /// </summary>
+    /// <param name="root">The root of the tree, or null.</param>
+    /// <param name="isMeant">Whether the value at an index of an array of names is the one meant.</param>
+    /// <remarks>
+    /// Only the nodes above an entry taken out are changed: each has its <c>/Limits</c> brought up to
+    /// date, and is taken out itself once nothing is left in it.
+    /// </remarks>
+    internal static bool Remove(PdfDictionary root, Func<PdfArray, int, bool> isMeant)
+    {
+        if (!RemoveBelow(root, isMeant, 0, []))
+            return false;
+
+        // A root has one of the two, so a root with no kids left is an empty leaf.
+        if (root.Elements.GetArray("/Kids") is { Elements.Count: 0 })
+        {
+            root.Elements.Remove("/Kids");
+            if (root.Elements.GetArray("/Names") == null)
+                root.Elements.SetObject("/Names", new PdfArray(root.Owner));
+        }
+
+        return true;
+    }
+
+    private static bool RemoveBelow(PdfDictionary node, Func<PdfArray, int, bool> isMeant, int depth,
+        HashSet<PdfDictionary> seen)
+    {
+        if (node == null || depth > MaxDepth || !seen.Add(node))
+            return false;
+
+        var removed = node.Elements.GetArray("/Names") is { } leaves && RemoveLeaves(leaves, isMeant);
+
+        if (node.Elements.GetArray("/Kids") is { } kids)
+        {
+            for (var idx = kids.Elements.Count - 1; idx >= 0; idx--)
+            {
+                var kid = kids.Elements.GetDictionary(idx);
+                if (!RemoveBelow(kid, isMeant, depth + 1, seen))
+                    continue;
+
+                removed = true;
+                if (IsEmpty(kid))
+                    kids.Elements.RemoveAt(idx);
+                else
+                    UpdateLimits(kid);
+            }
+        }
+
+        return removed;
+    }
+
+    private static bool RemoveLeaves(PdfArray leaves, Func<PdfArray, int, bool> isMeant)
+    {
+        var removed = false;
+        // Backwards, and two at a time: the array alternates key and value, so removing a pair
+        // from the front would renumber every pair after it mid-walk.
+        for (var idx = leaves.Elements.Count / 2 * 2 - 2; idx >= 0; idx -= 2)
+        {
+            if (!isMeant(leaves, idx + 1))
+                continue;
+
+            leaves.Elements.RemoveAt(idx + 1);
+            leaves.Elements.RemoveAt(idx);
+            removed = true;
+        }
+
+        return removed;
+    }
+
+    private static bool IsEmpty(PdfDictionary node) =>
+        node.Elements.GetArray("/Names") is not { Elements.Count: > 1 }
+        && node.Elements.GetArray("/Kids") is not { Elements.Count: > 0 };
+
+    /// <summary>
+    /// Puts a name in the tree where a reader that goes by <c>/Limits</c> looks for it.
+    /// </summary>
+    internal static void Add(PdfDictionary root, string name, PdfItem value) =>
+        AddBelow(root, new PdfString(name), value, 0, []);
+
+    private static void AddBelow(PdfDictionary node, PdfString name, PdfItem value, int depth,
+        HashSet<PdfDictionary> seen)
+    {
+        seen.Add(node);
+
+        if (depth < MaxDepth && KidFor(node, name, seen) is { } kid)
+        {
+            AddBelow(kid, name, value, depth + 1, seen);
+            UpdateLimits(kid);
+            return;
+        }
+
+        var leaves = node.Elements.GetArray("/Names");
+        if (leaves == null)
+        {
+            leaves = new PdfArray(node.Owner);
+            node.Elements.SetObject("/Names", leaves);
+        }
+
+        var at = leaves.Elements.Count;
+        for (var idx = 0; idx + 1 < leaves.Elements.Count; idx += 2)
+        {
+            if (Compare(leaves.Elements[idx], name) > 0)
+            {
+                at = idx;
+                break;
+            }
+        }
+
+        // The pair goes in together, so the array keeps alternating key and value.
+        leaves.Elements.Insert(at, name);
+        leaves.Elements.Insert(at + 1, value);
+    }
+
+    /// <summary>
+    /// The first kid that ends at or after the name, or the last one if the name is after them all.
+    /// Null if the node is a leaf.
+    /// </summary>
+    private static PdfDictionary KidFor(PdfDictionary node, PdfString name, HashSet<PdfDictionary> seen)
+    {
+        var kids = node.Elements.GetArray("/Kids");
+        PdfDictionary last = null;
+        for (var idx = 0; idx < (kids?.Elements.Count ?? 0); idx++)
+        {
+            var kid = kids.Elements.GetDictionary(idx);
+            if (kid == null || seen.Contains(kid))
+                continue;
+
+            last = kid;
+            if (LimitsOf(kid) is var (_, high) && Compare(high, name) >= 0)
+                break;
+        }
+
+        return last;
+    }
+
+    /// <summary>
+    /// Writes a node's <c>/Limits</c> from the names below it, unless they say so already, so that a
+    /// node that has not changed is not written again by an incremental save.
+    /// </summary>
+    private static void UpdateLimits(PdfDictionary node)
+    {
+        if (LimitsOf(node) is not var (low, high))
+            return;
+
+        if (node.Elements.GetArray("/Limits") is { Elements.Count: 2 } limits
+            && Compare(limits.Elements[0], low) == 0 && Compare(limits.Elements[1], high) == 0)
+            return;
+
+        node.Elements["/Limits"] = new PdfArray(node.Owner, low, high);
+    }
+
+    /// <summary>
+    /// The first and the last key at or below a node, as they are written there. Null if there is none.
+    /// </summary>
+    private static (PdfItem Low, PdfItem High)? LimitsOf(PdfDictionary node)
+    {
+        (PdfItem Low, PdfItem High)? limits = null;
+        foreach (var (_, leaves, index) in Places(node, 0, []))
+        {
+            var key = leaves.Elements[index - 1];
+            limits = limits is not var (low, high)
+                ? (key, key)
+                : (Compare(key, low) < 0 ? key : low, Compare(key, high) > 0 ? key : high);
+        }
+
+        return limits;
+    }
+
+    /// <summary>
+    /// Orders two keys by their bytes in the file, which is how ISO 32000-1 7.9.6 sorts a tree. By
+    /// text, an accented name written as UTF-16 would come before the ASCII names it is after.
+    /// </summary>
+    private static int Compare(PdfItem left, PdfItem right) => BytesOf(left).AsSpan().SequenceCompareTo(BytesOf(right));
+
+    private static byte[] BytesOf(PdfItem key) =>
+        PdfItemValues.TryGetBytes(key, out var bytes) ? bytes : PdfEncoders.RawEncoding.GetBytes(TextOf(key) ?? "");
 
     /// <summary>
     /// The text of a name written either as a string or as a name, without the slash a name

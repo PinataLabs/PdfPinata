@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using AwesomeAssertions;
 using HarfBuzzSharp;
@@ -98,8 +97,7 @@ public class TextShapingSeamTests
     /// </summary>
     private static ShapedGlyph Natural(ShapingFont font, ushort glyph, int cluster, double offsetX = 0)
     {
-        using var stream = new MemoryStream(font.Bytes.ToArray());
-        using var blob = Blob.FromStream(stream);
+        using var blob = FontBlob.Of(font.Bytes.ToArray());
         using var face = new Face(blob, 0);
         using var metrics = new HarfBuzzSharp.Font(face);
         metrics.SetFunctionsOpenType();

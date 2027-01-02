@@ -85,9 +85,16 @@ A new packable project has to be added to `PACKAGES` in both `release.yml` and
 **veraPDF runs the same script CI does, and it gates.** `ConformanceCorpus` writes one PDF per claim
 the library can make into `artifacts/conformance-corpus`; each document *makes* a claim, because
 flavour detection is automatic and a file claiming nothing would be held to the fallback flavour and
-fail for saying nothing. All twelve conform, so a failure is a regression. **No document claims
-PDF/UA-2**: one would fail a single clause, structure destinations, whose syntax the standard's own
-errata leave undefined — `docs/specs/conformance-completeness.md` says why none is written.
+fail for saying nothing. All thirteen conform, so a failure is a regression. **veraPDF passes any
+`/SD`**, one that holds a number included, so `pdfua-2` shows that each destination has one and
+`StructureDestinationTests` shows which element it names.
+
+**A tagged document at PDF 2.0 gets a structure destination beside every page destination.** The save
+writes it, in `PdfStructureDestinations`, as the last step of `PdfStructureBuilder.PrepareForSave`,
+and takes its own work back at the start of the next one. `/Dest` has no room for both, so a link or an
+outline entry is then written with a `/GoTo` action. Where no tagged content is at the place or below
+it there is no `/SD`, never one that names some other element, and a PDF/UA-2 claim is refused.
+`docs/specs/conformance-completeness.md`, "Structure destinations", has the rule.
 
 Its first run found three defects, all in the writer and none reachable by any test here — worth
 knowing because two of them are easy to reintroduce. **`/Length` counts the stream data alone**: the
