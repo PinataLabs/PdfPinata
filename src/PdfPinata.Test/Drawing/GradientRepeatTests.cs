@@ -208,6 +208,40 @@ public class GradientRepeatTests
         wrong.Should().BeEmpty();
     }
 
+    // The circles reach the shape in one point, so the stretch of their axis that paints it has no
+    // length but its rounding, and PDFium fills the shape from an axis that short.
+    [Test]
+    [Arguments("corner", 0.3)]
+    [Arguments("side", 0.3)]
+    [Arguments("corner", 1d)]
+    public void CirclesThatOpenAwayFromTheShapeAreWrittenForAWholePeriod(string place, double slope)
+    {
+        const double distance = 50;
+        var wrong = new List<string>();
+
+        for (var angle = 0; angle < 360; angle += 7)
+        foreach (var shrinking in new[] { false, true })
+        {
+            var brush = ConeAt(place, slope, distance, shrinking);
+            var coords = CoordsOf(gfx =>
+            {
+                gfx.RotateAtTransform(angle, new XPoint(250, 350));
+                gfx.DrawRectangle(brush, ConeShape);
+            });
+
+            var apart = Math.Sqrt(Math.Pow(coords[3] - coords[0], 2) + Math.Pow(coords[4] - coords[1], 2));
+            if (apart < distance - 1e-5 || Math.Abs(coords[5] - coords[2]) < slope * distance - 1e-5)
+                wrong.Add($"angle {angle}, shrinking {shrinking}: {string.Join(" ", coords)} is not a period");
+            if (coords[2] < 0 || coords[5] < 0)
+                wrong.Add($"angle {angle}, shrinking {shrinking}: {string.Join(" ", coords)} has a negative radius");
+            // Circles that touch exactly may be written as their average, which starts anywhere.
+            if (slope < 1 && Math.Min(coords[2], coords[5]) > 1e-5)
+                wrong.Add($"angle {angle}, shrinking {shrinking}: {string.Join(" ", coords)} misses the apex");
+        }
+
+        wrong.Should().BeEmpty();
+    }
+
     private static PdfDocument Drawn(Action<XGraphics> draw)
     {
         var document = new PdfDocument();
@@ -218,7 +252,37 @@ public class GradientRepeatTests
         return document;
     }
 
-    private static int PeriodsOf(Action<XGraphics> draw)
+    internal static readonly XRect ConeShape = new(200.3, 300.7, 80.1, 60.9);
+
+    /// <summary>
+    ///   Circles that grow from nothing at a point of <see cref="ConeShape"/>, its top left corner
+    ///   or a point of its top side, going up and away from it. At a slope of 1 they all touch there.
+    /// </summary>
+    internal static XRadialGradientBrush ConeAt(string place, double slope, double distance, bool shrinking)
+    {
+        var apex = place == "corner" ? ConeShape.TopLeft : new XPoint(ConeShape.X + 33.3, ConeShape.Y);
+        var (dx, dy) = place == "corner" ? (-0.6, -0.8) : (-0.28, -0.96);
+
+        XPoint CentreOf(double s) => new(apex.X + s * distance * dx, apex.Y + s * distance * dy);
+
+        // The period starts away from the apex, which is then no number of the brush's own.
+        double near = 0.4, far = 1.4;
+        if (shrinking)
+            (near, far) = (far, near);
+        return new XRadialGradientBrush(CentreOf(near), CentreOf(far), near * slope * distance,
+            far * slope * distance, TwoColours) { Repeat = true };
+    }
+
+    private static int PeriodsOf(Action<XGraphics> draw) =>
+        ShadingOf(draw).Elements.GetDictionary("/Function").Elements.GetArray("/Functions")?.Elements.Count ?? 0;
+
+    private static double[] CoordsOf(Action<XGraphics> draw)
+    {
+        var coords = ShadingOf(draw).Elements.GetArray("/Coords");
+        return [..Enumerable.Range(0, coords.Elements.Count).Select(coords.Elements.GetReal)];
+    }
+
+    private static PdfDictionary ShadingOf(Action<XGraphics> draw)
     {
         using var stream = new MemoryStream();
         Drawn(draw).Save(stream, false);
@@ -226,7 +290,6 @@ public class GradientRepeatTests
         var saved = PdfPinata.Pdf.IO.PdfReader.Open(stream, PdfDocumentOpenMode.Modify);
         var patterns = saved.Pages[0].Elements.GetDictionary("/Resources").Elements.GetDictionary("/Pattern");
         var pattern = patterns.Elements.GetDictionary(patterns.Elements.KeyNames.Single().Value);
-        var function = pattern.Elements.GetDictionary("/Shading").Elements.GetDictionary("/Function");
-        return function.Elements.GetArray("/Functions")?.Elements.Count ?? 0;
+        return pattern.Elements.GetDictionary("/Shading");
     }
 }

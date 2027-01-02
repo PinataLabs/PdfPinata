@@ -48,13 +48,17 @@ public sealed class FormFlatteningRasterTests : IDisposable
     private void FlatteningChangesNothingYouCanSee(string name, PdfDocument document, bool redraw = false)
     {
         var before = _rasterized.FirstPageOf(document, name + "-before");
-        PageInk.Count(before, IsInk).Should().BeGreaterThan(200, "the form has to show something for the comparison to mean anything");
 
         document.AcroForm.Flatten(redraw);
 
         var after = _rasterized.FirstPageOf(document, name + "-after");
-        PageInk.Count(after, IsInk).Should().BeGreaterThan(200);
-        Difference(before, after).Should().BeLessThan(Tolerance);
+
+        _rasterized.Compare(before, after, () =>
+        {
+            PageInk.Count(before, IsInk).Should().BeGreaterThan(200, "the form has to show something for the comparison to mean anything");
+            PageInk.Count(after, IsInk).Should().BeGreaterThan(200);
+            Difference(before, after).Should().BeLessThan(Tolerance);
+        });
     }
 
     private static double Difference(IMagickImage<byte> first, IMagickImage<byte> second)

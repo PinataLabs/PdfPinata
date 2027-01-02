@@ -169,10 +169,24 @@ jobs:
       # ending the process, and the run then lists the tests still running and leaves a sequence
       # log beside the dump - the answer --blame-crash used to give.
       - name: Test
+        id: test
         run: >
           dotnet test --solution src/PdfPinata.slnx --no-build --no-ansi
           --coverlet --coverlet-output-format opencover
           --crashdump --crashdump-type Mini
+      # What the tests drew, for a failure that does not happen again on another machine. A failed
+      # comparison of two rasterized pages names the PDF it kept here beside its images, and a failed
+      # rendering-fidelity comparison keeps its three images.
+      - name: Upload rasterized pages
+        uses: actions/upload-artifact@v7
+        if: failure() && steps.test.outcome == 'failure'
+        with:
+          name: rasterized-pages
+          path: |
+            src/*/bin/Debug/*/Out/
+            src/*/bin/Debug/*/TestResults/rendering-fidelity/
+          if-no-files-found: warn
+          retention-days: 14
       - name: End SonarCloud analysis
         if: env.SONAR_TOKEN != ''
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

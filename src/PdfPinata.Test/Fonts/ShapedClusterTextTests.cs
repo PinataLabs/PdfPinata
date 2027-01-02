@@ -200,8 +200,11 @@ public class ShapedClusterTextTests
         using var rasterized = new Rasterizations("Out/ShapedCluster");
         var pages = rasterized.Of(document, family.Replace(' ', '_'));
 
-        PageInk.DarkPixelsOf(pages[0]).Should().HaveCountGreaterThan(500);
-        pages[0].Compare(pages[1], ErrorMetric.Absolute).Should().Be(0);
+        rasterized.Compare(pages[0], pages[1], () =>
+        {
+            PageInk.DarkPixelsOf(pages[0]).Should().HaveCountGreaterThan(500);
+            pages[0].Compare(pages[1], ErrorMetric.Absolute).Should().Be(0);
+        });
     }
 
     private static string Read(Action<XGraphics> draw)

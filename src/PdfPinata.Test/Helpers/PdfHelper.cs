@@ -54,6 +54,7 @@ public abstract class PdfHelper
             BackgroundColor = MagickColors.White
         };
         var images = new MagickImageCollection();
+        byte[] pdf;
 
         // Nothing owns the collection until it is handed back inside a RasterizeOutput, so
         // anything that throws on the way there has to free it first. On a machine with no
@@ -73,6 +74,9 @@ public abstract class PdfHelper
                 throw new Exception("Ghostscript is not installed or is an incompatible version, unable to rasterize PDF", ex);
             }
 
+            // After the read, so that the rasterizer is given the stream just as it was saved.
+            pdf = ms.ToArray();
+
             // Composite onto white, to guarantee a standard background. Remove rather than
             // Deactivate: Deactivate merely drops the alpha channel and leaves whatever color was
             // underneath it, so every pixel of a transparency group that was never painted comes
@@ -91,7 +95,8 @@ public abstract class PdfHelper
 
         return new RasterizeOutput
         {
-            ImageCollection = images
+            ImageCollection = images,
+            Pdf = pdf
         };
     }
 
@@ -205,7 +210,7 @@ public abstract class PdfHelper
         };
     }
 
-    private static string GetOutFilePath(string outDir, string name)
+    internal static string GetOutFilePath(string outDir, string name)
     {
         var dir = Path.Combine(RootPath, outDir);
         Directory.CreateDirectory(dir);
@@ -228,6 +233,11 @@ public sealed class RasterizeOutput : IDisposable
 {
     public List<string> OutputPaths;
     public MagickImageCollection ImageCollection;
+
+    /// <summary>
+    /// The bytes the pages were drawn from. Saving the document again may not give the same ones.
+    /// </summary>
+    public byte[] Pdf;
 
     public void Dispose()
     {

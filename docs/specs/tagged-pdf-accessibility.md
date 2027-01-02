@@ -524,8 +524,12 @@ a mark needs the content read back, and #692 is where that is decided.
 **Disposing the `XGraphics` with a group open ends the sequence left open in the group and opens
 none after it.** Nothing would be left to close one on the page. An artifact left open in the group
 is ended there too, and one open around the group is not: `Redirection.ArtifactFloor` says which
-are the form's. A scope left open on the page itself is still left unended, as it was before groups
-(#693).
+are the form's. What is left open on the page, or on an `XForm`, is ended the same way (#693).
+`EndWhatIsOpen` does it for both. It ends the innermost sequence first, and each sequence knows how
+many states were saved when it began, so a `Save` or a clip opened inside one is restored before its
+`EMC`, and one opened around it after. It does not refuse, because disposal often runs while an
+exception is on its way out and a second one would hide the first. Disposing a scope after that does
+nothing, whether the graphics was disposed or the document saved with the graphics still open.
 
 **What becomes of marks is a property of the redirection.** `BeginRedirect` takes a
 `RedirectedMarks` and has no default for it, so whatever redirects cannot compile without choosing.

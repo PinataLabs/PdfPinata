@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using AwesomeAssertions;
 using ImageMagick;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 using static PdfPinata.Test.Helpers.PageInk;
@@ -161,6 +163,42 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         ShouldBeNear(Rgb(At(page, 405, 400)), (0, 0, 255));
         ShouldBeNear(Rgb(At(page, 555, 400)), (0, 0, 255));
         ShouldBeNear(Rgb(At(page, 100, 300)), (255, 255, 255));
+    }
+
+    [Test, GoldenImage]
+    [Arguments("corner", 0.3)]
+    [Arguments("side", 0.3)]
+    [Arguments("corner", 1d)]
+    public void CirclesThatOpenAwayFromTheShapeLeaveItBlank(string place, double slope)
+    {
+        var document = new PdfDocument();
+        for (var angle = 0; angle < 360; angle += 23)
+        {
+            using var gfx = XGraphics.FromPdfPage(APage(document));
+            gfx.RotateAtTransform(angle, new XPoint(250, 350));
+            gfx.DrawRectangle(GradientRepeatTests.ConeAt(place, slope, 50, shrinking: angle % 2 == 1),
+                GradientRepeatTests.ConeShape);
+        }
+
+        // The apex is a point of the shape, so the pixels it is on may be painted.
+        var painted = _rasterized.Of(document, $"away_{place}_{slope}")
+            .Select(page => Count(page, c => c is not { R: 255, G: 255, B: 255 })).ToArray();
+        painted.Should().OnlyContain(pixels => pixels <= 4);
+    }
+
+    [Test, GoldenImage]
+    public void AConeThatOpensIntoTheShapeFromItsCornerIsPaintedUpToItsApex()
+    {
+        // Circle s has its centre 400 s along the diagonal and radius 200 s, so a point of the
+        // diagonal is painted by the circle whose near side it is on, and the shape is well within
+        // the first period.
+        var along = Math.Sqrt(0.5);
+        var page = Rasterize("into_corner", gfx => gfx.DrawRectangle(new XRadialGradientBrush(new XPoint(200, 300),
+            new XPoint(200 + 400 * along, 300 + 400 * along), 0, 200, TwoColours) { Repeat = true }, 200, 300, 80, 80));
+
+        foreach (var (distance, red) in new[] { (4, 250), (50, 191), (100, 128) })
+            ShouldBeNear(Rgb(At(page, 200 + distance * along, 300 + distance * along)), (red, 0, 255 - red));
+        ShouldBeNear(Rgb(At(page, 278, 302)), (255, 255, 255));
     }
 
     [Test, GoldenImage]
@@ -603,6 +641,90 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         ShouldBeOnePicture(pages[0], pages[1]);
     }
 
+    // The matrix of a scope opened under such a scale is too small to be inverted.
+    [Test, GoldenImage]
+    [Arguments("group", 3e7)]
+    [Arguments("group", 1e8)]
+    [Arguments("mask", 3e7)]
+    [Arguments("mask", 1e8)]
+    public void ARepeatInNestedScopesUnderAnExtremeScaleIsDrawnAsItIsOutsideThem(string scope, double scale)
+    {
+        // A box is written to three decimals, so nothing smaller than this is left of it.
+        var everywhere = new XRect(-1, -1, 2, 2);
+        var brush = new XLinearGradientBrush(new XPoint(100 / scale, 0), new XPoint(200 / scale, 0), Smooth)
+            { Repeat = true };
+
+        var document = new PdfDocument();
+        foreach (var scoped in new[] { false, true })
+        {
+            using var gfx = XGraphics.FromPdfPage(APage(document));
+            gfx.ScaleTransform(scale);
+            if (!scoped)
+            {
+                gfx.DrawRectangle(brush, everywhere);
+                continue;
+            }
+
+            XSoftMask mask = null;
+            if (scope == "mask")
+            {
+                using (gfx.BeginSoftMask(everywhere, XSoftMaskKind.Alpha, out mask))
+                    gfx.DrawRectangle(XBrushes.Black, everywhere);
+            }
+
+            using (mask == null ? gfx.BeginTransparencyGroup(everywhere) : gfx.ApplySoftMask(mask))
+            {
+                gfx.RotateTransform(33);
+                using (gfx.BeginTransparencyGroup(everywhere))
+                {
+                    gfx.RotateTransform(-33);
+                    gfx.DrawRectangle(brush, everywhere);
+                }
+            }
+        }
+
+        var pages = _rasterized.Of(document, $"extreme_{scope}_{scale}");
+        ShouldBeOnePicture(pages[0], pages[1]);
+    }
+
+    [Test]
+    [Arguments(1d)]
+    [Arguments(3e7)]
+    public void ARepeatInAMaskIsNotNarrowedToThePageItIsRecordedOnWhateverTheScale(double scale)
+    {
+        var document = new PdfDocument();
+        var small = document.AddPage();
+        small.Width = 200;
+        small.Height = 150;
+
+        var box = new XRect(0, 0, 500 / scale, 500 / scale);
+        XPoint At(double x, double y) => new(x / scale, y / scale);
+        XSoftMask mask;
+        using (var gfx = XGraphics.FromPdfPage(small))
+        {
+            gfx.ScaleTransform(scale);
+            using (gfx.BeginSoftMask(new XRect(-1000 / scale, -1000 / scale, 3000 / scale, 3000 / scale),
+                       XSoftMaskKind.Luminosity, out mask))
+            {
+                gfx.RotateTransform(33);
+                using (gfx.BeginTransparencyGroup(box))
+                {
+                    // A spline states no bounds of its own.
+                    gfx.DrawClosedCurve(new XLinearGradientBrush(At(100, 0), At(150, 0), Smooth) { Repeat = true },
+                        [At(0, 0), At(500, 0), At(500, 500), At(0, 500)]);
+                }
+            }
+        }
+
+        using (var gfx = XGraphics.FromPdfPage(APage(document)))
+        using (gfx.ApplySoftMask(mask))
+            gfx.DrawRectangle(XBrushes.Black, 0, 0, 595, 842);
+
+        var pattern = document.Internals.GetAllObjects().OfType<PdfShadingPattern>().Single();
+        pattern.Elements.GetDictionary("/Shading").Elements.GetDictionary("/Function").Elements.GetArray("/Functions")
+            .Elements.Count.Should().Be(10, "the box of the group is 500 points wide, and a period is 50");
+    }
+
     [Test, GoldenImage]
     public void ATranslucentRepeatCoversTheSheetOfATrimmedPage()
     {
@@ -655,12 +777,8 @@ public sealed class GradientRepeatRenderingTests : IDisposable
             [new(5, 5), new(700, 20), new(470, 400), new(20, 340)]);
     }
 
-    private static void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual)
-    {
-        Count(expected, c => c is { R: < 245 } or { G: < 245 } or { B: < 245 }).Should().BeGreaterThan(5000,
-            "two blank pages would agree");
-        (expected.Compare(actual, ErrorMetric.MeanAbsolute) * 255).Should().BeLessThan(0.1);
-    }
+    private void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual) =>
+        _rasterized.ShouldBeOnePicture(expected, actual);
 
     private static void ShouldBeSmall(PdfDocument document) => Size(document).Should().BeLessThan(5000);
 
