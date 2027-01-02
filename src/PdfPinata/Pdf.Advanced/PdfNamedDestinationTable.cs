@@ -201,8 +201,17 @@ public sealed class PdfNamedDestinationTable
     {
         // Only when something has been asked of this table. A document nobody named anything in
         // keeps whatever tree it arrived with, untouched.
-        if (!_adopted)
-            return;
+        if (_adopted)
+            Write((_, destination) => destination);
+    }
+
+    /// <summary>
+    /// Writes every name the document holds, each with what <paramref name="describe"/> makes of the
+    /// name and the destination it stands for.
+    /// </summary>
+    internal void Write(Func<string, PdfItem, PdfItem> describe)
+    {
+        Adopt();
 
         var catalog = _document.Catalog;
 
@@ -220,7 +229,7 @@ public sealed class PdfNamedDestinationTable
         {
             var destination = _destinations[name];
             leaves.Elements.Add(new PdfString(name));
-            leaves.Elements.Add(destination.Written ?? DestinationArrayFor(destination));
+            leaves.Elements.Add(describe(name, destination.Written ?? DestinationArrayFor(destination)));
         }
 
         if (leaves.Elements.Count == 0)

@@ -27,8 +27,12 @@ public class Pdf20RoundTripTests
         /// <summary>The version the header alone gives, which is all that a lazy open reads.</summary>
         internal int HeaderVersion { get; init; } = 20;
 
+        /// <summary>The version of a new document that every page is imported into.</summary>
+        internal int ImportedVersion { get; init; } = 14;
+
         internal Fact[] Strings { get; init; } = [];
 
+        /// <summary>Keys a page holds, so an import keeps them as a save does.</summary>
         internal Fact[] SurvivingKeys { get; init; } = [];
 
         internal bool HasContent { get; init; } = true;
@@ -68,6 +72,7 @@ public class Pdf20RoundTripTests
         ["Pdf20Examples/PDF 2.0 with offset start.pdf"] = new(1),
         ["Pdf20Examples/PDF 2.0 with page level output intent.pdf"] = new(2)
         {
+            ImportedVersion = 20,
             SurvivingKeys =
             [
                 new("page /OutputIntents /OutputConditionIdentifier",
@@ -156,11 +161,37 @@ public class Pdf20RoundTripTests
 
         using var reopened = Open(saved.ToArray(), PdfDocumentOpenMode.ReadOnly);
 
-        reopened.PageCount.Should().Be(Fixtures[fixture].Pages,
-            "{0} opened {1} should keep its /Count", fixture, mode);
+        ShouldHold(reopened, fixture, mode, Fixtures[fixture].SurvivingKeys, Fixtures[fixture].ImportedVersion);
         for (var index = 0; index < content.Count; index++)
             ContentOf(reopened.Pages[index]).Should()
                 .Equal(content[index], "{0} opened {1} should keep page {2} /Contents", fixture, mode, index + 1);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(FixtureNames))]
+    public void ImportingAPageKeepsTheFileAssociatedWithIt(string fixture)
+    {
+        const PdfDocumentOpenMode mode = PdfDocumentOpenMode.Import;
+        var withFile = new MemoryStream();
+        using (var document = Open(BytesOf(fixture), PdfDocumentOpenMode.Modify))
+        {
+            document.Attachments.Associate(document.Attachments.Embed("rows.csv", [1, 2, 3]), document.Pages[0]);
+            document.Save(withFile, false);
+        }
+
+        using var source = Open(withFile.ToArray(), mode);
+        var saved = new MemoryStream();
+        using (var target = new PdfDocument())
+        {
+            target.AddPage(source.Pages[0]);
+            target.Save(saved, false);
+        }
+
+        using var reopened = Open(saved.ToArray(), PdfDocumentOpenMode.ReadOnly);
+
+        var files = reopened.Attachments.AssociatedWith(reopened.Pages[0]);
+        files.Should().ContainSingle("{0} opened {1} should keep page 1 /AF", fixture, mode);
+        files[0].EmbeddedFile.Stream.UnfilteredValue.Should().Equal(1, 2, 3);
     }
 
     [Test]

@@ -46,12 +46,16 @@ public sealed class PdfStructureBuilder
     {
         _document = document;
         Root = new PdfStructureTreeRoot(document);
+        Destinations = new PdfStructureDestinations(document, this);
     }
 
     /// <summary>
     /// Gets the root of the structure tree.
     /// </summary>
     public PdfStructureTreeRoot Root { get; }
+
+    /// <summary>The structure destinations of the links and the outline, written at PDF 2.0 alone.</summary>
+    internal PdfStructureDestinations Destinations { get; }
 
     /// <summary>
     /// Gets or sets the language of the document as a whole, as an RFC 3066 tag such as "en-GB".
@@ -299,6 +303,15 @@ public sealed class PdfStructureBuilder
         _annotations.RemoveAll(pair => forgotten.Contains(pair.Key));
     }
 
+    /// <summary>
+    /// The element a mark belongs to, by the page or the form whose content it is in, or null when
+    /// this builder handed out no such identifier there.
+    /// </summary>
+    internal PdfStructureElement ElementOfMark(PdfDictionary stream, int mcid) =>
+        _streams.TryGetValue(stream, out var marks) && mcid >= 0 && mcid < marks.Elements.Count
+            ? marks.Elements[mcid]
+            : null;
+
     private StreamMarks MarksOf(PdfPage page)
     {
         if (_streams.TryGetValue(page, out var marks))
@@ -383,6 +396,9 @@ public sealed class PdfStructureBuilder
 
         if (!string.IsNullOrEmpty(Language))
             catalog.Elements.SetString(PdfCatalog.Keys.Lang, Language);
+
+        if (_document.Version >= 20)
+            Destinations.Write();
     }
 
     /// <summary>
@@ -486,7 +502,7 @@ public sealed class PdfStructureBuilder
     /// Every element of the tree, each once however often the tree lists it, and however deep it is.
     /// Kids hold three different things, and only a structure element can have kids of its own.
     /// </summary>
-    private IEnumerable<PdfStructureElement> ElementsOfTheTree()
+    internal IEnumerable<PdfStructureElement> ElementsOfTheTree()
     {
         // An element made its own ancestor would otherwise be walked forever.
         var seen = new HashSet<PdfStructureElement>();

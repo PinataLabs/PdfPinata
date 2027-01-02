@@ -68,5 +68,13 @@ public sealed class PdfGoToAction : PdfAction
         /// </summary>
         [KeyInfo(KeyType.Name | KeyType.ByteString | KeyType.Array | KeyType.Required)]
         public const string D = "/D";
+
+        /// <summary>
+        /// (Optional; PDF 2.0) The structure destination to jump to: an array as an explicit
+        /// destination is, with a structure element in place of the page. A reader that understands
+        /// it should prefer it to <c>/D</c> (ISO 32000-2 12.6.4.2, Table 202).
+        /// </summary>
+        [KeyInfo("2.0", KeyType.Array | KeyType.Optional)]
+        public const string SD = "/SD";
     }
 }

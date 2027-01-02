@@ -35,6 +35,7 @@ using JetBrains.Annotations;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Annotations;
+using PdfPinata.Pdf.Structure;
 
 namespace PdfPinata.Pdf;
 
@@ -339,6 +340,19 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
                 ? CloneResources(item)
                 : item;
         }
+
+        // Lists of the duplicate's own, so that associating a file with one page leaves the other alone.
+        // What they list is shared.
+        foreach (var key in new[] { PdfPage.Keys.OutputIntents, PdfPage.Keys.AF })
+        {
+            var item = source.Elements[key];
+            if (PdfReference.Dereference(item) is PdfArray list)
+                duplicate.Elements[key] = list.Clone();
+            else if (item != null)
+                duplicate.Elements[key] = item is PdfReference ? item : item.Clone();
+        }
+        duplicate.OutputIntentWasAskedFor = source.OutputIntentWasAskedFor;
+
         return Insert(index, duplicate);
     }
 
@@ -555,6 +569,17 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
         CloneElement(page, importPage, PdfPage.Keys.Trans, true);
         CloneElement(page, importPage, PdfPage.Keys.Dur, true);
 
+        // A page's own output intents say what its colours mean. They and the files associated
+        // with it go through the imported-object table, so a profile or a file that several pages
+        // name is written once.
+        CloneElement(page, importPage, PdfPage.Keys.OutputIntents, false);
+        if (page.OutputIntent != null)
+        {
+            page.OutputIntentWasAskedFor = true;
+            PdfVersionRequirements.Require(_document, 20);
+        }
+        CloneElement(page, importPage, PdfPage.Keys.AF, false);
+
         // Deliberately not copied: /StructParents, /B, /AA, /Metadata, /PieceInfo,
         // /SeparationInfo, /Thumb, /ID, /PZ, /PresSteps, /TemplateInstantiated and /VP. Most
         // name a place in a structure that belongs to the other document - its structure tree's
@@ -708,6 +733,12 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
             : holder.Elements.GetArray(key);
         if (destination == null || destination.Elements.Count == 0)
             return;
+
+        // A structure destination names an element where the page would be. The element stays behind,
+        // and the page it begins on may be imported.
+        if (externalPage.Value is PdfDictionary element && PdfObject.IsStructureElement(element))
+            externalPage = PdfStructureElement.PageOfFirstContent(element)
+                           ?? element.Elements.GetReference(PdfStructureElement.Keys.Pg) ?? externalPage;
 
         destination.Elements[0] = PdfNull.Value;
         _importedDestinations.Add(new ImportedDestination(annotation, holder, key, destination,
