@@ -864,6 +864,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal override void PrepareForSave()
     {
         RemoveDefaultMetadata();
+        _structure?.Destinations.TakeBack();
 
         var info = Info;
 

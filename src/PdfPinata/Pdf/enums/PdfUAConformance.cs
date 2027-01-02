@@ -35,21 +35,17 @@ public enum PdfUAConformance
     /// <see cref="Structure.PdfUaValidator"/> already checks, plus four of its own — the
     /// <c>pdfuaid:rev</c> identifier, the PDF 2.0 structure namespace, retagging <c>/Note</c> as
     /// <c>/FENote</c>, and a <c>/ListNumbering</c> attribute on every list, the second and third of
-    /// which the version brings to any tagged document at PDF 2.0. Appended after
+    /// which the version brings to any tagged document at PDF 2.0. A fifth is in the remarks. Appended after
     /// <see cref="PdfUA1"/> rather than inserted, for the same reason <see cref="PdfAConformance"/>
     /// appends its own new members.
     /// </summary>
     /// <remarks>
-    /// <b>veraPDF does not yet validate a document claiming this.</b> ISO 14289-2 clause 8.8
-    /// requires every destination internal to the document — outline items, links, an OpenAction —
-    /// to be a "structure destination" through the <c>/SD</c> entry ISO 32000-2:2020 introduced, and
-    /// this library still writes the page-relative kind PDF 1.7 always has. <c>/SD</c> is itself
-    /// unresolved in the published standard — pdf-association/pdf-issues#162 is an open, unfixed
-    /// errata report that ISO 32000-2:2020 never defines what it contains or how a reader uses it —
-    /// so guessing at the mechanism risks a destination that neither validates nor navigates
-    /// correctly, which is worse than the explicit one this keeps writing. Until that is resolved,
-    /// this is a claim the library cannot yet stand behind end to end, and no document claiming it
-    /// is in the gated conformance corpus — see <c>ConformanceCorpus.Corpus.Documents</c>.
+    /// ISO 14289-2 clause 8.8 wants every destination inside the document — of a link, an outline
+    /// item, a named destination or the catalog's <c>/OpenAction</c> — to be a structure destination,
+    /// one that names an element of the structure tree. Saving adds one to each, beside the page it
+    /// goes to, as it does in any tagged document at PDF 2.0. Under this claim it throws an
+    /// <see cref="System.InvalidOperationException"/> for a destination that has no tagged content at
+    /// it or below it on its page, and for a link to a name the document does not have.
     /// </remarks>
     PdfUA2
 }

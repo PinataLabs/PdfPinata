@@ -342,8 +342,9 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
         ArgumentNullException.ThrowIfNull(specification);
 
         var removedFromAssociated = RemoveFromAssociated(specification);
-        var removedFromLeaves = RemoveFromLeaves(specification);
-        return removedFromAssociated || removedFromLeaves;
+        var removedFromTree = PdfNameTree.Remove(PdfNameTree.Root(_document, EmbeddedFiles),
+            (leaves, index) => ReferenceEquals(Resolve(leaves, index), specification));
+        return removedFromAssociated || removedFromTree;
     }
 
     /// <summary>
@@ -365,31 +366,6 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
             _document.Catalog.Elements.Remove(PdfCatalog.Keys.AF);
 
         return true;
-    }
-
-    /// <summary>
-    /// Removes the file from the <c>/EmbeddedFiles</c> name tree's leaves.
-    /// </summary>
-    private bool RemoveFromLeaves(PdfFileSpecification specification)
-    {
-        var leaves = Leaves();
-        if (leaves == null)
-            return false;
-
-        var removed = false;
-        // Backwards, and two at a time: the array alternates key and value, so removing a pair
-        // from the front would renumber every pair after it mid-walk.
-        for (var idx = leaves.Elements.Count - 2; idx >= 0; idx -= 2)
-        {
-            if (!ReferenceEquals(Resolve(leaves, idx + 1), specification))
-                continue;
-
-            leaves.Elements.RemoveAt(idx + 1);
-            leaves.Elements.RemoveAt(idx);
-            removed = true;
-        }
-
-        return removed;
     }
 
     /// <summary>
@@ -648,14 +624,6 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     }
 
     /// <summary>
-    /// The one leaf of the <c>/EmbeddedFiles</c> name tree, or null if the document has no tree yet.
-    /// </summary>
-    private PdfArray Leaves()
-    {
-        return PdfNameTree.Root(_document, EmbeddedFiles)?.Elements.GetArray("/Names");
-    }
-
-    /// <summary>
     /// Whether the document already carries a file under this name, wherever it is listed.
     /// </summary>
     private bool IsTaken(string fileName)
@@ -680,11 +648,10 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
     /// a document's attachments.
     /// </summary>
     /// <remarks>
-    /// One flat leaf, however many files there are. A name tree may be nested and has to be sorted,
-    /// and nesting exists so that a reader can binary-search a tree of thousands without loading it
-    /// — which is a real concern for the destinations of a large document and no concern at all for
-    /// attachments, of which a document has a handful. Sorted it must be regardless, because a
-    /// reader is entitled to binary-search even one node.
+    /// A tree made here is one flat leaf, however many files there are. Nesting exists so that a
+    /// reader can binary-search a tree of thousands without loading it — which is a real concern for
+    /// the destinations of a large document and no concern at all for attachments, of which a
+    /// document has a handful. A tree another program split stays split.
     /// </remarks>
     private void Register(string fileName, PdfFileSpecification specification)
     {
@@ -703,26 +670,6 @@ public sealed class PdfAttachments : IEnumerable<PdfFileSpecification>
             names.Elements.SetObject(EmbeddedFiles, root);
         }
 
-        var leaves = root.Elements.GetArray("/Names");
-        if (leaves == null)
-        {
-            leaves = new PdfArray(_document);
-            root.Elements.SetObject("/Names", leaves);
-        }
-
-        // Where the name belongs, by the byte order a reader compares keys in. The pair goes in
-        // together, so the array keeps alternating key and value.
-        var at = leaves.Elements.Count;
-        for (var idx = 0; idx + 1 < leaves.Elements.Count; idx += 2)
-        {
-            if (string.CompareOrdinal(PdfNameTree.TextOf(leaves.Elements[idx]) ?? "", fileName) > 0)
-            {
-                at = idx;
-                break;
-            }
-        }
-
-        leaves.Elements.Insert(at, new PdfString(fileName));
-        leaves.Elements.Insert(at + 1, specification.Reference);
+        PdfNameTree.Add(root, fileName, specification.Reference);
     }
 }
