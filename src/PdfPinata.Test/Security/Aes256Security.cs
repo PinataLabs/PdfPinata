@@ -8,7 +8,8 @@ namespace PdfPinata.Test.Security;
 /// <summary>
 ///   The standard security handler at revision 6 (AES-256, ISO 32000-2 7.6.4.3), written from the
 ///   standard for building test documents rather than taken from the reader, so that the two can
-///   disagree. Every salt is fixed, so a document built twice is the same bytes.
+///   disagree. Every salt is fixed, so a document built twice is the same bytes. Revision 5, Adobe's
+///   deprecated form, is the same but for the hash, which is a single SHA-256.
 /// </summary>
 internal static class Aes256Security
 {
@@ -18,20 +19,20 @@ internal static class Aes256Security
     private static readonly byte[] OwnerKeySalt = Salt(0x44);
 
     /// <summary>The 48-byte <c>/U</c> entry for <paramref name="userPassword"/> (Algorithm 8).</summary>
-    public static byte[] UserEntry(string userPassword) =>
-        [..Hash(userPassword, UserValidationSalt, []), ..UserValidationSalt, ..UserKeySalt];
+    public static byte[] UserEntry(string userPassword, int revision = 6) =>
+        [..Hash(userPassword, UserValidationSalt, [], revision), ..UserValidationSalt, ..UserKeySalt];
 
     /// <summary>The 32-byte <c>/UE</c> entry: the file key under the user password (Algorithm 8).</summary>
-    public static byte[] UserKeyEntry(string userPassword, byte[] fileKey) =>
-        WrapKey(Hash(userPassword, UserKeySalt, []), fileKey);
+    public static byte[] UserKeyEntry(string userPassword, byte[] fileKey, int revision = 6) =>
+        WrapKey(Hash(userPassword, UserKeySalt, [], revision), fileKey);
 
     /// <summary>The 48-byte <c>/O</c> entry, which hashes the whole <c>/U</c> in (Algorithm 9).</summary>
-    public static byte[] OwnerEntry(string ownerPassword, byte[] userEntry) =>
-        [..Hash(ownerPassword, OwnerValidationSalt, userEntry), ..OwnerValidationSalt, ..OwnerKeySalt];
+    public static byte[] OwnerEntry(string ownerPassword, byte[] userEntry, int revision = 6) =>
+        [..Hash(ownerPassword, OwnerValidationSalt, userEntry, revision), ..OwnerValidationSalt, ..OwnerKeySalt];
 
     /// <summary>The 32-byte <c>/OE</c> entry: the file key under the owner password (Algorithm 9).</summary>
-    public static byte[] OwnerKeyEntry(string ownerPassword, byte[] userEntry, byte[] fileKey) =>
-        WrapKey(Hash(ownerPassword, OwnerKeySalt, userEntry), fileKey);
+    public static byte[] OwnerKeyEntry(string ownerPassword, byte[] userEntry, byte[] fileKey, int revision = 6) =>
+        WrapKey(Hash(ownerPassword, OwnerKeySalt, userEntry, revision), fileKey);
 
     /// <summary>The 16-byte <c>/Perms</c> entry (Algorithm 10).</summary>
     public static byte[] PermsEntry(int permissions, bool encryptMetadata, byte[] fileKey)
@@ -58,10 +59,12 @@ internal static class Aes256Security
     }
 
     /// <summary>Algorithm 2.B: the hash a revision 6 password is checked and a key unwrapped with.</summary>
-    internal static byte[] Hash(string password, byte[] salt, byte[] userEntry)
+    internal static byte[] Hash(string password, byte[] salt, byte[] userEntry, int revision = 6)
     {
         var pwd = Encoding.UTF8.GetBytes(password);
         var k = SHA256.HashData([..pwd, ..salt, ..userEntry]);
+        if (revision == 5)
+            return k;
         for (var round = 1; ; round++)
         {
             byte[] once = [..pwd, ..k, ..userEntry];
@@ -83,6 +86,14 @@ internal static class Aes256Security
             if (round >= 64 && e[^1] <= round - 32)
                 return k[..32];
         }
+    }
+
+    /// <summary>The file key <paramref name="wrapped"/>, a <c>/UE</c> or <c>/OE</c> entry, holds.</summary>
+    internal static byte[] UnwrapKey(byte[] key, byte[] wrapped)
+    {
+        using var aes = Aes.Create();
+        aes.Key = key;
+        return aes.DecryptCbc(wrapped, new byte[16], PaddingMode.None);
     }
 
     private static byte[] WrapKey(byte[] key, byte[] fileKey)

@@ -8,13 +8,13 @@ namespace PdfPinata.Test.Security;
 
 /// <summary>
 ///   A one-page document encrypted by the standard security handler at revision 4, or at revision 6
-///   when <see cref="Method"/> is <c>/AESV3</c>, written byte by byte with the crypt filters a test
+///   or 5 when <see cref="Method"/> is <c>/AESV3</c>, written byte by byte with the crypt filters a test
 ///   asks for — including <c>/Identity</c>, which no writer to
 ///   hand will produce on request. The keys come from <see cref="StandardSecurity"/> and
 ///   <see cref="Aes256Security"/>, the independent implementations, so nothing here shares the reader's assumptions.
 /// </summary>
 /// <remarks>
-///   The user password is empty and the owner password <see cref="OwnerPassword"/>. Objects: 1 the
+///   The user password is <see cref="UserPassword"/>, empty unless a test says otherwise, and the owner password <see cref="OwnerPassword"/>. Objects: 1 the
 ///   catalog, 2 the page tree, 3 the page, 4 the metadata stream, 5 the content stream, 6 the
 ///   information dictionary, 7 the encryption dictionary, and from 8 the
 ///   <see cref="ExtraObjects"/>.
@@ -33,8 +33,20 @@ internal sealed class CryptFilterDocument
     /// <summary>
     ///   The revision RC4 (<c>/V2</c>) is written at: 4, through the crypt filter <c>/StdCF</c>, or 3, at
     ///   <c>/V</c> 2 with no crypt filters at all. Both derive the same keys.
+    ///   <c>/AESV3</c> is written at revision 6 unless this is 5, Adobe's deprecated form of it.
     /// </summary>
     public int Revision { get; init; } = 4;
+
+    public string UserPassword { get; init; } = "";
+
+    /// <summary>The <c>/P</c> entry, which permits everything by default.</summary>
+    public int Permissions { get; init; } = -4;
+
+    /// <summary>More crypt filters for <c>/CF</c>, or more entries beside it, such as <c>/EFF /StdCF</c>.</summary>
+    public string HandlerEntries { get; init; } = "";
+
+    /// <summary>Whether the trailer has an <c>/ID</c>. Without one the keys are derived from no bytes at all.</summary>
+    public bool HasId { get; init; } = true;
 
     /// <summary>
     ///   Entries added to the page dictionary, object 3. The function given writes a hex string holding
@@ -78,6 +90,12 @@ internal sealed class CryptFilterDocument
     public byte[] Metadata { get; init; } = Encoding.ASCII.GetBytes(
         "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>\n<?xpacket end=\"w\"?>");
 
+    /// <summary>
+    ///   The crypt filter the content stream names in a <c>/Filter /Crypt</c> of its own, <c>/StdCF</c> or
+    ///   <c>/Identity</c>, or null for a stream that is under <see cref="StreamFilter"/>.
+    /// </summary>
+    public string ContentOwnFilter { get; init; }
+
     public byte[] Content { get; init; } = Encoding.ASCII.GetBytes("0 0 m 100 100 l S\n");
 
     public string Title { get; init; } = "Plain or not";
@@ -94,15 +112,15 @@ internal sealed class CryptFilterDocument
     /// <summary>The initialization vector every AES ciphertext opens with.</summary>
     public byte[] InitializationVector { get; init; } = Enumerable.Range(0, 16).Select(i => (byte)(0xA0 + i)).ToArray();
 
-    private const int Permissions = -4;
-
     /// <summary>At revision 6 the file key is chosen rather than derived, and stored under each password.</summary>
     public byte[] Aes256FileKey { get; init; } = Enumerable.Range(0, 32).Select(i => (byte)(0x40 + 3 * i)).ToArray();
 
     public byte[] FileKey => Aes256 ? Aes256FileKey
-        : StandardSecurity.FileKey(StandardSecurity.Pad(""), Owner, Permissions, Id, 4, 16, EncryptMetadata);
+        : StandardSecurity.FileKey(StandardSecurity.Pad(UserPassword), Owner, Permissions, IdInKey, 4, 16, EncryptMetadata);
 
-    private static byte[] Owner => StandardSecurity.OwnerEntry(OwnerPassword, "", 4, 16);
+    private byte[] Owner => StandardSecurity.OwnerEntry(OwnerPassword, UserPassword, 4, 16);
+
+    private byte[] IdInKey => HasId ? Id : [];
 
     private bool Aes => Method is "/AESV2" or "/AESV3";
 
@@ -127,7 +145,12 @@ internal sealed class CryptFilterDocument
     {
         var metadata = MetadataUnderStdCF ? Encrypt(MetadataObject, Metadata)
             : EncryptMetadata && !PlainMetadata ? EncryptStream(MetadataObject, Metadata) : Metadata;
-        var content = ContentEntries == "" ? EncryptStream(5, Content) : Encrypt(5, Content);
+        var content = ContentOwnFilter switch
+        {
+            null when ContentEntries == "" => EncryptStream(5, Content),
+            "/Identity" => Content,
+            _ => Encrypt(5, Content)
+        };
         var plainTitle = TitleBytes ?? Encoding.ASCII.GetBytes(Title);
         var title = StringFilter is "/Identity" or null ? plainTitle : Encrypt(6, plainTitle);
 
@@ -140,13 +163,13 @@ internal sealed class CryptFilterDocument
             Ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R " +
                   $"{PageEntries?.Invoke(bytes => $"<{Hex(Encrypt(3, bytes))}>")} >>"),
             Stream($"/Type /Metadata /Subtype /XML{MetadataEntries}", metadata),
-            Stream(ContentEntries, content),
+            Stream(ContentOwnFilter == null ? ContentEntries : $"/Filter /Crypt /DecodeParms << /Name {ContentOwnFilter} >>", content),
             Ascii($"<< /Title {(LiteralTitle ? Octal(title) : $"<{Hex(title)}>")} >>"),
             Ascii(Revision3
                 ? $"<< /Filter /Standard {Handler()} /P {Permissions} >>"
                 : $"<< /Filter /Standard {Handler()} /CF << /StdCF << /CFM {Method} /AuthEvent /DocOpen " +
                   $"/Length {FileKey.Length} >> >>{Entry("/StmF", StreamFilter)}{Entry("/StrF", StringFilter)} " +
-                  $"/P {Permissions}{encryptMetadata} >>")
+                  $"/P {Permissions}{encryptMetadata} {HandlerEntries} >>")
         };
         objects.AddRange(ExtraObjects.Select(Ascii));
 
@@ -165,7 +188,7 @@ internal sealed class CryptFilterDocument
         foreach (var offset in offsets)
             table.Append($"{offset:D10} 00000 n\r\n");
         table.Append($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R /Info 6 0 R /Encrypt 7 0 R " +
-                     $"/ID [<{Hex(Id)}> <{Hex(Id)}>] >>\nstartxref\n{xref}\n%%EOF\n");
+                     $"{(HasId ? $"/ID [<{Hex(Id)}> <{Hex(Id)}>]" : "")} >>\nstartxref\n{xref}\n%%EOF\n");
         file.AddRange(Ascii(table.ToString()));
         return [..file];
     }
@@ -175,14 +198,15 @@ internal sealed class CryptFilterDocument
     {
         if (!Aes256)
         {
-            var user = StandardSecurity.UserEntry(FileKey, Id, 4).Concat(new byte[16]).ToArray();
+            var user = StandardSecurity.UserEntry(FileKey, IdInKey, 4).Concat(new byte[16]).ToArray();
             return $"{(Revision3 ? "/V 2 /R 3" : "/V 4 /R 4")} /Length 128 /O <{Hex(Owner)}> /U <{Hex(user)}>";
         }
 
-        var u = Aes256Security.UserEntry("");
-        return $"/V 5 /R 6 /Length 256 /O <{Hex(Aes256Security.OwnerEntry(OwnerPassword, u))}> /U <{Hex(u)}> " +
-               $"/OE <{Hex(Aes256Security.OwnerKeyEntry(OwnerPassword, u, FileKey))}> " +
-               $"/UE <{Hex(Aes256Security.UserKeyEntry("", FileKey))}> " +
+        var revision = Revision == 5 ? 5 : 6;
+        var u = Aes256Security.UserEntry(UserPassword, revision);
+        return $"/V 5 /R {revision} /Length 256 /O <{Hex(Aes256Security.OwnerEntry(OwnerPassword, u, revision))}> /U <{Hex(u)}> " +
+               $"/OE <{Hex(Aes256Security.OwnerKeyEntry(OwnerPassword, u, FileKey, revision))}> " +
+               $"/UE <{Hex(Aes256Security.UserKeyEntry(UserPassword, FileKey, revision))}> " +
                $"/Perms <{Hex(Aes256Security.PermsEntry(Permissions, EncryptMetadata, FileKey))}>";
     }
 

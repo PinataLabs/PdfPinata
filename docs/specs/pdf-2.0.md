@@ -7,10 +7,10 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
 | 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
 | The others, listed in #735 | | see #735 |
-| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | #757 | The annotation appearances and standard font metrics 2.0 requires | done |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 

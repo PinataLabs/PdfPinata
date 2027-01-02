@@ -20,7 +20,9 @@ namespace PdfPinata.Pdf.Security;
 /// hashes all still work there, so a revision 2 or 3 document is unaffected.
 /// </para>
 /// <para>
-/// Only reading uses AES. This library writes RC4 alone, so saving a document never reaches here.
+/// Writing uses AES for a document that was read encrypted with it: an appended revision, and a full
+/// save that keeps the document's encryption. Such a document cannot be opened where there is no AES,
+/// so the refusal comes from reading it. A new document is written with RC4, and never reaches here.
 /// </para>
 /// </remarks>
 internal static class AesProvider

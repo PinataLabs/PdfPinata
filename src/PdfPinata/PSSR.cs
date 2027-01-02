@@ -231,6 +231,12 @@ internal static class PSSR
         + "SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel.None to remove its "
         + "protection deliberately.";
 
+    public static string UserPasswordOfRevision5NotKnown =>
+        "This document was read with its owner password from a file encrypted with revision 5 of the standard "
+        + "security handler, which is deprecated. With a new owner password it is written at revision 6, which "
+        + "needs its user password as well, and the file does not give that away. Set "
+        + "SecuritySettings.UserPassword too.";
+
     public static string OwnerPasswordIsUserPassword =>
         "The owner password is the same as the user password, so anyone who can open the document "
         + "opens it as its owner and none of the permissions it restricts would apply. Set a "
