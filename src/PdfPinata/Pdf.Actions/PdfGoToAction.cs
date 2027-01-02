@@ -55,7 +55,7 @@ public sealed class PdfGoToAction : PdfAction
     private void Inititalize()
     {
         Elements.SetName(PdfAction.Keys.Type, "/Action");
-        Elements.SetName(PdfAction.Keys.S, "/Goto");
+        Elements.SetName(PdfAction.Keys.S, "/GoTo");
     }
 
     /// <summary>

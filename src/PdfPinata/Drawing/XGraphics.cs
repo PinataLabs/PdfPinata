@@ -1691,8 +1691,8 @@ public sealed class XGraphics : IDisposable
 
     /// <summary>
     /// What to write as this content item's own inline <c>/ActualText</c>: the element's declared
-    /// text the first time this element opens a sequence on this page, and an explicit empty string
-    /// - not null - every later time.
+    /// text until a sequence of it on this page is left carrying the text, and an explicit empty
+    /// string - not null - every later time.
     /// </summary>
     /// <remarks>
     /// An element with several content items - a word broken at a hyphen is two, one per line - had
@@ -1715,7 +1715,7 @@ public sealed class XGraphics : IDisposable
 
     /// <summary>
     /// Lets the element's next sequence carry its <c>/ActualText</c>, because the one that carried
-    /// it was taken back unwritten.
+    /// it was taken back or painted nothing.
     /// </summary>
     internal void ActualTextWasTakenBack(PdfStructure.PdfStructureElement element) =>
         _actualTextEmitted.Remove(element);

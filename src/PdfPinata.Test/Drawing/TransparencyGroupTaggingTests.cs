@@ -415,8 +415,7 @@ public class TransparencyGroupTaggingTests
     }
 
     // The element's sequence on the page holds nothing: everything in its scope was drawn in the
-    // group. Left there, it would keep the replacement text, and the sequence in the group that
-    // holds the glyphs would say they stand for nothing.
+    // group.
     [Test]
     public void ActualTextGoesWithTheFirstThingAnElementDrawsWhenThatIsInAGroup()
     {
