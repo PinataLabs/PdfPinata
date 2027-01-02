@@ -132,8 +132,7 @@ better, so ship one if typography matters. See [Fonts](../fonts-and-text/fonts.m
 
 ### Can it use OpenType fonts with PostScript (CFF) outlines?
 
-Yes. TrueType fonts are subset, so the PDF holds only the glyphs it uses. Fonts with PostScript
-outlines are embedded whole, which can add several megabytes for a large CJK font.
+Yes. They are subset, as TrueType fonts are, so the PDF holds only the glyphs it uses.
 
 ### Which PDF versions does it write?
 

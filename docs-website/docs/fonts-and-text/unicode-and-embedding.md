@@ -45,21 +45,17 @@ var renderer = new PdfDocumentRenderer(true);   // Unicode encoding for all text
 
 ## How fonts are embedded
 
-PdfPinata always embeds the font file, whichever encoding you choose. What goes into the PDF depends
-on the kind of outlines the font has:
+PdfPinata always embeds the font, whichever encoding you choose, and subsets it. Only the glyphs the
+document uses go into the file, so a document with one word in it carries a small part of the font. The
+kind of outlines the font has decides where they go:
 
-- **TrueType outlines**, as in most `.ttf` files, are subset. Only the glyphs the document uses go
-  into the file, so a document with one word in it carries a small part of the font.
-- **PostScript (CFF) outlines**, as in many `.otf` files, are embedded whole. A document that uses
-  one character carries the same bytes as one that uses them all.
+- **TrueType outlines**, as in most `.ttf` files, go under `/FontFile2`.
+- **PostScript (CFF) outlines**, as in many `.otf` files, go under `/FontFile3`.
 
 The second page of the demo saves five small documents and reads back the font object each one wrote.
-The embedded TrueType font holds only the few glyphs the word needs. The embedded CFF font is the
-whole file.
+Each embedded font holds only the few glyphs the word needs.
 
-Chinese, Japanese and Korean text works with the Unicode encoding and a font that has the glyphs. CJK
-fonts are large, and CJK fonts with CFF outlines are embedded whole, so each document that uses one
-can grow by several megabytes. If a TrueType version of the font exists, use it.
+Chinese, Japanese and Korean text works with the Unicode encoding and a font that has the glyphs.
 
 ## Copying text back out
 
