@@ -8,6 +8,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
+| #757 | The annotation appearances and standard font metrics 2.0 requires | done |
 | 2, #737 to 12, #747 | The rest, listed in #735 | not started |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -148,15 +149,32 @@ Any of these in a file that is opened and saved is kept, because what a file cam
 2.0 namespace and remain in the 1.7 namespace, which is the default at 2.0 as well. Erratum 62 says so.
 PinataLayout's `/Reference` and `/Note` are valid as they are.
 
-### Required at 2.0, and not always written
+### Required at 2.0
 
-The model also marks what 2.0 makes required. These two are gaps in a file the library writes as 2.0,
-and no child of #735 covers them:
+The model also marks what 2.0 makes required. Two of these the library left out, because earlier versions
+allow it, and a save at 2.0 now writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
+everything that can raise the version and before unreachable objects are dropped: each needs an indirect
+object, so neither can wait until the entry is written. A later save below 2.0 takes them away again.
 
-- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty. `PdfTextAnnotation`,
-  `PdfRubberStampAnnotation` and `PdfFileAttachmentAnnotation` write none.
+- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty.
+  `IconAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
+  `PdfFileAttachmentAnnotation` that has none. The icons are this library's own (`AnnotationIcons`), and
+  a stamp's words are drawn as lines, because a save must not need a font resolver. An icon is fitted
+  into the top left of the rectangle and a stamp fills it. A name that is not a standard one gives a
+  note or an attachment its default icon, and a stamp a frame with no words. The next save draws the
+  icon again if its name, colour, opacity or size has changed.
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
-  `PdfAcroForm.AddStandardFont` writes none of them.
+  `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
+  in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Where the caller supplied any
+  of the four, none is added. A `/BaseFont` that is not one of the 14, or a name for one such as Arial,
+  has no published metrics and gets none.
+
+**What a file came with is left alone.** An annotation or a font read from a file without these is written
+back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
+
+**Still without an `/AP` at 2.0:** a widget the library has nothing to draw for, such as an empty text field
+with no colours, or a button the caller drew nothing for; an annotation that draws itself and was asked to
+draw nothing; and a `PdfGenericAnnotation` whose caller gave it none.
 
 ## The example files
 

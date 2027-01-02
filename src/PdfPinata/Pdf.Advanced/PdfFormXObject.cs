@@ -46,6 +46,12 @@ public sealed class PdfFormXObject : PdfXObject, IContentStream
     }
 
     /// <summary>
+    /// What an icon was drawn from, where this form is the appearance a save drew for an annotation
+    /// that had none, and otherwise null. See <see cref="Annotations.IconAppearances"/>.
+    /// </summary>
+    internal object IconDrawnFrom { get; set; }
+
+    /// <summary>
     /// The key marking a form as one a page resize wrapped a page's content in. Private to
     /// PdfPinata; a reader that does not know it ignores it, as PDF requires of any key it
     /// does not recognise.

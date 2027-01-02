@@ -168,6 +168,25 @@ static partial class Core14Tables
         656, 659, 662, 665, 667, 670, 673, 676, 679, 682, 685, 688, 691, 694, 697, 702,
     };
 
+    /// <summary>What a font descriptor says of each font, indexed by <see cref="Core14Font"/>.</summary>
+    internal static readonly Core14Descriptor[] Descriptors =
+    {
+        new(-23, -250, 715, 805, 0, 629, -157, 562, 51, true), // Courier
+        new(-113, -250, 749, 801, 0, 629, -157, 562, 106, true), // Courier-Bold
+        new(-57, -250, 869, 801, -12, 629, -157, 562, 106, true), // Courier-BoldOblique
+        new(-27, -250, 849, 805, -12, 629, -157, 562, 51, true), // Courier-Oblique
+        new(-166, -225, 1000, 931, 0, 718, -207, 718, 88, false), // Helvetica
+        new(-170, -228, 1003, 962, 0, 718, -207, 718, 140, false), // Helvetica-Bold
+        new(-174, -228, 1114, 962, -12, 718, -207, 718, 140, false), // Helvetica-BoldOblique
+        new(-170, -225, 1116, 931, -12, 718, -207, 718, 88, false), // Helvetica-Oblique
+        new(-180, -293, 1090, 1010, 0, 1010, -293, 0, 85, false), // Symbol
+        new(-168, -218, 1000, 935, 0, 683, -217, 676, 139, false), // Times-Bold
+        new(-200, -218, 996, 921, -15, 683, -217, 669, 121, false), // Times-BoldItalic
+        new(-169, -217, 1010, 883, -15.5, 683, -217, 653, 76, false), // Times-Italic
+        new(-168, -218, 1000, 898, 0, 683, -217, 662, 84, false), // Times-Roman
+        new(-1, -143, 981, 820, 0, 820, -143, 0, 90, false), // ZapfDingbats
+    };
+
     // Each array below is a glyph number to advance width, in thousandths of an em, 0xFFFF where the font has no such glyph.
     static readonly ushort[] WidthsCourier =
     {
