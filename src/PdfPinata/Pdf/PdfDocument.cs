@@ -409,6 +409,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// other mode either renumbers the objects or does not keep the bytes, and both make appending
     /// impossible.
     /// </para>
+    /// <para>
+    /// A revision of an encrypted document keeps the encryption of the file, because the earlier
+    /// revisions stay encrypted as they were. Passwords, permissions and a security level set in
+    /// <see cref="SecuritySettings"/> are ignored here; <see cref="Save(Stream)"/> applies them.
+    /// </para>
     /// </remarks>
     public void SaveIncremental(Stream stream)
     {
@@ -433,15 +438,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // The revision is encrypted with the keys the document was read with, not with new ones as
         // a full save can make: the revisions before it stay encrypted under the old keys and the
         // encryption dictionary that describes them, and a file has only one (ISO 32000-1 7.5.6).
-        var securityHandler = _readEncrypted ? _trailer.SecurityHandler : null;
-        securityHandler?.PrepareToAppend();
-        var strayHandler = _readEncrypted ? null : _trailer._securityHandler;
-        if (!_readEncrypted)
+        // So that dictionary is not written again, whatever was set in SecuritySettings or an
+        // earlier full save made of it, and the trailer goes on naming it where such a save took
+        // the entry out.
+        if (_readEncrypted)
+            _trailer.Elements[PdfTrailer.Keys.Encrypt] = _trailer.SecurityHandler.Reference;
+        else
             _trailer.Elements.Remove(PdfTrailer.Keys.Encrypt);
-        var writer = new PdfWriter(stream, securityHandler);
+        var writer = new PdfWriter(stream, _handlerForAppending);
         try
         {
-            var changed = ChangedReferences(strayHandler);
+            var changed = ChangedReferences();
             foreach (var iref in changed)
             {
                 iref.Position = writer.Position;
@@ -512,7 +519,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// The objects an appended revision has to write: every one changed since the document was
     /// read, and every one added since.
     /// </summary>
-    private List<PdfReference> ChangedReferences(PdfStandardSecurityHandler strayHandler)
+    private List<PdfReference> ChangedReferences()
     {
         var changed = new List<PdfReference>();
         foreach (var iref in _irefTable.AllReferences)
@@ -520,8 +527,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
             // A trailer that is a cross-reference stream is also an object in the table, and
             // setting an entry on it - /Info, created on save for a file that had none - marks
             // it changed. It is the previous revision's index and is never written again: the
-            // new revision gets an index of its own.
-            if (iref.Value == _trailer || (strayHandler != null && iref.Value == strayHandler))
+            // new revision gets an index of its own. Nor is the security handler ever written.
+            if (iref.Value == _trailer || (_trailer._securityHandler != null && iref.Value == _trailer._securityHandler))
                 continue;
 
             if (iref.Value != null && (iref.Value.IsDirty || !_originalObjectNumbers.Contains(iref.ObjectNumber)))
@@ -628,11 +635,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
             // than from being changed, and none of it needs writing again.
             iref.Value?.IsDirty = false;
         }
+
+        _handlerForAppending = _readEncrypted ? _trailer.SecurityHandler.CopyForAppending() : null;
     }
 
     private byte[] _originalBytes;
     private long _originalStartXref;
     private HashSet<int> _originalObjectNumbers;
+
+    /// <summary>What encrypts an appended revision, or null when the file was read unencrypted.</summary>
+    private PdfStandardSecurityHandler _handlerForAppending;
 
     /// <summary>
     /// Whether the file this document was read from was encrypted, recorded by the reader as it
