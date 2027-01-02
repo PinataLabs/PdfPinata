@@ -28,6 +28,15 @@ than guess at a syntax and ship links that may not navigate, no `pdfua-2` docume
 `PdfUA2` says so in its own remarks, and the four rules that *were* fixed for it stay fixed. It is a
 claim the library can make and cannot yet stand behind, and the enum member says which.
 
+**The claim raises the version to 2.0, and the version is what decides the tags.** The namespace and
+`/FENote` are written for any tagged document at `Version >= 20`, claiming or not, and for none below
+it. The claim reaches them by raising the version at the start of `PdfDocument.PrepareForSave`, before
+the structure tree is built. The other two rules, `pdfuaid:rev` and `/ListNumbering`, do not depend on
+the version. A PDF/A-1, 2 or 3 claim is refused on a document at PDF 2.0 and beside a PDF/UA-2 claim,
+because those parts are defined on PDF 1.4 and 1.7. Both are checked in
+`PdfConformanceWriter.CheckVersionAgainstProfile`, which a save runs before it changes the structure
+tree, so a document refused at PDF 2.0 can be set to 1.7 and saved with its PDF 1.7 tags.
+
 ## Problem Statement
 
 **Four archival rules are real, and none of them is checked.** A document may claim PDF/A-1 and paint

@@ -103,16 +103,11 @@ public static class PdfSignatures
     }
 
     /// <summary>
-    /// The bytes of <c>/Contents</c>, one per character.
+    /// The bytes of <c>/Contents</c> as the file holds them, whatever mark they open with.
     /// </summary>
-    /// <remarks>
-    /// A PDF string is a byte string throughout this library — the lexer reads one character per
-    /// byte and the writer asserts it on the way out — so turning one back into bytes is the raw
-    /// encoding and never a text decoding.
-    /// </remarks>
     private static byte[] ContentsOf(PdfDictionary value)
     {
-        return value.Elements["/Contents"] is PdfString contents ? PdfEncoders.RawEncoding.GetBytes(contents.Value) : [];
+        return PdfItemValues.TryGetBytes(value.Elements["/Contents"], out var contents) ? contents : [];
     }
 
     private static DateTime? SigningTimeOf(PdfDictionary value)

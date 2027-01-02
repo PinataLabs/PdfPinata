@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Filters;
 
 namespace PdfPinata.Pdf.Metadata;
 
@@ -45,26 +46,8 @@ internal static class PdfResourceConformanceRules
     }
 
     /// <summary>Whether any image the page reaches is filtered with <c>/JPXDecode</c>.</summary>
-    internal static bool UsesJpxImage(PdfPageResourceUsage usage) => usage.Images.Any(HasJpxFilter);
-
-    private static bool HasJpxFilter(PdfDictionary image)
-    {
-        var filter = PdfReference.Dereference(image.Elements["/Filter"]);
-
-        if (filter is PdfName single)
-            return single.Value == "/JPXDecode";
-
-        if (filter is PdfArray array)
-        {
-            foreach (var item in array.Elements)
-            {
-                if (PdfReference.Dereference(item) is PdfName { Value: "/JPXDecode" })
-                    return true;
-            }
-        }
-
-        return false;
-    }
+    internal static bool UsesJpxImage(PdfPageResourceUsage usage) =>
+        usage.Images.Any(image => Filtering.NamesOf(image.Elements["/Filter"]).Contains("/JPXDecode"));
 
     /// <summary>Whether any image the page reaches is set to interpolate.</summary>
     internal static bool UsesInterpolatedImage(PdfPageResourceUsage usage) =>

@@ -162,6 +162,14 @@ public class FilteringTests
         Filtering.Decode(encoded, chain, null).Should().Equal(data);
     }
 
+    [Test]
+    public void AChainWithAFilterThatCannotBeAppliedDecodesToNothing()
+    {
+        var chain = new PdfArray(new PdfDocument(), new PdfName("/Crypt"), new PdfName("/FlateDecode"));
+
+        Filtering.Decode(Filtering.FlateDecode.Encode("abc"u8.ToArray()), chain, null).Should().BeNull();
+    }
+
     // ----- parameters in a shape other than the one the filter entry asks for -----------------------
 
     // ISO 32000-1 Table 5 wants /DecodeParms in the shape of /Filter: a dictionary for a name, an
