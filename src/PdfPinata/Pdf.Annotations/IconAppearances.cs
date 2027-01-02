@@ -52,7 +52,8 @@ internal static class IconAppearances
         var height = Math.Abs(rect.Y2 - rect.Y1);
         if (!required || (width <= 0 && height <= 0))
         {
-            if (drawn != null)
+            // An /AP with an /R or a /D the caller added is theirs to keep, and is not valid without its /N.
+            if (drawn != null && annotation.Elements.GetDictionary(PdfAnnotation.Keys.AP).Elements.Count == 1)
                 annotation.RemoveAppearance();
             return;
         }

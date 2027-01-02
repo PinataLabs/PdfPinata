@@ -154,7 +154,8 @@ PinataLayout's `/Reference` and `/Note` are valid as they are.
 The model also marks what 2.0 makes required. Two of these the library left out, because earlier versions
 allow it, and a save at 2.0 now writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
 everything that can raise the version and before unreachable objects are dropped: each needs an indirect
-object, so neither can wait until the entry is written. A later save below 2.0 takes them away again.
+object, so neither can wait until the entry is written. A later save below 2.0 takes them away again,
+except an `/AP` the caller has since added an `/R` or a `/D` to.
 
 - **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty.
   `IconAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
@@ -166,8 +167,8 @@ object, so neither can wait until the entry is written. A later save below 2.0 t
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
   `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
   in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Where the caller supplied any
-  of the four, none is added. A `/BaseFont` that is not one of the 14, or a name for one such as Arial,
-  has no published metrics and gets none.
+  of the four, none is added. Another name for one of the 14, such as Arial, gets the metrics of that
+  font. Any other `/BaseFont` has no published metrics and gets none.
 
 **What a file came with is left alone.** An annotation or a font read from a file without these is written
 back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.

@@ -206,6 +206,20 @@ public sealed class RequiredAtPdf20Tests : IDisposable
     }
 
     [Test]
+    public void ARolloverAppearanceTheCallerAddedIsKeptBelowPdf20()
+    {
+        var document = With(new PdfTextAnnotation(), 20);
+        Saved.Bytes(document);
+        var appearance = document.Pages[0].Annotations[0].Elements.GetDictionary("/AP");
+        appearance.Elements["/R"] = appearance.Elements["/N"];
+
+        document.Version = 17;
+
+        document.Reopened().Pages[0].Annotations[0].Elements.GetDictionary("/AP").Elements.Keys
+            .Should().BeEquivalentTo("/N", "/R");
+    }
+
+    [Test]
     public void AnEmptyRectangleNeedsNoAppearanceAndANarrowOneHasIt()
     {
         foreach (var make in OneOfEach())
