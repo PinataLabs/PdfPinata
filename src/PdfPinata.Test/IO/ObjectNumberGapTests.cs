@@ -54,6 +54,19 @@ public class ObjectNumberGapTests
     }
 
     [Test]
+    public void AFileThatSkipsMillionsOfNumbersStaysSmall()
+    {
+        var document = Saved.Open(File([(1, 0), (2, 0), (3, 0), (2_000_000_000, 0)]), PdfDocumentOpenMode.Append);
+
+        var bytes = Saved.Bytes(document);
+
+        bytes.Length.Should().BeLessThan(10_000);
+        var reopened = Saved.Open(bytes);
+        reopened.PageCount.Should().Be(1);
+        reopened.Internals.Catalog.Elements.GetDictionary("/Probe").Elements.GetString("/Says").Should().Be("found");
+    }
+
+    [Test]
     public void AnObjectTakenOutBeforeTheSaveLeavesAFreeNumber()
     {
         var document = Saved.Open(File(NoGap), PdfDocumentOpenMode.Append);
