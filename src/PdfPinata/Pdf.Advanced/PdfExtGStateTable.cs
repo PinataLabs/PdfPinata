@@ -46,18 +46,30 @@ public sealed class PdfExtGStateTable : PdfResourceTable
 
 
     /// <summary>
-    /// Gets a PdfExtGState with the key 'CA' set to the specified alpha value.
+    /// Gets a PdfExtGState with the key 'CA' set to the specified alpha value. With
+    /// <paramref name="overprint"/> it makes strokes overprint and fills not; without, it leaves
+    /// overprint as it is.
     /// </summary>
-    public PdfExtGState GetExtGStateStroke(double alpha, bool overprint)
+    public PdfExtGState GetExtGStateStroke(double alpha, bool overprint) =>
+        GetStroke(alpha, overprint ? true : null);
+
+    /// <summary>
+    /// Gets the state that strokes at an alpha, with overprint for strokes switched on or off, or
+    /// left as it is where <paramref name="overprint"/> is null. Switching it either way switches
+    /// it off for fills, because /OP sets both where there is no /op (ISO 32000-1 Table 58).
+    /// </summary>
+    internal PdfExtGState GetStroke(double alpha, bool? overprint)
     {
         var key = PdfExtGState.MakeKey(alpha, overprint);
         if (!_strokeAlphaValues.TryGetValue(key, out var extGState))
         {
             extGState = new PdfExtGState(Owner) { StrokeAlpha = alpha };
-            if (overprint)
+            if (overprint is { } strokes)
             {
-                extGState.StrokeOverprint = true;
-                extGState.Elements.SetInteger(PdfExtGState.Keys.OPM, 1);
+                extGState.StrokeOverprint = strokes;
+                extGState.NonStrokeOverprint = false;
+                if (strokes)
+                    extGState.Elements.SetInteger(PdfExtGState.Keys.OPM, 1);
             }
             _strokeAlphaValues[key] = extGState;
         }
@@ -65,18 +77,27 @@ public sealed class PdfExtGStateTable : PdfResourceTable
     }
 
     /// <summary>
-    /// Gets a PdfExtGState with the key 'ca' set to the specified alpha value.
+    /// Gets a PdfExtGState with the key 'ca' set to the specified alpha value. With
+    /// <paramref name="overprint"/> it makes fills overprint; without, it leaves overprint as it is.
     /// </summary>
-    public PdfExtGState GetExtGStateNonStroke(double alpha, bool overprint)
+    public PdfExtGState GetExtGStateNonStroke(double alpha, bool overprint) =>
+        GetNonStroke(alpha, overprint ? true : null);
+
+    /// <summary>
+    /// Gets the state that fills at an alpha, with overprint for fills switched on or off, or left
+    /// as it is where <paramref name="overprint"/> is null.
+    /// </summary>
+    internal PdfExtGState GetNonStroke(double alpha, bool? overprint)
     {
         var key = PdfExtGState.MakeKey(alpha, overprint);
         if (!_nonStrokeStates.TryGetValue(key, out var extGState))
         {
             extGState = new PdfExtGState(Owner) { NonStrokeAlpha = alpha };
-            if (overprint)
+            if (overprint is { } fills)
             {
-                extGState.NonStrokeOverprint = true;
-                extGState.Elements.SetInteger(PdfExtGState.Keys.OPM, 1);
+                extGState.NonStrokeOverprint = fills;
+                if (fills)
+                    extGState.Elements.SetInteger(PdfExtGState.Keys.OPM, 1);
             }
 
             _nonStrokeStates[key] = extGState;
