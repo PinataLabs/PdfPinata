@@ -709,7 +709,8 @@ internal static class PdfConformanceWriter
         // Left uncompressed on purpose. The packet is meant to be findable by a tool that scans the
         // bytes without parsing the PDF around it, which is the whole reason it carries those
         // xpacket markers, and a compressed packet is invisible to one.
-        stream.CreateStream(metadata.Build());
+        var replaced = PdfReference.Dereference(document.Catalog.Elements[PdfCatalog.Keys.Metadata]) as PdfDictionary;
+        stream.CreateStream(metadata.Build()).TakeProtectionOf(replaced?.Stream);
 
         document._irefTable.Add(stream);
         document.Catalog.Elements[PdfCatalog.Keys.Metadata] = stream.Reference;

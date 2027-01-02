@@ -240,7 +240,7 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
         // Taken off whether or not there is anything to decrypt, or the stream would not unfilter.
         var ownCryptFilter = TakeOffCryptFilter(dict);
         if (ownCryptFilter != null)
-            _ownCryptFilters.AddOrUpdate(dict.Stream, ownCryptFilter);
+            dict.Stream.OwnCryptFilter = new StreamCryptFilter(CryptFilterSet, ownCryptFilter);
 
         var bytes = dict.Stream.Value;
         if (bytes.Length == 0)
@@ -470,7 +470,7 @@ public sealed partial class PdfStandardSecurityHandler : PdfSecurityHandler
         // Set by ValidatePassword, which every document read encrypted has been through.
         Debug.Assert(stringEncryptor != null && streamEncryptor != null);
 
-        // The encryptors hold the file key, so the copy needs its own. It shares _ownCryptFilters.
+        // The encryptors hold the file key, so the copy needs its own. It shares CryptFilterSet.
         var copy = (PdfStandardSecurityHandler)Clone();
         copy._document = _document;
         EncryptorFactory.Create(_document, copy, out copy.stringEncryptor, out copy.streamEncryptor);
