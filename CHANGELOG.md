@@ -66,6 +66,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`PdfTextExtractor.ExtractText` keeps raised text on its line.** A superscript drawn with a text rise, or a vowel mark that a font raises, started a new line in the extracted text. (#685)
 - **Page rendering draws the fill and stroke of one operator as one object.** Where `B`, `B*`, `b`, `b*` or text rendering mode 2 or 6 painted in a blend mode, at an alpha or through a soft mask, the stroke was blended with its own fill, so the inner half of a border came out darker than the outer half. The stroke now replaces the fill under it and the two are blended with the page once (ISO 32000-1 11.7.4.4), for text whatever `/TK` says. A fill and a stroke written as two operators still blend with each other, and an opaque stroke is drawn as before. A device that does not take a knockout group through `TryDrawGroup` is handed the two as before, and the render now reports that with the subject `/K`. (#678)
 
+- **`PdfGoToAction` writes the action type `/GoTo`.** It wrote `/Goto`, and names are case-sensitive, so no reader recognised the action, this library among them: a link did nothing, and an outline entry had no destination page. (#750)
+
 ## [0.7.0] - 2026-12-27
 
 ### API & Packaging
