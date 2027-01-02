@@ -815,17 +815,42 @@ public sealed class PdfDocument : PdfObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Every object a file written whole holds, in the order of their numbers: all of them, but for
+    /// the object streams and cross-reference streams of the file a document open for appending was
+    /// read from.
+    /// </summary>
+    /// <remarks>
+    /// Those describe the revisions of that file and nothing in this one, and an object stream holds
+    /// the objects in it as they were before any change. They stay in the table, because their
+    /// numbers are still taken in the file <see cref="SaveIncremental"/> appends to.
+    /// <para>
+    /// The name is asked for rather than the class. The reader makes a <see cref="PdfObjectStream"/>
+    /// of whatever has the number an entry gives, and a later revision may have given the number of
+    /// an old object stream to something the document uses.
+    /// </para>
+    /// </remarks>
+    internal PdfReference[] ReferencesForFullSave()
+    {
+        var references = _irefTable.AllReferences;
+        return _originalBytes == null
+            ? references
+            : Array.FindAll(references, iref => iref.Value is not PdfDictionary { Stream: not null } dictionary
+                || dictionary.Elements.GetNameOrEmpty(PdfObjectStream.Keys.Type) is not ("/ObjStm" or "/XRef"));
+    }
+
     private void WriteWithCrossReferenceTable(PdfWriter writer)
     {
         writer.WriteFileHeader(this);
-        foreach (var iref in _irefTable.AllReferences)
+        var references = ReferencesForFullSave();
+        foreach (var iref in references)
         {
             iref.Position = writer.Position;
             iref.Value.WriteObject(writer);
         }
 
         var startxref = writer.Position;
-        var size = _irefTable.WriteObject(writer);
+        var size = PdfCrossReferenceTable.WriteObject(writer, references);
         writer.WriteRaw("trailer\n");
         _trailer.Elements.SetInteger("/Size", size);
         _trailer.WriteObject(writer);

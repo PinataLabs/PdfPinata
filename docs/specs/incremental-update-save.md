@@ -74,6 +74,12 @@ and `/Encrypt` carried over. Three choices in it:
   with a classic one, so which kind indexes the original is kept when the document is opened
   (`_originalCrossReferenceStream`) and not asked of the trailer. And it takes out the `/Prev` a
   revision left on the trailer, which names an offset in the original (#774).
+  The object streams and cross-reference streams of the original are passed over as a full save
+  writes, and stay in the table (`PdfDocument.ReferencesForFullSave`, #779): an object stream holds
+  the original text of every object in it, and the numbers are still taken in the file the next
+  revision is appended to. They are known by `/Type`, not by class, because the reader makes a
+  `PdfObjectStream` of whatever now has the number an old entry names. Any other object that nothing
+  refers to is still written.
 - **The changed objects stand on their own** (type 1 entries) rather than going into an object stream.
   A revision is usually a handful of objects, where packing saves little.
 - **A classic section after a stream is not written**, though ISO 32000-1 does not forbid it: this is

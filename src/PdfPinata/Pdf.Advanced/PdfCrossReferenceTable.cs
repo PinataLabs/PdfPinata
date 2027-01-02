@@ -178,7 +178,8 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     internal int MaxObjectNumber;
 
     /// <summary>
-    /// Writes the xref section in pdf stream, and answers the <c>/Size</c> that goes with it.
+    /// Writes the xref section for the objects given, which are in the order of their numbers, and
+    /// answers the <c>/Size</c> that goes with it.
     /// </summary>
     /// <remarks>
     /// The first section of a file has one subsection, which begins at object 0, and an entry in it
@@ -192,9 +193,8 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     /// them, as in a revision, and a number with no entry is a null object to a reader all the same.
     /// </para>
     /// </remarks>
-    internal int WriteObject(PdfWriter writer)
+    internal static int WriteObject(PdfWriter writer, PdfReference[] irefs)
     {
-        var irefs = AllReferences;
         var size = irefs[^1].ObjectNumber + 1;
 
         if (irefs[^1].ObjectNumber - irefs.Length > MostFreeEntries)

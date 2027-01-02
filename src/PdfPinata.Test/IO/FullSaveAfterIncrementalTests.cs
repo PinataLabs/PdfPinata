@@ -28,7 +28,17 @@ public class FullSaveAfterIncrementalTests
 {
     private const string NewTitle = "Changed";
 
+    private const string OldTitle = "Title of the original";
+
     private const string NotEncrypted = "none";
+
+    public enum Indexed
+    {
+        ByAStream,
+        ByAStreamAfterATable,
+        ByATableAndAStreamInOneRevision,
+        ByThreeStreams
+    }
 
     [Test]
     [MatrixDataSource]
@@ -119,6 +129,126 @@ public class FullSaveAfterIncrementalTests
         ObjectsIn(second).Should().Be(ObjectsIn(first));
         ShouldReadBack(second);
     }
+
+    [Test]
+    [MatrixDataSource]
+    public void AFullSaveLeavesOutTheStreamsThatIndexedTheOriginal([Matrix] Indexed original,
+        [Matrix] PdfCrossReferenceFormat savedAs)
+    {
+        var bytes = Titled(original);
+        bytes.Should().Match<byte[]>(file => ObjectStreams(file).Any(content => HoldsOldTitle(content)));
+        var document = Open(bytes);
+        document.Info.Title.Should().Be(OldTitle);
+        document.Info.Title = NewTitle;
+        document.Options.CrossReferenceFormat = savedAs;
+
+        var whole = Saved.Bytes(document);
+
+        IndexStreamsIn(whole).Should().Equal(savedAs == PdfCrossReferenceFormat.Stream ? ["ObjStm", "XRef"] : []);
+        ObjectStreams(whole).Append(Encoding.Latin1.GetString(whole)).Should().NotContain(content => HoldsOldTitle(content));
+        ShouldReadBack(whole);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void BothKindsOfSaveAreRightAfterTheOriginalsStreamsWereLeftOut([Matrix] Indexed original,
+        [Matrix] PdfCrossReferenceFormat savedAs)
+    {
+        var bytes = Titled(original);
+        var document = Open(bytes);
+        document.Options.CrossReferenceFormat = savedAs;
+        document.Info.Title = NewTitle;
+        var first = Saved.Bytes(document);
+        using var output = new MemoryStream();
+        document.SaveIncremental(output);
+        var second = Saved.Bytes(document);
+
+        var updated = output.ToArray();
+        updated.Take(bytes.Length).Should().Equal(bytes);
+        ObjectStreams(updated[bytes.Length..]).Should().BeEmpty();
+        ShouldReadBack(updated);
+        ObjectsIn(second).Should().Be(ObjectsIn(first));
+        ShouldReadBack(second);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void AFullSaveOfAnEncryptedFileLeavesThemOutToo([Matrix("/AESV2", "/AESV3")] string cipher,
+        [Matrix] PdfCrossReferenceFormat savedAs)
+    {
+        var document = Open(Original(cipher, PdfCrossReferenceFormat.Stream));
+        document.Info.Title = NewTitle;
+        document.Options.CrossReferenceFormat = savedAs;
+
+        var whole = Saved.Bytes(document);
+
+        IndexStreamsIn(whole).Should().Equal(savedAs == PdfCrossReferenceFormat.Stream ? ["ObjStm", "XRef"] : []);
+        ShouldReadBack(whole);
+    }
+
+    [Test]
+    [Arguments(PdfCrossReferenceFormat.Classic)]
+    [Arguments(PdfCrossReferenceFormat.Stream)]
+    public void AnObjectThatTookTheNumberOfAnOldObjectStreamIsKept(PdfCrossReferenceFormat savedAs)
+    {
+        var pdf = new SplicedPdf();
+        pdf.OnePage("0 0 1 rg 20 20 100 100 re f");
+        pdf.ObjectStream(6, (5, $"<< /Title ({OldTitle}) >>"));
+        var previous = pdf.CrossReferenceStream(7, "/Info 5 0 R ");
+        const string content = "1 0 0 rg 20 20 100 100 re f";
+        pdf.Object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R >>");
+        pdf.Object(4, "null");
+        pdf.Object(5, $"<< /Title ({NewTitle}) >>");
+        pdf.Object(6, SplicedPdf.Stream(content));
+        pdf.ClassicTable(firstId: 3, count: 4, trailer: "/Size 8 /Root 1 0 R /Info 5 0 R /Prev " + previous);
+        var document = Open(pdf.ToBytes());
+        document.Options.CrossReferenceFormat = savedAs;
+
+        var whole = Saved.Bytes(document);
+
+        ShouldReadBack(whole);
+        var page = Saved.Open(whole).Pages[0];
+        Encoding.Latin1.GetString(page.Contents.Elements.GetDictionary(0).Stream.UnfilteredValue).Should().Be(content);
+    }
+
+    /// <summary>A file of one page whose title, <see cref="OldTitle"/>, is in an object stream.</summary>
+    private static byte[] Titled(Indexed indexed)
+    {
+        var title = (5, $"<< /Title ({OldTitle}) >>");
+        var pdf = new SplicedPdf();
+        pdf.OnePage("0 0 1 rg 20 20 100 100 re f");
+        switch (indexed)
+        {
+            case Indexed.ByAStreamAfterATable:
+                pdf.Object(5, "<< /Title (Draft) >>");
+                var table = pdf.ClassicTable(firstId: 0, count: 6, trailer: "/Size 6 /Root 1 0 R /Info 5 0 R");
+                pdf.ObjectStream(6, title);
+                pdf.CrossReferenceStream(7, $"/Info 5 0 R /Prev {table} ", only: [5, 6]);
+                break;
+
+            case Indexed.ByATableAndAStreamInOneRevision:
+                pdf.ObjectStream(6, title);
+                var stream = pdf.CrossReferenceStream(7, only: [5, 6]);
+                pdf.ClassicTable(firstId: 0, count: 5, free: [5], trailer: $"/Size 8 /Root 1 0 R /Info 5 0 R /XRefStm {stream}");
+                break;
+
+            default:
+                pdf.ObjectStream(6, title);
+                pdf.CrossReferenceStream(7, "/Info 5 0 R ");
+                break;
+        }
+
+        var bytes = pdf.ToBytes();
+        return indexed == Indexed.ByThreeStreams
+            ? Revisions.AppendChange(Revisions.AppendChange(bytes, _ => { }), _ => { })
+            : bytes;
+    }
+
+    private static bool HoldsOldTitle(string content) =>
+        content.Contains(OldTitle) || content.Contains(Utf16Hex(OldTitle));
+
+    private static IEnumerable<string> IndexStreamsIn(byte[] bytes) =>
+        Regex.Matches(Encoding.Latin1.GetString(bytes), @"/Type\s*/(ObjStm|XRef)\b").Select(match => match.Groups[1].Value);
 
     /// <summary>The decoded data of every object stream in an unencrypted file, whether or not anything refers to it.</summary>
     private static List<string> ObjectStreams(byte[] bytes) =>

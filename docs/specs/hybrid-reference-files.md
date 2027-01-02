@@ -137,7 +137,7 @@ writes a classic table or writes cross-reference streams throughout (see
 [cross-reference-streams.md](cross-reference-streams.md)). A hybrid file is a compatibility measure
 for readers older than PDF 1.5, and writing one would mean writing both kinds of section for every
 revision. Note the consequence for anyone reading a hybrid file here: **saving it produces an
-ordinary file**, so the objects now have to be reachable the plain way in the copy — which is what
+ordinary file**, without the stream or the object streams it indexed, so the objects now have to be reachable the plain way in the copy — which is what
 `ItSurvivesBeingSavedAsAnOrdinaryFile` pins.
 
 ## Tests
