@@ -252,8 +252,8 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
 
         new PdfName(PdfStream.Keys.Filter).WriteObject(writer);
         writer.WriteRaw("[/Crypt");
-        // A name that is an object of its own is written out, because this library does not follow a
-        // reference inside the array when it reads one.
+        // A name that is an object of its own is written out, because not every reader follows a
+        // reference inside the array. No release of this library before this one does.
         foreach (var filter in filters)
             (PdfItemValues.TryGetName(filter, out var name) ? new PdfName(name) : filter).WriteObject(writer);
         writer.WriteRaw("]\n");
