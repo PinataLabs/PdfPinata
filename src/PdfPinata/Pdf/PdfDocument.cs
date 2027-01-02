@@ -40,6 +40,7 @@ using System.Threading;
 using JetBrains.Annotations;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.AcroForms;
@@ -569,23 +570,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         var ordered = new List<PdfReference>(changed);
         ordered.Sort(PdfReference.Comparer);
 
-        var at = 0;
-        while (at < ordered.Count)
-        {
-            var runLength = 1;
-            while (at + runLength < ordered.Count
-                   && ordered[at + runLength].ObjectNumber == ordered[at].ObjectNumber + runLength)
-                runLength++;
-
-            writer.WriteRaw($"{ordered[at].ObjectNumber} {runLength}\n");
-            for (var index = at; index < at + runLength; index++)
-            {
-                // Exactly 20 bytes per line, as the classic table demands.
-                writer.WriteRaw($"{ordered[index].Position:0000000000} {ordered[index].GenerationNumber:00000} n \n");
-            }
-
-            at += runLength;
-        }
+        PdfCrossReferenceTable.WriteRuns(writer, ordered);
     }
 
     /// <summary>
@@ -689,8 +674,46 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         PrepareForSave();
 
+        // Only a full save does this. A revision appended to a file holds what the caller changed,
+        // and a packet nobody asked for can be more than a certified document allows.
+        _defaultMetadata = Metadata.PdfConformanceWriter.AttachDefaultMetadata(this);
+
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    /// <summary>
+    /// The fonts <see cref="PdfAcroForm.AddStandardFont"/> made in this document.
+    /// </summary>
+    internal List<StandardFontMetrics> StandardFonts { get; } = [];
+
+    /// <summary>
+    /// Whether a save has drawn an appearance PDF 2.0 requires, which a later one below 2.0 removes.
+    /// </summary>
+    internal bool HasDrawnIcons { get; set; }
+
+    /// <summary>
+    /// The XMP packet the last full save added because the document is PDF 2.0, or null.
+    /// </summary>
+    private PdfDictionary _defaultMetadata;
+
+    /// <summary>
+    /// Takes the packet the last save added out again, so that this one is built from the
+    /// information dictionary as it is now, and is not taken for a packet the document came with.
+    /// </summary>
+    private void RemoveDefaultMetadata()
+    {
+        if (_defaultMetadata == null)
+            return;
+
+        if (Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) == _defaultMetadata)
+        {
+            var changed = Catalog.IsDirty;
+            Catalog.Elements.Remove(PdfCatalog.Keys.Metadata);
+            Catalog.IsDirty = changed;
+        }
+        _irefTable.Remove(_defaultMetadata.Reference);
+        _defaultMetadata = null;
     }
 
     private void Write(PdfWriter writer)
@@ -770,19 +793,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void WriteWithCrossReferenceTable(PdfWriter writer)
     {
         writer.WriteFileHeader(this);
-        var irefs = _irefTable.AllReferences;
-        var count = irefs.Length;
-        for (var idx = 0; idx < count; idx++)
+        foreach (var iref in _irefTable.AllReferences)
         {
-            var iref = irefs[idx];
             iref.Position = writer.Position;
             iref.Value.WriteObject(writer);
         }
 
         var startxref = writer.Position;
-        _irefTable.WriteObject(writer);
+        var size = _irefTable.WriteObject(writer);
         writer.WriteRaw("trailer\n");
-        _trailer.Elements.SetInteger("/Size", count + 1);
+        _trailer.Elements.SetInteger("/Size", size);
         _trailer.WriteObject(writer);
         writer.WriteEof(startxref);
     }
@@ -792,9 +812,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal override void PrepareForSave()
     {
+        RemoveDefaultMetadata();
         // Before anything is prepared, because what is written can depend on the version: the
         // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
         Metadata.PdfConformanceWriter.SettlePdf20(this);
+        _structure?.PlacePdf20Types();
 
         var info = Info;
 
@@ -833,6 +855,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // XMP packet is built from that dictionary and has to agree with it, and the objects it
         // adds are reachable from the catalog, so Compact leaves them alone.
         Metadata.PdfConformanceWriter.PrepareForSave(this);
+
+        // After everything that can raise the version.
+        IconAppearances.Prepare(this);
+        foreach (var font in StandardFonts)
+            font.Prepare();
 
         // Last of all, once every font has been subset and every object this document builds for
         // itself has been written into: comparing a font before its subset is taken would find two

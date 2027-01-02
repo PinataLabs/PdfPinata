@@ -7,7 +7,10 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
-| 2, #737 to 12, #747 | The rest, listed in #735 | not started |
+| 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| The others, listed in #735 | | see #735 |
+| 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
+| #757 | The annotation appearances and standard font metrics 2.0 requires | done |
 | #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -17,18 +20,18 @@ they cannot show.
 
 | area | today | where |
 |---|---|---|
-| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
+| Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. A page-level output intent and a PDF/UA-2 claim raise a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
-| Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
-| `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
-| Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
+| Metadata | Info is always written. An XMP packet is written for a conformance claim, for `AutoGenerate`, and by a full save of a 2.0 document that has none. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter` |
+| `/ProcSet` | On every resource dictionary the library creates, below 2.0. | `PdfResources` |
+| Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
-| Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
-| Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
+| Output intents | `PdfPage.OutputIntent` gives a page its own and reads it back, and rendering uses it. Assigned to several pages, one `PdfOutputIntent` is written once. The document's is written for a PDF/A claim alone. | `PdfOutputIntent`, `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
+| Page import | A page's `/OutputIntents` and `/AF` come along, and what several pages of one source share is written once. `DeduplicateResources` also merges equal profiles of pages from different sources. | `PdfPages.ImportExternalPage`, `PdfResourceDeduplicator` |
 | Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
@@ -42,6 +45,8 @@ they cannot show.
    `/UserUnit` raises it to 1.6: the AES-256 level, a page-level output intent, a 2.0 structure type and
    a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 allows it at 1.7. Nothing a file came with raises
    the version: a 1.7 file read with AES-256 keeps its 1.7 header, because the caller asked for nothing.
+   An imported page is different, because it changes the document it is added to: one with an output
+   intent of its own raises that document to 2.0.
 4. **At 2.0, a deprecated construct the writer adds on its own is left out, and one the caller asks for
    by name is refused** with an `InvalidOperationException` that names the version and the construct. The
    first costs the caller nothing. The second cannot be dropped quietly, because the caller would believe
@@ -58,6 +63,38 @@ they cannot show.
 9. **Page rendering is not part of this.** Black point compensation, the CMYK blending space from the
    page's output intent and the 2.0 fill-and-stroke rule get a ticket of their own. None changes what is
    written.
+
+## Structure types and namespaces
+
+**Which types only 2.0 defines** comes from the two lists veraPDF holds,
+`PDF_1_7_STANDARD_ROLE_TYPES` and `PDF_2_0_STANDARD_ROLE_TYPES` in `TaggedPDFHelper` of
+[veraPDF-parser](https://github.com/veraPDF/veraPDF-parser), at commit
+`d9271b2e84fabf5b84eca4e57182377e6b179984`. The Arlington model describes the namespace dictionary
+and `/RoleMapNS` and lists no structure types, and ISO 32000-2 14.8.4 was not read. In 2.0 and not in
+the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `Em`, `Strong`,
+`Artifact` and a heading of level 7 or more.
+
+- **A tag is a name, and the namespace belongs to the element.** Text extraction compares the tags of
+  a content stream, which have no namespace, so a `PdfTag` that carried one could not be compared.
+- **A type only 2.0 defines takes the 2.0 namespace at save**, and raises the version first of all in
+  `PdfDocument.PrepareForSave`. `/NS` is not inherited, so each such element has its own.
+- **A name the root's role map explains is the caller's type**, whether mapped before or after the
+  element: no `/NS`, no version raise. Anyone could write `/Title` as their own before 2.0 did.
+- **Every save works the tree out again.** It first takes back what the last save added on its own: the
+  `/NS` of each element it placed, and `/FENote` where the caller wrote `/Note`. So `Version = 17` after
+  a save at 2.0 writes a 1.7 tree.
+- **What the caller named is kept, and raises the version at every save**: a 2.0 type, or a namespace from
+  `AddNamespace`. Setting `Version` back to 17 does not remove either.
+- **A PDF/UA-1 or PDF/A claim beside either is refused** by `PlacePdf20Types`, before the version is
+  raised. veraPDF fails a PDF/UA-1 file whose type only a namespace's role map explains (clause 7.1).
+- **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
+  that namespace, and a `Note` is not retagged as `FENote`. `PdfUaValidator` reads it as the type the
+  namespace's role map gives.
+- **A role map value** that only 2.0 defines is written with the 2.0 namespace beside it. Any other is
+  a bare name, which is a type of the default namespace.
+- **PinataLayout writes none of the new types** and stops at `H6`.
+
+Left out: a role map from one namespace of the caller's to another, and `/Schema`.
 
 ## What 2.0 deprecates
 
@@ -89,10 +126,27 @@ wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, 
 
 | construct | when | at 2.0 |
 |---|---|---|
-| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out (#740) |
-| `/DigestMethod` in a `/DocMDP` signature reference | When the caller certifies a document. The caller asks for the certification, not for the key. `PdfSigner.Certify`. | To leave out (#740). Erratum 117 deprecated the key, so it is no longer required. The `/FieldMDP` reference, in `PdfSigner.Lock`, writes the same key, `/SHA256`. The model does not mark it deprecated there, though the erratum's reasons cover both. |
+| `/ProcSet` in a resource dictionary | Always. `PdfResources` constructor. In all 54 files. | Left out |
+| `/DigestMethod` in a signature reference, `/DocMDP` or `/FieldMDP` | When the caller certifies a document or locks fields. The caller asks for that, not for the key. `PdfSigner.Certify` and `Lock`. | Left out. Erratum 117 made the key optional and deprecated in [Table 256](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html), which covers every signature reference. The model marks it on the `/DocMDP` one alone. |
 | `/Producer` and `/Creator` in Info | Always. `PdfDocument.StampCreatorAndProducer`. Every Info entry but `/CreationDate` and `/ModDate` is deprecated. | Kept, decision 5 |
 | `/CIDSet` in a font descriptor | Under a PDF/A-1 claim, which requires it. `PdfCIDFont.PrepareForSave`. | Never met: PDF/A-1 refuses a version above 1.4 |
+
+**The version is asked when an entry is written**, not when its dictionary is made, because
+`Version = 20` can come after the pages are drawn and a save can raise it. `PdfResources` knows its own
+`/ProcSet` by type: one read from a file, an imported page's included, is a plain array and is written
+back.
+
+**The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
+second save does not take it for one the document came with, and lowering the version removes it. Info is
+not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
+is missing from the packet. An Info entry of the wrong type is left out of the packet.
+
+**`SaveIncremental` adds no default packet**, for any document and at any version. A revision holds what
+the caller changed, and a packet changes the catalog and adds an object, which is more than a certified
+document may allow. A 2.0 document this library built has its packet before it is signed, because it is
+saved first. To put a packet in a revision, set `AutoGenerate`. Nor does a revision rewrite an object
+only to drop something from it.
 
 ### Written only when the caller asks
 
@@ -131,15 +185,33 @@ Any of these in a file that is opened and saved is kept, because what a file cam
 2.0 namespace and remain in the 1.7 namespace, which is the default at 2.0 as well. Erratum 62 says so.
 PinataLayout's `/Reference` and `/Note` are valid as they are.
 
-### Required at 2.0, and not always written
+### Required at 2.0
 
-The model also marks what 2.0 makes required. These two are gaps in a file the library writes as 2.0,
-and no child of #735 covers them:
+The model also marks what 2.0 makes required. Two of these the library left out, because earlier versions
+allow it, and a save at 2.0 now writes them (#757). Both are done in `PdfDocument.PrepareForSave`, after
+everything that can raise the version and before unreachable objects are dropped: each needs an indirect
+object, so neither can wait until the entry is written. A later save below 2.0 takes them away again,
+except an `/AP` the caller has since added an `/R` or a `/D` to.
 
-- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty. `PdfTextAnnotation`,
-  `PdfRubberStampAnnotation` and `PdfFileAttachmentAnnotation` write none.
+- **An annotation needs an `/AP`** unless it is a popup or link or its rectangle is empty.
+  `IconAppearances` draws one for a `PdfTextAnnotation`, `PdfRubberStampAnnotation` or
+  `PdfFileAttachmentAnnotation` that has none. The icons are this library's own (`AnnotationIcons`), and
+  a stamp's words are drawn as lines, because a save must not need a font resolver. An icon is fitted
+  into the top left of the rectangle and a stamp fills it. A name that is not a standard one gives a
+  note or an attachment its default icon, and a stamp a frame with no words. The next save draws the
+  icon again if its name, colour, opacity or size has changed.
 - **A standard 14 font needs `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`.**
-  `PdfAcroForm.AddStandardFont` writes none of them.
+  `StandardFontMetrics` writes them for a font `PdfAcroForm.AddStandardFont` made, from the AFM values
+  in `Core14Metrics`, with the widths of the codes its `/Encoding` gives. Widths or a
+  descriptor the caller supplied is left alone, and the other is added. Another name for one of the 14, such as Arial, gets the metrics of that
+  font. Any other `/BaseFont` has no published metrics and gets none.
+
+**What a file came with is left alone.** An annotation or a font read from a file without these is written
+back without them, even where the caller raises the version to 2.0, as a `/ProcSet` in a file is kept.
+
+**Still without an `/AP` at 2.0:** a widget the library has nothing to draw for, such as an empty text field
+with no colours, or a button the caller drew nothing for; an annotation that draws itself and was asked to
+draw nothing; and a `PdfGenericAnnotation` whose caller gave it none.
 
 ## The example files
 

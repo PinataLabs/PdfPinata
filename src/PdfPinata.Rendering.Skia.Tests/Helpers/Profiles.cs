@@ -1,5 +1,7 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.InteropServices;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Rendering;
 using PdfPinata.Rendering.ImagePastel;
@@ -20,6 +22,18 @@ internal static class Profiles
     {
         var bytes = (byte[])Fogra39.Clone();
         "FOGRA00"u8.CopyTo(bytes.AsSpan(bytes.AsSpan().IndexOf("FOGRA39"u8)));
+        return bytes;
+    }
+
+    /// <summary>FOGRA39 with the curve cyan goes in through turned round, so that full cyan is drawn as none.</summary>
+    public static byte[] Fogra39WithCyanInverted()
+    {
+        var bytes = (byte[])Fogra39.Clone();
+        // The A2B tags share one 'mft2' table, whose first input curve begins 52 bytes in. A curve has
+        // as many 16-bit entries as byte 48 says.
+        var table = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(bytes.AsSpan().IndexOf("A2B0"u8) + 4));
+        var entries = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(table + 48));
+        MemoryMarshal.Cast<byte, ushort>(bytes.AsSpan(table + 52, entries * 2)).Reverse();
         return bytes;
     }
 
