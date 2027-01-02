@@ -30,6 +30,7 @@
 using System;
 using System.Diagnostics;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Pdf.IO;
 
 namespace PdfPinata.Pdf;
@@ -225,6 +226,7 @@ public abstract class PdfObject : PdfItem
         {
             var obj = elements[idx];
             var clone = obj.Clone();
+            RemoveStructureKeys(clone);
             Debug.Assert(clone.Reference == null);
             clone.Document = owner;
             if (obj.Reference != null)
@@ -311,6 +313,7 @@ public abstract class PdfObject : PdfItem
             {
                 // Case: External object was not yet imported ealier and must be cloned.
                 var clone = obj.Clone();
+                RemoveStructureKeys(clone);
                 Debug.Assert(clone.Reference == null);
                 clone.Document = owner;
                 if (obj.Reference != null)
@@ -343,6 +346,52 @@ public abstract class PdfObject : PdfItem
         // Return the imported root object.
         return elements[0];
     }
+
+    /// <summary>
+    /// Takes /StructParent and /StructParents off every form, image and annotation in a fresh clone.
+    /// Each is a key into the parent tree of the external document, which is not imported, and the
+    /// owner hands the same numbers out to objects of its own.
+    /// </summary>
+    /// <remarks>
+    /// This is for a clone just made and not for one an earlier import left in the table: that one
+    /// may have been tagged in the owner since, and its key is then the owner's. It goes into
+    /// direct objects because /Annots may hold an annotation that is one.
+    /// </remarks>
+    private static void RemoveStructureKeys(PdfItem item)
+    {
+        switch (item)
+        {
+            case PdfDictionary dict:
+                if (IsXObject(dict) || IsAnnotation(dict))
+                {
+                    dict.Elements.Remove(PdfFormXObject.Keys.StructParent);
+                    dict.Elements.Remove(PdfFormXObject.Keys.StructParents);
+                }
+                foreach (var value in dict.Elements.Values)
+                    RemoveStructureKeys(value);
+                break;
+
+            case PdfArray array:
+                foreach (var value in array.Elements)
+                    RemoveStructureKeys(value);
+                break;
+        }
+    }
+
+    private static bool IsXObject(PdfDictionary dict) =>
+        dict.Stream != null && dict.Elements.GetNameOrEmpty(PdfFormXObject.Keys.Subtype) is "/Form" or "/Image";
+
+    /// <summary>
+    /// Whether a dictionary is an annotation. /Type is optional in one, and /Subtype and /Rect are
+    /// required. Any other dictionary may use the structure keys for data of its own.
+    /// </summary>
+    private static bool IsAnnotation(PdfDictionary dict) =>
+        dict.Elements.GetNameOrEmpty(PdfAnnotation.Keys.Type) switch
+        {
+            "/Annot" => true,
+            "" => dict.Elements.ContainsKey(PdfAnnotation.Keys.Subtype) && dict.Elements.ContainsKey(PdfAnnotation.Keys.Rect),
+            _ => false
+        };
 
     /// <summary>
     /// Replace all indirect references to external objects by their cloned counterparts
