@@ -120,7 +120,7 @@ internal static class PdfConformanceWriter
         }
     }
 
-    private static string ClaimName(PdfDocumentOptions options) =>
+    internal static string ClaimName(PdfDocumentOptions options) =>
         options.Conformance != PdfAConformance.None ? options.Conformance.ToString() : options.UAConformance.ToString();
 
     /// <summary>

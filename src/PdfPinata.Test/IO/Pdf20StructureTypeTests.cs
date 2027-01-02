@@ -171,13 +171,15 @@ public class Pdf20StructureTypeTests
     public void AnArchivalClaimIsRefusedForADocumentWithAPdf20Type()
     {
         var document = Tagged(out var root);
-        document.Structure.CreateElement(PdfTag.Em, root);
+        var emphasis = document.Structure.CreateElement(PdfTag.Em, root);
         document.Info.Title = "Archive";
         document.Options.Conformance = PdfAConformance.PdfA2A;
 
         var saving = () => Saved.Bytes(document);
 
-        saving.Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*PDF 2.0*");
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*/Em*PDF 2.0*RoleMap*");
+        document.Version.Should().BeLessThan(20, "a refused save leaves the version where it was");
+        emphasis.Namespace.Should().BeNull();
     }
 
     [Test]
@@ -292,20 +294,6 @@ public class Pdf20StructureTypeTests
 
         saving.Should().Throw<InvalidOperationException>().WithMessage("*/Title*PDF 2.0*RoleMap*");
         document.Version.Should().BeLessThan(20, "a refused save leaves the version where it was");
-    }
-
-    [Test]
-    public void APdfAClaimIsRefusedForATypeOnlyPdf20DefinesAndLeavesNoTraceOfIt()
-    {
-        var document = Headed(1);
-        var title = document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
-        document.Options.Conformance = PdfAConformance.PdfA2A;
-
-        var saving = () => Saved.Bytes(document);
-
-        saving.Should().Throw<InvalidOperationException>().WithMessage("*/Title*PDF 2.0*RoleMap*");
-        document.Version.Should().BeLessThan(20);
-        title.Namespace.Should().BeNull();
     }
 
     [Test]

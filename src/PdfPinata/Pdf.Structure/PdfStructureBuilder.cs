@@ -129,8 +129,9 @@ public sealed class PdfStructureBuilder
             if (_document.Options.UAConformance == PdfUAConformance.PdfUA1
                 || _document.Options.Conformance != PdfAConformance.None)
                 throw new InvalidOperationException(
-                    "PDF/UA-1 and PDF/A-1, 2 and 3 are defined on PDF 1.7 or earlier, and the structure "
-                    + "element type " + element.Tag.Name + " is one only PDF 2.0 defines. Use a type of PDF "
+                    "The document claims " + Metadata.PdfConformanceWriter.ClaimName(_document.Options)
+                    + ", which is defined on PDF 1.7 or earlier, and the structure element type "
+                    + element.Tag.Name + " is one only PDF 2.0 defines. Use a type of PDF "
                     + "1.7, drop the claim, or, if the name is a type of your own, map it in "
                     + "Structure.Root.RoleMap.");
 
