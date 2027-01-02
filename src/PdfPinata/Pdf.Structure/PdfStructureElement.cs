@@ -286,9 +286,10 @@ public sealed class PdfStructureElement : PdfDictionary
         public const string A = "/A";
 
         /// <summary>
-        /// (Optional; PDF 2.0) The namespace this element's structure type is defined in. An element
-        /// without one is in the default namespace, PDF 1.7's, whatever its ancestors name, so each
-        /// element that needs a namespace has this entry of its own.
+        /// (Optional; PDF 2.0) The namespace this element's structure type is defined in, one of those
+        /// the tree root lists in <c>/Namespaces</c>. An element without one is in the default
+        /// namespace, PDF 1.7's, whatever its ancestors name, so each element that needs a namespace
+        /// has this entry of its own.
         /// </summary>
         [KeyInfo(KeyType.Dictionary | KeyType.Optional)]
         public const string NS = "/NS";
