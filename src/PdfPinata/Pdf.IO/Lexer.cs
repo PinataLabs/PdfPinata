@@ -53,6 +53,7 @@ public class Lexer
     /// </summary>
     public Lexer(Stream pdfInputStream)
     {
+        SourceStream = pdfInputStream;
         PdfStream = pdfInputStream;
         PdfLength = PdfStream.Length;
         _idxChar = 0;
@@ -62,9 +63,34 @@ public class Lexer
     }
 
     /// <summary>
-    /// Gets the stream the PDF file is read from.
+    /// Gets the stream the lexer was given, whose byte 0 is the first byte of the file.
     /// </summary>
-    internal Stream PdfStream { get; }
+    internal Stream SourceStream { get; }
+
+    /// <summary>
+    /// Gets the stream the PDF file is read from, whose byte 0 is where the file's offsets count
+    /// from: <see cref="SourceStream"/> itself unless <see cref="CountFrom"/> was called.
+    /// </summary>
+    internal Stream PdfStream { get; private set; }
+
+    /// <summary>
+    /// Gets the byte of <see cref="SourceStream"/> the file's offsets count from, which is 0 for
+    /// all but a file with bytes before its header.
+    /// </summary>
+    internal long Origin { get; private set; }
+
+    /// <summary>
+    /// Makes every position from here on, in this lexer and in <see cref="PdfStream"/>, count from
+    /// the byte of the file given, as the offsets written in the file do. Nothing that reads an
+    /// offset has to add anything to it.
+    /// </summary>
+    internal void CountFrom(long origin)
+    {
+        Origin = origin;
+        PdfStream = new StreamFromOrigin(SourceStream, origin);
+        PdfLength = PdfStream.Length;
+        Position = 0;
+    }
 
     /// <summary>
     /// Gets or sets the position within the PDF stream.
@@ -941,7 +967,7 @@ public class Lexer
     /// <summary>
     /// Gets the length of the PDF output.
     /// </summary>
-    public long PdfLength { get; }
+    public long PdfLength { get; private set; }
 
     /// <summary>
     /// How much of the file <see cref="FindLastMarker" /> holds at a time.

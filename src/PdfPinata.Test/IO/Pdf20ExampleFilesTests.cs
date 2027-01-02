@@ -34,7 +34,6 @@ public class Pdf20ExampleFilesTests
     }
 
     [Test]
-    [Skip("Offsets counted from a %PDF header that is not at byte 0 are read as counted from byte 0.")]
     [Arguments(PdfDocumentOpenMode.Modify)]
     [Arguments(PdfDocumentOpenMode.Import)]
     [Arguments(PdfDocumentOpenMode.ReadOnly)]

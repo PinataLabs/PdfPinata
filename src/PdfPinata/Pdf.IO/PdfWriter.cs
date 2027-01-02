@@ -63,7 +63,16 @@ internal class PdfWriter
         Close(true);
     }
 
-    public long Position => _stream.Position;
+    /// <summary>
+    /// Gets the byte of the stream the file's offsets count from, which is 0 unless a
+    /// revision is appended to a file whose own offsets count from a later one.
+    /// </summary>
+    internal long Origin { get; init; }
+
+    /// <summary>
+    /// Gets where the next byte goes, as an offset to be written in the file.
+    /// </summary>
+    public long Position => _stream.Position - Origin;
 
     /// <summary>
     /// Gets or sets the kind of layout.
