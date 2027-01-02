@@ -10,7 +10,9 @@ using ImageMagick.Formats;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Content;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Metadata;
 using PdfPinata.Pdf.Security;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
@@ -307,6 +309,101 @@ public class FullSaveOfAesDocumentTests
 
         Text(saved).Should().NotContain("<?xpacket");
         ShouldRead(saved, User, fixture);
+    }
+
+    [Test]
+    [Arguments("/AESV2", false)]
+    [Arguments("/AESV2", true)]
+    [Arguments("/AESV3", false)]
+    [Arguments("/AESV3", true)]
+    public void ACopyOfAStreamThatEncryptedItselfIsNotWrittenInPlain(string method, bool wholeObject)
+    {
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, UserPassword = User, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+
+        var saved = Save(fixture.Build(), Owner, document =>
+        {
+            var catalog = document.Internals.Catalog;
+            var metadata = catalog.Elements.GetDictionary("/Metadata");
+            if (wholeObject)
+            {
+                var copy = metadata.Clone();
+                document.Internals.AddObject(copy);
+                catalog.Elements["/Metadata"] = copy.Reference;
+            }
+            else
+                metadata.Stream = metadata.Stream.Clone();
+        });
+
+        Text(saved).Should().NotContain("<?xpacket");
+        ShouldRead(saved, User, fixture);
+    }
+
+    [Test]
+    [Arguments("/AESV2")]
+    [Arguments("/AESV3")]
+    public void ContentThatEncryptedItselfIsNotWrittenInPlainWhenItIsReplaced(string method)
+    {
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, UserPassword = User, StreamFilter = "/Identity", ContentOwnFilter = "/StdCF"
+        };
+
+        var saved = Save(fixture.Build(), Owner, document =>
+        {
+            document.Options.NoCompression = true;
+            document.Options.CompressContentStreams = false;
+            var page = document.Pages[0];
+            page.Contents.ReplaceContent(ContentReader.ReadContent(page));
+        });
+
+        Text(saved).Should().NotContain("100 100 l");
+        var content = Open(saved, User).Pages[0].Contents.Elements.GetDictionary(0).Stream.UnfilteredValue;
+        Encoding.ASCII.GetString(content).Should().Contain("100 100 l");
+    }
+
+    [Test]
+    [Arguments("/AESV2")]
+    [Arguments("/AESV3")]
+    public void MetadataThatEncryptedItselfIsNotWrittenInPlainWhenItIsGeneratedAgain(string method)
+    {
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, UserPassword = User, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+
+        var saved = Save(fixture.Build(), Owner, document =>
+            document.Options.MetadataStrategy = PdfMetadataStrategy.AutoGenerate);
+
+        Text(saved).Should().NotContain("<?xpacket").And.NotContain(fixture.Title);
+        var metadata = Open(saved, User).Internals.Catalog.Elements.GetDictionary("/Metadata");
+        Encoding.UTF8.GetString(metadata.Stream.UnfilteredValue).Should().Contain(fixture.Title);
+    }
+
+    [Test]
+    [Arguments("/AESV2")]
+    [Arguments("/AESV3")]
+    public void AStreamImportedFromAnotherDocumentLeavesItsCryptFilterBehind(string method)
+    {
+        // Both documents call their crypt filter /StdCF, and a stream the source leaves in plain is
+        // encrypted like any other in a document that encrypts its streams.
+        var plain = new CryptFilterDocument { Method = method, ContentOwnFilter = "/Identity", Content = "7 7 m 70 70 l S"u8.ToArray() };
+        var encrypted = new CryptFilterDocument { Method = method, StreamFilter = "/Identity", ContentOwnFilter = "/StdCF" };
+
+        var saved = Save(Fixture(method, 4).Build(), Owner, document => document.AddPage(Import(plain)));
+        Text(saved).Should().NotContain("70 70 l").And.NotContain("/Crypt/").And.NotContain("[/Crypt");
+        Open(saved, User).Pages[1].Contents.Elements.GetDictionary(0).Stream.UnfilteredValue.Should().Equal(plain.Content);
+
+        var unprotected = new PdfDocument();
+        unprotected.AddPage(Import(encrypted));
+        Text(Saved(unprotected)).Should().Contain("100 100 l").And.NotContain("/Crypt");
+
+        static PdfPage Import(CryptFilterDocument source) =>
+            Reader.Open(new MemoryStream(source.Build()), "", PdfDocumentOpenMode.Import).Pages[0];
     }
 
     [Test]

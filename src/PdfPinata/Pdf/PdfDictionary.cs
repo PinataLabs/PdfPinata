@@ -1467,6 +1467,21 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
         }
 
         /// <summary>
+        /// The crypt filter the stream named for itself in the file it was read from, or null.
+        /// </summary>
+        internal StreamCryptFilter OwnCryptFilter { get; set; }
+
+        /// <summary>
+        /// Encrypts this stream as <paramref name="replaced"/> is, if that named a crypt filter of its own
+        /// that encrypts it, so that what takes the place of protected data is not written in plain.
+        /// </summary>
+        internal void TakeProtectionOf(PdfStream replaced)
+        {
+            if (replaced?.OwnCryptFilter is { Name: not EncryptorFactory.IdentityFilter } filter)
+                OwnCryptFilter = filter;
+        }
+
+        /// <summary>
         /// Moves this instance to another dictionary during object type transformation.
         /// </summary>
         internal void ChangeOwner(PdfDictionary dict)

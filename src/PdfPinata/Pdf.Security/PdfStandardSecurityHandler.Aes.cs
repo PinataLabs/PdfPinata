@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.IO;
 
@@ -201,10 +200,10 @@ public sealed partial class PdfStandardSecurityHandler
     }
 
     /// <summary>
-    /// The crypt filters that streams of the file named for themselves, which were taken off as they
-    /// were read.
+    /// Stands for the crypt filters of the file that was read: a stream's <see cref="StreamCryptFilter"/>
+    /// names one of these filters only if it holds this same object.
     /// </summary>
-    private readonly ConditionalWeakTable<PdfDictionary.PdfStream, string> _ownCryptFilters = new();
+    internal object CryptFilterSet { get; } = new();
 
     /// <summary>
     /// The crypt filter the stream of <paramref name="dict"/> has to name for itself in the file being
@@ -219,7 +218,9 @@ public sealed partial class PdfStandardSecurityHandler
         string name;
         if (IsPlainMetadata(dict))
             name = EncryptorFactory.IdentityFilter;
-        else if (!_ownCryptFilters.TryGetValue(dict.Stream, out name))
+        else if (dict.Stream.OwnCryptFilter is { } own && ReferenceEquals(own.FilterSet, CryptFilterSet))
+            name = own.Name;
+        else
             name = dict.Elements.GetName("/Type") == "/EmbeddedFile" ? Elements.GetName(PdfSecurityHandler.Keys.EFF) : null;
 
         if (name != EncryptorFactory.IdentityFilter && !EncryptorFactory.Defines(this, name))

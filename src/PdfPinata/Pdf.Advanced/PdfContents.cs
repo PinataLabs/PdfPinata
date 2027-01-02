@@ -130,7 +130,9 @@ public sealed class PdfContents : PdfArray
 
         var content = new PdfContent(Owner);
 
-        content.CreateStream(contentBytes);
+        var stream = content.CreateStream(contentBytes);
+        foreach (var item in Elements)
+            stream.TakeProtectionOf((PdfReference.Dereference(item) as PdfDictionary)?.Stream);
 
         Owner._irefTable.Add(content);
         Elements.Clear();

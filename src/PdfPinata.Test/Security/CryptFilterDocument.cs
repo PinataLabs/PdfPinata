@@ -90,6 +90,12 @@ internal sealed class CryptFilterDocument
     public byte[] Metadata { get; init; } = Encoding.ASCII.GetBytes(
         "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>\n<?xpacket end=\"w\"?>");
 
+    /// <summary>
+    ///   The crypt filter the content stream names in a <c>/Filter /Crypt</c> of its own, <c>/StdCF</c> or
+    ///   <c>/Identity</c>, or null for a stream that is under <see cref="StreamFilter"/>.
+    /// </summary>
+    public string ContentOwnFilter { get; init; }
+
     public byte[] Content { get; init; } = Encoding.ASCII.GetBytes("0 0 m 100 100 l S\n");
 
     public string Title { get; init; } = "Plain or not";
@@ -139,7 +145,12 @@ internal sealed class CryptFilterDocument
     {
         var metadata = MetadataUnderStdCF ? Encrypt(MetadataObject, Metadata)
             : EncryptMetadata && !PlainMetadata ? EncryptStream(MetadataObject, Metadata) : Metadata;
-        var content = ContentEntries == "" ? EncryptStream(5, Content) : Encrypt(5, Content);
+        var content = ContentOwnFilter switch
+        {
+            null when ContentEntries == "" => EncryptStream(5, Content),
+            "/Identity" => Content,
+            _ => Encrypt(5, Content)
+        };
         var plainTitle = TitleBytes ?? Encoding.ASCII.GetBytes(Title);
         var title = StringFilter is "/Identity" or null ? plainTitle : Encrypt(6, plainTitle);
 
@@ -152,7 +163,7 @@ internal sealed class CryptFilterDocument
             Ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R " +
                   $"{PageEntries?.Invoke(bytes => $"<{Hex(Encrypt(3, bytes))}>")} >>"),
             Stream($"/Type /Metadata /Subtype /XML{MetadataEntries}", metadata),
-            Stream(ContentEntries, content),
+            Stream(ContentOwnFilter == null ? ContentEntries : $"/Filter /Crypt /DecodeParms << /Name {ContentOwnFilter} >>", content),
             Ascii($"<< /Title {(LiteralTitle ? Octal(title) : $"<{Hex(title)}>")} >>"),
             Ascii(Revision3
                 ? $"<< /Filter /Standard {Handler()} /P {Permissions} >>"

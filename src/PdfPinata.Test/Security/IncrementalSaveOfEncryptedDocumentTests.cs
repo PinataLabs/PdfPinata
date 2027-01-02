@@ -137,6 +137,30 @@ public class IncrementalSaveOfEncryptedDocumentTests
             .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(changed);
     }
 
+    [Test]
+    [Arguments("/V2", 4)]
+    [Arguments("/AESV2", 4)]
+    [Arguments("/AESV3", 6)]
+    public void ACopyOfAStreamThatEncryptsItselfIsNotAppendedInPlain(string method, int revision)
+    {
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, Revision = revision, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+        {
+            var metadata = document.Internals.Catalog.Elements.GetDictionary("/Metadata");
+            metadata.Stream = metadata.Stream.Clone();
+            metadata.Elements.SetString("/Changed", "yes");
+        });
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(fixture.Metadata);
+    }
+
     /// <summary>What a caller can ask of the encryption, none of which an appended revision can give it.</summary>
     public enum SecurityChange
     {
