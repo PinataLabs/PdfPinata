@@ -4,6 +4,7 @@ using System.Linq;
 using PdfPinata.Drawing;
 using PdfPinata.Internal;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Filters;
 
 namespace PdfPinata.Pdf.Rendering;
 
@@ -65,13 +66,8 @@ internal static partial class PageImages
     }
 
     /// <summary>Whether an image's last filter is <c>/JPXDecode</c>.</summary>
-    private static bool IsJpx(PdfDictionary image)
-    {
-        var filter = PdfReference.Dereference(image.Elements["/Filter"]);
-        if (filter is PdfArray array)
-            filter = array.Elements.Count > 0 ? PdfReference.Dereference(array.Elements[array.Elements.Count - 1]) : null;
-        return PdfItemValues.TryGetName(filter, out var name) && name == "/JPXDecode";
-    }
+    private static bool IsJpx(PdfDictionary image) =>
+        Filtering.NamesOf(image.Elements["/Filter"]) is [.., "/JPXDecode"];
 
     /// <summary>Where a channel's values come from: a component, through a palette column or not.</summary>
     private readonly record struct JpxSource(int Component, int PaletteColumn);
