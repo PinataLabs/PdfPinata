@@ -1840,7 +1840,8 @@ public sealed class XGraphics : IDisposable
 
         public void Dispose()
         {
-            if (_closed)
+            // Whatever closed the renderer ended the sequence, with every other one still open.
+            if (_closed || _gfx._renderer is not Drawing.Pdf.XGraphicsPdfRenderer { IsClosed: false } renderer)
                 return;
 
             if (_gfx._gsStack.InnermostScope != _group)
@@ -1849,7 +1850,6 @@ public sealed class XGraphics : IDisposable
                     + "is still open. Dispose it first.");
 
             _closed = true;
-            var renderer = (Drawing.Pdf.XGraphicsPdfRenderer)_gfx._renderer;
 
             if (_isStructural)
             {
