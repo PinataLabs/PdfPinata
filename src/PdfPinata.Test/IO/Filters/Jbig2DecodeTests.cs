@@ -200,6 +200,21 @@ public class Jbig2DecodeTests
     }
 
     [Test]
+    public void GlobalSegmentsThatNameJbig2DecodeThroughAReferenceAreRefusedToo()
+    {
+        var parameters = Globals(Jbig2Data.Asset("symbol.globals.jb2"));
+        var globals = parameters.Elements.GetDictionary("/JBIG2Globals");
+        var name = new PdfNameObject(globals.Owner, "/JBIG2Decode");
+        globals.Owner.Internals.AddObject(name);
+        globals.Elements["/Filter"] = new PdfArray(globals.Owner, name.Reference);
+        globals.Elements["/DecodeParms"] = new PdfArray(globals.Owner, parameters);
+
+        var decode = () => Decode(Jbig2Data.Asset("symbol.page.jb2"), parameters);
+
+        decode.Should().Throw<InvalidDataException>().WithMessage("*themselves coded with JBIG2Decode*");
+    }
+
+    [Test]
     [Arguments("/JPXDecode")]
     [Arguments("/NoSuchFilter")]
     public void GlobalSegmentsWhoseFilterIsNotDecodedAreRefusedRatherThanReadAsSegments(string filter)

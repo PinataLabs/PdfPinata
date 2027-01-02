@@ -119,6 +119,71 @@ public class IndirectDecodeParmsTests
     }
 
     [Test]
+    [Arguments("/Filter 5 0 R /DecodeParms 6 0 R")]
+    [Arguments("/Filter [5 0 R] /DecodeParms [6 0 R]")]
+    [Arguments("/Filter [5 0 R] /DecodeParms 6 0 R")]
+    public void AFilterWhoseNameIsAnObjectOfItsOwnIsFollowed(string entries)
+    {
+        DecodedContent(File(entries, "/FlateDecode", Parms)).Should().Be(Content);
+    }
+
+    [Test]
+    public void AReferenceInAnArrayOfFiltersIsFollowedWithItsParametersDirect()
+    {
+        DecodedContent(File($"/Filter [5 0 R] /DecodeParms [{Parms}]", "/FlateDecode")).Should().Be(Content);
+    }
+
+    [Test]
+    public void AReferenceInAnArrayOfFiltersIsFollowedWithNoParameters()
+    {
+        DecodedContent(File(Deflated(), "/Filter [5 0 R]", "/FlateDecode")).Should().Be(Content);
+    }
+
+    [Test]
+    public void AReferenceAmongTheNamesOfAChainIsFollowed()
+    {
+        var hexed = Latin1(System.Convert.ToHexString(Deflated()) + ">");
+
+        DecodedContent(File(hexed, "/Filter [/ASCIIHexDecode 5 0 R]", "/FlateDecode")).Should().Be(Content);
+        DecodedContent(File(hexed, "/Filter [5 0 R /FlateDecode]", "/ASCIIHexDecode")).Should().Be(Content);
+    }
+
+    [Test]
+    public void AReferenceInAnArrayOfFiltersToSomethingOtherThanANameIsNotDecoded()
+    {
+        DecodedContent(File("/Filter [5 0 R]", "7")).Should().Contain("Cannot decode filter");
+    }
+
+    [Test]
+    public void AStreamWithAReferenceInItsArrayOfFiltersIsUnfilteredInPlace()
+    {
+        using var stream = new MemoryStream(File("/Filter [5 0 R] /DecodeParms [6 0 R]", "/FlateDecode", Parms));
+        var content = PdfPinata.Pdf.IO.PdfReader.Open(stream, PdfDocumentOpenMode.Import)
+            .Pages[0].Elements.GetDictionary("/Contents");
+
+        content.Stream.TryUnfilter().Should().BeTrue();
+
+        Encoding.ASCII.GetString(content.Stream.Value).Should().Be(Content);
+        content.Elements.ContainsKey("/Filter").Should().BeFalse();
+    }
+
+    [Test]
+    public void AReferenceInAnArrayOfFiltersSurvivesAResizeAndASave()
+    {
+        using var stream = new MemoryStream(File("/Filter [5 0 R] /DecodeParms [6 0 R]", "/FlateDecode", Parms));
+        var document = PdfPinata.Pdf.IO.PdfReader.Open(stream, PdfDocumentOpenMode.Modify);
+        document.Pages[0].Resize(PageSize.A5);
+        using var saved = new MemoryStream();
+        document.Save(saved, false);
+
+        var page = PdfPinata.Pdf.IO.PdfReader.Open(saved, PdfDocumentOpenMode.Import).Pages[0];
+
+        var form = page.Elements.GetDictionary("/Resources").Elements.GetDictionary("/XObject");
+        var content = form.Elements.GetDictionary(form.Elements.KeyNames.Single().Value);
+        Encoding.ASCII.GetString(content.Stream.UnfilteredValue).Should().Be(Content);
+    }
+
+    [Test]
     public void ANullInAnArrayOfParametersMeansThatFilterTakesItsDefaults()
     {
         // ISO 32000-1 Table 5: a filter with default parameters has null in its place.
