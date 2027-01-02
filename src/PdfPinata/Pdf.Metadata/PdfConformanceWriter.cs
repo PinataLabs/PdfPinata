@@ -30,12 +30,19 @@ internal static class PdfConformanceWriter
 {
     /// <summary>
     /// Raises the document to PDF 2.0 when it claims PDF/UA-2, which ISO 14289-2 defines on that
-    /// version alone, and refuses a PDF/A claim on a document that is at PDF 2.0 or would be raised
-    /// to it. Called first of all when a document is prepared to be saved, because the structure
-    /// tree is written for the version the document has by then.
+    /// version alone, and refuses a PDF/A or PDF/UA-1 claim on a document that is at PDF 2.0 or would
+    /// be raised to it. Called first of all when a document is saved, because the structure tree is
+    /// written for the version the document has by then.
     /// </summary>
-    public static void SettlePdf20(PdfDocument document)
+    /// <param name="document">The document being saved.</param>
+    /// <param name="fileVersion">
+    /// The version the file will have if nothing here raises it, which for an appended revision can
+    /// be later than <see cref="PdfDocument.Version"/>.
+    /// </param>
+    public static void SettlePdf20(PdfDocument document, int fileVersion)
     {
+        CheckVersionAgainstPdfUa1(document, fileVersion);
+
         if (document.Options.UAConformance != PdfUAConformance.PdfUA2 && document._version < 20)
             return;
 
@@ -44,6 +51,22 @@ internal static class PdfConformanceWriter
         CheckVersionAgainstProfile(document, document.Options.Conformance);
 
         PdfVersionRequirements.Require(document, 20);
+    }
+
+    /// <summary>
+    /// Refuses a PDF/UA-1 claim on a file of PDF 2.0. ISO 14289-1 is defined on PDF 1.7, and its
+    /// clause 6.1 wants a header of <c>%PDF-1.n</c>.
+    /// </summary>
+    private static void CheckVersionAgainstPdfUa1(PdfDocument document, int fileVersion)
+    {
+        if (document.Options.UAConformance != PdfUAConformance.PdfUA1 || fileVersion < 20)
+            return;
+
+        throw new InvalidOperationException(
+            PdfUAConformance.PdfUA1 + " is defined against PDF 1.7, and this document is written as PDF "
+            + VersionName(fileVersion) + ". Either drop the claim, or set PdfDocument.Version to 17, stop "
+            + "asking for the feature that needs PDF 2.0, and use Save: SaveIncremental cannot lower the "
+            + "version a file was read with.");
     }
 
     /// <summary>

@@ -417,6 +417,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         EnsureCanDeduplicate();
         EnsureNothingNestedTooDeepToRead();
+        // The header stays in the file, so a revision can raise the version and never lower it.
+        SettlePdf20(Math.Max(_version, _declaredVersion));
         PrepareForSave();
         DeclareRaisedVersion();
 
@@ -685,12 +687,27 @@ public sealed class PdfDocument : PdfObject, IDisposable
         EnsureCanDeduplicate();
         EnsureHasPages();
 
+        SettlePdf20(_version);
+
         var encrypt = PrepareTrailerForSave();
 
         PrepareForSave();
 
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    /// <summary>
+    /// Settles whether the document is PDF 2.0, and refuses a claim that rules that version out.
+    /// Called by both saves before either changes anything, so that a refused save leaves the
+    /// document as it was, and because what is written can depend on the version: the structure tree
+    /// is a PDF 2.0 tree or a PDF 1.7 one by it.
+    /// </summary>
+    /// <param name="fileVersion">The version the file will have if nothing here raises it.</param>
+    private void SettlePdf20(int fileVersion)
+    {
+        Metadata.PdfConformanceWriter.SettlePdf20(this, fileVersion);
+        _structure?.PlacePdf20Types();
     }
 
     private void Write(PdfWriter writer)
@@ -792,11 +809,6 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// </summary>
     internal override void PrepareForSave()
     {
-        // Before anything is prepared, because what is written can depend on the version: the
-        // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
-        Metadata.PdfConformanceWriter.SettlePdf20(this);
-        _structure?.PlacePdf20Types();
-
         var info = Info;
 
         StampCreatorAndProducer(info);
@@ -1124,7 +1136,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// <remarks>
     /// A feature that needs a later version raises this, and one that needs PDF 2.0, such as a
     /// <see cref="PdfUAConformance.PdfUA2"/> claim, raises it to 20. At 20 a tagged document is
-    /// written with the structure types of PDF 2.0, and no PDF/A-1, 2 or 3 profile can be claimed.
+    /// written with the structure types of PDF 2.0, and neither a PDF/A-1, 2 or 3 profile nor
+    /// <see cref="PdfUAConformance.PdfUA1"/> can be claimed.
     /// </remarks>
     public int Version
     {

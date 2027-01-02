@@ -298,25 +298,12 @@ public class Pdf20StructureTypeTests
     }
 
     [Test]
-    public void APdfUa1ClaimAtPdf20StillTakesANote()
-    {
-        var document = Headed(1);
-        var note = document.Structure.CreateElement(PdfTag.Note, (PdfStructureElement)Kid(document));
-        note.Id = "note1";
-        document.Version = 20;
-        document.Options.UAConformance = PdfUAConformance.PdfUA1;
-
-        var saving = () => Saved.Bytes(document);
-
-        saving.Should().NotThrow();
-    }
-
-    [Test]
     public void APdfUa1ClaimMadeAfterASaveIsRefusedForATypeOnlyPdf20Defines()
     {
         var document = Headed(1);
         document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
         Saved.Bytes(document);
+        document.Version = 17;
         document.Options.UAConformance = PdfUAConformance.PdfUA1;
 
         var saving = () => Saved.Bytes(document);

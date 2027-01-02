@@ -177,6 +177,10 @@ total.Namespace = invoice;
   document to point to a structure element. PdfPinata points them at pages, because the PDF 2.0
   standard does not yet define how a structure destination works. Claim PDF/UA-1 until that is
   settled. A PDF/UA-2 claim raises the document to PDF 2.0, and cannot be made beside a PDF/A claim.
+- **PDF/UA-1 cannot be claimed on a PDF 2.0 document.** PDF/UA-1 is defined on PDF 1.7, so the save is
+  refused when `Version` is 20, whether you set it or a feature raised it. Set `Version` to 17 and do
+  not use the feature, or drop the claim. `SaveIncremental` cannot lower the version of a file that is
+  already PDF 2.0.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 
