@@ -166,7 +166,9 @@ gfx.DrawRectangle(new XSolidBrush(XColor.FromCmyk(1, 0.68, 0, 0.12)), 30, 60, 50
 ```
 
 `PdfColorMode.Cmyk` converts every colour to CMYK, including the RGB ones. `PdfColorMode.Undefined`
-writes each colour in the colour space it was made in. `XColor.FromGrayScale` makes a grey.
+writes each colour in the colour space it was made in. A gradient has one colour space for all its
+stops, so in that mode it is written as CMYK if every stop is CMYK, and otherwise as RGB with the CMYK
+stops converted. `XColor.FromGrayScale` makes a grey.
 
 ## Transforms and graphics state
 
