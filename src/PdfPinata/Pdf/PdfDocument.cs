@@ -775,8 +775,20 @@ public sealed class PdfDocument : PdfObject, IDisposable
         PdfVersionRequirements.Require(this, 15);
 
         writer.WriteFileHeader(this);
-        var startxref = PdfCrossReferenceStreamWriter.WriteBody(this, writer);
-        writer.WriteEof(startxref);
+
+        // The object streams and the cross-reference stream are added to the table to be numbered,
+        // and are about this one file alone. Left there, a document that is not compacted on save
+        // would write them again in its next revision or its next full save.
+        var highestOfDocument = _irefTable.MaxObjectNumber;
+        try
+        {
+            var startxref = PdfCrossReferenceStreamWriter.WriteBody(this, writer);
+            writer.WriteEof(startxref);
+        }
+        finally
+        {
+            _irefTable.RemoveNumberedAfter(highestOfDocument);
+        }
     }
 
     private void WriteWithCrossReferenceTable(PdfWriter writer)
