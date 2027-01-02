@@ -152,7 +152,8 @@ internal static class Aes256Algorithms
         aes.Mode = CipherMode.ECB;
         #pragma warning restore S5542
         aes.Padding = PaddingMode.None;
-        using var encryptor = aes.CreateEncryptor(fileKey, new byte[16]);
+        aes.Key = fileKey;
+        using var encryptor = aes.CreateEncryptor();
         return encryptor.TransformFinalBlock(plain, 0, plain.Length);
     }
 

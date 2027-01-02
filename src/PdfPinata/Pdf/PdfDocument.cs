@@ -274,12 +274,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
     {
         EnsureCanModify("saving the document");
         EnsureCanDeduplicate();
-        SecuritySettings.EnsureLevelIsAllowed();
-
-        var check = CanSave();
-        if (!check.CanSave)
-            throw new PdfPinataException(check.Reason);
-
+        EnsureSecurityCanBeSaved();
         EnsureNothingNestedTooDeepToRead();
     }
 
@@ -690,7 +685,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         SecuritySettings.EnsureLevelIsAllowed();
         EnsureHasPages();
 
-        SettlePdf20(_version, SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256);
+        SettlePdf20WithItsSecurity();
 
         var encrypt = PrepareTrailerForSave();
 
@@ -702,6 +697,36 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    /// <summary>
+    /// Settles the version of a full save, and asks about the security again where that raised it:
+    /// PDF 2.0 refuses the RC4 levels, and prepares passwords so that two can become one. A refusal
+    /// puts the version back.
+    /// </summary>
+    private void SettlePdf20WithItsSecurity()
+    {
+        var version = _version;
+        try
+        {
+            SettlePdf20(version, SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256);
+            if (_version != version)
+                EnsureSecurityCanBeSaved();
+        }
+        catch
+        {
+            _version = version;
+            throw;
+        }
+    }
+
+    private void EnsureSecurityCanBeSaved()
+    {
+        SecuritySettings.EnsureLevelIsAllowed();
+
+        var check = CanSave();
+        if (!check.CanSave)
+            throw new PdfPinataException(check.Reason);
     }
 
     /// <summary>
