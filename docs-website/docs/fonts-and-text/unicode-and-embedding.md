@@ -52,6 +52,8 @@ kind of outlines the font has decides where they go:
 - **TrueType outlines**, as in most `.ttf` files, go under `/FontFile2`.
 - **PostScript (CFF) outlines**, as in many `.otf` files, go under `/FontFile3`.
 
+A few fonts go in whole. [Embedding](./fonts.md#embedding) says which.
+
 The second page of the demo saves five small documents and reads back the font object each one wrote.
 Each embedded font holds only the few glyphs the word needs.
 
