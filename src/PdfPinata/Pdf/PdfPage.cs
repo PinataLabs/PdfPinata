@@ -824,8 +824,20 @@ public sealed class PdfPage : PdfDictionary, IContentStream
             var intents = new PdfArray(Owner);
             intents.Elements.Add(entry);
             Elements[Keys.OutputIntents] = intents;
+            OutputIntentWasAskedFor = true;
             PdfVersionRequirements.Require(Owner, 20);
         }
+    }
+
+    /// <summary>
+    /// Whether the page's output intent was set here or came with an imported page, and so needs the
+    /// document to be PDF 2.0 whatever its version was set to since. One the document's own file had
+    /// does not: what a file came with never raises its version.
+    /// </summary>
+    internal bool OutputIntentWasAskedFor
+    {
+        get => field && Elements.ContainsKey(Keys.OutputIntents);
+        set;
     }
 
     /// <summary>

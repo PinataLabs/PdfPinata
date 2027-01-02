@@ -36,6 +36,14 @@ internal static class PdfConformanceWriter
     /// </summary>
     public static void SettlePdf20(PdfDocument document)
     {
+        foreach (var page in document.Pages)
+        {
+            if (!page.OutputIntentWasAskedFor)
+                continue;
+            PdfVersionRequirements.Require(document, 20);
+            break;
+        }
+
         if (document.Options.UAConformance != PdfUAConformance.PdfUA2 && document._version < 20)
             return;
 

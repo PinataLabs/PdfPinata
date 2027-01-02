@@ -159,6 +159,47 @@ public class PageOutputIntentTests
         }
     }
 
+    [Test]
+    public void AVersionSetBackAfterwardsIsRaisedAgainAndStillRulesOutAPdfAClaim()
+    {
+        var set = TwoPages(document => document.Pages[0].OutputIntent = Cmyk(document, "FOGRA39"));
+        var imported = new PdfDocument();
+        _ = imported.AddPage(Source(set).Pages[0]);
+
+        foreach (var document in new[] { set, imported })
+        {
+            document.Version = 17;
+            Saved.Reopened(document, PdfDocumentOpenMode.Import).Version.Should().Be(20);
+
+            document.Version = 17;
+            document.Options.Conformance = PdfAConformance.PdfA3B;
+            var saving = () => document.Save(new MemoryStream(), false);
+            saving.Should().Throw<InvalidOperationException>().WithMessage("*output intent*");
+
+            document.Pages[0].OutputIntent = null;
+            document.Options.Conformance = PdfAConformance.None;
+            document.Version = 17;
+            Saved.Reopened(document, PdfDocumentOpenMode.Import).Version.Should().Be(17);
+        }
+    }
+
+    [Test]
+    public void ADuplicatedPageKeepsItsOutputIntentAndItsFiles()
+    {
+        var document = TwoPages(document => document.Pages[0].OutputIntent = Cmyk(document, "FOGRA39"));
+        var file = document.Attachments.Embed("rows.csv", [1, 2, 3], PdfAFRelationship.Data, mimeType: "text/csv");
+        document.Attachments.Associate(file, document.Pages[0]);
+
+        var duplicate = document.Pages.Duplicate(0, 2);
+        document.Attachments.Associate(document.Attachments.Embed("more.csv", [4], PdfAFRelationship.Data), duplicate);
+
+        document.Attachments.AssociatedWith(document.Pages[0]).Should().Equal(file);
+        document.Attachments.AssociatedWith(duplicate).Should().HaveCount(2).And.Contain(file);
+        var reopened = Saved.Reopened(document, PdfDocumentOpenMode.Import);
+        reopened.Pages[2].OutputIntent.Identifier.Should().Be("FOGRA39");
+        reopened.Attachments.AssociatedWith(reopened.Pages[2]).Should().HaveCount(2);
+    }
+
     // ── Import ──────────────────────────────────────────────────────────────────────────────────
 
     [Test]
