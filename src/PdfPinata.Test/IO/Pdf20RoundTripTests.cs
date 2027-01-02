@@ -192,6 +192,11 @@ public class Pdf20RoundTripTests
 
         reopened.Info.Keywords.Should().Be(Change, "{0} opened {1} should save the change to /Keywords", fixture, mode);
         ShouldHold(reopened, fixture, mode, expected.Strings.Concat(expected.SurvivingKeys), version: 20);
+
+        using var original = Open(BytesOf(fixture), PdfDocumentOpenMode.ReadOnly);
+        for (var index = 0; index < expected.Pages; index++)
+            ContentOf(reopened.Pages[index]).Should().Equal(ContentOf(original.Pages[index]),
+                "{0} opened {1} should keep page {2} /Contents", fixture, mode, index + 1);
     }
 
     private static void ShouldHold(PdfDocument document, string fixture, PdfDocumentOpenMode mode,
