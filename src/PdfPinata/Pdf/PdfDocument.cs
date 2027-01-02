@@ -40,6 +40,7 @@ using System.Threading;
 using JetBrains.Annotations;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Annotations;
 using PdfPinata.Pdf.Internal;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.AcroForms;
@@ -701,6 +702,16 @@ public sealed class PdfDocument : PdfObject, IDisposable
     }
 
     /// <summary>
+    /// The fonts <see cref="PdfAcroForm.AddStandardFont"/> made in this document.
+    /// </summary>
+    internal List<StandardFontMetrics> StandardFonts { get; } = [];
+
+    /// <summary>
+    /// Whether a save has drawn an appearance PDF 2.0 requires, which a later one below 2.0 removes.
+    /// </summary>
+    internal bool HasDrawnIcons { get; set; }
+
+    /// <summary>
     /// The XMP packet the last full save added because the document is PDF 2.0, or null.
     /// </summary>
     private PdfDictionary _defaultMetadata;
@@ -824,6 +835,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // Before anything is prepared, because what is written can depend on the version: the
         // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
         Metadata.PdfConformanceWriter.SettlePdf20(this);
+        _structure?.PlacePdf20Types();
 
         var info = Info;
 
@@ -862,6 +874,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // XMP packet is built from that dictionary and has to agree with it, and the objects it
         // adds are reachable from the catalog, so Compact leaves them alone.
         Metadata.PdfConformanceWriter.PrepareForSave(this);
+
+        // After everything that can raise the version.
+        IconAppearances.Prepare(this);
+        foreach (var font in StandardFonts)
+            font.Prepare();
 
         // Last of all, once every font has been subset and every object this document builds for
         // itself has been written into: comparing a font before its subset is taken would find two

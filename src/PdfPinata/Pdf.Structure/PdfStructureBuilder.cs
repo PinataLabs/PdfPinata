@@ -25,6 +25,11 @@ public sealed class PdfStructureBuilder
     private readonly Dictionary<PdfDictionary, StreamMarks> _streams = new();
     private readonly List<KeyValuePair<int, PdfStructureElement>> _annotations = [];
 
+    /// <summary>The namespaces the caller added, each of which is a request for PDF 2.0.</summary>
+    private readonly List<PdfStructureNamespace> _namespaces = [];
+
+    private PdfStructureNamespace _pdf20Namespace;
+
     /// <summary>
     /// The next key to hand out in the parent tree.
     /// </summary>
@@ -69,6 +74,88 @@ public sealed class PdfStructureBuilder
             parent.Add(element);
 
         return element;
+    }
+
+    /// <summary>
+    /// Answers the namespace of the given name, adding it to the tree first when it is new, and
+    /// raises the document to PDF 2.0, which is where namespaces come from.
+    /// </summary>
+    /// <param name="name">
+    /// The namespace name, usually a URI, such as one of your own or
+    /// <c>http://iso.org/pdf2/ssn</c> for PDF 2.0's standard types. Compared exactly.
+    /// </param>
+    public PdfStructureNamespace AddNamespace(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        PdfVersionRequirements.Require(_document, 20);
+
+        foreach (var existing in _namespaces)
+        {
+            if (existing.Name == name)
+                return existing;
+        }
+
+        var added = name == Pdf20NamespaceName ? Pdf20Namespace : new PdfStructureNamespace(_document, name);
+        _namespaces.Add(added);
+        return added;
+    }
+
+    // Namespace names, not addresses: nothing is ever fetched from them, and ISO 32000-2 spells them
+    // with "http", so those are the only strings a reader will recognise.
+#pragma warning disable S5332 // Namespace identifiers, never requested; the standard fixes their scheme.
+    internal const string Pdf17NamespaceName = "http://iso.org/pdf/ssn";
+    internal const string Pdf20NamespaceName = "http://iso.org/pdf2/ssn";
+#pragma warning restore S5332
+
+    /// <summary>The PDF 2.0 standard structure namespace, one dictionary for the whole document.</summary>
+    internal PdfStructureNamespace Pdf20Namespace =>
+        _pdf20Namespace ??= new PdfStructureNamespace(_document, Pdf20NamespaceName);
+
+    /// <summary>
+    /// Takes back what the last save wrote for PDF 2.0, then puts each element whose type only PDF 2.0
+    /// defines in the PDF 2.0 namespace. Raises the document to PDF 2.0 for such a type and for a
+    /// namespace the caller added, whatever the version was set to since. Called before anything else
+    /// is prepared for saving, because the version decides what is written, and no sooner, because
+    /// <see cref="PdfStructureTreeRoot.RoleMap"/> may name a type as the caller's own at any time
+    /// until then.
+    /// </summary>
+    internal void PlacePdf20Types()
+    {
+        foreach (var ns in _namespaces)
+            RequirePdf20("the structure namespace " + ns.Name + ", which only PDF 2.0 can hold. "
+                         + "Drop the claim, or build the document without the namespace.");
+
+        foreach (var element in ElementsOfTheTree())
+        {
+            element.TakeBackPlacing();
+
+            if (!element.Tag.IsPdf20Only || element.Elements.ContainsKey(PdfStructureElement.Keys.NS)
+                                         || Root.Maps(element.Tag.Name))
+                continue;
+
+            RequirePdf20("the structure element type " + element.Tag.Name + ", which only PDF 2.0 "
+                         + "defines. Use a type of PDF 1.7, drop the claim, or, if the name is a type of "
+                         + "your own, map it in Structure.Root.RoleMap.");
+            element.PlaceInPdf20Namespace(element.Tag);
+        }
+    }
+
+    /// <summary>
+    /// Raises the document to PDF 2.0 for something the caller named, or refuses when a claim rules
+    /// that version out.
+    /// </summary>
+    private void RequirePdf20(string what)
+    {
+        // Before the version is raised or an element placed, so that a refused save leaves neither
+        // behind in a document the caller goes on to change and save.
+        if (_document.Options.UAConformance == PdfUAConformance.PdfUA1
+            || _document.Options.Conformance != PdfAConformance.None)
+            throw new InvalidOperationException(
+                "The document claims " + Metadata.PdfConformanceWriter.ClaimName(_document.Options)
+                + ", which is defined on PDF 1.7 or earlier, and uses " + what);
+
+        PdfVersionRequirements.Require(_document, 20);
     }
 
     /// <summary>
@@ -273,7 +360,17 @@ public sealed class PdfStructureBuilder
         Root.PrepareForSave();
 
         if (_document.Version >= 20)
+        {
             ApplyPdf20Namespace();
+            ListNamespaces();
+        }
+        else if (_pdf20Namespace != null)
+        {
+            // An earlier save was at PDF 2.0. Nothing names the dictionary now, so compacting drops
+            // it from the document and a later save at PDF 2.0 needs a new one.
+            Root.Elements.Remove(PdfStructureTreeRoot.Keys.Namespaces);
+            _pdf20Namespace = null;
+        }
 
         var catalog = _document.Catalog;
         catalog.Elements[PdfCatalog.Keys.StructTreeRoot] = Root.Reference;
@@ -303,65 +400,47 @@ public sealed class PdfStructureBuilder
     /// standard type but the PDF 1.7 default does.
     /// </para>
     /// <para>
-    /// So this sets <c>/NS</c> on exactly the two kinds of element that need it: the root's single
-    /// <c>/Document</c> child, which the rule names outright, and <c>/FENote</c>, PDF 2.0's
-    /// replacement for <c>/Note</c> and a type the PDF 1.7 default does not recognise. Everything
+    /// So this sets <c>/NS</c> on the root's single <c>/Document</c> child, which the rule names
+    /// outright, and on each <c>/Note</c> it retags as <c>/FENote</c>, PDF 2.0's replacement. Everything
     /// else — <c>/Sect</c>, <c>/P</c>, <c>/L</c>, <c>/Lbl</c>, <c>/LI</c>, <c>/Reference</c> among
     /// them — is left with no <c>/NS</c> of its own, exactly as it already validated correctly under
-    /// PDF/UA-1.
+    /// PDF/UA-1. An element the caller put in a namespace is left as it is.
     /// </para>
     /// </remarks>
     private void ApplyPdf20Namespace()
     {
-        var ns = new PdfDictionary(_document);
-        ns.Elements.SetName("/Type", "/Namespace");
-        // A namespace name, not an address: nothing is ever fetched from it, and ISO 32000-2 spells
-        // it with "http", so that is the only string a reader will recognise.
-        #pragma warning disable S5332 // A namespace identifier, never requested; the standard fixes its scheme.
-        ns.Elements.SetString("/NS", "http://iso.org/pdf2/ssn");
-        #pragma warning restore S5332
-        _document._irefTable.Add(ns);
-
-        // ISO 32000-2 14.7.4.1: the root lists every namespace the tree names. An element's /NS is
-        // a pointer into this array rather than a declaration of its own, so a namespace that
-        // appears only on the element is one a reader has nothing to resolve it against.
-        var namespaces = new PdfArray(_document);
-        namespaces.Elements.Add(ns.Reference);
-        Root.Elements[PdfStructureTreeRoot.Keys.Namespaces] = namespaces;
-
         if (Root.Elements[PdfStructureTreeRoot.Keys.K] is PdfArray kids && kids.Elements.Count == 1
-            && PdfReference.Dereference(kids.Elements[0]) is PdfStructureElement { Tag.Name: "/Document" } document)
+            && PdfReference.Dereference(kids.Elements[0]) is PdfStructureElement { Tag.Name: "/Document", Namespace: null } document)
         {
-            document.Elements[PdfStructureElement.Keys.NS] = ns.Reference;
+            document.PlaceInPdf20Namespace(document.Tag);
         }
 
-        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], ns, 0);
+        foreach (var element in ElementsOfTheTree())
+        {
+            // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
+            if (element.Tag == PdfTag.Note && element.Namespace == null)
+                element.PlaceInPdf20Namespace(PdfTag.FootnoteOrEndnote);
+        }
     }
 
-    private static void RetagNotes(PdfItem item, PdfDictionary pdf20Namespace, int depth)
+    /// <summary>
+    /// ISO 32000-2 14.7.4.1: the root lists every namespace the tree names. An element's <c>/NS</c>
+    /// is a pointer into this array rather than a declaration of its own, so a namespace that
+    /// appears only on the element is one a reader has nothing to resolve it against.
+    /// </summary>
+    private void ListNamespaces()
     {
-        if (item == null || depth > MaxTreeDepth)
-            return;
-
-        item = PdfReference.Dereference(item);
-
-        if (item is PdfArray array)
+        var namespaces = new PdfArray(_document);
+        foreach (var ns in _namespaces)
         {
-            foreach (var kid in array.Elements)
-                RetagNotes(kid, pdf20Namespace, depth + 1);
-            return;
+            ns.PrepareForSave();
+            namespaces.Elements.Add(ns.Reference);
         }
 
-        if (item is not PdfStructureElement element)
-            return;
+        if (!_namespaces.Contains(Pdf20Namespace))
+            namespaces.Elements.Add(Pdf20Namespace.Reference);
 
-        if (element.Tag.Name == PdfTag.Note.Name)
-        {
-            element.Elements.SetName(PdfStructureElement.Keys.S, PdfTag.FootnoteOrEndnote.Name);
-            element.Elements[PdfStructureElement.Keys.NS] = pdf20Namespace.Reference;
-        }
-
-        RetagNotes(element.Elements[PdfStructureElement.Keys.K], pdf20Namespace, depth + 1);
+        Root.Elements[PdfStructureTreeRoot.Keys.Namespaces] = namespaces;
     }
 
     /// <summary>
@@ -377,7 +456,12 @@ public sealed class PdfStructureBuilder
     private List<KeyValuePair<string, PdfStructureElement>> NamedElements()
     {
         var named = new List<KeyValuePair<string, PdfStructureElement>>();
-        Collect(Root.Elements[PdfStructureTreeRoot.Keys.K], named, 0);
+        foreach (var element in ElementsOfTheTree())
+        {
+            var id = element.Id;
+            if (!string.IsNullOrEmpty(id))
+                named.Add(new KeyValuePair<string, PdfStructureElement>(id, element));
+        }
 
         // Ordinal, because a reader is entitled to binary-search the tree and compares the keys as
         // bytes.
@@ -399,43 +483,32 @@ public sealed class PdfStructureBuilder
     }
 
     /// <summary>
-    /// Walks the kids of an element, collecting the named ones. Kids hold three different things, and
-    /// only a structure element can carry an identifier or have kids of its own.
+    /// Every element of the tree, each once however often the tree lists it, and however deep it is.
+    /// Kids hold three different things, and only a structure element can have kids of its own.
     /// </summary>
-    private static void Collect(PdfItem item, List<KeyValuePair<string, PdfStructureElement>> named, int depth)
+    private IEnumerable<PdfStructureElement> ElementsOfTheTree()
     {
-        // The same guard the readers of a name tree carry, for the same reason: an element made its
-        // own ancestor would otherwise be walked forever.
-        if (item == null || depth > MaxTreeDepth)
-            return;
+        // An element made its own ancestor would otherwise be walked forever.
+        var seen = new HashSet<PdfStructureElement>();
+        var pending = new Stack<PdfItem>();
+        pending.Push(Root.Elements[PdfStructureTreeRoot.Keys.K]);
 
-        switch (PdfReference.Dereference(item))
+        while (pending.Count > 0)
         {
-            case PdfArray array:
-                foreach (var kid in array.Elements)
-                    Collect(kid, named, depth + 1);
-                break;
+            switch (PdfReference.Dereference(pending.Pop()))
+            {
+                case PdfArray array:
+                    for (var index = array.Elements.Count - 1; index >= 0; index--)
+                        pending.Push(array.Elements[index]);
+                    break;
 
-            case PdfStructureElement element:
-                CollectElement(element, named, depth);
-                break;
+                case PdfStructureElement element when seen.Add(element):
+                    yield return element;
+                    pending.Push(element.Elements[PdfStructureElement.Keys.K]);
+                    break;
+            }
         }
     }
-
-    private static void CollectElement(PdfStructureElement element, List<KeyValuePair<string, PdfStructureElement>> named,
-        int depth)
-    {
-        var id = element.Id;
-        if (!string.IsNullOrEmpty(id))
-            named.Add(new KeyValuePair<string, PdfStructureElement>(id, element));
-
-        Collect(element.Elements[PdfStructureElement.Keys.K], named, depth + 1);
-    }
-
-    /// <summary>
-    /// How deep into the structure tree to go before giving up on it.
-    /// </summary>
-    private const int MaxTreeDepth = 256;
 
     /// <summary>
     /// What one content stream, a page's own or a form's, contributes to the parent tree: the key
