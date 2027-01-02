@@ -331,7 +331,7 @@ internal class CMapTable : OpenTypeFontTable
             version = _fontData.ReadUShort();
             numTables = _fontData.ReadUShort();
 
-            ReadSubtableRecords(out var cmap4Offset, out var cmap4IsSymbol, out var cmap12Offset);
+            ReadSubtableRecords(tableOffset, out var cmap4Offset, out var cmap4IsSymbol, out var cmap12Offset);
 
             if (cmap4Offset < 0)
                 throw new InvalidOperationException(
@@ -354,15 +354,14 @@ internal class CMapTable : OpenTypeFontTable
     /// Walks the subtable records for the offsets of the format 4 and format 12 subtables, each -1
     /// when the face has none.
     /// </summary>
-    private void ReadSubtableRecords(out int cmap4Offset, out bool cmap4IsSymbol, out int cmap12Offset)
+    private void ReadSubtableRecords(int tableOffset, out int cmap4Offset, out bool cmap4IsSymbol,
+        out int cmap12Offset)
     {
         // The whole record list is walked now rather than stopped at the first usable subtable,
         // because two are wanted and they arrive in no guaranteed order: the format 4 subtable
         // that answers for the basic multilingual plane, and the format 12 one that is the only
-        // thing that answers above it. Which format 4 subtable is chosen is unchanged - the
-        // first record that would have ended the old loop is the first that sets it here, and
-        // nothing later overwrites it - so a face with no format 12 is read exactly as before
-        // and every existing document keeps the glyphs it had.
+        // thing that answers above it. The first usable format 4 subtable is the one taken, and
+        // nothing later overwrites it, so every existing document keeps the glyphs it had.
         cmap4Offset = -1;
         cmap4IsSymbol = false;
         cmap12Offset = -1;
@@ -373,7 +372,8 @@ internal class CMapTable : OpenTypeFontTable
             int encodingId = _fontData.ReadUShort();
             var offset = _fontData.ReadLong();
 
-            if (cmap4Offset < 0 && IsBmpSubtable(platformId, encodingId, out var isSymbol))
+            if (cmap4Offset < 0 && IsBmpSubtable(platformId, encodingId, out var isSymbol)
+                                && FormatAt(tableOffset + offset) == 4)
             {
                 cmap4Offset = offset;
                 cmap4IsSymbol = isSymbol;
@@ -382,6 +382,19 @@ internal class CMapTable : OpenTypeFontTable
             if (cmap12Offset < 0 && IsFullUnicode(platformId, encodingId))
                 cmap12Offset = offset;
         }
+    }
+
+    /// <summary>
+    /// The format of the subtable at <paramref name="position"/>, which its record does not say. The
+    /// position being read from is left where it was.
+    /// </summary>
+    private ushort FormatAt(int position)
+    {
+        var record = _fontData.Position;
+        _fontData.Position = position;
+        var format = _fontData.ReadUShort();
+        _fontData.Position = record;
+        return format;
     }
 
     /// <summary>
@@ -414,8 +427,7 @@ internal class CMapTable : OpenTypeFontTable
         // subtable is format 12. Checking the format itself rather than trusting the record is
         // what keeps a face that files something else under that encoding from being read as a
         // format 12 table and answering nonsense.
-        _fontData.Position = position;
-        if (_fontData.ReadUShort() != 12)
+        if (FormatAt(position) != 12)
             return;
 
         _fontData.Position = position;
