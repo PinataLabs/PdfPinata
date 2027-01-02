@@ -271,8 +271,28 @@ is at 0 and the last at 1. There is a stop at each end, and one either side of e
 function may jump or turn a corner: a stitching function's `/Bounds`, and the samples of a table.
 Two stops at one offset are a hard edge. Between those, a stretch is halved wherever the colour
 at its quarters and its middle is more than one part in 255 off the straight line, eight times
-at most. A gradient has at most 256 stops. So an exponential function of exponent 1 is two stops,
-and a stitching of three such that each jump to the next is six.
+at most. So an exponential function of exponent 1 is two stops, and a stitching of three such that
+each jump to the next is six.
+
+**Long functions.** A function hands on at most 16,384 places it may jump, sixteen for each of the
+thousand repeats the library's own writer puts in one shading, and a gradient has at most 32,770
+stops, one either side of each of those and one at each end. A function with more is drawn from
+32,770 colours evenly spaced over the whole domain, and `LimitReached` is reported, as it is where
+the stretches that bend need more stops than are left. Following the first of the places, as was
+done, drew the rest of the gradient in whatever colours it happened to be halved at. A sample
+table of more than 16,384 samples is usually a smooth curve. Unless its samples say otherwise,
+1,024 of them are handed on, the halving finds the rest, and nothing is reported. A gradient that
+comes to more than 256 stops loses those that lie on the line between their neighbours to within
+one part in 255, so that a smooth table of a thousand samples is a few stops, and a mesh, which is
+cut along every stop, is cut no more than it has to be.
+
+**Many stops on the Skia device.** Skia's rasterizer compares each pixel with every stop, unless
+the stops are evenly spaced: 4,096 uneven stops took 310 ms over two million pixels, and even ones
+12 ms. It also takes stops for evenly spaced where each step is within 1/4096 of the mean, which
+every step of a few thousand stops is, and so draws them in the wrong places. So a gradient of
+more than 512 stops is handed to Skia as a table of even ones, sixteen for each stop and at most
+65,536. A hard edge is blurred over one step of the table. The price is that Skia copies the table for
+each paint: about 2 ms for the longest, however small the area painted.
 
 **Extension is per end.** `ExtendStart` and `ExtendEnd` are separate, and where an end is not
 extended the shader is transparent beyond it. Skia extends both ends or neither, so the Skia
@@ -334,8 +354,11 @@ breakpoints once, the inputs where it may jump that a gradient puts stops either
 stitching looks up only those of each piece's that land inside the piece, so the search is as
 long as the functions are many and not as long as the paths through them. Each function knows its `Cost`, the most work
 one evaluation can be: a step of a calculator program, a sample of a table or an output each count
-one. `RenderContext.ShadingWork` is charged that cost for every colour found through a function,
-and 64 for every triangle of a mesh, across every shading of the render. A tint transform's
+one, and a stitching counts one for each halving of its pieces, which is how it finds the one to run. `RenderContext.ShadingWork` is charged that cost for every colour found through a function,
+64 for every triangle of a mesh and 256 for every stop of a gradient, across every shading of the
+render. The charge for a stop is for what it keeps: at the most, some 524,000 stops, and a device's
+tables of them. A breakpoint costs 16 each time a stitching looks at it in a piece, and 16 more where
+it is kept: none lands inside a piece of no length, but all of them are looked at. A tint transform's
 evaluations are charged to `RenderContext.TintWork` instead, a budget as large, so that neither
 spot colours nor shadings can spend what the other is drawn with. It also holds the bytes
 the render decodes from the streams of functions and meshes, 128 MiB. Each stream is decoded only
@@ -398,10 +421,11 @@ drawn.
 | Function nesting | 8 deep, counted where a function is named, though it was read where it nests less. A function made of itself is caught by its reference. 32 inputs or outputs. | The function is not read. |
 | Functions read | 4,096 dictionaries a render. One named again is not read again. | The function is not read. |
 | Calculator program | 64 KiB, braces 32 deep, a stack of 100. | Not read. A program that runs off its stack, divides by zero, or takes the root or the logarithm of a number out of range answers zeros and is not reported. |
-| Shading work | 2^27 for a render: a function's `Cost` for each colour, 64 for each triangle. About a second of the longest calculator program, or two million triangles. | The shading being read, and every one after it, is not drawn. |
+| Shading work | 2^27 for a render: a function's `Cost` for each colour, 64 for each triangle, 256 for each stop of a gradient, 16 for each place a function may jump. About a second of the longest calculator program, or two million triangles. | The shading being read, and every one after it, is not drawn. |
 | Tint work | 2^27 for a render, apart from the shading work: a tint transform's `Cost` for each Separation or DeviceN colour worked out. | That colour, and every one after it in either family, is black and reported, `LimitReached` with the family as its subject. Shadings are still drawn. |
 | Shading bytes | 128 MiB decoded for a render from the streams of functions and meshes, which bounds the sample tables kept: eight of the largest. Each stream is decoded no further than it can be read. | No stream is decoded: a function or mesh not yet read is not drawn. A shading that decodes nothing is still drawn. |
-| Gradient stops | 256 | Never more are made. |
+| Places a function may jump, and gradient stops | 16,384 and 32,770 | The gradient is drawn from 32,770 evenly spaced colours, or from the stops there were room for. |
+| Pieces of stitching functions | 1,048,576 in a render, counted for each function that names them, since many may name one array. | The function is not read. |
 | Mesh | 262,144 triangles | Reading stops and what was read is drawn. A lattice whose rows are longer than its data is `InvalidValue`. |
 | Cells and forms | Counted together by `FormVisits`: once at a time, 32 deep, 4,096 in all. | The pattern paints nothing. This is what stops a cell that paints with its own pattern. |
 | One picture | 65,536 device calls | The rest of the cell is not recorded, but for the restores that keep it in balance. |
