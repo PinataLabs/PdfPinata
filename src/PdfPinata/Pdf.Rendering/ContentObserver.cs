@@ -34,6 +34,13 @@ internal abstract class ContentObserver
     {
     }
 
+    /// <summary>A path that is filled, stroked or both, whatever it is painted with.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="transform">What maps it to user space.</param>
+    internal virtual void PaintPath(PagePath path, XMatrix transform)
+    {
+    }
+
     /// <summary>
     /// A <c>BMC</c> or <c>BDC</c>, matched by exactly one <see cref="EndMarkedContent"/> before the
     /// content stream it is in ends.
