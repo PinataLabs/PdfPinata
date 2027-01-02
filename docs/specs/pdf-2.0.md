@@ -8,6 +8,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
 | 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
 | The others, listed in #735 | | see #735 |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
@@ -29,7 +30,7 @@ they cannot show.
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
 | Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
-| Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
+| Conformance | PDF/UA-2 can be claimed, and `pdfua-2` in the veraPDF corpus passes. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
 

@@ -796,6 +796,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
         Metadata.PdfConformanceWriter.SettlePdf20(this);
         _structure?.PlacePdf20Types();
+        _structure?.Destinations.TakeBack();
 
         var info = Info;
 

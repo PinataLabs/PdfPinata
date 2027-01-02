@@ -25,7 +25,7 @@ decisions, not outstanding work.
 - [x] [bookmarks-and-outlines.md](bookmarks-and-outlines.md) — a bookmark that reaches the page, ststeiger#321
 - [x] [charting-renderer-findings.md](charting-renderer-findings.md) — eight defects testing the charting renderers found, all fixed
 - [x] [compile-time-dom-value-model.md](compile-time-dom-value-model.md) — the DOM's reflection value model replaced by a source generator
-- [x] [conformance-completeness.md](conformance-completeness.md) — the four resource rules enforced, the `A` levels claimable and validated; PDF/UA-2 claimable but one clause short of veraPDF (G4 tail)
+- [x] [conformance-completeness.md](conformance-completeness.md) — the four resource rules enforced, the `A` levels claimable and validated; PDF/UA-2 claimable and validated, structure destinations included (G4 tail)
 - [x] [cross-reference-rebuild.md](cross-reference-rebuild.md) — under `Moderate`, a file whose cross-reference table cannot be read opened from one scan for object headers, in every mode but `Append`, #368
 - [x] [cross-reference-streams.md](cross-reference-streams.md) — writing cross-reference streams and object streams (G1)
 - [x] [demonstration-app-coverage.md](demonstration-app-coverage.md) — closing `SampleApp`'s coverage gaps, 35 items

@@ -35,6 +35,7 @@ using JetBrains.Annotations;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Annotations;
+using PdfPinata.Pdf.Structure;
 
 namespace PdfPinata.Pdf;
 
@@ -708,6 +709,11 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
             : holder.Elements.GetArray(key);
         if (destination == null || destination.Elements.Count == 0)
             return;
+
+        // A structure destination names an element where the page would be. The element stays behind,
+        // and the page it says its content is on may be imported.
+        if (externalPage.Value is PdfDictionary element && PdfObject.IsStructureElement(element))
+            externalPage = element.Elements.GetReference(PdfStructureElement.Keys.Pg) ?? externalPage;
 
         destination.Elements[0] = PdfNull.Value;
         _importedDestinations.Add(new ImportedDestination(annotation, holder, key, destination,

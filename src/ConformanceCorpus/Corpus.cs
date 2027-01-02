@@ -7,6 +7,7 @@ using PdfPinata.Drawing;
 using PdfPinata.EInvoice;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.AcroForms;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Structure;
 
 namespace ConformanceCorpus;
@@ -16,7 +17,7 @@ namespace ConformanceCorpus;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every document here <b>makes a claim</b> — a PDF/A part or PDF/UA-1 — and that is the whole
+/// Every document here <b>makes a claim</b> — a PDF/A or a PDF/UA part — and that is the whole
 /// entry requirement. veraPDF is run with automatic flavour detection, so each file is held to the
 /// profile it names in its own metadata; a file claiming nothing would be held to the fallback
 /// flavour instead and fail for saying nothing rather than for being wrong.
@@ -44,16 +45,7 @@ internal static class Corpus
         yield return ("pdfa-1a", Tagged(doc => doc.Options.Conformance = PdfAConformance.PdfA1A));
         yield return ("pdfa-2a", Tagged(doc => doc.Options.Conformance = PdfAConformance.PdfA2A));
         yield return ("pdfa-3a", Tagged(doc => doc.Options.Conformance = PdfAConformance.PdfA3A));
-
-        // No pdfua-2 document. ISO 14289-2 clause 8.8 requires every destination internal to the
-        // document — outline items, links, OpenAction — to be a "structure destination" rather than
-        // a page-relative one, through the /SD entry ISO 32000-2:2020 introduced. That entry is
-        // itself unresolved in the published standard: pdf-association/pdf-issues#162 is an open,
-        // unfixed errata report that the specification never defines what /SD contains or how a
-        // reader is meant to use it. PdfUAConformance.PdfUA2 exists and every other rule this
-        // library can check for it is enforced — see its own remarks — but a document is not put in
-        // the gated corpus claiming a profile this library cannot yet make good on for that one
-        // clause. Adding it back is a matter of building the corpus again, once /SD has an answer.
+        yield return ("pdfua-2", Navigated());
     }
 
     /// <summary>
@@ -271,7 +263,7 @@ internal static class Corpus
     /// <paramref name="claim"/> rather than copied out per claim.
     /// </para>
     /// </remarks>
-    private static byte[] Tagged(Action<PdfDocument> claim)
+    private static byte[] Tagged(Action<PdfDocument> claim, Action<Section> more = null)
     {
         var document = new Document();
         var section = document.AddSection();
@@ -305,6 +297,8 @@ internal static class Corpus
         var link = linking.AddHyperlink("https://example.org/terms", HyperlinkType.Web);
         link.AddText("example.org/terms");
 
+        more?.Invoke(section);
+
         var renderer = new PdfDocumentRenderer(true)
         {
             Document = document,
@@ -320,6 +314,54 @@ internal static class Corpus
 
         return Bytes(renderer.PdfDocument);
     }
+
+    /// <summary>
+    /// The same document with places in it to go to, claiming PDF/UA-2.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// ISO 14289-2 clause 8.8 wants every destination inside the document to be a structure
+    /// destination, and there are four ways to have one: an outline entry, which each heading makes,
+    /// a link to a place, a link to a name, and where the document opens. Each is given the kind of
+    /// destination PDF 1.7 has and left to the save to turn into the other.
+    /// </para>
+    /// <para>
+    /// veraPDF asks whether the <c>/SD</c> is there and not where it leads, so which element each one
+    /// names is for the in-process tests. What this document settles is that the <c>/SD</c> is where
+    /// a validator looks for it, and that the rest of a PDF/UA-2 claim holds as well: the
+    /// <c>/FENote</c>, the list numbering, the namespace and the identifier.
+    /// </para>
+    /// </remarks>
+    private static byte[] Navigated() => Tagged(document =>
+    {
+        document.Options.UAConformance = PdfUAConformance.PdfUA2;
+        document.NamedDestinations.Add("terms", document.Pages[1]);
+
+        var opening = new PdfArray(document, document.Pages[0].Reference, new PdfName("/Fit"));
+        document.Internals.Catalog.Elements["/OpenAction"] = opening;
+
+        // The linked text is drawn by hand below what PinataLayout drew.
+        var whole = (PdfReference)document.Structure.Root.Elements.GetArray("/K").Elements[0];
+        var paragraph = document.Structure.CreateElement(PdfTag.P, (PdfStructureElement)whole.Value);
+        var link = document.Structure.CreateElement(PdfTag.Link, paragraph);
+        var page = document.Pages[1];
+        using var gfx = XGraphics.FromPdfPage(page);
+        using (gfx.BeginMarkedContent(link))
+            gfx.DrawString("Back to the top of the terms", new XFont("Arial", 12), XBrushes.Black, 72, 400);
+        var annotation = gfx.AddNamedLink(new XRect(72, 388, 170, 16), "terms");
+        annotation.Contents = "The top of the terms";
+        document.Structure.AddAnnotation(link, page, annotation);
+    }, section =>
+    {
+        var onwards = section.AddParagraph("They are summarised ");
+        onwards.AddHyperlink("summary").AddText("overleaf");
+        section.AddPageBreak();
+
+        var summary = section.AddParagraph("", "Heading2");
+        summary.AddBookmark("summary");
+        summary.AddText("Summary of terms");
+        section.AddParagraph("Payment is due within thirty days of the date of issue.");
+    });
 
     /// <summary>
     /// A filled form, flattened, claiming PDF/A-2b.

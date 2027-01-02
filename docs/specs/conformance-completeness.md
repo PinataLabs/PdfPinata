@@ -11,22 +11,17 @@ covers.
 | 2 | Transparency and JPXDecode refused under PDF/A-1; `/Interpolate true` refused under every part | done |
 | 3 | A colour space the output intent does not describe is refused, judged by component count over the whole document | done |
 | 4 | `PdfAConformance.PdfA1A` / `PdfA2A` / `PdfA3A` — the `A` levels, requiring a tagged document that passes `PdfUaValidator` | done, and veraPDF passes all three |
-| 5 | `PdfUAConformance.PdfUA2` — `pdfuaid:part 2`, `rev 2024`, PDF 2.0 namespace, `/FENote`, `/ListNumbering` | done, **but not validated** — see below |
+| 5 | `PdfUAConformance.PdfUA2` — `pdfuaid:part 2`, `rev 2024`, PDF 2.0 namespace, `/FENote`, `/ListNumbering` | done, and veraPDF passes it |
 | 6 | Every link annotation carries `/F` with Print set — the flags PDF/A and PDF/UA-2 require and the writer never wrote | done, found by veraPDF |
 | 7 | A Factur-X invoice attaching to a prior PDF/A-3a claim keeps it rather than downgrading it | done, found on the way |
 | 8 | A page whose content walk gives up is unchecked rather than refused; per-page colour-space judgement | not done, **deliberately** |
+| 9 | A structure destination (`/SD`) beside every page destination of a tagged PDF 2.0 document, #746 | done, see "Structure destinations" |
 
 Covered by `src/PdfPinata.Test/IO/ResourceConformanceRulesTests.cs`,
 `src/PdfPinata.Test/Annotations/LinkAnnotationConformanceTests.cs`, the `A`-level and PDF/UA-2 tests in
 `src/PinataLayout.Rendering.Tests/PdfUaConformanceTests.cs`, and `EInvoiceTests`. The corpus grew from six
-documents to nine gated ones — `pdfa-1a`, `pdfa-2a`, `pdfa-3a` — and all nine conform.
-
-**PDF/UA-2 is the one claim veraPDF does not yet pass.** A document claiming it fails a single clause,
-8.8: every destination inside the document must be a *structure destination*, a PDF 2.0 `/SD` whose
-contents ISO 32000-2 never actually defines (pdf-association/pdf-issues#162 is the open erratum). Rather
-than guess at a syntax and ship links that may not navigate, no `pdfua-2` document is in the corpus,
-`PdfUA2` says so in its own remarks, and the four rules that *were* fixed for it stay fixed. It is a
-claim the library can make and cannot yet stand behind, and the enum member says which.
+documents to nine gated ones — `pdfa-1a`, `pdfa-2a`, `pdfa-3a` — and `pdfua-2` is now the thirteenth.
+All thirteen conform.
 
 **The claim raises the version to 2.0, and the version is what decides the tags.** The namespace and
 `/FENote` are written for any tagged document at `Version >= 20`, claiming or not, and for none below
@@ -36,6 +31,82 @@ the version. A PDF/A-1, 2 or 3 claim is refused on a document at PDF 2.0 and bes
 because those parts are defined on PDF 1.4 and 1.7. Both are checked in
 `PdfConformanceWriter.CheckVersionAgainstProfile`, which a save runs before it changes the structure
 tree, so a document refused at PDF 2.0 can be set to 1.7 and saved with its PDF 1.7 tags.
+
+## Structure destinations
+
+ISO 14289-2 clause 8.8 wants every destination inside a PDF/UA-2 document to be a *structure
+destination*: a destination array with a structure element where the page would be. This library wrote
+page destinations alone, and for a time did so on purpose, because what `/SD` holds was thought to be
+undecided.
+
+**It is decided.** [pdf-issues#162](https://github.com/pdf-association/pdf-issues/issues/162) is
+closed and ISO-approved, and the
+[published text](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html) says that the dictionary of a
+named destination may hold an `/SD` as a go-to action does.
+[pdf-issues#140](https://github.com/pdf-association/pdf-issues/issues/140), also approved, keeps a
+structure destination out of `/D`, and says a reader should take `/SD` before `/D`. ISO 32000-2
+itself was not read.
+
+**What veraPDF 1.30.2 asks.** Ten documents written by hand, alike but for their destinations, were
+checked with the PDF/UA-2 profile before any library code was written:
+
+| destination | verdict |
+|---|---|
+| Link or outline entry, `/A` with `/D` and `/SD` | passes |
+| `/A` with `/SD` and a name as its `/D` | passes |
+| Named destination, `<</D … /SD …>>` | passes |
+| `/Dest` with a structure element as its first item | passes |
+| `/OpenAction`, a go-to action with `/SD` | passes |
+| `/A` with `/SD 7` | **passes** |
+| `/Dest` to a page | fails 8.8, test 1 |
+| `/A` with `/D` alone | fails 8.8, test 2 |
+| Named destination to a page | fails 8.8, test 1 |
+| `/OpenAction` to a page | fails 8.8, test 1 |
+
+The sixth row is why veraPDF is half of the proof: it looks for the entry and not at where it leads.
+`StructureDestinationTests`, in `PdfPinata.Test` and in `PinataLayout.Rendering.Tests`, check the
+element.
+
+**What is written, and when.** Every tagged document at `Version >= 20`, claiming or not, as the
+namespace and `/FENote` are. An untagged document and one below 2.0 are written as before.
+
+- `/Dest [page …]` on a link or an outline entry becomes `/A <</S /GoTo /D […] /SD […]>>`, because
+  `/Dest` holds one destination and may not stand beside `/A`. An array under `/OpenAction` becomes
+  the same action. A reader that does not know `/SD` still goes to the page.
+- A named destination becomes `<</D […] /SD […]>>`. A link to a name is not changed.
+- A go-to action gets an `/SD`, in `/AA` and along `/Next` too.
+- An `/SD`, or an element as the first item of `/Dest`, that the caller or the file wrote is left alone.
+
+**Which element.** The page's content is read for where each element paints, and nothing in an
+artifact or outside the tree counts.
+
+- A destination with a top goes to the topmost line of tagged content at that height or below it and,
+  where the destination has a left, right of it. On that line, the first in the order of the content.
+- A destination with no top is the page itself. It goes to the first element that *begins* there, and
+  only where none does to one that goes on from an earlier page, because a reader that goes by the
+  element goes to where the element begins.
+- Where there is nothing, there is no `/SD`. The nearest element above, or on the next page, would be a
+  place nobody asked for. Under a PDF/UA-2 claim the save throws and names the destination. It throws
+  for a link to a name that the document does not have, too.
+
+**A second save starts from what the caller said.** `TakeBack` undoes the last save's changes before
+anything is prepared, so an element removed since is not named again, and a document set back to 1.7 is
+written with its `/Dest`.
+
+**An imported page leaves its structure destinations behind**, as it does its `/StructParents`: they
+name elements of a tree that is not imported. The `/SD` of a go-to action goes, and its `/D` stays. A
+`/Dest` that names an element goes to the page the element is on, if that page is imported too.
+
+**The cost** is one reading of each page that a destination goes to, however many go there. On a
+PinataLayout document with a heading and a link on each page, one Release run each, the first save at
+2.0 took 528 ms against 455 ms at 1.7 for 509 pages, and 4.9 s against 2.0 s for 2,033.
+
+**Limits.**
+
+- A destination below the last tagged content of its page, or in a running head or foot where nothing
+  tagged is below it, has no element. PDF/UA-2 refuses it.
+- The height of a line of text is taken from the font size, not from the font's own box.
+- No reader that goes by `/SD` was tried.
 
 ## Problem Statement
 

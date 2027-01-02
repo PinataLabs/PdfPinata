@@ -63,9 +63,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **`PdfTag` names the structure types of PDF 2.0.** `DocumentFragment`, `Aside`, `Title`, `Sub`, `Em` and `Strong` are new, and `PdfTag.Heading(level)` names a heading of any level. `PdfUaValidator` reads headings past `/H6`, so a level skipped there is now reported. (#745)
 - **A document can have structure namespaces of its own.** `PdfStructureBuilder.AddNamespace` answers a `PdfStructureNamespace`, whose `RoleMap` explains its types as standard ones, and `PdfStructureElement.Namespace` puts an element in it. (#745)
+- **A tagged PDF 2.0 document has structure destinations.** Each link, outline entry, named destination and `/OpenAction` that goes to a page now also names the structure element found there, in an `/SD`. A link or outline entry that had a `/Dest` is written with a go-to action, which has room for both. An untagged document, and one below PDF 2.0, is written as before. (#746)
+- **A PDF/UA-2 document passes veraPDF.** The missing structure destinations were the one clause it failed. (#746)
 
 #### Changed
 
+- **A PDF/UA-2 claim is refused for a destination that names no structure element.** `Save` throws an `InvalidOperationException` for a link, outline entry or named destination with no tagged content at its place on the page or below it, and for a link to a name the document does not have. (#746)
 - **An element with a structure type that only PDF 2.0 defines is saved in the PDF 2.0 namespace, and the document as PDF 2.0.** This applies to `PdfTag.FootnoteOrEndnote` and `PdfTag.Artifact` too, which an element could carry with no namespace and under any version. A name that `Structure.Root.RoleMap` maps is a type of your own and is written as before. A PDF/UA-1 claim on a document with an unmapped 2.0 type is refused. (#745)
 - **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
 
@@ -80,6 +83,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A tagged document at `Version = 20` is tagged as PDF 2.0.** The PDF 2.0 structure namespace and the `/FENote` type, which replaces `/Note`, were written only under a PDF/UA-2 claim. They now follow the version, so every document that PinataLayout renders at PDF 2.0 has them. A tagged document below PDF 2.0 is written as before, with or without a PDF/UA-1 claim. (#739)
 - **A PDF/A claim on a PDF 2.0 document is refused.** PDF/A-1 is defined on PDF 1.4, and PDF/A-2 and PDF/A-3 on PDF 1.7, so such a file could not conform. PDF/A-2 and PDF/A-3 were accepted. `ClaimConformance` and `Save` now throw an `InvalidOperationException` that names the profile and the version, and do the same for a PDF/A claim beside a PDF/UA-2 claim. (#739)
 - **Saving a tagged PDF 2.0 document a second time no longer leaves an element naming a namespace that the file does not list.** Each save made a new namespace dictionary. (#745)
+- **An outline entry that has a structure destination keeps it.** An outline entry whose `/Dest` names a structure element had that element turned into a page when it was read, and one with an `/SD` in its action lost the `/SD` on save. (#746)
+- **Importing a page with a structure destination no longer brings its document's structure tree along.** (#746)
+- **Setting `Left`, `Top`, `Right`, `Bottom` or `Zoom` on an outline entry whose action leads on to another takes effect.** Such an entry is written back as it was found until it is changed, and these five did not count as a change. (#746)
 
 ## [0.7.0] - 2026-12-27
 

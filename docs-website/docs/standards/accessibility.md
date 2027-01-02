@@ -172,11 +172,10 @@ total.Namespace = invoice;
 - **Hyphenated words stay whole.** When PinataLayout breaks a word at a hyphen, even across a page,
   it tags the parts as one word, so a screen reader or text extractor gets "demonstrate" and not
   "demon- strate".
-- **PDF/UA-2 is not supported yet.** `PdfUAConformance.PdfUA2` exists, but PdfPinata cannot yet
-  write a document that meets it in full. PDF/UA-2 requires every link and bookmark inside a
-  document to point to a structure element. PdfPinata points them at pages, because the PDF 2.0
-  standard does not yet define how a structure destination works. Claim PDF/UA-1 until that is
-  settled. A PDF/UA-2 claim raises the document to PDF 2.0, and cannot be made beside a PDF/A claim.
+- **PDF/UA-2 raises the document to PDF 2.0.** Claim it with `PdfUAConformance.PdfUA2`. You cannot
+  claim PDF/A beside it. PDF/UA-2 also requires every link and bookmark inside the document to go to
+  tagged content. PdfPinata finds the structure element at each destination when it saves. If no
+  tagged content is at the destination or below it on the page, the save is refused.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 
