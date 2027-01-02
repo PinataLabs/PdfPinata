@@ -49,7 +49,7 @@ internal static class ConicMesh
     /// <param name="seen">
     /// Areas in the space the vertices are written in. What is painted is inside every one of them.
     /// </param>
-    /// <param name="colorMode">The colour mode of the document.</param>
+    /// <param name="colorMode">The colour mode the gradient is written in.</param>
     /// <param name="channel">Whether the mesh carries the colours or the alpha.</param>
     internal static Mesh Build(XConicGradientBrush brush, XMatrix brushToShading, IReadOnlyList<XPoint[]> seen,
         PdfColorMode colorMode, PdfShadingChannel channel)
