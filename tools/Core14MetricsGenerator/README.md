@@ -1,7 +1,8 @@
 # Core14MetricsGenerator
 
 Writes the advance widths and built-in encodings of the standard 14 fonts that `PdfPinata.Fonts.Core14Metrics`
-reads. Page rendering needs them for a standard 14 font whose dictionary has no `/Widths`.
+reads. Page rendering needs them for a standard 14 font whose dictionary has no `/Widths`, and a PDF 2.0
+document writes them for the fonts of `PdfAcroForm.AddStandardFont`.
 
 ```
 dotnet run --project tools/Core14MetricsGenerator
@@ -45,6 +46,8 @@ the PostScript names.
 - Each font has a 256-entry array from character code to glyph number. The twelve text fonts share
   one, StandardEncoding; the generator refuses to run if their AFMs disagree about it. Symbol and
   ZapfDingbats have their own.
+- Each font has what its descriptor says: the box, the italic angle, the ascender, the descender, the
+  cap height, the vertical stem and whether the pitch is fixed.
 
 ## Changing it
 

@@ -37,6 +37,7 @@ using PdfPinata.Pdf.Actions;
 using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Internal;
+using PdfPinata.Pdf.Structure;
 
 namespace PdfPinata.Pdf;
 
@@ -216,31 +217,71 @@ public sealed class PdfOutline : PdfDictionary  // Reference: 8.2.2 Document Out
     /// Gets or sets the left postion of the page positioned at the left side of the window.
     /// Applies only if PageDestinationType is Xyz, FitV, FitR, or FitBV.
     /// </summary>
-    public double Left { get; set; } = double.NaN;
+    public double Left
+    {
+        get;
+        set
+        {
+            field = value;
+            _keepDestinationAsFound = false;
+        }
+    } = double.NaN;
 
     /// <summary>
     /// Gets or sets the top postion of the page positioned at the top side of the window.
     /// Applies only if PageDestinationType is Xyz, FitH, FitR, ob FitBH.
     /// </summary>
-    public double Top { get; set; } = double.NaN;
+    public double Top
+    {
+        get;
+        set
+        {
+            field = value;
+            _keepDestinationAsFound = false;
+        }
+    } = double.NaN;
 
     /// <summary>
     /// Gets or sets the right postion of the page positioned at the right side of the window.
     /// Applies only if PageDestinationType is FitR.
     /// </summary>
-    public double Right { get; set; } = double.NaN;
+    public double Right
+    {
+        get;
+        set
+        {
+            field = value;
+            _keepDestinationAsFound = false;
+        }
+    } = double.NaN;
 
     /// <summary>
     /// Gets or sets the bottom postion of the page positioned at the bottom side of the window.
     /// Applies only if PageDestinationType is FitR.
     /// </summary>
-    public double Bottom { get; set; } = double.NaN;
+    public double Bottom
+    {
+        get;
+        set
+        {
+            field = value;
+            _keepDestinationAsFound = false;
+        }
+    } = double.NaN;
 
     /// <summary>
     /// Gets or sets the zoom faction of the page.
     /// Applies only if PageDestinationType is Xyz.
     /// </summary>
-    public double Zoom { get; set; } = double.NaN; // PDF teats 0 and null equally.
+    public double Zoom
+    {
+        get;
+        set
+        {
+            field = value;
+            _keepDestinationAsFound = false;
+        }
+    } = double.NaN; // PDF teats 0 and null equally.
 
     /// <summary>
     /// Gets or sets whether the outline item is opened (or expanded).
@@ -364,7 +405,8 @@ public sealed class PdfOutline : PdfDictionary  // Reference: 8.2.2 Document Out
         // found with, since a /Dest says where it goes and nothing about what follows. Note the
         // order: reading the destination above sets the properties, and setting them says the
         // entry is one this library describes.
-        if (action.Elements.ContainsKey(PdfAction.Keys.Next))
+        // Likewise one that has a structure destination beside its page, which a /Dest has no room for.
+        if (action.Elements.ContainsKey(PdfAction.Keys.Next) || action.Elements.ContainsKey(PdfGoToAction.Keys.SD))
         {
             _keepDestinationAsFound = true;
             return;
@@ -513,10 +555,11 @@ public sealed class PdfOutline : PdfDictionary  // Reference: 8.2.2 Document Out
             return owner.Pages[number.Value];
         }
 
-        if (first is PdfReference iref)
-            return iref.Value as PdfDictionary;
-
-        return null;
+        // A structure destination names an element where the page would be. It is not a page, and the
+        // entry is written back as it was found.
+        return first is PdfReference { Value: PdfDictionary target } && !target.Elements.ContainsKey(PdfStructureElement.Keys.S)
+            ? target
+            : null;
     }
 
     /// <summary>
@@ -720,36 +763,41 @@ public sealed class PdfOutline : PdfDictionary  // Reference: 8.2.2 Document Out
 
     private PdfArray CreateDestArray()
     {
-        var dest = PageDestinationType switch
-        {
-            // [page /XYZ left top zoom]
-            PdfPageDestinationType.Xyz => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/XYZ {Fd(Left)} {Fd(Top)} {Fd(Zoom)}")),
-            // [page /Fit]
-            PdfPageDestinationType.Fit => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral("/Fit")),
-            // [page /FitH top]
-            PdfPageDestinationType.FitH => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/FitH {Fd(Top)}")),
-            // [page /FitV left]
-            PdfPageDestinationType.FitV => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/FitV {Fd(Left)}")),
-            // [page /FitR left bottom right top]
-            PdfPageDestinationType.FitR => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/FitR {Fd(Left)} {Fd(Bottom)} {Fd(Right)} {Fd(Top)}")),
-            // [page /FitB]
-            PdfPageDestinationType.FitB => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral("/FitB")),
-            // [page /FitBH top]
-            PdfPageDestinationType.FitBH => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/FitBH {Fd(Top)}")),
-            // [page /FitBV left]
-            PdfPageDestinationType.FitBV => new PdfArray(Owner,
-                DestinationPage.Reference, new PdfLiteral($"/FitBV {Fd(Left)}")),
-            _ => throw new ArgumentOutOfRangeException()
-        };
-        return dest;
+        var (type, parameters) = Place();
+        return new PdfArray(Owner, DestinationPage.Reference,
+            new PdfLiteral(string.Concat(type, string.Concat(Array.ConvertAll(parameters, value => " " + Fd(value))))));
     }
+
+    /// <summary>
+    /// The destination the properties above describe, with each parameter an object of its own, or
+    /// null for an entry that goes nowhere or is written back as it was found.
+    /// </summary>
+    internal PdfArray PageDestination()
+    {
+        if (DestinationPage == null || _keepDestinationAsFound)
+            return null;
+
+        var (type, parameters) = Place();
+        return new PdfArray(Owner,
+        [
+            DestinationPage.Reference, new PdfName(type),
+            .. Array.ConvertAll<double, PdfItem>(parameters, value => double.IsNaN(value) ? PdfNull.Value : new PdfReal(value))
+        ]);
+    }
+
+    /// <summary>The name of the destination type and the parameters that follow it.</summary>
+    private (string Type, double[] Parameters) Place() => PageDestinationType switch
+    {
+        PdfPageDestinationType.Xyz => ("/XYZ", [Left, Top, Zoom]),
+        PdfPageDestinationType.Fit => ("/Fit", []),
+        PdfPageDestinationType.FitH => ("/FitH", [Top]),
+        PdfPageDestinationType.FitV => ("/FitV", [Left]),
+        PdfPageDestinationType.FitR => ("/FitR", [Left, Bottom, Right, Top]),
+        PdfPageDestinationType.FitB => ("/FitB", []),
+        PdfPageDestinationType.FitBH => ("/FitBH", [Top]),
+        PdfPageDestinationType.FitBV => ("/FitBV", [Left]),
+        _ => throw new ArgumentOutOfRangeException()
+    };
 
     /// <summary>
     /// A destination parameter as it is written: null for one left to the reader, otherwise the

@@ -39,6 +39,10 @@ A `PdfTextAnnotation` is a sticky note. The reader draws its icon and shows `Con
 `Paragraph`. `Open = true` shows the pop-up when the document opens. `Color` tints the note, and
 `Opacity` applies to the whole annotation.
 
+PDF 2.0 requires every annotation to have a drawing in the file. If `document.Version` is 20 when you
+save, PdfPinata draws its own icon for a note, a stamp or a file attachment, unless you gave the
+annotation a drawing with `SetAppearance`.
+
 ## Links
 
 `XGraphics` has one method per kind of link. Each takes a rectangle in drawing coordinates and

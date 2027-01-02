@@ -276,7 +276,8 @@ public sealed class XPen
     internal double[] _dashPattern;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the pen enables overprint when used in a PDF document.
+    /// Gets or sets a value indicating whether what the pen strokes overprints when used in a PDF
+    /// document. Nothing else does: not a fill, and not what is drawn after it with another pen.
     /// Experimental, takes effect only on CMYK color mode.
     /// </summary>
     public bool Overprint
