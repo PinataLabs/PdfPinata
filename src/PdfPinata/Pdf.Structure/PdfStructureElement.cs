@@ -49,7 +49,7 @@ public sealed class PdfStructureElement : PdfDictionary
     {
         var asked = Tag;
         Retag(tag);
-        Namespace = Owner.Structure.Pdf20Namespace;
+        Elements[Keys.NS] = Owner.Structure.Pdf20Namespace.Reference;
         _tagBeforePlacing = asked;
     }
 
@@ -64,7 +64,8 @@ public sealed class PdfStructureElement : PdfDictionary
 
     /// <summary>
     /// Gets or sets the namespace that defines this element's structure type. Null means the default
-    /// namespace, PDF 1.7's.
+    /// namespace, PDF 1.7's. Setting one raises the document to PDF 2.0, as
+    /// <see cref="PdfStructureBuilder.AddNamespace"/> does.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -91,7 +92,9 @@ public sealed class PdfStructureElement : PdfDictionary
             if (value == null)
                 Elements.Remove(Keys.NS);
             else
-                Elements[Keys.NS] = value.Reference;
+                // Added by name, because one read from an element that saving placed is not among the
+                // caller's, and a save at PDF 1.7 may have dropped it from the document since.
+                Elements[Keys.NS] = Owner.Structure.AddNamespace(value.Name).Reference;
         }
     }
 

@@ -424,6 +424,9 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         EnsureCanDeduplicate();
         EnsureNothingNestedTooDeepToRead();
+        // The header and the encryption the file came with stay, so a revision can raise the version
+        // and never lower it, and is not encrypted as the settings ask.
+        SettlePdf20(Math.Max(_version, _declaredVersion), false);
         PrepareForSave();
         DeclareRaisedVersion();
 
@@ -484,9 +487,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
     private void DeclareRaisedVersion()
     {
         if (_version > _declaredVersion)
-            Catalog.Elements.SetName(PdfCatalog.Keys.Version,
-                "/" + (_version / 10).ToString(CultureInfo.InvariantCulture) + "." + (_version % 10).ToString(CultureInfo.InvariantCulture));
+            DeclareVersionInCatalog();
     }
+
+    private void DeclareVersionInCatalog() =>
+        Catalog.Elements.SetName(PdfCatalog.Keys.Version,
+            "/" + (_version / 10).ToString(CultureInfo.InvariantCulture) + "." + (_version % 10).ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Refuses an incremental save this document cannot make, or one into a stream that already
@@ -684,14 +690,11 @@ public sealed class PdfDocument : PdfObject, IDisposable
         SecuritySettings.EnsureLevelIsAllowed();
         EnsureHasPages();
 
+        SettlePdf20(_version, SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256);
+
         var encrypt = PrepareTrailerForSave();
 
         PrepareForSave();
-
-        // After what refuses a PDF/A claim on an encrypted document, so that a refused save does not
-        // leave the version raised, and before what asks for the version.
-        if (SecuritySettings.DocumentSecurityLevel == PdfDocumentSecurityLevel.EncryptedAes256)
-            PdfVersionRequirements.Require(this, 20);
 
         // Only a full save does this. A revision appended to a file holds what the caller changed,
         // and a packet nobody asked for can be more than a certified document allows.
@@ -699,6 +702,20 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
         if (encrypt)
             _securitySettings.SecurityHandler.PrepareEncryption();
+    }
+
+    /// <summary>
+    /// Settles whether the document is PDF 2.0, and refuses a claim that rules that version out.
+    /// Called by both saves before either changes anything, so that a refused save leaves the
+    /// document as it was, and because what is written can depend on the version: the structure tree
+    /// is a PDF 2.0 tree or a PDF 1.7 one by it.
+    /// </summary>
+    /// <param name="fileVersion">The version the file will have if nothing here raises it.</param>
+    /// <param name="encryptsAsAes256">Whether this save encrypts with AES-256 by name.</param>
+    private void SettlePdf20(int fileVersion, bool encryptsAsAes256)
+    {
+        Metadata.PdfConformanceWriter.SettlePdf20(this, fileVersion, encryptsAsAes256);
+        _structure?.PlacePdf20Types();
     }
 
     /// <summary>
@@ -737,8 +754,17 @@ public sealed class PdfDocument : PdfObject, IDisposable
 
     private void Write(PdfWriter writer)
     {
+        // A reader takes the later of the header's version and the catalog's, so an entry the file
+        // came with would undo a Version the caller lowered. It is put back afterwards, because the
+        // bytes an incremental save appends to still have it.
+        var declared = Catalog.Elements[PdfCatalog.Keys.Version];
+        var catalogChanged = Catalog.IsDirty;
+        var lowers = PdfReader.CatalogVersion(Catalog) > _version;
         try
         {
+            if (lowers)
+                DeclareVersionInCatalog();
+
             if (Options.CrossReferenceFormat == PdfCrossReferenceFormat.Stream)
                 WriteWithCrossReferenceStream(writer);
             else
@@ -746,6 +772,12 @@ public sealed class PdfDocument : PdfObject, IDisposable
         }
         finally
         {
+            if (lowers)
+            {
+                Catalog.Elements[PdfCatalog.Keys.Version] = declared;
+                Catalog.IsDirty = catalogChanged;
+            }
+
             writer?.Stream.Flush();
             // DO NOT CLOSE WRITER HERE
         }
@@ -832,10 +864,6 @@ public sealed class PdfDocument : PdfObject, IDisposable
     internal override void PrepareForSave()
     {
         RemoveDefaultMetadata();
-        // Before anything is prepared, because what is written can depend on the version: the
-        // structure tree below is a PDF 2.0 tree or a PDF 1.7 one by it.
-        Metadata.PdfConformanceWriter.SettlePdf20(this);
-        _structure?.PlacePdf20Types();
         _structure?.Destinations.TakeBack();
 
         var info = Info;
@@ -1170,7 +1198,8 @@ public sealed class PdfDocument : PdfObject, IDisposable
     /// <remarks>
     /// A feature that needs a later version raises this, and one that needs PDF 2.0, such as a
     /// <see cref="PdfUAConformance.PdfUA2"/> claim, raises it to 20. At 20 a tagged document is
-    /// written with the structure types of PDF 2.0, and no PDF/A-1, 2 or 3 profile can be claimed.
+    /// written with the structure types of PDF 2.0, and neither a PDF/A-1, 2 or 3 profile nor
+    /// <see cref="PdfUAConformance.PdfUA1"/> can be claimed.
     /// </remarks>
     public int Version
     {

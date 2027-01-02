@@ -9,6 +9,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
 | 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
 | 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
+| #784 | A PDF/UA-1 claim on a 2.0 file is refused. See "Structure types and namespaces" | done |
 | The others, listed in #735 | | see #735 |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | 6, #741 | A document read as AES is saved as AES | done |
@@ -27,6 +28,7 @@ they cannot show.
 |---|---|---|
 | Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. AES-256 asked for by name, a page-level output intent, a PDF/UA-2 claim, a structure type only 2.0 defines and a namespace of the caller's own each raise a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
+| Full save at a lower version | An entry in the catalog's `/Version` that is later than `Version` is written as `Version`. | `PdfDocument.Write` |
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. An AES-256 password is tried prepared with SASLprep, and then as it was given. | `EncryptorFactory`, `AESEncryptor`, `SaslPrep` |
 | Encryption, writing | A full save writes RC4, 40 or 128 bits, or AES-256 at `/R` 6. At 2.0 it writes AES-256 alone for a new password. A file read as AES keeps its cipher, and so does every incremental save. See "AES-256". | `PdfStandardSecurityHandler.PrepareEncryption` |
@@ -82,16 +84,22 @@ the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `E
 - **A tag is a name, and the namespace belongs to the element.** Text extraction compares the tags of
   a content stream, which have no namespace, so a `PdfTag` that carried one could not be compared.
 - **A type only 2.0 defines takes the 2.0 namespace at save**, and raises the version first of all in
-  `PdfDocument.PrepareForSave`. `/NS` is not inherited, so each such element has its own.
+  `PdfDocument.SettlePdf20`. `/NS` is not inherited, so each such element has its own.
 - **A name the root's role map explains is the caller's type**, whether mapped before or after the
   element: no `/NS`, no version raise. Anyone could write `/Title` as their own before 2.0 did.
 - **Every save works the tree out again.** It first takes back what the last save added on its own: the
   `/NS` of each element it placed, and `/FENote` where the caller wrote `/Note`. So `Version = 17` after
   a save at 2.0 writes a 1.7 tree.
 - **What the caller named is kept, and raises the version at every save**: a 2.0 type, or a namespace from
-  `AddNamespace`. Setting `Version` back to 17 does not remove either.
+  `AddNamespace` or given to an element, which adds it. Setting `Version` back to 17 does not remove either.
 - **A PDF/UA-1 or PDF/A claim beside either is refused** by `PlacePdf20Types`, before the version is
   raised. veraPDF fails a PDF/UA-1 file whose type only a namespace's role map explains (clause 7.1).
+- **A PDF/UA-1 claim on any file that would be 2.0 is refused** by `PdfConformanceWriter.SettlePdf20`,
+  whatever made it 2.0, before the save changes anything. veraPDF fails such a file for its header
+  (clause 6.1), and for `/FENote` where it has a note (clause 7.1). An incremental save is held to the
+  later of `Version` and the version the file declares, because it cannot lower that one. Only
+  `Options.UAConformance` is checked: a claim in the XMP packet of a file that was read is kept and not
+  held to anything, as a PDF/A one is.
 - **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
   that namespace, and a `Note` is not retagged as `FENote`. `PdfUaValidator` reads it as the type the
   namespace's role map gives.

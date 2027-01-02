@@ -17,9 +17,9 @@ namespace PdfPinata.Pdf;
 /// only when the caller uses it by name: a file read with the feature keeps the version it came
 /// with. What the document writes for PDF 2.0 is keyed on the version and never on the feature, so
 /// the floor has to be raised before anything reads it. Raise it where the caller sets the feature,
-/// or, for a setting read only at save, at the start of <see cref="PdfDocument.PrepareForSave"/>
-/// beside the PDF/UA-2 claim. Raising it refuses nothing by itself:
-/// <see cref="Metadata.PdfConformanceWriter"/> refuses a PDF/A claim on a document at PDF 2.0.
+/// or, for a setting read only at save, in <see cref="Metadata.PdfConformanceWriter.SettlePdf20"/>
+/// beside the PDF/UA-2 claim. Raising it refuses nothing by itself: that method refuses a PDF/A or
+/// PDF/UA-1 claim on a document at PDF 2.0, and a version raised after it has run is not checked.
 /// </para>
 /// </remarks>
 internal static class PdfVersionRequirements
