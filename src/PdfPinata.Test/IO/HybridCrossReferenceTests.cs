@@ -212,7 +212,7 @@ public class HybridCrossReferenceTests
     /// <param name="listTheStream">Whether the classic table has an entry for the stream itself.</param>
     /// <param name="rootInTheStream">The /Root the stream carries in its own trailer dictionary.</param>
     /// <param name="nameTheCatalog">Whether /XRefStm names the catalog's dictionary instead.</param>
-    private static byte[] Hybrid(int? namedPosition = null, bool listTheStream = true, string rootInTheStream = "1 0 R",
+    internal static byte[] Hybrid(int? namedPosition = null, bool listTheStream = true, string rootInTheStream = "1 0 R",
         bool nameTheCatalog = false)
     {
         var pdf = new Builder();

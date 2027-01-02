@@ -78,6 +78,14 @@ internal static class Corpus
         document.Options.Conformance = conformance;
 
         var page = document.AddPage();
+
+        // A file of the page alone: nothing lists it on the catalog or in the name tree.
+        if (conformance == PdfAConformance.PdfA3B)
+            document.Attachments.Associate(
+                document.Attachments.Embed("page.csv", "a,b\n"u8.ToArray(),
+                    PdfPinata.Pdf.PdfAFRelationship.Supplement, mimeType: "text/csv"),
+                page);
+
         using (var gfx = XGraphics.FromPdfPage(page))
         {
             var font = new XFont("Arial", 14);
