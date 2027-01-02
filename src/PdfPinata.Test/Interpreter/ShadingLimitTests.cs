@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.Rendering;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
@@ -150,7 +151,7 @@ public class ShadingLimitTests
     private static PdfDictionary Stitching(PdfDocument document, string encode, params PdfDictionary[] pieces)
     {
         var bounds = string.Join(" ", Enumerable.Range(1, pieces.Length - 1)
-            .Select(bound => ((double)bound / pieces.Length).ToString(CultureInfo.InvariantCulture)));
+            .Select(bound => ((double)bound / pieces.Length).ToString("0.###############", CultureInfo.InvariantCulture)));
         var stitching = Drawn.Object(document, ("/FunctionType", "3"), ("/Domain", "[0 1]"), ("/Bounds", $"[{bounds}]"),
             ("/Encode", $"[{string.Concat(Enumerable.Repeat(encode + " ", pieces.Length))}]"));
         var functions = new PdfArray(document);
@@ -172,11 +173,11 @@ public class ShadingLimitTests
     [Test, Timeout(30_000)]
     public async Task AStitchingWhosePiecesNameOneFunctionIsReadOnceForEachObject()
     {
-        // Five objects, and 256 to the fourth paths through them.
+        // Five objects, and 256 to the fourth paths through them, each of them a stripe.
         var drawn = await Shaded(document => SharedStitching(document, 256, 4));
 
-        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(2, 256);
-        drawn.Problems.Should().BeEmpty();
+        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(2, MaximumStops);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
     }
 
     [Test, Timeout(30_000)]
@@ -391,18 +392,200 @@ public class ShadingLimitTests
         drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(2, 256);
     }
 
-    [Test, Timeout(30_000)]
-    public async Task AStitchingOfMorePiecesThanStopsAreKeptIsStillWithinTheLimit()
-    {
-        var pieces = string.Concat(Enumerable.Range(0, 200).Select(piece =>
-            $"<< /FunctionType 2 /Domain [0 1] /C0 [{piece % 2}] /C1 [{piece % 2}] /N 1 >> "));
-        var bounds = string.Join(" ", Enumerable.Range(1, 199).Select(bound => (bound / 200.0).ToString("0.###")));
-        var encode = string.Concat(Enumerable.Repeat("0 1 ", 200));
-        var drawn = await Shaded(_ =>
-            $"<< /FunctionType 3 /Domain [0 1] /Bounds [{bounds}] /Encode [{encode}] /Functions [{pieces}] >>", "/DeviceGray");
+    // What GradientRamp.MaximumStops is in the library, which this assembly cannot see.
+    private const int MaximumStops = 2 * ((1 << 14) + 1);
 
-        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(2, 256);
+    /// <summary>A gray shading's function of black and white stripes, each piece naming one of two functions.</summary>
+    private static PdfDictionary Stripes(PdfDocument document, int count)
+    {
+        PdfDictionary[] colors = [Gray(document, 0), Gray(document, 1)];
+        return Stitching(document, Enumerable.Range(0, count).Select(piece => colors[piece % 2]).ToArray());
+    }
+
+    private static PdfDictionary Gray(PdfDocument document, int level) =>
+        Drawn.Object(document, ("/FunctionType", "2"), ("/Domain", "[0 1]"), ("/C0", $"[{level}]"), ("/C1", $"[{level}]"), ("/N", "1"));
+
+    [Test, Timeout(30_000)]
+    [Arguments(200)]
+    [Arguments(1000)]
+    [Arguments(16_384)]
+    public async Task AStitchingOfManyPiecesIsTwoStopsForEach(int count)
+    {
+        var drawn = await Shaded(document => Stripes(document, count), "/DeviceGray");
+
+        var stops = drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops;
+        stops.Count.Should().Be(2 * count);
+        for (var stripe = 0; stripe < count; stripe++)
+        {
+            stops[2 * stripe].Offset.Should().BeApproximately((double)stripe / count, 1e-8);
+            stops[2 * stripe].Color.Red.Should().Be(stripe % 2);
+            stops[2 * stripe + 1].Color.Red.Should().Be(stripe % 2);
+        }
+
         drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test, Timeout(30_000)]
+    public async Task AStitchingOfMorePiecesThanAreFollowedIsDrawnToItsEndAndReported()
+    {
+        // Black in the first half and stripes in the second, so that one whose first pieces alone
+        // were followed would show none.
+        var drawn = await Shaded(document => Stitching(document, Stitching(document, Gray(document, 0)),
+            Stripes(document, 17_001)), "/DeviceGray");
+
+        var stops = drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops;
+        stops.Count.Should().BeInRange(1000, MaximumStops);
+        stops.Where(stop => stop.Offset < 0.5).Should().OnlyContain(stop => stop.Color.Red == 0);
+        stops.Where(stop => stop.Offset > 0.99).Select(stop => stop.Color.Red).Should().Contain(0).And.Contain(1);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    private static Task<Drawn> Tabled(byte[] samples) => Shaded(document => Drawn.Stream(document, samples,
+        ("/FunctionType", "0"), ("/Domain", "[0 1]"), ("/Range", "[0 1]"), ("/Size", $"[{samples.Length}]"),
+        ("/BitsPerSample", "8")), "/DeviceGray");
+
+    [Test, Timeout(30_000)]
+    [Arguments(1000)]
+    [Arguments(100_000)]
+    public async Task ALongTableOfASmoothCurveIsAFewStops(int length)
+    {
+        var drawn = await Tabled(Enumerable.Range(0, length).Select(sample => (byte)(255L * sample / (length - 1))).ToArray());
+
+        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(2, 300);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test, Timeout(30_000)]
+    public async Task ALongTableOfMoreCornersThanAreFollowedIsDrawnAndReported()
+    {
+        var drawn = await Tabled(Enumerable.Range(0, 100_000).Select(sample => (byte)(sample % 2 * 255)).ToArray());
+
+        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(1000, MaximumStops);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task ShadingsOfManyStopsAreDrawnUntilTheRenderHasSpentItsWork()
+    {
+        // Each function is its own object, and all of them name the same arrays of 16,000 pieces.
+        const int count = 2000;
+        var drawn = await Interruptibly.Run(() => Drawn.Saved(
+            string.Concat(Enumerable.Range(0, count).Select(index => $"/S{index} sh ")), (document, resources) =>
+            {
+                var first = Stripes(document, 16_000);
+                var pieces = first.Elements["/Functions"];
+                var bounds = first.Elements["/Bounds"];
+                var encode = first.Elements["/Encode"];
+                var arrays = new[] { pieces, bounds, encode }.Select(array => Indirect(document, array)).ToArray();
+                for (var index = 0; index < count; index++)
+                {
+                    var function = Drawn.Object(document, ("/FunctionType", "3"), ("/Domain", "[0 1]"));
+                    function.Elements["/Functions"] = arrays[0];
+                    function.Elements["/Bounds"] = arrays[1];
+                    function.Elements["/Encode"] = arrays[2];
+                    Drawn.Add(document, resources, "/Shading", $"/S{index}", Drawn.Object(document, ("/ShadingType", "2"),
+                        ("/ColorSpace", "/DeviceGray"), ("/Coords", $"[0 0 {index + 1} 0]"), ("/Function", function)));
+                }
+            }));
+
+        var fills = drawn.Device.Fills.ToArray();
+        fills.Length.Should().BeInRange(1, 100);
+        fills.Sum(fill => fill.ShaderAs<PageGradient>().Stops.Count).Should().BeLessThan(1 << 19);
+        drawn.Problems.Should().NotBeEmpty().And.OnlyContain(problem => problem.StartsWith("LimitReached /S"));
+    }
+
+    // An array written once and referred to, as a file made to be small would hold it.
+    private static PdfReference Indirect(PdfDocument document, PdfItem array)
+    {
+        var holder = array as PdfArray;
+        if (holder == null)
+        {
+            holder = new PdfArray(document);
+            foreach (var number in array.ToString().Trim('[', ']').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                holder.Elements.Add(new PdfReal(double.Parse(number, CultureInfo.InvariantCulture)));
+        }
+
+        document.Internals.AddObject(holder);
+        return holder.Reference;
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task StitchingsOfManyPiecesNestedAsDeepAsTheLimitAreDrawnAndReported()
+    {
+        var drawn = await Shaded(document => SharedStitching(document, 16_000, 8));
+
+        drawn.Device.Fills.First().ShaderAs<PageGradient>().Stops.Count.Should().BeInRange(1000, MaximumStops);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task PiecesOfNoLengthAreSearchedOnlyUntilTheRenderHasSpentItsWork()
+    {
+        // Every breakpoint of the function below is looked at for each piece and none is inside
+        // it: 5 functions of 16,000 pieces of 16,000 breakpoints each.
+        var drawn = await Shaded(document =>
+        {
+            var inner = Stripes(document, 16_000);
+            var bounds = "[" + string.Concat(Enumerable.Repeat("0 ", 15_999)) + "]";
+            var flat = Enumerable.Range(0, 5).Select(_ =>
+            {
+                var stitching = Stitching(document, Enumerable.Repeat(inner, 16_000).ToArray());
+                stitching.Elements["/Bounds"] = new PdfLiteral(bounds);
+                return stitching;
+            });
+            return Stitching(document, flat.ToArray());
+        }, "/DeviceGray");
+
+        drawn.Device.Body.Should().Equal(Square);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task AMeshWhoseFunctionHasManyStopsIsCutAlongThoseOfEachTriangleAlone()
+    {
+        // Each triangle lies within one stripe, and looking through every stop for it would take
+        // as many steps as there are triangles times stops.
+        const int triangles = 200_000;
+        var vertex = new byte[] { 0, 0, 0, 0, 0, 0x80 };
+        var data = Enumerable.Repeat(vertex, 3 * triangles).SelectMany(bytes => bytes).ToArray();
+        var drawn = await Interruptibly.Run(() => Drawn.Saved("/Sh0 sh", (document, resources) =>
+            Drawn.Add(document, resources, "/Shading", "/Sh0", Drawn.Stream(document, data, ("/ShadingType", "4"),
+                ("/ColorSpace", "/DeviceGray"), ("/BitsPerCoordinate", "16"), ("/BitsPerComponent", "8"),
+                ("/BitsPerFlag", "8"), ("/Decode", "[0 100 0 100 0 1]"), ("/Function", Stripes(document, 16_383))))));
+
+        drawn.Device.Fills.Single().ShaderAs<PageMeshShading>().Points.Length.Should().Be(3 * triangles);
+        drawn.Problems.Should().BeEmpty();
+    }
+
+    [Test, Timeout(60_000)]
+    public async Task StitchingsOfMorePiecesThanARenderReadsAreNotRead()
+    {
+        var drawn = await Shaded(document =>
+        {
+            var function = Gray(document, 0);
+            var stitching = Drawn.Object(document, ("/FunctionType", "3"), ("/Domain", "[0 1]"), ("/Bounds", "[]"), ("/Encode", "[]"));
+            var pieces = new PdfArray(document);
+            for (var piece = 0; piece <= 1 << 20; piece++)
+                pieces.Elements.Add(function.Reference);
+            stitching.Elements["/Functions"] = pieces;
+            return stitching;
+        }, "/DeviceGray");
+
+        drawn.Device.Body.Should().Equal(Square);
+        drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    [Test, Timeout(30_000)]
+    [Arguments("0.5 0.25")]
+    [Arguments("0.5 2")]
+    public async Task AStitchingWhoseBoundsDoNotRiseInsideItsDomainIsInvalid(string bounds)
+    {
+        var gray = "<< /FunctionType 2 /Domain [0 1] /N 1 >> ";
+        var drawn = await Shaded(_ => $"<< /FunctionType 3 /Domain [0 1] /Bounds [{bounds}] /Encode [0 1 0 1 0 1] " +
+                                      $"/Functions [{gray}{gray}{gray}] >>", "/DeviceGray");
+
+        drawn.Device.Body.Should().Equal(Square);
+        drawn.Problems.Should().Equal("InvalidValue /Sh0");
     }
 
     [Test, Timeout(30_000)]

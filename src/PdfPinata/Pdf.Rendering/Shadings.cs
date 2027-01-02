@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf.Advanced;
 
@@ -45,9 +44,6 @@ internal sealed class ReadShading
 /// </summary>
 internal static class Shadings
 {
-    /// <summary>The most stops a gradient is handed over with.</summary>
-    internal const int MaximumStops = 256;
-
     /// <returns>
     /// The shading, or null where it cannot be read or is of a kind not drawn, which is reported,
     /// or where its colour space paints nothing.
@@ -124,7 +120,10 @@ internal static class Shadings
         var extendStart = extend is { Elements.Count: 2 } && PdfItemValues.TryGetBoolean(extend.Elements[0], out var first) && first;
         var extendEnd = extend is { Elements.Count: 2 } && PdfItemValues.TryGetBoolean(extend.Elements[1], out var last) && last;
 
-        var stops = colors.Ramp(domain[0], domain[1]);
+        var stops = colors.Ramp(domain[0], domain[1], out var cutShort);
+        if (cutShort)
+            sink.Report(PageRenderProblem.LimitReached, subject, GradientRamp.CutShortMessage);
+
         if (type == 2)
         {
             XPoint start = new(coords[0], coords[1]), end = new(coords[2], coords[3]);
@@ -283,95 +282,9 @@ internal sealed class ShadingColors
     }
 
     /// <summary>
-    /// The stops of an axial or radial shading over its <c>/Domain</c>: one at each end, one
-    /// either side of each place the function may jump or turn a corner, and then more wherever
-    /// the colour halfway between two stops is not the colour halfway along the line between
-    /// them, until it is to within one part in 255 or there are <see cref="Shadings.MaximumStops"/>.
+    /// The stops of an axial or radial shading over its <c>/Domain</c>, and whether the function
+    /// has more in it than they could follow. See <see cref="GradientRamp"/>.
     /// </summary>
-    internal PageGradientStop[] Ramp(double t0, double t1)
-    {
-        // Worked in the stops' own offsets, from 0 to 1, so that a domain that runs downwards
-        // needs nothing of its own.
-        var cuts = new List<double>();
-        foreach (var at in _function.Breakpoints)
-        {
-#pragma warning disable S1244 // Exact on purpose: only a domain of no length at all cannot be divided by.
-            var offset = t1 == t0 ? 0 : (at - t0) / (t1 - t0);
-#pragma warning restore S1244
-            if (offset > 4 * Sliver && offset < 1 - 4 * Sliver)
-                cuts.Add(offset);
-        }
-
-        cuts.Sort();
-        if (cuts.Count > Shadings.MaximumStops / 4)
-            cuts.RemoveRange(Shadings.MaximumStops / 4, cuts.Count - Shadings.MaximumStops / 4);
-        cuts.Insert(0, 0);
-        cuts.Add(1);
-
-        PagePaint Color(double offset) => At(t0 + offset * (t1 - t0));
-
-        var stops = new List<PageGradientStop>();
-        for (var piece = 0; piece + 1 < cuts.Count; piece++)
-        {
-            double from = cuts[piece], to = cuts[piece + 1];
-            if (to - from <= 2 * Sliver)
-                continue;
-
-            // Just inside each end, so that a jump at a cut is read from the side this piece is on.
-            var first = new PageGradientStop(from, Color(piece == 0 ? from : from + Sliver));
-            var last = new PageGradientStop(to, Color(piece + 2 == cuts.Count ? to : to - Sliver));
-            if (stops.Count == 0 || !Near(stops[^1].Color, first.Color))
-                stops.Add(first);
-
-            var start = stops.Count - 1;
-            stops.Add(last);
-            Refine(stops, start, Color, Shadings.MaximumStops - 2 * (cuts.Count - 2 - piece));
-        }
-
-        // A function with no domain to speak of is one colour.
-        if (stops.Count < 2)
-            return [new PageGradientStop(0, Color(0)), new PageGradientStop(1, Color(1))];
-
-        return stops.ToArray();
-    }
-
-    private const double Sliver = 1e-9;
-
-    private const double Tolerance = 1.0 / 255;
-
-    // Halves the stretches from a stop to the end of the list wherever a straight line between
-    // two stops is not the function, a pass at a time so that the stops are spent evenly.
-    private static void Refine(List<PageGradientStop> stops, int start, Func<double, PagePaint> color, int most)
-    {
-        for (var pass = 0; pass < 8; pass++)
-        {
-            var split = false;
-            for (var index = start; index + 1 < stops.Count && stops.Count < most; index++)
-            {
-                PageGradientStop a = stops[index], b = stops[index + 1];
-                var middle = color((a.Offset + b.Offset) / 2);
-                if (IsOnLine(a, b, 0.5, middle) && IsOnLine(a, b, 0.25, color(a.Offset + (b.Offset - a.Offset) / 4))
-                                                && IsOnLine(a, b, 0.75, color(a.Offset + (b.Offset - a.Offset) * 3 / 4)))
-                {
-                    continue;
-                }
-
-                stops.Insert(index + 1, new PageGradientStop((a.Offset + b.Offset) / 2, middle));
-                index++;
-                split = true;
-            }
-
-            if (!split)
-                return;
-        }
-    }
-
-    private static bool IsOnLine(PageGradientStop a, PageGradientStop b, double along, PagePaint actual) =>
-        Math.Abs(a.Color.Red + along * (b.Color.Red - a.Color.Red) - actual.Red) <= Tolerance
-        && Math.Abs(a.Color.Green + along * (b.Color.Green - a.Color.Green) - actual.Green) <= Tolerance
-        && Math.Abs(a.Color.Blue + along * (b.Color.Blue - a.Color.Blue) - actual.Blue) <= Tolerance;
-
-    private static bool Near(PagePaint a, PagePaint b) =>
-        Math.Abs(a.Red - b.Red) <= Tolerance / 2 && Math.Abs(a.Green - b.Green) <= Tolerance / 2
-                                                 && Math.Abs(a.Blue - b.Blue) <= Tolerance / 2;
+    internal PageGradientStop[] Ramp(double t0, double t1, out bool cutShort) =>
+        GradientRamp.Of(_function, At, Work, t0, t1, out cutShort);
 }

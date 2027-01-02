@@ -30,6 +30,15 @@ internal sealed class ShadingWork
     internal const int TriangleCost = 64;
 
     /// <summary>
+    /// What a stop of a gradient costs. A render keeps its gradients, and a device may keep a table
+    /// of a gradient's colours several times as long as its stops, so this bounds what both hold.
+    /// </summary>
+    internal const int StopCost = 256;
+
+    /// <summary>What a place a function may jump at costs to find and keep.</summary>
+    internal const int BreakpointCost = 16;
+
+    /// <summary>
     /// The bytes one render decodes from the streams of functions and meshes, as much as it
     /// inflates of a page's content. Every sample table a render keeps was decoded against it,
     /// so it bounds what the render holds too: eight of the largest tables a function may have.

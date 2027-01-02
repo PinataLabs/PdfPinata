@@ -1462,7 +1462,43 @@ public sealed class SkiaPageDevice : PageDevice, IDisposable
             colors[0] = colors[1].WithAlpha(0);
         if (!extendLast)
             (colors[^1], positions[^1]) = (colors[^2].WithAlpha(0), 1);
+        if (colors.Length > MaximumUnevenStops)
+            (colors, positions) = (Evenly(colors, positions), null);
     }
+
+    // Skia looks through every stop for every few pixels it paints, unless the stops are evenly
+    // spaced. And it takes stops for evenly spaced where each step is within 1/4096 of the mean,
+    // which every step of a few thousand stops is.
+    private const int MaximumUnevenStops = 512;
+
+    // How many evenly spaced stops stand for each uneven one, so that a hard edge is as wide as a
+    // small part of a stripe, and how many at most, because Skia copies them for every paint.
+    private const int EvenStopsForEach = 16;
+    private const int MaximumEvenStops = 1 << 16;
+
+    private static SKColor[] Evenly(SKColor[] colors, float[] positions)
+    {
+        var even = new SKColor[Math.Min(MaximumEvenStops, EvenStopsForEach * colors.Length)];
+        var stop = 0;
+        for (var index = 0; index < even.Length; index++)
+        {
+            var position = (float)index / (even.Length - 1);
+            while (stop + 2 < positions.Length && positions[stop + 1] <= position)
+                stop++;
+
+            SKColor from = colors[stop], to = colors[stop + 1];
+            var length = positions[stop + 1] - positions[stop];
+            var along = length > 0 ? Math.Clamp((position - positions[stop]) / length, 0, 1) : 1;
+            even[index] = new SKColor(Between(from.Red, to.Red, along), Between(from.Green, to.Green, along),
+                Between(from.Blue, to.Blue, along), Between(from.Alpha, to.Alpha, along));
+        }
+
+        // What is carried on past each end.
+        (even[0], even[^1]) = (colors[0], colors[^1]);
+        return even;
+    }
+
+    private static byte Between(byte from, byte to, float along) => (byte)MathF.Round(from + along * (to - from));
 
     // Two circles of the gradient may pass through one point. A PDF paints the later of them that
     // it paints at all, and Skia paints the later whether or not it lies past an end that is not
