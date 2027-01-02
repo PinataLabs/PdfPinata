@@ -173,6 +173,28 @@ public sealed class PdfLinkAnnotation : PdfAnnotation
         return link;
     }
 
+    /// <summary>
+    /// The name of the destination this link goes to, or null if it was not made to go to one.
+    /// </summary>
+    internal string DestinationName => _linkType == LinkType.Named ? _destName : null;
+
+    /// <summary>
+    /// Whether the save being prepared has put where this link goes in <c>/A</c>, so that no
+    /// <c>/Dest</c> is written: an annotation has one or the other.
+    /// </summary>
+    internal bool GoesByAction { get; set; }
+
+    /// <summary>
+    /// The page and place this link was made to go to, or null if it was not made to go to one.
+    /// </summary>
+    internal PdfArray PageDestination() => _linkType != LinkType.Document
+        ? null
+        : new PdfArray(Owner, DestinationPage.Reference, new PdfName("/XYZ"), PdfNull.Value,
+            double.IsNaN(_destTop) ? PdfNull.Value : new PdfReal(_destTop), new PdfInteger(0));
+
+    // A page number past the last page can happen when rendering pages using PDFsharp directly.
+    private PdfPage DestinationPage => Owner.Pages[Math.Min(_destPage, Owner.PageCount) - 1];
+
     internal override void WriteObject(PdfWriter writer)
     {
         // Older Adobe Reader versions uses a border width of 0 as default value if neither Border nor BS are present.
@@ -193,13 +215,12 @@ public sealed class PdfLinkAnnotation : PdfAnnotation
             case LinkType.None:
                 break;
 
+            case LinkType.Document when GoesByAction:
+                Elements.Remove(Keys.Dest);
+                break;
+
             case LinkType.Document:
-                // destIndex > Owner.PageCount can happen when rendering pages using PDFsharp directly.
-                var destIndex = _destPage;
-                if (destIndex > Owner.PageCount)
-                    destIndex = Owner.PageCount;
-                destIndex--;
-                var dest = Owner.Pages[destIndex];
+                var dest = DestinationPage;
                 // A destination without a top lands the reader wherever the page is already
                 // scrolled to, so a link to a place halfway down a page needs the coordinate.
                 Elements[Keys.Dest] = double.IsNaN(_destTop)

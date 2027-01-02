@@ -114,7 +114,7 @@ public static class PdfUaValidator
     {
         foreach (var element in Elements(document))
         {
-            if (element.Elements.GetName(PdfStructureElement.Keys.S) != PdfTag.Figure.Name)
+            if (TypeOf(element) != PdfTag.Figure.Name)
                 continue;
 
             var alternate = element.Elements.GetString(PdfStructureElement.Keys.Alt);
@@ -149,7 +149,7 @@ public static class PdfUaValidator
     {
         foreach (var element in Elements(document))
         {
-            var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+            var type = TypeOf(element);
             if (type != PdfTag.Note.Name && type != PdfTag.FootnoteOrEndnote.Name)
                 continue;
 
@@ -251,8 +251,11 @@ public static class PdfUaValidator
 
         foreach (var element in ElementsInReadingOrder(document))
         {
-            var level = HeadingLevelOf(element.Elements.GetName(PdfStructureElement.Keys.S));
-            if (level == 0)
+            var type = TypeOf(element);
+            var level = type.Length > 0 ? new PdfTag(type).HeadingLevel : 0;
+
+            // Past the sixth level a name the role map explains is the caller's own type.
+            if (level == 0 || (level > 6 && document.Structure.Root.Maps(type)))
                 continue;
 
             if (level > previous + 1)
@@ -271,27 +274,6 @@ public static class PdfUaValidator
 
             previous = level;
         }
-    }
-
-    /// <summary>
-    /// The level of a heading structure type: 1 to 6 for <c>/H1</c> to <c>/H6</c>, and 0 for
-    /// anything that is not a numbered heading.
-    /// </summary>
-    /// <remarks>
-    /// <c>/H</c> without a number is deliberately not a heading here. It means "a heading at
-    /// whatever depth the tree already is", so it cannot skip a level and there is nothing to check.
-    /// This library never writes one.
-    /// </remarks>
-    private static int HeadingLevelOf(string structureType)
-    {
-        if (string.IsNullOrEmpty(structureType) || structureType.Length != 3
-            || structureType[0] != '/' || structureType[1] != 'H')
-        {
-            return 0;
-        }
-
-        var level = structureType[2] - '0';
-        return level is >= 1 and <= 6 ? level : 0;
     }
 
     /// <summary>
@@ -372,6 +354,16 @@ public static class PdfUaValidator
                 pending.Push(single);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The element's structure type, and for a type of a caller's own namespace the standard one its
+    /// role map makes of it. A name there means what the namespace says and not what PDF does.
+    /// </summary>
+    private static string TypeOf(PdfDictionary element)
+    {
+        var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+        return element is PdfStructureElement { Namespace: { } ns } ? ns.StandardTypeOf(type) : type;
     }
 
     private static bool IsElement(PdfDictionary dictionary) =>

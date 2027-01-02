@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Structure;
@@ -12,8 +14,7 @@ public sealed class PdfStructureElement : PdfDictionary
         : base(document)
     {
         Elements.SetName(Keys.Type, "/StructElem");
-        Elements.SetName(Keys.S, tag.Name);
-        Tag = tag;
+        Retag(tag);
     }
 
     /// <summary>
@@ -27,8 +28,71 @@ public sealed class PdfStructureElement : PdfDictionary
     /// </summary>
     internal void Retag(PdfTag tag)
     {
+        _tagBeforePlacing = null;
         Elements.SetName(Keys.S, tag.Name);
         Tag = tag;
+        Namespace = null;
+    }
+
+    /// <summary>
+    /// The type the caller gave this element, while saving has put it in the PDF 2.0 namespace, and
+    /// null otherwise. Kept because neither half can be read back out of the element: a caller may
+    /// name the PDF 2.0 namespace, and <c>/FENote</c>, themselves.
+    /// </summary>
+    private PdfTag? _tagBeforePlacing;
+
+    /// <summary>
+    /// Puts this element in the PDF 2.0 namespace as the given type, on the library's account rather
+    /// than the caller's, until <see cref="TakeBackPlacing"/>.
+    /// </summary>
+    internal void PlaceInPdf20Namespace(PdfTag tag)
+    {
+        var asked = Tag;
+        Retag(tag);
+        Namespace = Owner.Structure.Pdf20Namespace;
+        _tagBeforePlacing = asked;
+    }
+
+    /// <summary>
+    /// Undoes <see cref="PlaceInPdf20Namespace"/>. An element it did not place is left alone.
+    /// </summary>
+    internal void TakeBackPlacing()
+    {
+        if (_tagBeforePlacing is { } asked)
+            Retag(asked);
+    }
+
+    /// <summary>
+    /// Gets or sets the namespace that defines this element's structure type. Null means the default
+    /// namespace, PDF 1.7's.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A type that only PDF 2.0 defines, such as <see cref="PdfTag.Title"/>, needs nothing set here:
+    /// saving puts an element with no namespace of its own in the PDF 2.0 one, unless
+    /// <see cref="PdfStructureTreeRoot.RoleMap"/> maps the name, which makes it a type of yours in
+    /// the default namespace. Until then this answers null. Set a namespace from
+    /// <see cref="PdfStructureBuilder.AddNamespace"/> for a type of your own: the name then means what
+    /// that namespace says, even where PDF 2.0 has a type of the same name.
+    /// </para>
+    /// <para>
+    /// A child does not inherit it. Set it on each element that needs it.
+    /// </para>
+    /// </remarks>
+    public PdfStructureNamespace Namespace
+    {
+        get => (Elements[Keys.NS] as PdfReference)?.Value as PdfStructureNamespace;
+        set
+        {
+            if (value != null && value.Owner != Owner)
+                throw new ArgumentException("The namespace belongs to another document.", nameof(value));
+
+            TakeBackPlacing();
+            if (value == null)
+                Elements.Remove(Keys.NS);
+            else
+                Elements[Keys.NS] = value.Reference;
+        }
     }
 
     /// <summary>
@@ -198,6 +262,49 @@ public sealed class PdfStructureElement : PdfDictionary
         Kids().Elements.Add(objr.Reference);
     }
 
+    /// <summary>
+    /// The page an element begins on, built in this session or read from a file: the page of the first
+    /// content item of it or of an element inside it. Null when it has none that says.
+    /// </summary>
+    /// <remarks>
+    /// The element's own <c>/Pg</c> does not answer this. It is the page the bare integers among the kids
+    /// are read against, so an element has none when all its content is in forms or in elements inside
+    /// it, and has a later page when only its first content is.
+    /// </remarks>
+    internal static PdfReference PageOfFirstContent(PdfDictionary element)
+    {
+        // A file may hold an element, or an array of kids, that is inside itself.
+        var seen = new HashSet<PdfItem>();
+        var pending = new Stack<(PdfItem Kid, PdfReference Page)>();
+        pending.Push((element, null));
+
+        while (pending.Count > 0)
+        {
+            var (kid, page) = pending.Pop();
+            switch (PdfReference.Dereference(kid))
+            {
+                case PdfInteger when page != null:
+                    return page;
+
+                case PdfArray kids when seen.Add(kids):
+                    for (var index = kids.Elements.Count - 1; index >= 0; index--)
+                        pending.Push((kids.Elements[index], page));
+                    break;
+
+                case PdfDictionary inside when PdfObject.IsStructureElement(inside):
+                    if (seen.Add(inside))
+                        pending.Push((inside.Elements[Keys.K], inside.Elements[Keys.Pg] as PdfReference));
+                    break;
+
+                // A marked-content reference or an object reference, which share the key.
+                case PdfDictionary item when (item.Elements[MarkedContentKeys.Pg] as PdfReference ?? page) is { } stated:
+                    return stated;
+            }
+        }
+
+        return null;
+    }
+
     internal PdfArray Kids()
     {
         if (Elements[Keys.K] is PdfArray kids)
@@ -254,10 +361,9 @@ public sealed class PdfStructureElement : PdfDictionary
 
         /// <summary>
         /// (Optional; PDF 2.0) The namespace this element's structure type is defined in, one of those
-        /// the tree root lists in <c>/Namespaces</c>. Do not count on an element without one inheriting
-        /// an ancestor's: veraPDF held such an element to the PDF 1.7 default. So
-        /// <see cref="PdfStructureBuilder"/> sets this, for PDF/UA-2, on each element that needs it: the
-        /// root's single <c>/Document</c> child and every <c>/FENote</c>.
+        /// the tree root lists in <c>/Namespaces</c>. An element without one is in the default
+        /// namespace, PDF 1.7's, whatever its ancestors name, so each element that needs a namespace
+        /// has this entry of its own.
         /// </summary>
         [KeyInfo(KeyType.Dictionary | KeyType.Optional)]
         public const string NS = "/NS";

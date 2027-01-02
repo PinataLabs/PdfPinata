@@ -93,6 +93,9 @@ internal sealed partial class ContentInterpreter
         _path = new PathInProgress();
         _pendingClip = null;
 
+        if (!path.IsEmpty && (fill != null || stroke))
+            _observer?.PaintPath(path, transform);
+
         // A pen is a width in user space, and a transform with no inverse leaves it none: the
         // stroke paints nothing, as in Ghostscript and pdf.js, while the fill and clip stand.
         var strokes = stroke && State.Ctm.HasInverse;
