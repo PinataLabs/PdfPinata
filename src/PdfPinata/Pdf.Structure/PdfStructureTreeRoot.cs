@@ -34,6 +34,20 @@ public sealed class PdfStructureTreeRoot : PdfDictionary
     /// </summary>
     internal PdfNumberTreeNode ParentTree { get; }
 
+    /// <summary>
+    /// Whether <see cref="RoleMap"/> explains the type of this name, with its solidus.
+    /// </summary>
+    internal bool Maps(string name)
+    {
+        foreach (var key in RoleMap.Keys)
+        {
+            if (PdfName.WithSolidus(key) == name)
+                return true;
+        }
+
+        return false;
+    }
+
     internal void Add(PdfStructureElement child)
     {
         Kids().Elements.Add(child.Reference);
