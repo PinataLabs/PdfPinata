@@ -271,6 +271,27 @@ public class DeprecatedAtPdf20Tests : IDisposable
         Revisions.Appended(updated, original.Length).Should().NotContain("/Metadata").And.NotContain("/Catalog");
     }
 
+    /// <summary>
+    ///   A document open for appending is not renumbered by a full save, and the classic table lists
+    ///   its objects as one run, so a number left unused puts every later entry on the wrong object.
+    /// </summary>
+    [Test]
+    [Arguments(PdfCrossReferenceFormat.Classic)]
+    [Arguments(PdfCrossReferenceFormat.Stream)]
+    public void ADocumentOpenForAppendingCanBeFullySavedTwice(PdfCrossReferenceFormat format)
+    {
+        var document = Saved.Open(Bare20(), PdfDocumentOpenMode.Append);
+        document.Options.CrossReferenceFormat = format;
+        Saved.Bytes(document);
+        document.Info.Title = "Second";
+        _ = document.AddPage();
+
+        var reopened = Saved.Open(Saved.Bytes(document));
+
+        reopened.PageCount.Should().Be(2);
+        Packet(reopened).Descendants(Dc + "title").Single().Value.Trim().Should().Be("Second");
+    }
+
     [Test]
     [Arguments(17, true)]
     [Arguments(20, false)]

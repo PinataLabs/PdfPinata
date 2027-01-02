@@ -660,9 +660,10 @@ internal static class PdfConformanceWriter
 
     /// <summary>
     /// Gives a document of PDF 2.0 that has no XMP packet one, and answers it, or null where the
-    /// document is older, has a packet or asked for none.
+    /// document is older, has a packet or asked for none. <paramref name="held"/> is the object an
+    /// earlier save made for it, which is filled again, or null to make one.
     /// </summary>
-    public static PdfDictionary AttachDefaultMetadata(PdfDocument document)
+    public static PdfDictionary AttachDefaultMetadata(PdfDocument document, PdfDictionary held)
     {
         if (document.Version < 20
             || document.Options.MetadataStrategy == PdfMetadataStrategy.NoMetadata
@@ -672,7 +673,7 @@ internal static class PdfConformanceWriter
         // The library's own addition is no change to the document, so a later incremental save does
         // not take the catalog for changed.
         var changed = document.Catalog.IsDirty;
-        var stream = AttachMetadata(document);
+        var stream = AttachMetadata(document, held);
         document.Catalog.IsDirty = changed;
         return stream;
     }
@@ -680,7 +681,7 @@ internal static class PdfConformanceWriter
     /// <summary>
     /// Builds the XMP packet from the information dictionary and hangs it off the catalog.
     /// </summary>
-    private static PdfDictionary AttachMetadata(PdfDocument document)
+    private static PdfDictionary AttachMetadata(PdfDocument document, PdfDictionary held = null)
     {
         var metadata = XmpMetadata.FromDocument(document);
 
@@ -694,14 +695,14 @@ internal static class PdfConformanceWriter
         metadata.Conformance = document.Options.Conformance;
         metadata.UAConformance = document.Options.UAConformance;
 
-        var stream = new PdfDictionary(document);
+        var stream = held ?? new PdfDictionary(document);
         stream.Elements.SetName("/Type", "/Metadata");
         stream.Elements.SetName("/Subtype", "/XML");
 
         // Left uncompressed on purpose. The packet is meant to be findable by a tool that scans the
         // bytes without parsing the PDF around it, which is the whole reason it carries those
         // xpacket markers, and a compressed packet is invisible to one.
-        stream.CreateStream(metadata.Build());
+        stream.SetStreamContent(metadata.Build(), compress: false);
 
         document._irefTable.Add(stream);
         document.Catalog.Elements[PdfCatalog.Keys.Metadata] = stream.Reference;
