@@ -132,8 +132,8 @@ and PdfPinata's own build runs it on such a document.
 
 ## See it in action
 
-[The Pdf20 demo](../demos.mdx#pdf20) writes a PDF 2.0 document that uses everything on this page. It opens
-with the password `pdf-2.0`.
+[The Pdf20 demo](../demos.mdx#pdf20) writes the document that the examples on this page come from. It
+opens with the password `pdf-2.0`.
 
 <details>
 <summary>The full Pdf20 demo</summary>
