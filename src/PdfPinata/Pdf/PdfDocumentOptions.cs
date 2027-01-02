@@ -281,8 +281,8 @@ public sealed class PdfDocumentOptions
     /// OS/2 tables may, is read by the least restrictive of them, as the OpenType specification says.
     /// </para>
     /// <para>
-    /// A font marked No Subsetting is embedded whole rather than refused, as a font with PostScript
-    /// outlines always is, and its name carries no subset tag. That costs the size of the whole font
+    /// A font marked No Subsetting is embedded whole rather than refused, and its name carries no
+    /// subset tag. That costs the size of the whole font
     /// program instead of the glyphs the document draws.
     /// </para>
     /// <para>

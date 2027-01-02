@@ -173,8 +173,7 @@ if any of them stops conforming.
 ## Things to know
 
 - **Fonts are always embedded.** PdfPinata has no setting to turn font embedding off, so the rule
-  that catches most PDF producers cannot be broken here. TrueType fonts are subset. Fonts with
-  PostScript (CFF) outlines are embedded whole.
+  that catches most PDF producers cannot be broken here. The embedded fonts are subsets.
 - **Setting a password raises the security level, and PDF/A forbids encryption.** A document that
   has both a PDF/A claim and a password will not save. See [Encryption](./encryption.md).
 - **The message names the page.** A refusal for transparency, JPEG 2000 or an interpolated image

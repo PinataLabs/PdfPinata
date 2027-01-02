@@ -25,7 +25,7 @@ internal sealed class UnicodeDemo : PdfDemo
         "What WinAnsi cannot carry, drawn beside what it can",
         "The difference in the file: a simple font with a readable literal, or a CID font with glyph ids",
         "PdfDocumentRenderer(unicode: true) - the same switch, under a name that hides it",
-        "TrueType embedded as a subset in /FontFile2, CFF embedded whole in /FontFile3",
+        "TrueType embedded as a subset in /FontFile2, CFF as one in /FontFile3",
         "Why CJK is not on this page"
     ];
 
@@ -154,13 +154,10 @@ internal sealed class UnicodeDemo : PdfDemo
             new XPoint(50, row + 20));
 
         prose2.DrawString(
-            "Liberation Sans is TrueType, so only the glyphs the document uses are embedded - the "
-            + "face is subsetted, and the two Liberation rows differ in size for that reason "
-            + "alone. Source Code Pro has PostScript (CFF) outlines, which this library embeds "
-            + "whole under /FontFile3 because a CFF subsetter is not written; a document using one "
-            + "character of it carries the same bytes as a document using all of them. That is the "
-            + "trade recorded in font-embedding-gaps.md, and it is why the size column moves for "
-            + "one face and not for the other.",
+            "Only the glyphs a document uses are embedded, so each row above holds a small part of "
+            + "its face. Liberation Sans is TrueType, and its subset goes under /FontFile2. Source "
+            + "Code Pro has PostScript (CFF) outlines, and its subset goes under /FontFile3. The "
+            + "glyph numbers stay those of the whole face in both.",
             body, XBrushes.Black, new XRect(50, row + 33, 495, 80));
 
         gfx2.DrawString("Why CJK is not on this page", label, XBrushes.Black, new XPoint(50, row + 125));

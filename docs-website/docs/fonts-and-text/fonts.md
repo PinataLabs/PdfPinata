@@ -157,13 +157,11 @@ For a dotted or dashed line, or a line in a different colour from the text, set 
 
 ## Embedding
 
-PdfPinata always embeds the fonts a document uses, and there is no setting to turn this off. How
-much of the font goes into the file depends on its outlines:
-
-- **TrueType outlines** (most `.ttf` files) are subset. The PDF holds only the glyphs the document
-  uses.
-- **PostScript (CFF) outlines** (many `.otf` files) are embedded whole. A document that uses one
-  character of such a font carries the whole file.
+PdfPinata always embeds the fonts a document uses, and there is no setting to turn this off. The font
+is subset: the PDF holds only the glyphs the document uses. This is so for TrueType outlines (most
+`.ttf` files) and for PostScript (CFF) outlines (many `.otf` files). If you set
+`document.Options.RespectFontEmbeddingRestrictions`, a font that is marked "No Subsetting" is embedded
+whole. A PostScript font that PdfPinata cannot subset, such as a damaged one, is embedded whole too.
 
 [Unicode and font embedding](./unicode-and-embedding.md) shows what each choice writes to the file.
 
@@ -179,8 +177,6 @@ much of the font goes into the file depends on its outlines:
 - **A missing glyph draws as an empty box.** If the face has no glyph for a character, you get the
   font's `.notdef` glyph and no error. Font fallback can fix this: see
   [International text](./international-text.md).
-- **Large CFF fonts make large files.** A CJK font with CFF outlines can add several megabytes to
-  every document that uses it. Prefer a TrueType version of the font if one exists.
 - **Text as outlines needs one more setting.** `XGraphicsPath.AddString` needs
   `GlobalFontSettings.GlyphOutlineProvider` set, to `SkiaGlyphOutlineProvider` or
   `ImageSharpGlyphOutlineProvider`. Only `XTextFormatter` drop caps also use it, and they work
