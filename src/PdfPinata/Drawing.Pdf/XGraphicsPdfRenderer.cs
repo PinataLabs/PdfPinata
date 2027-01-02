@@ -933,11 +933,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
             return;
 
         // A form XObject inherits the graphics state in force at Do, colours included. An imported
-        // page was written as page content, where a viewer starts in black, so one that names no
-        // colour relies on that default and would otherwise be drawn in whatever the caller last
-        // painted with. Black is set inside the q, so the Q puts the caller's colours back. A
-        // template drawn here (XForm) is left as it was.
-        var defaultColours = form is XPdfForm ? "0 g 0 G " : "";
+        // page was written as page content, where a viewer starts in black and with a solid line one
+        // unit wide, so one that names no colour or line style relies on that default and would
+        // otherwise be drawn in whatever the caller last painted with. The defaults are set inside
+        // the q, so the Q puts the caller's state back. A template drawn here (XForm) sets what it
+        // strokes and fills with itself, and is left as it was.
+        var defaultPaint = form is XPdfForm ? "0 g 0 G " + _gfxState.DefaultStrokeStateOperators() : "";
 
         // The text state is inherited as well, and the content of either sort of form takes it to
         // be at its defaults and writes only what differs.
@@ -945,10 +946,12 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         if (_gfx.PageDirection != XPageDirection.Downwards)
         {
+            var defaultScaling = _gfxState.HasDefaultHorizontalScaling ? "" : "100 Tz ";
+
             // No MediaBox offset here, unlike Downwards: Upwards is obsolete and was never finished.
             AppendFormatImage(
                 "q {2:" + format + "} 0 0 {3:" + format + "} {0:" + format + "} {1:" + format +
-                "} cm " + defaultColours + defaultTextState + "{4} Do Q\n",
+                "} cm " + defaultPaint + defaultScaling + defaultTextState + "{4} Do Q\n",
                 x, y, cx, cy, name);
             return;
         }
@@ -965,7 +968,7 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
 
         AppendFormatImage(
             "q {2:" + format + "} 0 0 {3:" + format + "} {0:" + format + "} {1:" + format +
-            "} cm " + defaultColours + "100 Tz " + defaultTextState + "{4} Do Q\n",
+            "} cm " + defaultPaint + "100 Tz " + defaultTextState + "{4} Do Q\n",
             xDraw, yDraw + height, cx, cy, name);
     }
 
