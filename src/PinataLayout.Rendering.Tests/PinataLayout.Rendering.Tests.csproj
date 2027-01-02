@@ -66,6 +66,8 @@
       owner for it rather than a private copy in each file that needed one.
     -->
     <Compile Include="..\PdfPinata.Test\Helpers\Saved.cs" Link="Helpers\Linked\Saved.cs" />
+    <!-- A revision appended to a document, and the bytes it appended. -->
+    <Compile Include="..\PdfPinata.Test\Helpers\Revisions.cs" Link="Helpers\Linked\Revisions.cs" />
     <!--
       Where a [Timeout] test hands its work: a thread of its own, so the timeout measures the work
       and not how long the thread pool took to start it. The file says why.
