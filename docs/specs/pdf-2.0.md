@@ -100,7 +100,7 @@ wrote, the 42 demos of `SampleApp` and the 12 documents of `ConformanceCorpus`, 
 back.
 
 **The default packet belongs to one save.** `PdfDocument.Save` and `Close` add it after everything else
-is prepared, and the next save takes it off the catalog before it starts. So the packet always agrees with Info, a
+is prepared, and the next save takes it out before it starts. So the packet always agrees with Info, a
 second save does not take it for one the document came with, and lowering the version removes it. Info is
 not changed to suit it, as it is for a conformance claim: a character XML cannot write stays in Info and
 is missing from the packet. An Info entry of the wrong type is left out of the packet.
