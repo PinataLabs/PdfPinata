@@ -186,7 +186,7 @@ internal static class ConicMesh
         var colors = Array.ConvertAll(stops, stop => Components(stop.Color, colorMode, channel));
         var stretches = new List<Wedge>();
 
-        void Add(double from, double to, double[] fromColor, double[] toColor)
+        static void Add(List<Wedge> into, double from, double to, double[] fromColor, double[] toColor)
         {
             var stretch = new Wedge(from, to, fromColor, toColor);
             if (to <= 0 || from >= 1)
@@ -196,7 +196,7 @@ internal static class ConicMesh
             if (to > 1)
                 stretch = Cut(stretch, 1).First;
             if (stretch.To - stretch.From > Same)
-                stretches.Add(stretch);
+                into.Add(stretch);
         }
 
         List<Wedge> Averaged(XGradientStop[] over, bool evenly)
@@ -220,17 +220,17 @@ internal static class ConicMesh
             {
                 var shift = repeat * period;
                 for (var index = 1; index < stops.Length; index++)
-                    Add(stops[index - 1].Offset + shift, stops[index].Offset + shift, colors[index - 1],
+                    Add(stretches, stops[index - 1].Offset + shift, stops[index].Offset + shift, colors[index - 1],
                         colors[index]);
             }
 
             return stretches;
         }
 
-        Add(0, first, colors[0], colors[0]);
+        Add(stretches, 0, first, colors[0], colors[0]);
         for (var index = 1; index < stops.Length; index++)
-            Add(stops[index - 1].Offset, stops[index].Offset, colors[index - 1], colors[index]);
-        Add(stops[^1].Offset, 1, colors[^1], colors[^1]);
+            Add(stretches, stops[index - 1].Offset, stops[index].Offset, colors[index - 1], colors[index]);
+        Add(stretches, stops[^1].Offset, 1, colors[^1], colors[^1]);
 
         return stretches.Count <= Resolution
             ? stretches
