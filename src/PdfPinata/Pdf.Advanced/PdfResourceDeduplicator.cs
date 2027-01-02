@@ -19,9 +19,9 @@ namespace PdfPinata.Pdf.Advanced;
 /// cycle are handled without special cases.
 /// </para>
 /// <para>
-/// Only content is considered: objects reached from a page's resources and content streams, and
-/// from the resources of the appearance streams of its annotations, stopping at anything whose
-/// identity matters rather than its value - pages, annotations, fields, structure elements,
+/// Only content is considered: objects reached from a page's resources and content streams, from the
+/// resources of the appearance streams of its annotations, and the profiles of its output intents,
+/// stopping at anything whose identity matters rather than its value - pages, annotations, fields, structure elements,
 /// optional content groups, signatures, anything with a <c>/Parent</c> or a <c>/P</c>. And only
 /// objects of the plain <see cref="PdfDictionary"/> and <see cref="PdfArray"/> types: an object of
 /// a derived type belongs to this document's own object model, which may write into it again at the
@@ -182,6 +182,7 @@ internal static class PdfResourceDeduplicator
         {
             AddResources(page.Elements["/Resources"]);
             AddItem(page.Elements["/Contents"], 0);
+            AddOutputProfiles(page);
 
             if (PdfReference.Dereference(page.Elements["/Annots"]) is PdfArray annotations)
             {
@@ -194,6 +195,23 @@ internal static class PdfResourceDeduplicator
             }
 
             Drain();
+        }
+
+        /// <summary>
+        /// The profiles of the page's own output intents. The intents are looked through and not
+        /// merged, because one that has been read through <see cref="PdfPage.OutputIntent"/> is of a
+        /// derived type, and the profile is all but a few bytes of it.
+        /// </summary>
+        private void AddOutputProfiles(PdfPage page)
+        {
+            if (PdfReference.Dereference(page.Elements["/OutputIntents"]) is not PdfArray intents)
+                return;
+
+            foreach (var intent in intents.Elements)
+            {
+                if (PdfReference.Dereference(intent) is PdfDictionary dictionary)
+                    AddItem(dictionary.Elements["/DestOutputProfile"], 0);
+            }
         }
 
         /// <summary>

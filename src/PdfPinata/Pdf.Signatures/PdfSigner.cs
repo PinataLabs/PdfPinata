@@ -336,7 +336,7 @@ public static class PdfSigner
         parameters.Elements.SetInteger("/P", (int)level);
         parameters.Elements.SetName("/V", "/1.2");
 
-        var reference = new PdfDictionary(document);
+        var reference = new SignatureReference(document);
         reference.Elements.SetName("/Type", "/SigRef");
         reference.Elements.SetName("/TransformMethod", "/DocMDP");
         reference.Elements["/TransformParams"] = parameters;
@@ -370,6 +370,21 @@ public static class PdfSigner
     }
 
     /// <summary>
+    /// A signature reference dictionary. PDF 2.0 deprecates its <c>/DigestMethod</c>, so that is left
+    /// out of a document that is 2.0 when the revision is written.
+    /// </summary>
+    private sealed class SignatureReference(PdfDocument document) : PdfDictionary(document)
+    {
+        internal override void WriteDictionaryElement(PdfWriter writer, PdfName key)
+        {
+            if (Owner.Version >= 20 && key.Value == "/DigestMethod")
+                return;
+
+            base.WriteDictionaryElement(writer, key);
+        }
+    }
+
+    /// <summary>
     /// Locks the fields the options ask for: <c>/Lock</c> on the field, a <c>/FieldMDP</c>
     /// reference on the signature, and the read-only flag on every field covered.
     /// </summary>
@@ -390,7 +405,7 @@ public static class PdfSigner
             parameters.Elements["/Fields"] = field.Lock.Elements["/Fields"].Clone();
         parameters.Elements.SetName("/V", "/1.2");
 
-        var reference = new PdfDictionary(document);
+        var reference = new SignatureReference(document);
         reference.Elements.SetName("/Type", "/SigRef");
         reference.Elements.SetName("/TransformMethod", "/FieldMDP");
         reference.Elements["/TransformParams"] = parameters;

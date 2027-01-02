@@ -145,7 +145,8 @@ public sealed class PdfAcroForm : PdfDictionary
     /// Not embedded, and not required to be: the fourteen standard faces are the ones a reader
     /// already has. The encoding is WinAnsi for the text faces and left alone for Symbol and
     /// ZapfDingbats, which carry a built-in encoding of their own that WinAnsi would override -
-    /// and ZapfDingbats is how a check box draws its tick.
+    /// and ZapfDingbats is how a check box draws its tick. A document saved as PDF 2.0, which
+    /// requires them, has the font's widths and descriptor as well, unless you give it your own.
     /// </remarks>
     public void AddStandardFont(string resourceName, string baseFont)
     {
@@ -175,6 +176,7 @@ public sealed class PdfAcroForm : PdfDictionary
         }
 
         fonts.Elements.SetReference(key, font);
+        Owner.StandardFonts.Add(new StandardFontMetrics(font));
     }
 
     /// <summary>

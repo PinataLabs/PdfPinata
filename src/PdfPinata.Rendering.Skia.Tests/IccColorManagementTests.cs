@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using AwesomeAssertions;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Rendering;
@@ -41,6 +42,35 @@ public class IccColorManagementTests
         using var canvas = new SKCanvas(bitmap);
         result = Saved.Reopened(document).Pages[0].Render(canvas, new PageRenderOptions { ColorManagement = management });
         return bitmap.GetPixel(10, 10);
+    }
+
+    [Test]
+    public void APagesOwnOutputIntentDrawsItsDeviceCmykAndTheDocumentsDrawsTheOtherPages()
+    {
+        const string cyan = "1 0 0 0 k";
+        var ofThePage = Profiles.Fogra39WithCyanInverted();
+        var document = HandWritten.Page(cyan + " 0 0 20 20 re f", 20, 20, (added, page) =>
+        {
+            Profiles.SetCmykOutputIntent(added, Profiles.Fogra39);
+            page.OutputIntent = new PdfOutputIntent(added, ofThePage, "Inverted");
+        });
+        var other = document.AddPage();
+        other.MediaBox = document.Pages[0].MediaBox;
+        other.Contents.AppendContent().CreateStream(Encoding.Latin1.GetBytes(cyan + " 0 0 20 20 re f"));
+
+        var reopened = Saved.Reopened(document);
+        var options = new PageRenderOptions { ColorManagement = new IccColorManagement(null) };
+        var colours = Enumerable.Range(0, 2).Select(index =>
+        {
+            using var bitmap = new SKBitmap(20, 20);
+            using var canvas = new SKCanvas(bitmap);
+            reopened.Pages[index].Render(canvas, options);
+            return bitmap.GetPixel(10, 10);
+        }).ToArray();
+
+        colours[0].Should().Be(Painted(cyan, new IccColorManagement(PageColorProfile.Read(ofThePage))));
+        colours[1].Should().Be(Painted(cyan, new IccColorManagement(IccColorManagement.Fogra39Coated)));
+        colours[0].Should().NotBe(colours[1]);
     }
 
     // ----- The profile it carries ---------------------------------------------------------------
