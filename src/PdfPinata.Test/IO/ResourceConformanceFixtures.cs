@@ -60,6 +60,12 @@ internal static class ResourceConformanceFixtures
         return OnePageDocument("/XObject<</Im0 5 0 R>>", "/Im0 Do", Image("/Filter/JPXDecode"));
     }
 
+    /// <summary>The same page, with the filter's name in an object of its own.</summary>
+    internal static byte[] PageWithAJpeg2000ImageNamedThroughAReference(string filter)
+    {
+        return OnePageDocument("/XObject<</Im0 5 0 R>>", "/Im0 Do", Image("/Filter " + filter), "/JPXDecode");
+    }
+
     /// <summary>The same page, with an ordinary image in the same place.</summary>
     internal static byte[] PageWithAnOrdinaryImage()
     {

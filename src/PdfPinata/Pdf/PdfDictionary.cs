@@ -1580,11 +1580,8 @@ public class PdfDictionary : PdfObject, IEnumerable<KeyValuePair<string, PdfItem
 
                 if (entry is PdfString name)
                 {
-                    // A file specification string stays one byte per character, the way FileName
-                    // writes one and the way the file holds it.
                     var carrier = new PdfDictionary();
-                    carrier.Elements.SetString(PdfFileSpecification.Keys.F, name.Value,
-                        PdfStringEncoding.RawEncoding);
+                    carrier.Elements[PdfFileSpecification.Keys.F] = name;
                     return new PdfFileSpecification(carrier);
                 }
 

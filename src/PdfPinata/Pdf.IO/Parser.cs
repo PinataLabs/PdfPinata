@@ -861,19 +861,20 @@ internal sealed class Parser
 
     /// <summary>
     /// The flags a string read as the symbol given is made with, whether it stands directly in a
-    /// dictionary or an array or as an indirect object of its own. A byte order mark makes it
-    /// UTF-16 and angle brackets a hex literal; anything else is raw, a character to a byte.
+    /// dictionary or an array or as an indirect object of its own. A mark makes it UTF-16 or UTF-8
+    /// and angle brackets a hex literal; anything else is raw, a character to a byte.
     /// </summary>
     private PdfStringFlags StringFlagsFor(Symbol symbol)
     {
-        var oddLength = _lexer.TokenIsOddLength ? PdfStringFlags.OddLength : 0;
+        var asRead = (_lexer.TokenIsOddLength ? PdfStringFlags.OddLength : 0)
+                     | (_lexer.TokenIsUtf8 ? PdfStringFlags.Utf8Mark : 0);
         return symbol switch
         {
             Symbol.UnicodeString => _lexer.TokenIsLittleEndian
-                ? PdfStringFlags.Unicode | PdfStringFlags.LittleEndianMark | oddLength
-                : PdfStringFlags.Unicode | oddLength,
+                ? PdfStringFlags.Unicode | PdfStringFlags.LittleEndianMark | asRead
+                : PdfStringFlags.Unicode | asRead,
             Symbol.HexString => PdfStringFlags.HexLiteral,
-            Symbol.UnicodeHexString => PdfStringFlags.Unicode | PdfStringFlags.HexLiteral | oddLength,
+            Symbol.UnicodeHexString => PdfStringFlags.Unicode | PdfStringFlags.HexLiteral | asRead,
             _ => PdfStringFlags.RawEncoding
         };
     }

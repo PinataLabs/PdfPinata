@@ -91,23 +91,19 @@ internal class PdfTrailer : PdfDictionary  // Reference: 3.4.4  File Trailer / P
     public PdfCatalog Root => (PdfCatalog)Elements.GetValue(Keys.Root, VCF.CreateIndirect);
 
     /// <summary>
-    /// Gets the first or second document identifier.
+    /// Gets the first or second document identifier, one character per byte.
     /// </summary>
     public string GetDocumentID(int index)
     {
         if (index is < 0 or > 1)
             throw new ArgumentOutOfRangeException(nameof(index), index, "Index must be 0 or 1.");
 
-        if (Elements[Keys.ID] is not PdfArray array || array.Elements.Count < 2)
-            return "";
-        var item = array.Elements[index];
-        return item is PdfString text ? text.Value : "";
+        return PdfEncoders.RawEncoding.GetString(DocumentIDBytes(index));
     }
 
     /// <summary>
     /// The bytes of the first or second document identifier. The first is what the standard
-    /// security handler derives its key from. Not <see cref="GetDocumentID"/>, whose text loses an
-    /// opening FE FF or FF FE.
+    /// security handler derives its key from. An identifier is never text, whatever mark it opens with.
     /// </summary>
     internal byte[] DocumentIDBytes(int index) =>
         Elements[Keys.ID] is PdfArray { Elements.Count: >= 2 } array
