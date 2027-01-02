@@ -1,4 +1,6 @@
+using System.Text;
 using PdfPinata.Pdf.Content;
+using PdfPinata.Pdf.IO;
 
 namespace PdfPinata.Pdf.Extraction;
 
@@ -41,7 +43,7 @@ internal static class InlineMarkedContentProperties
             if (symbol == CSymbol.Integer && key == "/MCID")
                 mcid = lexer.TokenToInteger;
             else if (IsTextString(symbol) && key == "/ActualText")
-                actualText = lexer.Token;
+                actualText = TextOf(symbol, lexer.Token);
 
             key = null;
         }
@@ -76,11 +78,21 @@ internal static class InlineMarkedContentProperties
     }
 
     /// <summary>
+    /// The text of a string token. The content lexer decodes UTF-16 and leaves UTF-8 as bytes, because
+    /// an operand that opens EF BB BF is character codes, and decoded it could not be written back.
+    /// </summary>
+    private static string TextOf(CSymbol symbol, string token) =>
+        symbol is CSymbol.String or CSymbol.HexString
+        && CharacterScanning.TryDecodeUtf8(new StringBuilder(token), out var text)
+            ? text
+            : token;
+
+    /// <summary>
     /// Whether the symbol is a string of any of the four kinds the content lexer scans, each of
-    /// which is taken as it stands.
+    /// which <see cref="TextOf"/> reads.
     /// </summary>
     /// <remarks>
-    /// A literal or hex string with no byte order mark is read the same way the extractor falls
+    /// A literal or hex string with no mark is read the same way the extractor falls
     /// back to for a simple font with no /ToUnicode: Latin-1, right for the range PDFDocEncoding
     /// and WinAnsi share and the only guess available here. The two Unicode kinds are already
     /// decoded to real characters by the content lexer, which reads the byte order mark itself and

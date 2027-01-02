@@ -196,8 +196,8 @@ internal class PdfWriter
     {
         WriteSeparator();
         var encoding = (PdfStringEncoding)(value.Flags & PdfStringFlags.EncodingMask);
-        // A little endian string's bytes carry their own FF FE, where the writer puts FE FF in front of the rest.
-        var unicode = encoding == PdfStringEncoding.Unicode && !value.IsLittleEndian;
+        // A string read as UTF-16LE or UTF-8 has its own mark in its bytes, where the writer puts FE FF in front of the rest.
+        var unicode = encoding == PdfStringEncoding.Unicode && !PdfString.CarriesItsMark(value.Flags);
         var pdf = (value.Flags & PdfStringFlags.HexLiteral) == 0 ?
             PdfEncoders.ToStringLiteral(value.EncryptionValue, unicode, SecurityHandler) :
             PdfEncoders.ToHexStringLiteral(value.EncryptionValue, unicode, SecurityHandler);
