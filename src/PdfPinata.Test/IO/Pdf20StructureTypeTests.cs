@@ -66,10 +66,9 @@ public class Pdf20StructureTypeTests
         foreach (var tag in tags)
             document.Structure.CreateElement(tag, root);
 
-        document.Version.Should().Be(20, "naming a PDF 2.0 type is asking for PDF 2.0");
         var saved = Saved.Open(Saved.Bytes(document));
 
-        saved.Version.Should().Be(20);
+        saved.Version.Should().Be(20, "naming a PDF 2.0 type is asking for PDF 2.0");
         var listed = Namespaces(saved).Elements.Cast<PdfReference>().Should().ContainSingle().Subject;
         ((PdfDictionary)listed.Value).Elements.GetString("/NS").Should().Be(Pdf2);
         var elements = Enumerable.Range(0, NewTypes.Length).Select(index => Kid(saved, index)).ToList();
@@ -152,6 +151,7 @@ public class Pdf20StructureTypeTests
 
         title.Namespace = null;
 
+        Saved.Bytes(document);
         title.Namespace.Name.Should().Be(Pdf2);
     }
 
@@ -223,6 +223,72 @@ public class Pdf20StructureTypeTests
         var runs = PdfTextExtractor.ExtractRuns(page);
         runs.Select(run => run.Text).Should().Equal(words);
         runs.Select(run => run.Tag!.Value).Should().Equal(tags);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void ANameTheRootRoleMapExplainsIsTheCallersOwnType(bool mappedBeforeTheElement)
+    {
+        var document = Tagged(out var root);
+        document.Version = 17;
+
+        if (mappedBeforeTheElement)
+            document.Structure.Root.RoleMap["Title"] = "/P";
+        var title = document.Structure.CreateElement(PdfTag.Title, root);
+        if (!mappedBeforeTheElement)
+            document.Structure.Root.RoleMap["/Title"] = "/P";
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(17);
+        title.Namespace.Should().BeNull();
+        Kid(saved, 0).Elements.ContainsKey("/NS").Should().BeFalse();
+        Namespaces(saved).Should().BeNull();
+        TreeRoot(saved).Elements.GetDictionary("/RoleMap").Elements.GetName("/Title").Should().Be("/P");
+    }
+
+    [Test]
+    public void APdfUa1ClaimStandsWithATitleAndAnH7OfTheCallersOwn()
+    {
+        var document = Headed(1);
+        var root = (PdfStructureElement)Kid(document);
+        document.Structure.Root.RoleMap["Title"] = "/P";
+        document.Structure.Root.RoleMap["H7"] = "/P";
+        document.Structure.CreateElement(PdfTag.Title, root);
+        document.Structure.CreateElement(new PdfTag("H7"), root);
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().BeLessThan(20);
+        Kid(saved, 1).Elements.ContainsKey("/NS").Should().BeFalse();
+    }
+
+    [Test]
+    public void APdfUa1ClaimIsRefusedForATypeOnlyPdf20Defines()
+    {
+        var document = Headed(1);
+        document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*/Title*PDF 2.0*RoleMap*");
+        document.Version.Should().BeLessThan(20, "a refused save leaves the version where it was");
+    }
+
+    [Test]
+    public void APdfUa1ClaimAtPdf20StillTakesANote()
+    {
+        var document = Headed(1);
+        var note = document.Structure.CreateElement(PdfTag.Note, (PdfStructureElement)Kid(document));
+        note.Id = "note1";
+        document.Version = 20;
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().NotThrow();
     }
 
     private static PdfDocument Headed(params int[] levels)

@@ -111,13 +111,45 @@ public sealed class PdfStructureBuilder
     internal PdfStructureNamespace Pdf20Namespace => NamespaceNamed(Pdf20NamespaceName);
 
     /// <summary>
-    /// The PDF 2.0 namespace, for an element given a type only PDF 2.0 defines, which raises the
-    /// document to PDF 2.0.
+    /// Puts each element whose type only PDF 2.0 defines in the PDF 2.0 namespace and raises the
+    /// document to PDF 2.0. Called before anything else is prepared for saving, because the version
+    /// decides what is written, and no sooner, because <see cref="PdfStructureTreeRoot.RoleMap"/>
+    /// may name a type as the caller's own at any time until then.
     /// </summary>
-    internal PdfStructureNamespace RequirePdf20()
+    internal void PlacePdf20Types() => PlacePdf20Types(Root.Elements[PdfStructureTreeRoot.Keys.K], 0);
+
+    private void PlacePdf20Types(PdfItem item, int depth)
     {
-        PdfVersionRequirements.Require(_document, 20);
-        return Pdf20Namespace;
+        if (item == null || depth > MaxTreeDepth)
+            return;
+
+        item = PdfReference.Dereference(item);
+
+        if (item is PdfArray array)
+        {
+            foreach (var kid in array.Elements)
+                PlacePdf20Types(kid, depth + 1);
+            return;
+        }
+
+        if (item is not PdfStructureElement element)
+            return;
+
+        if (element.Tag.IsPdf20Only && !element.Elements.ContainsKey(PdfStructureElement.Keys.NS)
+                                    && !Root.Maps(element.Tag.Name))
+        {
+            // Before the version is raised, so that the refusal leaves it where it was.
+            if (_document.Options.UAConformance == PdfUAConformance.PdfUA1)
+                throw new InvalidOperationException(
+                    "A PDF/UA-1 document is PDF 1.7, and the structure element type " + element.Tag.Name
+                    + " is one only PDF 2.0 defines. Use a type of PDF 1.7, claim PDF/UA-2, or, if the "
+                    + "name is a type of your own, map it in Structure.Root.RoleMap.");
+
+            PdfVersionRequirements.Require(_document, 20);
+            element.Namespace = Pdf20Namespace;
+        }
+
+        PlacePdf20Types(element.Elements[PdfStructureElement.Keys.K], depth + 1);
     }
 
     /// <summary>
@@ -355,8 +387,7 @@ public sealed class PdfStructureBuilder
     /// </para>
     /// <para>
     /// So this sets <c>/NS</c> on the root's single <c>/Document</c> child, which the rule names
-    /// outright, and retags <c>/Note</c> as <c>/FENote</c>, which like every type only PDF 2.0
-    /// defines takes the namespace with it (<see cref="PdfStructureElement.Retag"/>). Everything
+    /// outright, and on each <c>/Note</c> it retags as <c>/FENote</c>, PDF 2.0's replacement. Everything
     /// else — <c>/Sect</c>, <c>/P</c>, <c>/L</c>, <c>/Lbl</c>, <c>/LI</c>, <c>/Reference</c> among
     /// them — is left with no <c>/NS</c> of its own, exactly as it already validated correctly under
     /// PDF/UA-1. An element the caller put in a namespace is left as it is.
@@ -372,10 +403,10 @@ public sealed class PdfStructureBuilder
             document.Namespace = pdf20;
         }
 
-        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], 0);
+        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], pdf20, 0);
     }
 
-    private static void RetagNotes(PdfItem item, int depth)
+    private static void RetagNotes(PdfItem item, PdfStructureNamespace pdf20, int depth)
     {
         if (item == null || depth > MaxTreeDepth)
             return;
@@ -385,7 +416,7 @@ public sealed class PdfStructureBuilder
         if (item is PdfArray array)
         {
             foreach (var kid in array.Elements)
-                RetagNotes(kid, depth + 1);
+                RetagNotes(kid, pdf20, depth + 1);
             return;
         }
 
@@ -394,9 +425,12 @@ public sealed class PdfStructureBuilder
 
         // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
         if (element.Tag == PdfTag.Note && element.Namespace == null)
+        {
             element.Retag(PdfTag.FootnoteOrEndnote);
+            element.Namespace = pdf20;
+        }
 
-        RetagNotes(element.Elements[PdfStructureElement.Keys.K], depth + 1);
+        RetagNotes(element.Elements[PdfStructureElement.Keys.K], pdf20, depth + 1);
     }
 
     /// <summary>

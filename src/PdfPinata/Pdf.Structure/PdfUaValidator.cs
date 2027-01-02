@@ -253,7 +253,9 @@ public static class PdfUaValidator
         {
             var type = element.Elements.GetName(PdfStructureElement.Keys.S);
             var level = type.Length > 0 ? new PdfTag(type).HeadingLevel : 0;
-            if (level == 0)
+
+            // Past the sixth level a name the role map explains is the caller's own type.
+            if (level == 0 || (level > 6 && document.Structure.Root.Maps(type)))
                 continue;
 
             if (level > previous + 1)

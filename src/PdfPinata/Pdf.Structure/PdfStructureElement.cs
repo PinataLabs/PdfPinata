@@ -38,8 +38,10 @@ public sealed class PdfStructureElement : PdfDictionary
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A type that only PDF 2.0 defines, such as <see cref="PdfTag.Title"/>, is in the PDF 2.0
-    /// namespace without being asked, and setting null puts it back there. Set a namespace from
+    /// A type that only PDF 2.0 defines, such as <see cref="PdfTag.Title"/>, needs nothing set here:
+    /// saving puts an element with no namespace of its own in the PDF 2.0 one, unless
+    /// <see cref="PdfStructureTreeRoot.RoleMap"/> maps the name, which makes it a type of yours in
+    /// the default namespace. Until then this answers null. Set a namespace from
     /// <see cref="PdfStructureBuilder.AddNamespace"/> for a type of your own: the name then means what
     /// that namespace says, even where PDF 2.0 has a type of the same name.
     /// </para>
@@ -54,8 +56,6 @@ public sealed class PdfStructureElement : PdfDictionary
         {
             if (value != null && value.Owner != Owner)
                 throw new ArgumentException("The namespace belongs to another document.", nameof(value));
-
-            value ??= Tag.IsPdf20Only ? Owner.Structure.RequirePdf20() : null;
 
             if (value == null)
                 Elements.Remove(Keys.NS);

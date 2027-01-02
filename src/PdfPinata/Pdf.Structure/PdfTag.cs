@@ -14,8 +14,9 @@ namespace PdfPinata.Pdf.Structure;
 /// name its own and map them through <see cref="PdfStructureTreeRoot.RoleMap"/>.
 /// <para>
 /// A tag is a name alone. Which namespace defines the name is a matter for the element that carries
-/// it, <see cref="PdfStructureElement.Namespace"/>. A type that only PDF 2.0 defines is put in the
-/// PDF 2.0 namespace when an element is created with it, and raises the document to PDF 2.0.
+/// it, <see cref="PdfStructureElement.Namespace"/>. An element of a type that only PDF 2.0 defines is
+/// saved in the PDF 2.0 namespace, and the document as PDF 2.0, unless
+/// <see cref="PdfStructureTreeRoot.RoleMap"/> maps the name.
 /// </para>
 /// </remarks>
 public readonly struct PdfTag : IEquatable<PdfTag>

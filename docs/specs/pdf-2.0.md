@@ -71,8 +71,12 @@ the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `E
 
 - **A tag is a name, and the namespace belongs to the element.** Text extraction compares the tags of
   a content stream, which have no namespace, so a `PdfTag` that carried one could not be compared.
-- **A type only 2.0 defines takes the 2.0 namespace when the element is given it**, and raises the
-  version there and then. `/NS` is not inherited, so each such element has its own.
+- **A type only 2.0 defines takes the 2.0 namespace at save**, and raises the version first of all in
+  `PdfDocument.PrepareForSave`. `/NS` is not inherited, so each such element has its own.
+- **A name the root's role map explains is the caller's type**, whether mapped before or after the
+  element: no `/NS`, no version raise. Anyone could write `/Title` as their own before 2.0 did.
+- **A PDF/UA-1 claim with an unmapped 2.0 type is refused** by `PlacePdf20Types`, before the version
+  is raised. A PDF/A claim is refused by `CheckVersionAgainstProfile`, by the raised version.
 - **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
   that namespace, and a `Note` is not retagged as `FENote`.
 - **A role map value** that only 2.0 defines is written with the 2.0 namespace beside it. Any other is

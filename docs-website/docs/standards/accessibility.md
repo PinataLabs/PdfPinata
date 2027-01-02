@@ -142,8 +142,9 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
 
 PDF 2.0 adds types that you can use on a page you tag yourself: `PdfTag.DocumentFragment`, `Aside`,
 `Title`, `Sub`, `Em` and `Strong`, and `PdfTag.Heading(level)` for a level past 6. An element with one
-of them is written in the PDF 2.0 namespace, and the document becomes PDF 2.0. A PDF/A-1, 2 or 3
-claim is then refused. PinataLayout does not use these types.
+of them is saved in the PDF 2.0 namespace, and the document as PDF 2.0. A PDF/A-1, 2 or 3 claim and
+a PDF/UA-1 claim are then refused. PinataLayout does not use these types. A name that you map in
+`Structure.Root.RoleMap` is your own type, and changes none of this.
 
 For types of your own, add a namespace and map each type to a standard one. Set the namespace on each
 element that needs it, because a child does not inherit it. Namespaces are PDF 2.0, so adding one
