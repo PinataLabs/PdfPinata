@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
@@ -107,6 +108,42 @@ public class StructureDestinationTests
 
         ElementOf(saved).Should().Be("cover");
         ElementOf(saved.Elements.GetDictionary("/Next")).Should().Be("body");
+    }
+
+    [Test]
+    public void AGoToActionThatGoesByANameLeavesTheElementToTheNamedDestination()
+    {
+        var document = TwoPages(out _);
+        document.NamedDestinations.Add("body", document.Pages[1], 600);
+        var action = new PdfGoToAction(document);
+        action.Elements["/D"] = new PdfString("body");
+        document.Internals.Catalog.Elements["/OpenAction"] = action;
+
+        var saved = document.Reopened();
+
+        var opened = saved.Internals.Catalog.Elements.GetDictionary("/OpenAction");
+        opened.Elements.GetString("/D").Should().Be("body");
+        opened.Elements.ContainsKey("/SD").Should().BeFalse("the name leads to a dictionary that has one");
+        ElementOf(NamedIn(saved)).Should().Be("body");
+    }
+
+    [Test, Timeout(5000)]
+    public async Task ActionsInAnArrayThatHoldsItselfAreEachVisitedOnce()
+    {
+        var document = TwoPages(out _);
+        var next = new PdfArray(document);
+        document.Internals.AddObject(next);
+        next.Elements.Add(next.Reference);
+        next.Elements.Add(GoTo(document, Destination(document.Pages[1], "/FitH", new PdfReal(600))));
+        var action = GoTo(document, Destination(document.Pages[0], "/Fit"));
+        action.Elements["/Next"] = next.Reference;
+        document.Internals.Catalog.Elements["/OpenAction"] = action;
+
+        var saved = await Interruptibly.Run(() => document.Reopened());
+
+        var opened = saved.Internals.Catalog.Elements.GetDictionary("/OpenAction");
+        ElementOf(opened).Should().Be("cover");
+        ElementOf(opened.Elements.GetArray("/Next").Elements.GetDictionary(1)).Should().Be("body");
     }
 
     [Test]
@@ -252,6 +289,35 @@ public class StructureDestinationTests
         ElementAt(document, Destination(document.Pages[1], "/FitH", new PdfReal(800))).Should()
             .Be("running", "a place on the page is in the element that is there, wherever that began");
         ElementAt(document, Destination(document.Pages[2], "/Fit")).Should().Be("next", "nothing begins there");
+    }
+
+    public static IEnumerable<Func<(string, Action<PdfDocument, PdfStructureElement, XGraphics>, bool)>> Beginnings()
+    {
+        yield return () => ("in groups on both pages", DrawGrouped, true);
+        yield return () => ("in a group, and goes on outside one", DrawGrouped, false);
+        yield return () => ("with an element inside it", (document, running, gfx) =>
+            Draw(gfx, document.Structure.CreateElement(PdfTag.Span, running), "Begins here", 50, 100), false);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Beginnings))]
+    public void AnElementBeginsWhereTheFirstOfItsContentIsHoweverThatIsHeld(
+        string begins, Action<PdfDocument, PdfStructureElement, XGraphics> begin, bool goesOnInAGroup)
+    {
+        var document = Tagged(out var root);
+        var running = Element(document, root, "running");
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+            begin(document, running, gfx);
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+        {
+            if (goesOnInAGroup)
+                DrawGrouped(document, running, gfx);
+            else
+                Draw(gfx, running, "and ends here.", 50, 100);
+            Draw(gfx, Element(document, root, "next"), "Next", 50, 200);
+        }
+
+        ElementAt(document, Destination(document.Pages[1], "/Fit")).Should().Be("next", begins);
     }
 
     // ── No element to name ────────────────────────────────────────────────────────────────────────
@@ -444,6 +510,71 @@ public class StructureDestinationTests
             .Count(item => item.Elements.GetName("/Type") is "/StructElem" or "/StructTreeRoot").Should().Be(0);
     }
 
+    public static IEnumerable<Func<(string, Action<PdfDocument, PdfStructureElement, XGraphics>)>> Contents()
+    {
+        yield return () => ("a mark in a group", DrawGrouped);
+        yield return () => ("an element inside it", (document, target, gfx) =>
+            Draw(gfx, document.Structure.CreateElement(PdfTag.Span, target), "Inside", 50, 100));
+        yield return () => ("an annotation", (document, target, gfx) =>
+        {
+            var note = document.Pages[1].AddWebLink(Somewhere, "https://example.com");
+            document.Structure.AddAnnotation(target, document.Pages[1], note);
+        });
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Contents))]
+    public void AnImportedLinkToAnElementThatStatesNoPageGoesToThePageOfItsContent(
+        string content, Action<PdfDocument, PdfStructureElement, XGraphics> draw)
+    {
+        var document = Tagged(out var root);
+        var target = Element(document, root, "target");
+        var first = document.AddPage();
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+            draw(document, target, gfx);
+        target.Elements.ContainsKey("/Pg").Should().BeFalse();
+        var link = new PdfLinkAnnotation(document) { Rectangle = Somewhere };
+        link.Elements["/Dest"] = new PdfArray(document, target.Reference, new PdfName("/Fit"));
+        first.Annotations.Add(link);
+        var source = document.Reopened(PdfDocumentOpenMode.Import);
+        var imported = new PdfDocument();
+
+        imported.AddPage(source.Pages[0]);
+        imported.AddPage(source.Pages[1]);
+        var saved = imported.Reopened();
+
+        saved.Pages[0].Annotations.Count.Should().Be(1, content);
+        var destination = saved.Pages[0].Annotations[0].Elements.GetArray("/Dest");
+        ((destination.Elements[0] as PdfReference)?.ObjectNumber).Should()
+            .Be(saved.Pages[1].Reference.ObjectNumber, "the page of " + content + " is where the link went");
+    }
+
+    [Test, Timeout(5000)]
+    public async Task AnImportedLinkToAnElementInsideItselfIsReadOnce()
+    {
+        var document = TwoPages(out var elements);
+        var link = new PdfLinkAnnotation(document) { Rectangle = Somewhere };
+        link.Elements["/Dest"] = new PdfArray(document, elements["body"].Reference, new PdfName("/Fit"));
+        document.Pages[0].Annotations.Add(link);
+        var source = document.Reopened(PdfDocumentOpenMode.Import);
+        var element = (PdfDictionary)((PdfReference)source.Pages[0].Annotations[0].Elements.GetArray("/Dest").Elements[0]).Value;
+        var kids = new PdfArray(source);
+        source.Internals.AddObject(kids);
+        kids.Elements.Add(kids.Reference);
+        kids.Elements.Add(element.Reference);
+        element.Elements["/K"] = kids.Reference;
+        var imported = new PdfDocument();
+
+        await Interruptibly.Run(() =>
+        {
+            imported.AddPage(source.Pages[0]);
+            imported.AddPage(source.Pages[1]);
+        });
+
+        var destination = imported.Reopened().Pages[0].Annotations[0].Elements.GetArray("/Dest");
+        ((destination.Elements[0] as PdfReference)?.ObjectNumber).Should().NotBeNull("the element still states its page");
+    }
+
     // ── Fixtures ──────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A tagged PDF 2.0 document: a cover, then a page with a heading and a body of two lines.</summary>
@@ -485,6 +616,12 @@ public class StructureDestinationTests
     {
         using (gfx.BeginMarkedContent(element))
             gfx.DrawString(text, new XFont("Arial", 12), XBrushes.Black, x, y);
+    }
+
+    private static void DrawGrouped(PdfDocument document, PdfStructureElement element, XGraphics gfx)
+    {
+        using (gfx.BeginTransparencyGroup(new XRect(0, 50, 500, 100), 0.5))
+            Draw(gfx, element, "Grouped", 50, 100);
     }
 
     private static System.IO.MemoryStream PngStream() => new(Convert.FromBase64String(

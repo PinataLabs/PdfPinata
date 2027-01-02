@@ -711,9 +711,10 @@ public sealed class PdfPages : PdfDictionary, IEnumerable<PdfPage>
             return;
 
         // A structure destination names an element where the page would be. The element stays behind,
-        // and the page it says its content is on may be imported.
+        // and the page it begins on may be imported.
         if (externalPage.Value is PdfDictionary element && PdfObject.IsStructureElement(element))
-            externalPage = element.Elements.GetReference(PdfStructureElement.Keys.Pg) ?? externalPage;
+            externalPage = PdfStructureElement.PageOfFirstContent(element)
+                           ?? element.Elements.GetReference(PdfStructureElement.Keys.Pg) ?? externalPage;
 
         destination.Elements[0] = PdfNull.Value;
         _importedDestinations.Add(new ImportedDestination(annotation, holder, key, destination,

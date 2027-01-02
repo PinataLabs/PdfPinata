@@ -53,7 +53,7 @@ checked with the PDF/UA-2 profile before any library code was written:
 | destination | verdict |
 |---|---|
 | Link or outline entry, `/A` with `/D` and `/SD` | passes |
-| `/A` with `/SD` and a name as its `/D` | passes |
+| `/A` with a name as its `/D` and no `/SD`, where the named destination has one | passes |
 | Named destination, `<</D … /SD …>>` | passes |
 | `/Dest` with a structure element as its first item | passes |
 | `/OpenAction`, a go-to action with `/SD` | passes |
@@ -62,6 +62,10 @@ checked with the PDF/UA-2 profile before any library code was written:
 | `/A` with `/D` alone | fails 8.8, test 2 |
 | Named destination to a page | fails 8.8, test 1 |
 | `/OpenAction` to a page | fails 8.8, test 1 |
+
+Three more were checked later, for an action whose `/D` is a name: a string in `/A` and in `/OpenAction`,
+and a name object in `/A` that the catalog's PDF 1.1 `/Dests` defines. Each passes when the named
+destination's dictionary has an `/SD`. The same files fail 8.8, test 2, with that `/SD` taken out.
 
 The sixth row is why veraPDF is half of the proof: it looks for the entry and not at where it leads.
 `StructureDestinationTests`, in `PdfPinata.Test` and in `PinataLayout.Rendering.Tests`, check the
@@ -74,7 +78,9 @@ namespace and `/FENote` are. An untagged document and one below 2.0 are written 
   `/Dest` holds one destination and may not stand beside `/A`. An array under `/OpenAction` becomes
   the same action. A reader that does not know `/SD` still goes to the page.
 - A named destination becomes `<</D […] /SD […]>>`. A link to a name is not changed.
-- A go-to action gets an `/SD`, in `/AA` and along `/Next` too.
+- A go-to action whose `/D` is a destination array gets an `/SD`, in `/AA` and along `/Next` too.
+- A go-to action whose `/D` is a name gets none of its own. The name leads to the named destination's
+  dictionary, and the `/SD` is there, which is where pdf-issues#162 puts it and where veraPDF looks.
 - An `/SD`, or an element as the first item of `/Dest`, that the caller or the file wrote is left alone.
 
 **Which element.** The page's content is read for where each element paints, and nothing in an
@@ -84,7 +90,9 @@ artifact or outside the tree counts.
   where the destination has a left, right of it. On that line, the first in the order of the content.
 - A destination with no top is the page itself. It goes to the first element that *begins* there, and
   only where none does to one that goes on from an earlier page, because a reader that goes by the
-  element goes to where the element begins.
+  element goes to where the element begins. An element begins on the page of its first content item,
+  which may be in a transparency group or in an element inside it. Its own `/Pg` does not say: it is
+  absent when all its content is in groups.
 - Where there is nothing, there is no `/SD`. The nearest element above, or on the next page, would be a
   place nobody asked for. Under a PDF/UA-2 claim the save throws and names the destination. It throws
   for a link to a name that the document does not have, too.
@@ -95,7 +103,7 @@ written with its `/Dest`.
 
 **An imported page leaves its structure destinations behind**, as it does its `/StructParents`: they
 name elements of a tree that is not imported. The `/SD` of a go-to action goes, and its `/D` stays. A
-`/Dest` that names an element goes to the page the element is on, if that page is imported too.
+`/Dest` that names an element goes to the page the element begins on, if that page is imported too.
 
 **The cost** is one reading of each page that a destination goes to, however many go there. On a
 PinataLayout document with a heading and a link on each page, one Release run each, the first save at

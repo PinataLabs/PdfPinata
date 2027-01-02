@@ -68,9 +68,8 @@ internal sealed class TaggedPageContent
         double UpperEdge(Painted painted) => Math.Min(painted.Upper, top.Value);
     }
 
-    // An element is given the page of the first content it has, and none where that is in a form.
     private bool BeginsHere(PdfStructureElement element) =>
-        element.Elements[PdfStructureElement.Keys.Pg] is not { } page || ReferenceEquals(page, _page.Reference);
+        ReferenceEquals(PdfStructureElement.PageOfFirstContent(element), _page.Reference);
 
     /// <summary>
     /// Keeps which element the content being read belongs to, and where what it paints is.

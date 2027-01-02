@@ -35,7 +35,7 @@ internal sealed class PdfStructureDestinations
     // What one save looks at. Each page that is pointed at is read once, and the tree walked once.
     private Dictionary<PdfPage, TaggedPageContent> _pages;
     private HashSet<PdfStructureElement> _tree;
-    private HashSet<PdfDictionary> _actionsSeen;
+    private HashSet<PdfItem> _actionsSeen;
     private HashSet<string> _names;
 
     internal PdfStructureDestinations(PdfDocument document, PdfStructureBuilder structure)
@@ -228,7 +228,8 @@ internal sealed class PdfStructureDestinations
         {
             switch (PdfReference.Dereference(pending.Pop()))
             {
-                case PdfArray array:
+                // Kept too, because an array in an object of its own can hold itself.
+                case PdfArray array when _actionsSeen.Add(array):
                     foreach (var next in array.Elements)
                         pending.Push(next);
                     break;
