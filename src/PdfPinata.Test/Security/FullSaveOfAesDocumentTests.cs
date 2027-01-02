@@ -508,7 +508,7 @@ public class FullSaveOfAesDocumentTests
     [Test]
     public void AnEncryptedDocumentIsNotSavedAsPdfA()
     {
-        var document = Reader.Open(new MemoryStream(Fixture("/AESV3", 6).Build()), Owner, PdfDocumentOpenMode.Modify);
+        var document = Reader.Open(new MemoryStream(Fixture("/AESV2", 4).Build()), Owner, PdfDocumentOpenMode.Modify);
         document.Options.Conformance = PdfAConformance.PdfA2B;
 
         var save = () => document.Save(new MemoryStream(), false);
