@@ -402,6 +402,24 @@ public class PdfUaConformanceTests
     }
 
     [Test]
+    public void ASaveRefusedForPdf20LeavesTheTagsForTheVersionSetAfterwards()
+    {
+        var renderer = TaggedWithAFootnoteAndAList();
+        renderer.PdfDocument.Version = 20;
+        renderer.PdfDocument.Options.Conformance = PdfAConformance.PdfA2A;
+        Saving(renderer).Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*PDF 2.0*");
+
+        renderer.PdfDocument.Version = 17;
+        var saved = Save(renderer);
+
+        saved.Version.Should().Be(17);
+        StructureTypesOf(saved).Should().Contain("/Note").And.NotContain("/FENote");
+        NamespacesOf(saved).Should().BeNull();
+        FindByType(StructTreeRootKidsOf(saved), "/Document").Elements.ContainsKey("/NS").Should().BeFalse();
+        FindByType(StructTreeRootKidsOf(saved), "/Note").Elements.ContainsKey("/NS").Should().BeFalse();
+    }
+
+    [Test]
     public void AnArchivalClaimBesideAPdfUa2ClaimIsRefusedAndDroppingEitherIsEnough()
     {
         var renderer = Tagged();

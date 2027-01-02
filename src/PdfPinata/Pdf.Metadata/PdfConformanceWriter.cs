@@ -30,16 +30,17 @@ internal static class PdfConformanceWriter
 {
     /// <summary>
     /// Raises the document to PDF 2.0 when it claims PDF/UA-2, which ISO 14289-2 defines on that
-    /// version alone. Called first of all when a document is prepared to be saved, because the
-    /// structure tree is written for the version the document has by then.
+    /// version alone, and refuses a PDF/A claim on a document that is at PDF 2.0 or would be raised
+    /// to it. Called first of all when a document is prepared to be saved, because the structure
+    /// tree is written for the version the document has by then.
     /// </summary>
-    public static void RaiseVersionForAccessibilityClaim(PdfDocument document)
+    public static void SettlePdf20(PdfDocument document)
     {
-        if (document.Options.UAConformance != PdfUAConformance.PdfUA2)
+        if (document.Options.UAConformance != PdfUAConformance.PdfUA2 && document._version < 20)
             return;
 
-        // Before the version is raised, so that a caller refused for claiming both only has to drop
-        // one of them, and does not find the document left at PDF 2.0 for having asked.
+        // Before the version is raised or the structure tree is given its PDF 2.0 tags, so that a
+        // refused save leaves neither behind in a document the caller goes on to save as PDF 1.7.
         CheckVersionAgainstProfile(document, document.Options.Conformance);
 
         PdfVersionRequirements.Require(document, 20);
