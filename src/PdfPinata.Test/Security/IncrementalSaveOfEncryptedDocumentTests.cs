@@ -214,6 +214,8 @@ public class IncrementalSaveOfEncryptedDocumentTests
 
         var updated = AppendChange(fixture.Build(), "", document =>
         {
+            // PDF 2.0, which the AES-256 file is, allows no RC4.
+            document.Version = 17;
             Apply(SecurityChange.Rc4, document.SecuritySettings);
             document.Save(new MemoryStream(), false);
             document.Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.Value = changed;
