@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Text;
 using PdfPinata.Drawing;
 using PdfPinata.Fonts.OpenType;
 using PdfPinata.Text;
@@ -399,6 +400,70 @@ internal static class TextShaping
         var step = run.Direction == XTextDirection.RightToLeft ? -1 : 1;
         var end = Math.Min(NextClusterAlongText(glyphs, index, step, text.Length), text.Length);
         return end <= cluster ? string.Empty : text.Substring(cluster, end - cluster);
+    }
+
+    /// <summary>
+    /// One past the last glyph sharing the cluster of the glyph at <paramref name="from"/>.
+    /// </summary>
+    /// <remarks>
+    /// Equality rather than an ordering, so that it holds for a right-to-left run too: those glyphs
+    /// come back in visual order and their clusters descend.
+    /// </remarks>
+    internal static int ClusterEnd(ShapedRun run, int from)
+    {
+        var shaped = run.Glyphs;
+        var end = from + 1;
+        while (end < shaped.Count && shaped[end].Cluster == shaped[from].Cluster)
+            end++;
+
+        return end;
+    }
+
+    /// <summary>
+    /// What a cluster would have to report as its <c>/ActualText</c>: the characters it stands for,
+    /// without the joining controls among them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The controls come out for two reasons that point the same way. U+200C and U+200D are zero width
+    /// by definition and <c>Unshaped</c> already draws no glyph for either, so a
+    /// reader told that a glyph spells "letter, zero-width joiner" is being told about a character
+    /// nothing on the page stands for.
+    /// </para>
+    /// <para>
+    /// And a joining control is what makes a cluster span two characters without anything having been
+    /// ligated: a letter followed by one is a single letter that was told how to join, not a pair that
+    /// became one glyph. Counting it would wrap most of a word of Arabic in sequences that say no more
+    /// than <c>/ToUnicode</c> does — and would split a run that has been one show-text operator since
+    /// before there was a shaper.
+    /// </para>
+    /// </remarks>
+    internal static string ClusterTextOf(ShapedRun run, int index, string text) =>
+        WithoutJoiningControls(CharactersOf(run, index, text));
+
+    /// <summary>
+    /// The characters without U+200C and U+200D.
+    /// </summary>
+    internal static string WithoutJoiningControls(string characters)
+    {
+        var controls = 0;
+        foreach (var character in characters)
+        {
+            if (UnicodeProperties.IsJoiningControl(character))
+                controls++;
+        }
+
+        if (controls == 0)
+            return characters;
+
+        var kept = new StringBuilder(characters.Length - controls);
+        foreach (var character in characters)
+        {
+            if (!UnicodeProperties.IsJoiningControl(character))
+                kept.Append(character);
+        }
+
+        return kept.ToString();
     }
 
     /// <summary>

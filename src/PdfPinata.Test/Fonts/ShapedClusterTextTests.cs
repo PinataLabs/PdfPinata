@@ -62,6 +62,66 @@ public class ShapedClusterTextTests
         Read(gfx => gfx.DrawShapedRun(run, text, new XFont(family, 30), XBrushes.Black, Origin)).Should().Be(text);
     }
 
+    // The face draws the base of both letters with one glyph, and the dots with another.
+    [Test]
+    [Arguments("\u0634\u0645\u0633", Salam)]
+    [Arguments(Salam, "\u0634\u0645\u0633")]
+    [Arguments("\u0636\u0648\u0621", "\u0635\u0628\u0627\u062D")]
+    [Arguments("\u0635\u0628\u0627\u062D", "\u0636\u0648\u0621")]
+    public void ALetterWithoutDotsIsNotReadAsItsDottedTwin(string first, string second)
+    {
+        var document = new PdfDocument();
+        foreach (var word in new[] { first, second })
+        {
+            var run = Shape(word, Arabic, XTextDirection.RightToLeft);
+            Draw(document, gfx => gfx.DrawShapedRun(run, word, new XFont(Arabic, 30), XBrushes.Black, Origin));
+        }
+
+        var pages = document.Reopened().Pages;
+        PdfTextExtractor.ExtractText(pages[0]).Should().Be(first);
+        PdfTextExtractor.ExtractText(pages[1]).Should().Be(second);
+    }
+
+    // Glyph 40 is one of two in the first cluster, then alone for two other letters.
+    [Test]
+    public void AGlyphAloneForTwoCharactersIsReadAsEach()
+    {
+        ShapedGlyph[] glyphs = [new(40, 0, 500), new(41, 0, 500), new(40, 1, 500), new(40, 2, 500), new(40, 3, 500)];
+
+        Read(gfx => gfx.DrawShapedRun(new ShapedRun(glyphs, 2048), "abcb", new XFont("Arial", 30),
+            XBrushes.Black, Origin)).Should().Be("abcb");
+    }
+
+    // A shaper draws a joiner it keeps as the empty glyph of a space.
+    [Test]
+    public void AJoinerDrawnAsASpaceDoesNotTakeTheMeaningOfTheSpace()
+    {
+        ShapedGlyph[] glyphs = [new(40, 0, 500), new(3, 1, 0), new(41, 2, 500), new(3, 3, 500), new(42, 4, 500)];
+
+        Read(gfx => gfx.DrawShapedRun(new ShapedRun(glyphs, 2048), "a\u200Db c", new XFont("Arial", 30),
+            XBrushes.Black, Origin)).Should().Be("ab c");
+    }
+
+    [Test]
+    public void OneGlyphForACharacterAboveTheBmpIsLeftToToUnicode()
+    {
+        const string text = "A \U0001F512 B";
+        var font = new XFont(PinnedFontResolver.CffFamilyName, 30);
+        var page = DrawnText.PageShowing(gfx => gfx.DrawString(text, font, XBrushes.Black, Origin));
+
+        DrawnText.ContentOf(page).Should().NotContain("ActualText");
+        PdfTextExtractor.ExtractText(page.Owner.Reopened().Pages[0]).Should().Be(text);
+    }
+
+    [Test]
+    public void ANoBreakSpaceDrawnWithTheGlyphOfASpaceSplitsNothing()
+    {
+        var page = DrawnText.PageShowing(gfx =>
+            gfx.DrawString("a b\u00A0c", new XFont("Arial", 30), XBrushes.Black, Origin));
+
+        DrawnText.ContentOf(page).Should().NotContain("ActualText");
+    }
+
     [Test]
     public void AClusterOfSeveralGlyphsForOneCharacterIsReadOnce()
     {

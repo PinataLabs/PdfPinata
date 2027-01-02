@@ -90,11 +90,15 @@ internal class CMapInfo
     /// </para>
     /// <para>
     /// The characters a glyph stands for are read from the cluster indices around it, which is the
-    /// only place that information exists. Where the same glyph turns up meaning two different
-    /// things, the shorter reading wins - a glyph reachable as one character is better described by
-    /// that character than by the two-character sequence that also composes to it - and choosing by
-    /// length rather than by arrival keeps the written file the same whichever string was drawn
-    /// first.
+    /// only place that information exists. <c>/ToUnicode</c> holds one reading for each glyph, so
+    /// where a glyph turns up meaning two different things, <see cref="GlyphReading"/> says which
+    /// of them it keeps.
+    /// </para>
+    /// <para>
+    /// A glyph that is the whole of a cluster of one character is read through <c>/ToUnicode</c>, so
+    /// the first such reading stays, whatever is drawn later. A later one that differs, and every
+    /// cluster that is not one glyph for one character, is not read through it: see
+    /// <see cref="SpeaksFor"/>. Among those the choice does not depend on which was drawn first.
     /// </para>
     /// </remarks>
     public void AddShapedRun(ShapedRun run, string text)
@@ -103,21 +107,58 @@ internal class CMapInfo
             return;
 
         var glyphs = run.Glyphs;
-        for (var idx = 0; idx < glyphs.Count; idx++)
+        for (var idx = 0; idx < glyphs.Count;)
         {
-            int glyphIndex = glyphs[idx].GlyphId;
-            GlyphIndices[glyphIndex] = null;
-
+            var end = TextShaping.ClusterEnd(run, idx);
             var characters = TextShaping.CharactersOf(run, idx, text);
-            if (characters.Length == 0)
-                continue;
+            var use = UseOf(TextShaping.WithoutJoiningControls(characters), end - idx);
 
-            if (!GlyphIndexToCharacters.TryGetValue(glyphIndex, out var known)
-                || characters.Length < known.Length)
+            for (; idx < end; idx++)
             {
-                GlyphIndexToCharacters[glyphIndex] = characters;
+                int glyphIndex = glyphs[idx].GlyphId;
+                GlyphIndices[glyphIndex] = null;
+                if (characters.Length == 0)
+                    continue;
+
+                var reading = new GlyphReading(characters, use);
+                if (!_glyphReadings.TryGetValue(glyphIndex, out var known) || reading.Replaces(known))
+                    _glyphReadings[glyphIndex] = reading;
             }
         }
+    }
+
+    /// <summary>
+    /// Whether <c>/ToUnicode</c> gives the cluster at glyph <paramref name="index"/> of a run already
+    /// added the characters it stands for, so that nothing else has to.
+    /// </summary>
+    internal bool SpeaksFor(ShapedRun run, int index, string text)
+    {
+        var characters = TextShaping.CharactersOf(run, index, text);
+
+        // A cluster outside the text stands for nothing that could be said.
+        if (characters.Length == 0)
+            return true;
+
+        characters = TextShaping.WithoutJoiningControls(characters);
+        if (UseOf(characters, TextShaping.ClusterEnd(run, index) - index) != GlyphUse.OneCharacter)
+            return false;
+
+        // Every character a face lacks is drawn as .notdef, and a string of them is left in one piece.
+        var glyph = run.Glyphs[index].GlyphId;
+        return glyph == 0 || _glyphReadings.TryGetValue(glyph, out var known) && known.ReadsAs(characters);
+    }
+
+    private static GlyphUse UseOf(string characters, int glyphs)
+    {
+        if (characters.Length == 0)
+            return GlyphUse.NothingVisible;
+
+        if (glyphs > 1)
+            return GlyphUse.PartOfCluster;
+
+        var isOneCharacter = characters.Length == 1
+                             || characters.Length == 2 && char.IsSurrogatePair(characters[0], characters[1]);
+        return isOneCharacter ? GlyphUse.OneCharacter : GlyphUse.SeveralCharacters;
     }
 
     /// <summary>
@@ -182,12 +223,11 @@ internal class CMapInfo
     /// <see cref="AddShapedRun"/> and read by the <c>/ToUnicode</c> writer, which is the only
     /// place a ligature can be told apart from the characters it swallowed.
     /// </summary>
-    public Dictionary<int, string> GlyphIndexToCharacters = new();
+    private readonly Dictionary<int, GlyphReading> _glyphReadings = new();
 
     /// <summary>
     /// Every glyph this font has been asked to draw, with the characters it stands for - the two
-    /// sources merged, and the shorter reading of a glyph preferred over the longer for the reason
-    /// given on <see cref="AddShapedRun"/>.
+    /// sources merged, and the shorter reading of a glyph preferred over the longer.
     /// </summary>
     internal Dictionary<int, string> GlyphMeanings()
     {
@@ -196,12 +236,74 @@ internal class CMapInfo
         foreach (var entry in CharacterToGlyphIndex)
             meanings[entry.Value] = entry.Key.ToString();
 
-        foreach (var entry in GlyphIndexToCharacters)
+        foreach (var entry in _glyphReadings)
         {
-            if (!meanings.TryGetValue(entry.Key, out var known) || entry.Value.Length < known.Length)
-                meanings[entry.Key] = entry.Value;
+            if (!meanings.TryGetValue(entry.Key, out var known) || entry.Value.Characters.Length < known.Length)
+                meanings[entry.Key] = entry.Value.Characters;
         }
 
         return meanings;
+    }
+
+    /// <summary>
+    /// How a glyph was used where it was given a reading, from the use that says least about the glyph
+    /// on its own to the one that says most.
+    /// </summary>
+    private enum GlyphUse
+    {
+        /// <summary>For joining controls alone, which a shaper may draw as an empty glyph.</summary>
+        NothingVisible,
+
+        /// <summary>One of several glyphs that stand for the characters between them.</summary>
+        PartOfCluster,
+
+        /// <summary>Alone for several characters, as a ligature is.</summary>
+        SeveralCharacters,
+
+        /// <summary>Alone for one character.</summary>
+        OneCharacter
+    }
+
+    /// <summary>
+    /// The characters a glyph was drawn for, and how it was used there.
+    /// </summary>
+    private readonly record struct GlyphReading(string Characters, GlyphUse Use)
+    {
+        /// <summary>
+        /// Whether this reading is the one to keep of the two.
+        /// </summary>
+        /// <remarks>
+        /// The use that says more about the glyph wins: a dotless letter drawn alone is that letter,
+        /// though the glyph is also the base of a dotted one. Between equal uses the shorter reading
+        /// wins, and between equal lengths the lower one, so that neither depends on which was drawn
+        /// first. A glyph alone for one character keeps that character, because it has been shown
+        /// with nothing but <c>/ToUnicode</c> to say what it is.
+        /// </remarks>
+        public bool Replaces(GlyphReading known)
+        {
+            if (Use != known.Use)
+                return Use > known.Use;
+
+            if (Use == GlyphUse.OneCharacter && !known.ReadsAs(TextShaping.WithoutJoiningControls(Characters)))
+                return false;
+
+            return Characters.Length != known.Characters.Length
+                ? Characters.Length < known.Characters.Length
+                : Use != GlyphUse.OneCharacter && string.CompareOrdinal(Characters, known.Characters) < 0;
+        }
+
+        /// <summary>
+        /// Whether a reader given this reading has read <paramref name="characters"/>, which hold no
+        /// joining controls.
+        /// </summary>
+        /// <remarks>
+        /// One space is as good as another. Faces draw U+0020 and U+00A0 with one glyph, and naming
+        /// each of them would split the text at every no-break space to say nothing a reader shows.
+        /// </remarks>
+        public bool ReadsAs(string characters)
+        {
+            var mine = TextShaping.WithoutJoiningControls(Characters);
+            return mine == characters || string.IsNullOrWhiteSpace(mine) && string.IsNullOrWhiteSpace(characters);
+        }
     }
 }
