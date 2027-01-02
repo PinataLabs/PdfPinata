@@ -7,8 +7,8 @@ namespace PdfPinata.Pdf.Metadata;
 /// <remarks>
 /// <para>
 /// The information dictionary (<see cref="PdfDocument.Info"/>) and the XMP packet say the same
-/// things under different names. A document built here has no packet unless one is asked for; a
-/// document read from a file keeps the packet it came with, and that packet goes stale the moment
+/// things under different names. A document built here has no packet unless one is asked for or its
+/// version is 2.0; a document read from a file keeps the packet it came with, and that packet goes stale the moment
 /// the title or the author is changed through <see cref="PdfDocument.Info"/>, because nothing
 /// rewrites it. This is how a caller says which of those they want.
 /// </para>
@@ -22,15 +22,20 @@ namespace PdfPinata.Pdf.Metadata;
 /// There is no "user generated" member of the kind upstream PDFsharp has. What it is for - user
 /// code shaping the packet - is <see cref="PdfDocument.CustomizeMetadata"/> and
 /// <see cref="PdfDocument.AddMetadataContributor"/>, which see every packet
-/// <see cref="AutoGenerate"/> writes and can add anything to it.
+/// a save builds and can add anything to it.
 /// </para>
 /// </remarks>
 public enum PdfMetadataStrategy
 {
     /// <summary>
-    /// The default, and what a save has always done: write no packet unless a conformance claim
-    /// needs one, and leave a packet a read document already has exactly as it was.
+    /// The default: leave a packet a read document already has exactly as it was, and write none
+    /// for a document without one, unless a conformance claim needs it or the document is PDF 2.0.
     /// </summary>
+    /// <remarks>
+    /// PDF 2.0 makes the packet the place for a document's metadata, so <see cref="PdfDocument.Save(System.IO.Stream)"/>
+    /// builds one from the information dictionary for a document whose version is 2.0 and that has
+    /// none. <see cref="PdfDocument.SaveIncremental"/> does not: it appends what the caller changed.
+    /// </remarks>
     KeepExisting = 0,
 
     /// <summary>

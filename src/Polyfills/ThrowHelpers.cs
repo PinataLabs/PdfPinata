@@ -23,6 +23,22 @@ namespace System
         }
     }
 
+    internal static class ArgumentExceptionPolyfill
+    {
+        extension(ArgumentException)
+        {
+            /// <summary>Throws if <paramref name="argument"/> is null or empty.</summary>
+            public static void ThrowIfNullOrEmpty([NotNull] string? argument,
+                [CallerArgumentExpression(nameof(argument))] string? paramName = null)
+            {
+                if (argument is null)
+                    throw new ArgumentNullException(paramName);
+                if (argument.Length == 0)
+                    throw new ArgumentException("The value cannot be an empty string.", paramName);
+            }
+        }
+    }
+
     internal static class ArgumentOutOfRangeExceptionPolyfill
     {
         extension(ArgumentOutOfRangeException)

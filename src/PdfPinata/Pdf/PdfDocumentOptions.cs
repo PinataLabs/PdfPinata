@@ -151,7 +151,8 @@ public sealed class PdfDocumentOptions
 
     /// <summary>
     /// Gets or sets a value indicating that an XMP metadata packet is written even when no
-    /// conformance is claimed. A claimed conformance implies one regardless.
+    /// conformance is claimed. A claimed conformance implies one regardless, and so does a full
+    /// save of a PDF 2.0 document that has none.
     /// </summary>
     /// <remarks>
     /// The older spelling of <see cref="MetadataStrategy"/>: true is
@@ -172,7 +173,8 @@ public sealed class PdfDocumentOptions
 
     /// <summary>
     /// Gets or sets what a save does with the document's XMP metadata packet. The default,
-    /// <see cref="Metadata.PdfMetadataStrategy.KeepExisting"/>, is what saving has always done.
+    /// <see cref="Metadata.PdfMetadataStrategy.KeepExisting"/>, leaves a packet the document has as
+    /// it is, and adds one only where a conformance claim or PDF 2.0 wants it.
     /// </summary>
     /// <remarks>
     /// A conformance claim always writes a fresh packet, and refuses

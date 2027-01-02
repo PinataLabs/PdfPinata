@@ -128,7 +128,7 @@ internal static class PdfConformanceWriter
         }
     }
 
-    private static string ClaimName(PdfDocumentOptions options) =>
+    internal static string ClaimName(PdfDocumentOptions options) =>
         options.Conformance != PdfAConformance.None ? options.Conformance.ToString() : options.UAConformance.ToString();
 
     /// <summary>
@@ -697,9 +697,28 @@ internal static class PdfConformanceWriter
     }
 
     /// <summary>
+    /// Gives a document of PDF 2.0 that has no XMP packet one, and answers it, or null where the
+    /// document is older, has a packet or asked for none.
+    /// </summary>
+    public static PdfDictionary AttachDefaultMetadata(PdfDocument document)
+    {
+        if (document.Version < 20
+            || document.Options.MetadataStrategy == PdfMetadataStrategy.NoMetadata
+            || document.Catalog.Elements.GetObject(PdfCatalog.Keys.Metadata) != null)
+            return null;
+
+        // The library's own addition is no change to the document, so a later incremental save does
+        // not take the catalog for changed.
+        var changed = document.Catalog.IsDirty;
+        var stream = AttachMetadata(document);
+        document.Catalog.IsDirty = changed;
+        return stream;
+    }
+
+    /// <summary>
     /// Builds the XMP packet from the information dictionary and hangs it off the catalog.
     /// </summary>
-    private static void AttachMetadata(PdfDocument document)
+    private static PdfDictionary AttachMetadata(PdfDocument document)
     {
         var metadata = XmpMetadata.FromDocument(document);
 
@@ -724,6 +743,7 @@ internal static class PdfConformanceWriter
 
         document._irefTable.Add(stream);
         document.Catalog.Elements[PdfCatalog.Keys.Metadata] = stream.Reference;
+        return stream;
     }
 
     /// <summary>

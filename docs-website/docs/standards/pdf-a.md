@@ -125,7 +125,8 @@ breaks one of these rules. veraPDF reads a packet that breaks one of them as not
 do not check that each property is defined in a schema or that its value has the correct type. A
 PDF/A validator checks those too.
 
-To write an XMP packet for a document that claims nothing, set `Options.WriteXmpMetadata = true`.
+To write an XMP packet for a document that claims nothing, set `Options.WriteXmpMetadata = true`. A
+document with `Version = 20` that has no packet gets one from `Save` without it.
 
 ## What the writer refuses
 
