@@ -328,8 +328,8 @@ internal sealed class ArchiveDemo : PdfDemo
             prose.DrawString(
                 "PDF/A requires every font to be embedded, and this library embeds every font with no "
                 + "setting to disable it - so the rule that catches most producers out cannot be "
-                + "broken here. TrueType outlines are subsetted; PostScript (CFF) outlines cannot be "
-                + "and go in whole.",
+                + "broken here. Only the glyphs a document uses go in, whether the outlines are "
+                + "TrueType or PostScript (CFF).",
                 body, XBrushes.Black, new XRect(50, y + 92, 495, 48));
         }
         #endregion
