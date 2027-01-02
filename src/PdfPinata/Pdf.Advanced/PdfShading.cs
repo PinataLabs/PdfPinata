@@ -81,11 +81,60 @@ public sealed class PdfShading : PdfDictionary
     internal XMatrix SetupFromBrush(XBaseGradientBrush brush, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer,
         PdfShadingChannel channel = PdfShadingChannel.Color)
     {
+        if (brush is XConicGradientBrush conicBrush)
+            return SetupFromBrush(conicBrush, viewToContentStream, renderer, channel);
         if (brush is XRadialGradientBrush radialBrush)
             return SetupFromBrush(radialBrush, viewToContentStream, renderer, channel);
         if (brush is XLinearGradientBrush linearBrush)
             return SetupFromBrush(linearBrush, viewToContentStream, renderer, channel);
         throw new ArgumentException("Unsupported gradient brush: " + brush, nameof(brush));
+    }
+
+    /// <summary>
+    /// Sets the shading up from a conic gradient brush, as a type 4 shading: a mesh of triangular
+    /// wedges about the centre.
+    /// </summary>
+    /// <remarks>
+    /// The vertices are written in the space of the content stream rather than the brush's, because
+    /// edges of wedges have to lie along that space's axes (see <see cref="ConicMesh"/>). So the
+    /// matrix returned takes the pattern matrix back to the identity. A mesh is a stream, and so the
+    /// shading is an indirect object.
+    /// </remarks>
+    private XMatrix SetupFromBrush(XConicGradientBrush brush, XMatrix viewToContentStream,
+        XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
+    {
+        var colorMode = ColorModeOf(brush);
+        var brushToView = BrushToView(brush, renderer);
+        var brushToContentStream = brushToView;
+        brushToContentStream.Append(viewToContentStream);
+
+        var seen = renderer.VisibleAreas();
+        if (renderer.PaintedCorners() is { } shape)
+        {
+            viewToContentStream.Transform(shape);
+            seen.Add(shape);
+        }
+
+        var mesh = ConicMesh.Build(brush, brushToContentStream, seen, colorMode, channel);
+
+        _document._irefTable.Add(this);
+        Elements[Keys.ShadingType] = new PdfInteger(4);
+        Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
+        Elements["/BitsPerCoordinate"] = new PdfInteger(32);
+        Elements["/BitsPerComponent"] = new PdfInteger(16);
+        Elements["/BitsPerFlag"] = new PdfInteger(8);
+        Elements["/Decode"] = new PdfLiteral("[" + string.Join(" ",
+            Array.ConvertAll(mesh.Decode, number => number.ToString("0", CultureInfo.InvariantCulture))) + "]");
+        CreateStream([]).SetContent(mesh.Data, _document.Options.CompressContentStreams);
+
+        // A transform that flattens the plane is left to the pattern matrix, as a radial
+        // gradient's is.
+        if (!brushToContentStream.HasInverse)
+            return brushToView;
+
+        var contentStreamToView = viewToContentStream;
+        contentStreamToView.Invert();
+        return contentStreamToView;
     }
 
     /// <summary>
@@ -108,7 +157,7 @@ public sealed class PdfShading : PdfDictionary
     {
         ArgumentNullException.ThrowIfNull(brush);
 
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         Elements[Keys.ShadingType] = new PdfInteger(3);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -160,7 +209,7 @@ public sealed class PdfShading : PdfDictionary
     {
         ArgumentNullException.ThrowIfNull(brush);
 
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         Elements[Keys.ShadingType] = new PdfInteger(2);
         Elements[Keys.ColorSpace] = new PdfName(ColorSpaceOf(colorMode, channel));
 
@@ -255,7 +304,7 @@ public sealed class PdfShading : PdfDictionary
     private bool TryRepeat(XBaseGradientBrush brush, XPoint p1, XPoint p2, double r1, double r2, bool radial,
         XMatrix shadingToView, XMatrix viewToContentStream, XGraphicsPdfRenderer renderer, PdfShadingChannel channel)
     {
-        var colorMode = _document.Options.ColorMode;
+        var colorMode = ColorModeOf(brush);
         var stops = brush.Stops;
 
         // Unrounded, or the error would add up from one period to the next.
@@ -482,6 +531,26 @@ public sealed class PdfShading : PdfDictionary
         var turns = Math.Abs(a - d) <= slack && Math.Abs(b + c) <= slack;
         var mirrors = Math.Abs(a + d) <= slack && Math.Abs(b - c) <= slack;
         return scale > 0 && (turns || mirrors);
+    }
+
+    /// <summary>
+    /// The colour mode everything about a gradient is written in, its colour space included.
+    /// </summary>
+    /// <remarks>
+    /// A shading has one colour space for all its colours, so where the document leaves it to each
+    /// colour the stops answer together. They are CMYK if every one of them is, and RGB if some are.
+    /// Where none is, the mode is left as it is: RGB and grey are both written as RGB, and converting
+    /// a grey would round its alpha.
+    /// </remarks>
+    private PdfColorMode ColorModeOf(XBaseGradientBrush brush)
+    {
+        static bool IsCmyk(XGradientStop stop) => stop.Color.ColorSpace == XColorSpace.Cmyk;
+
+        var colorMode = _document.Options.ColorMode;
+        if (colorMode != PdfColorMode.Undefined || !Array.Exists(brush.Stops, IsCmyk))
+            return colorMode;
+
+        return Array.TrueForAll(brush.Stops, IsCmyk) ? PdfColorMode.Cmyk : PdfColorMode.Rgb;
     }
 
     /// <summary>
