@@ -1,0 +1,264 @@
+using System;
+using System.Linq;
+using AwesomeAssertions;
+using PdfPinata.Drawing;
+using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
+using PdfPinata.Pdf.Extraction;
+using PdfPinata.Pdf.Structure;
+using PdfPinata.Test.Helpers;
+using TUnit.Core;
+
+namespace PdfPinata.Test.IO;
+
+/// <summary>
+///   The structure types PDF 2.0 adds, the namespace they belong to and a caller's own namespaces
+///   (ISO 32000-2 14.7.4 and 14.8.6).
+/// </summary>
+public class Pdf20StructureTypeTests
+{
+    private const string Pdf2 = "http://iso.org/pdf2/ssn";
+
+    [Test]
+    public void ASecondSaveNamesTheNamespaceTheStructureTreeStillLists()
+    {
+        var document = Tagged(out var root);
+        document.Version = 20;
+        document.Structure.CreateElement(PdfTag.Note, root);
+
+        Saved.Bytes(document);
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        var listed = Namespaces(saved).Elements.Cast<PdfReference>().ToList();
+        listed.Should().ContainSingle();
+        Kid(saved).Elements["/NS"].Should().BeSameAs(listed[0]);
+        Kid(saved, 0).Elements["/NS"].Should().BeSameAs(listed[0]);
+    }
+
+    [Test]
+    public void AnElementASecondSaveDoesNotRevisitStillNamesAListedNamespace()
+    {
+        var document = Tagged(out _);
+        document.Version = 20;
+
+        Saved.Bytes(document);
+        // No longer the root's only child, so the second save leaves its /NS as the first wrote it.
+        document.Structure.CreateElement(PdfTag.Part);
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        var listed = Namespaces(saved).Elements.Cast<PdfReference>().ToList();
+        listed.Should().ContainSingle();
+        Kid(saved).Elements["/NS"].Should().BeSameAs(listed[0]);
+    }
+
+    private static readonly string[] NewTypes =
+        ["/DocumentFragment", "/Aside", "/Title", "/Sub", "/Em", "/Strong", "/H7"];
+
+    [Test]
+    public void EachPdf20TypeIsWrittenInThePdf20NamespaceAndMakesTheDocumentPdf20()
+    {
+        var document = Tagged(out var root);
+        PdfTag[] tags =
+        [
+            PdfTag.DocumentFragment, PdfTag.Aside, PdfTag.Title, PdfTag.Sub, PdfTag.Em, PdfTag.Strong,
+            PdfTag.Heading(7)
+        ];
+        foreach (var tag in tags)
+            document.Structure.CreateElement(tag, root);
+
+        document.Version.Should().Be(20, "naming a PDF 2.0 type is asking for PDF 2.0");
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        var listed = Namespaces(saved).Elements.Cast<PdfReference>().Should().ContainSingle().Subject;
+        ((PdfDictionary)listed.Value).Elements.GetString("/NS").Should().Be(Pdf2);
+        var elements = Enumerable.Range(0, NewTypes.Length).Select(index => Kid(saved, index)).ToList();
+        elements.Select(element => element.Elements.GetName("/S")).Should().Equal(NewTypes);
+        elements.Should().OnlyContain(element => ReferenceEquals(element.Elements["/NS"], listed));
+    }
+
+    [Test]
+    public void ATypeBothVersionsDefineNamesNoNamespaceAndLeavesTheVersionAlone()
+    {
+        var document = Tagged(out var root);
+        var heading = document.Structure.CreateElement(PdfTag.Heading(6), root);
+
+        heading.Tag.Should().Be(PdfTag.H6);
+        heading.Namespace.Should().BeNull();
+        document.Version.Should().Be(14);
+        Namespaces(Saved.Open(Saved.Bytes(document))).Should().BeNull();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public void AHeadingLevelBelowOneIsRefused(int level)
+    {
+        var naming = () => PdfTag.Heading(level);
+
+        naming.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public void ACallersNamespaceIsListedWithItsRoleMap()
+    {
+        var document = Tagged(out var root);
+        var own = document.Structure.AddNamespace("https://example.com/ns/invoice");
+        own.RoleMap["Total"] = PdfTag.P;
+        own.RoleMap["/Caveat"] = PdfTag.Aside;
+        document.Structure.CreateElement(new PdfTag("Total"), root).Namespace = own;
+
+        document.Version.Should().Be(20, "namespaces come from PDF 2.0");
+        document.Structure.AddNamespace("https://example.com/ns/invoice").Should().BeSameAs(own);
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        var listed = Namespaces(saved).Elements.Cast<PdfReference>().ToList();
+        var mine = listed.Single(reference => NameOf(reference) == "https://example.com/ns/invoice");
+        var pdf2 = listed.Single(reference => NameOf(reference) == Pdf2);
+        Kid(saved, 0).Elements["/NS"].Should().BeSameAs(mine);
+
+        var map = ((PdfDictionary)mine.Value).Elements.GetDictionary("/RoleMapNS");
+        map.Elements.GetName("/Total").Should().Be("/P");
+        var caveat = map.Elements.GetArray("/Caveat");
+        caveat.Elements.GetName(0).Should().Be("/Aside");
+        caveat.Elements[1].Should().BeSameAs(pdf2);
+    }
+
+    [Test]
+    public void ACallersNamespaceKeepsItsOwnTypesThatPdf20AlsoNames()
+    {
+        var document = Tagged(out var root);
+        var own = document.Structure.AddNamespace("https://example.com/ns/book");
+        var title = document.Structure.CreateElement(PdfTag.Title, root);
+        var note = document.Structure.CreateElement(PdfTag.Note, root);
+        title.Namespace = own;
+        note.Namespace = own;
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        var mine = Namespaces(saved).Elements.Cast<PdfReference>()
+            .Single(reference => NameOf(reference) != Pdf2);
+        Kid(saved, 0).Elements["/NS"].Should().BeSameAs(mine);
+        Kid(saved, 1).Elements["/NS"].Should().BeSameAs(mine);
+        Kid(saved, 1).Elements.GetName("/S").Should().Be("/Note", "it is their type, not PDF 1.7's");
+    }
+
+    [Test]
+    public void TakingTheNamespaceOffAPdf20TypePutsItBackInThePdf20One()
+    {
+        var document = Tagged(out var root);
+        var title = document.Structure.CreateElement(PdfTag.Title, root);
+        title.Namespace = document.Structure.AddNamespace("https://example.com/ns/book");
+
+        title.Namespace = null;
+
+        title.Namespace.Name.Should().Be(Pdf2);
+    }
+
+    [Test]
+    public void ANamespaceOfAnotherDocumentIsRefused()
+    {
+        var other = new PdfDocument().Structure.AddNamespace("https://example.com/ns/book");
+        var document = Tagged(out var root);
+
+        var naming = () => root.Namespace = other;
+
+        naming.Should().Throw<ArgumentException>();
+        document.Version.Should().Be(14);
+    }
+
+    [Test]
+    public void AnArchivalClaimIsRefusedForADocumentWithAPdf20Type()
+    {
+        var document = Tagged(out var root);
+        document.Structure.CreateElement(PdfTag.Em, root);
+        document.Info.Title = "Archive";
+        document.Options.Conformance = PdfAConformance.PdfA2A;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*PdfA2A*PDF 2.0*");
+    }
+
+    [Test]
+    public void TheValidatorAcceptsHeadingsDownToASeventhLevel()
+    {
+        var validating = () => PdfUaValidator.Validate(Headed(1, 2, 3, 4, 5, 6, 7, 2));
+
+        validating.Should().NotThrow();
+    }
+
+    [Test]
+    [Arguments(new[] { 1, 2, 3, 4, 5, 6, 8 }, "*level 8*skips level 7.*")]
+    [Arguments(new[] { 1, 2, 3, 4, 5, 6, 7, 10 }, "*level 10*skips levels 8 to 9.*")]
+    public void TheValidatorReportsALevelSkippedPastTheSixth(int[] levels, string message)
+    {
+        var validating = () => PdfUaValidator.Validate(Headed(levels));
+
+        validating.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Test]
+    public void TheTextOfPdf20ElementsIsExtractedInReadingOrder()
+    {
+        var document = new PdfDocument();
+        var font = new XFont("Arial", 12);
+        string[] words = ["fragment", "aside", "title", "sub", "em", "strong", "seventh"];
+        PdfTag[] tags =
+        [
+            PdfTag.DocumentFragment, PdfTag.Aside, PdfTag.Title, PdfTag.Sub, PdfTag.Em, PdfTag.Strong,
+            PdfTag.Heading(7)
+        ];
+        using (var gfx = XGraphics.FromPdfPage(document.AddPage()))
+        {
+            for (var index = 0; index < tags.Length; index++)
+            {
+                using (gfx.BeginMarkedContent(tags[index]))
+                    gfx.DrawString(words[index], font, XBrushes.Black, 40, 60 + (20 * index));
+            }
+        }
+
+        var page = Saved.Open(Saved.Bytes(document)).Pages[0];
+
+        var runs = PdfTextExtractor.ExtractRuns(page);
+        runs.Select(run => run.Text).Should().Equal(words);
+        runs.Select(run => run.Tag!.Value).Should().Equal(tags);
+    }
+
+    private static PdfDocument Headed(params int[] levels)
+    {
+        var document = Tagged(out var root);
+        document.Info.Title = "Headings";
+        document.ViewerPreferences.DisplayDocTitle = true;
+        document.Language = "en-GB";
+        foreach (var level in levels)
+            document.Structure.CreateElement(PdfTag.Heading(level), root);
+        Saved.Bytes(document);
+        return document;
+    }
+
+    private static string NameOf(PdfReference ns) => ((PdfDictionary)ns.Value).Elements.GetString("/NS");
+
+    private static PdfDocument Tagged(out PdfStructureElement root)
+    {
+        var document = new PdfDocument();
+        var page = document.AddPage();
+        document.Structure.RegisterPage(page);
+        root = document.Structure.CreateElement(PdfTag.Document);
+        return document;
+    }
+
+    private static PdfDictionary TreeRoot(PdfDocument saved) =>
+        saved.Internals.Catalog.Elements.GetDictionary("/StructTreeRoot");
+
+    private static PdfArray Namespaces(PdfDocument saved) => TreeRoot(saved).Elements.GetArray("/Namespaces");
+
+    /// <summary>The element reached from the root's /Document child by the kid indexes given.</summary>
+    private static PdfDictionary Kid(PdfDocument saved, params int[] path)
+    {
+        var element = TreeRoot(saved).Elements.GetArray("/K").Elements.GetDictionary(0);
+        foreach (var index in path)
+            element = element.Elements.GetArray("/K").Elements.GetDictionary(index);
+        return element;
+    }
+}

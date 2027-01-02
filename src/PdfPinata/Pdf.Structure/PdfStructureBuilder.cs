@@ -24,6 +24,7 @@ public sealed class PdfStructureBuilder
     private readonly PdfDocument _document;
     private readonly Dictionary<PdfDictionary, StreamMarks> _streams = new();
     private readonly List<KeyValuePair<int, PdfStructureElement>> _annotations = [];
+    private readonly List<PdfStructureNamespace> _namespaces = [];
 
     /// <summary>
     /// The next key to hand out in the parent tree.
@@ -69,6 +70,54 @@ public sealed class PdfStructureBuilder
             parent.Add(element);
 
         return element;
+    }
+
+    /// <summary>
+    /// Answers the namespace of the given name, adding it to the tree first when it is new, and
+    /// raises the document to PDF 2.0, which is where namespaces come from.
+    /// </summary>
+    /// <param name="name">
+    /// The namespace name, usually a URI, such as one of your own or
+    /// <c>http://iso.org/pdf2/ssn</c> for PDF 2.0's standard types. Compared exactly.
+    /// </param>
+    public PdfStructureNamespace AddNamespace(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        PdfVersionRequirements.Require(_document, 20);
+        return NamespaceNamed(name);
+    }
+
+    private PdfStructureNamespace NamespaceNamed(string name)
+    {
+        foreach (var existing in _namespaces)
+        {
+            if (existing.Name == name)
+                return existing;
+        }
+
+        var added = new PdfStructureNamespace(_document, name);
+        _namespaces.Add(added);
+        return added;
+    }
+
+    // A namespace name, not an address: nothing is ever fetched from it, and ISO 32000-2 spells it
+    // with "http", so that is the only string a reader will recognise.
+#pragma warning disable S5332 // A namespace identifier, never requested; the standard fixes its scheme.
+    private const string Pdf20NamespaceName = "http://iso.org/pdf2/ssn";
+#pragma warning restore S5332
+
+    /// <summary>The PDF 2.0 standard structure namespace, one dictionary for the whole document.</summary>
+    internal PdfStructureNamespace Pdf20Namespace => NamespaceNamed(Pdf20NamespaceName);
+
+    /// <summary>
+    /// The PDF 2.0 namespace, for an element given a type only PDF 2.0 defines, which raises the
+    /// document to PDF 2.0.
+    /// </summary>
+    internal PdfStructureNamespace RequirePdf20()
+    {
+        PdfVersionRequirements.Require(_document, 20);
+        return Pdf20Namespace;
     }
 
     /// <summary>
@@ -275,6 +324,8 @@ public sealed class PdfStructureBuilder
         if (_document.Version >= 20)
             ApplyPdf20Namespace();
 
+        ListNamespaces();
+
         var catalog = _document.Catalog;
         catalog.Elements[PdfCatalog.Keys.StructTreeRoot] = Root.Reference;
 
@@ -303,42 +354,28 @@ public sealed class PdfStructureBuilder
     /// standard type but the PDF 1.7 default does.
     /// </para>
     /// <para>
-    /// So this sets <c>/NS</c> on exactly the two kinds of element that need it: the root's single
-    /// <c>/Document</c> child, which the rule names outright, and <c>/FENote</c>, PDF 2.0's
-    /// replacement for <c>/Note</c> and a type the PDF 1.7 default does not recognise. Everything
+    /// So this sets <c>/NS</c> on the root's single <c>/Document</c> child, which the rule names
+    /// outright, and retags <c>/Note</c> as <c>/FENote</c>, which like every type only PDF 2.0
+    /// defines takes the namespace with it (<see cref="PdfStructureElement.Retag"/>). Everything
     /// else — <c>/Sect</c>, <c>/P</c>, <c>/L</c>, <c>/Lbl</c>, <c>/LI</c>, <c>/Reference</c> among
     /// them — is left with no <c>/NS</c> of its own, exactly as it already validated correctly under
-    /// PDF/UA-1.
+    /// PDF/UA-1. An element the caller put in a namespace is left as it is.
     /// </para>
     /// </remarks>
     private void ApplyPdf20Namespace()
     {
-        var ns = new PdfDictionary(_document);
-        ns.Elements.SetName("/Type", "/Namespace");
-        // A namespace name, not an address: nothing is ever fetched from it, and ISO 32000-2 spells
-        // it with "http", so that is the only string a reader will recognise.
-        #pragma warning disable S5332 // A namespace identifier, never requested; the standard fixes its scheme.
-        ns.Elements.SetString("/NS", "http://iso.org/pdf2/ssn");
-        #pragma warning restore S5332
-        _document._irefTable.Add(ns);
-
-        // ISO 32000-2 14.7.4.1: the root lists every namespace the tree names. An element's /NS is
-        // a pointer into this array rather than a declaration of its own, so a namespace that
-        // appears only on the element is one a reader has nothing to resolve it against.
-        var namespaces = new PdfArray(_document);
-        namespaces.Elements.Add(ns.Reference);
-        Root.Elements[PdfStructureTreeRoot.Keys.Namespaces] = namespaces;
+        var pdf20 = Pdf20Namespace;
 
         if (Root.Elements[PdfStructureTreeRoot.Keys.K] is PdfArray kids && kids.Elements.Count == 1
-            && PdfReference.Dereference(kids.Elements[0]) is PdfStructureElement { Tag.Name: "/Document" } document)
+            && PdfReference.Dereference(kids.Elements[0]) is PdfStructureElement { Tag.Name: "/Document", Namespace: null } document)
         {
-            document.Elements[PdfStructureElement.Keys.NS] = ns.Reference;
+            document.Namespace = pdf20;
         }
 
-        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], ns, 0);
+        RetagNotes(Root.Elements[PdfStructureTreeRoot.Keys.K], 0);
     }
 
-    private static void RetagNotes(PdfItem item, PdfDictionary pdf20Namespace, int depth)
+    private static void RetagNotes(PdfItem item, int depth)
     {
         if (item == null || depth > MaxTreeDepth)
             return;
@@ -348,20 +385,38 @@ public sealed class PdfStructureBuilder
         if (item is PdfArray array)
         {
             foreach (var kid in array.Elements)
-                RetagNotes(kid, pdf20Namespace, depth + 1);
+                RetagNotes(kid, depth + 1);
             return;
         }
 
         if (item is not PdfStructureElement element)
             return;
 
-        if (element.Tag.Name == PdfTag.Note.Name)
-        {
-            element.Elements.SetName(PdfStructureElement.Keys.S, PdfTag.FootnoteOrEndnote.Name);
-            element.Elements[PdfStructureElement.Keys.NS] = pdf20Namespace.Reference;
-        }
+        // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
+        if (element.Tag == PdfTag.Note && element.Namespace == null)
+            element.Retag(PdfTag.FootnoteOrEndnote);
 
-        RetagNotes(element.Elements[PdfStructureElement.Keys.K], pdf20Namespace, depth + 1);
+        RetagNotes(element.Elements[PdfStructureElement.Keys.K], depth + 1);
+    }
+
+    /// <summary>
+    /// ISO 32000-2 14.7.4.1: the root lists every namespace the tree names. An element's <c>/NS</c>
+    /// is a pointer into this array rather than a declaration of its own, so a namespace that
+    /// appears only on the element is one a reader has nothing to resolve it against.
+    /// </summary>
+    private void ListNamespaces()
+    {
+        if (_namespaces.Count == 0)
+            return;
+
+        // Before the list is read: a role map into a PDF 2.0 type adds the PDF 2.0 namespace.
+        for (var index = 0; index < _namespaces.Count; index++)
+            _namespaces[index].PrepareForSave();
+
+        var namespaces = new PdfArray(_document);
+        foreach (var ns in _namespaces)
+            namespaces.Elements.Add(ns.Reference);
+        Root.Elements[PdfStructureTreeRoot.Keys.Namespaces] = namespaces;
     }
 
     /// <summary>

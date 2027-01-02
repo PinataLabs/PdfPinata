@@ -7,7 +7,8 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | child | what | status |
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
-| 2, #737 to 12, #747 | The rest, listed in #735 | not started |
+| 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| The others, listed in #735 | | see #735 |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
 they cannot show.
@@ -24,7 +25,7 @@ they cannot show.
 | Strings | UTF-16 is read, with either byte order mark, and UTF-16BE is written. A UTF-8 string (`EF BB BF`) is read as three stray characters and mojibake. | `Lexer.DecodeLiteralString`, `PdfString` |
 | Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
 | `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
-| Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
+| Tagging | A tagged document at `Version >= 20` has the 2.0 namespace and `/FENote`, claim or no claim. A type only 2.0 defines raises the document to 2.0. A caller can add namespaces with role maps. | `PdfStructureBuilder`, `PdfStructureNamespace` |
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | A page's own `/OutputIntents` is read for rendering and never written. | `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
 | Page import | A page's `/OutputIntents` and `/AF` are dropped. | `PdfPages.ImportExternalPage` |
@@ -57,6 +58,28 @@ they cannot show.
 9. **Page rendering is not part of this.** Black point compensation, the CMYK blending space from the
    page's output intent and the 2.0 fill-and-stroke rule get a ticket of their own. None changes what is
    written.
+
+## Structure types and namespaces
+
+**Which types only 2.0 defines** comes from the two lists veraPDF holds,
+`PDF_1_7_STANDARD_ROLE_TYPES` and `PDF_2_0_STANDARD_ROLE_TYPES` in `TaggedPDFHelper` of
+[veraPDF-parser](https://github.com/veraPDF/veraPDF-parser), at commit
+`d9271b2e84fabf5b84eca4e57182377e6b179984`. The Arlington model describes the namespace dictionary
+and `/RoleMapNS` and lists no structure types, and ISO 32000-2 14.8.4 was not read. In 2.0 and not in
+the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `Em`, `Strong`,
+`Artifact` and a heading of level 7 or more.
+
+- **A tag is a name, and the namespace belongs to the element.** Text extraction compares the tags of
+  a content stream, which have no namespace, so a `PdfTag` that carried one could not be compared.
+- **A type only 2.0 defines takes the 2.0 namespace when the element is given it**, and raises the
+  version there and then. `/NS` is not inherited, so each such element has its own.
+- **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
+  that namespace, and a `Note` is not retagged as `FENote`.
+- **A role map value** that only 2.0 defines is written with the 2.0 namespace beside it. Any other is
+  a bare name, which is a type of the default namespace.
+- **PinataLayout writes none of the new types** and stops at `H6`.
+
+Left out: a role map from one namespace of the caller's to another, and `/Schema`.
 
 ## What 2.0 deprecates
 

@@ -251,7 +251,8 @@ public static class PdfUaValidator
 
         foreach (var element in ElementsInReadingOrder(document))
         {
-            var level = HeadingLevelOf(element.Elements.GetName(PdfStructureElement.Keys.S));
+            var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+            var level = type.Length > 0 ? new PdfTag(type).HeadingLevel : 0;
             if (level == 0)
                 continue;
 
@@ -271,27 +272,6 @@ public static class PdfUaValidator
 
             previous = level;
         }
-    }
-
-    /// <summary>
-    /// The level of a heading structure type: 1 to 6 for <c>/H1</c> to <c>/H6</c>, and 0 for
-    /// anything that is not a numbered heading.
-    /// </summary>
-    /// <remarks>
-    /// <c>/H</c> without a number is deliberately not a heading here. It means "a heading at
-    /// whatever depth the tree already is", so it cannot skip a level and there is nothing to check.
-    /// This library never writes one.
-    /// </remarks>
-    private static int HeadingLevelOf(string structureType)
-    {
-        if (string.IsNullOrEmpty(structureType) || structureType.Length != 3
-            || structureType[0] != '/' || structureType[1] != 'H')
-        {
-            return 0;
-        }
-
-        var level = structureType[2] - '0';
-        return level is >= 1 and <= 6 ? level : 0;
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System;
 using PdfPinata.Pdf.Advanced;
 
 namespace PdfPinata.Pdf.Structure;
@@ -12,8 +13,7 @@ public sealed class PdfStructureElement : PdfDictionary
         : base(document)
     {
         Elements.SetName(Keys.Type, "/StructElem");
-        Elements.SetName(Keys.S, tag.Name);
-        Tag = tag;
+        Retag(tag);
     }
 
     /// <summary>
@@ -29,6 +29,39 @@ public sealed class PdfStructureElement : PdfDictionary
     {
         Elements.SetName(Keys.S, tag.Name);
         Tag = tag;
+        Namespace = null;
+    }
+
+    /// <summary>
+    /// Gets or sets the namespace that defines this element's structure type. Null means the default
+    /// namespace, PDF 1.7's.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A type that only PDF 2.0 defines, such as <see cref="PdfTag.Title"/>, is in the PDF 2.0
+    /// namespace without being asked, and setting null puts it back there. Set a namespace from
+    /// <see cref="PdfStructureBuilder.AddNamespace"/> for a type of your own: the name then means what
+    /// that namespace says, even where PDF 2.0 has a type of the same name.
+    /// </para>
+    /// <para>
+    /// A child does not inherit it. Set it on each element that needs it.
+    /// </para>
+    /// </remarks>
+    public PdfStructureNamespace Namespace
+    {
+        get => (Elements[Keys.NS] as PdfReference)?.Value as PdfStructureNamespace;
+        set
+        {
+            if (value != null && value.Owner != Owner)
+                throw new ArgumentException("The namespace belongs to another document.", nameof(value));
+
+            value ??= Tag.IsPdf20Only ? Owner.Structure.RequirePdf20() : null;
+
+            if (value == null)
+                Elements.Remove(Keys.NS);
+            else
+                Elements[Keys.NS] = value.Reference;
+        }
     }
 
     /// <summary>
@@ -254,9 +287,8 @@ public sealed class PdfStructureElement : PdfDictionary
 
         /// <summary>
         /// (Optional; PDF 2.0) The namespace this element's structure type is defined in. An element
-        /// without one inherits its nearest ancestor's, all the way up to the tree root's single
-        /// child — which is what lets <see cref="PdfStructureBuilder"/> put a whole tree in the
-        /// PDF 2.0 namespace by setting this once, on that one element, for ISO 14289-2's sake.
+        /// without one is in the default namespace, PDF 1.7's, whatever its ancestors name, so each
+        /// element that needs a namespace has this entry of its own.
         /// </summary>
         [KeyInfo(KeyType.Dictionary | KeyType.Optional)]
         public const string NS = "/NS";
