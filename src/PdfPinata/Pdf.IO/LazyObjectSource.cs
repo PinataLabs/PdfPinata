@@ -321,8 +321,9 @@ internal sealed class LazyObjectSource : IDisposable
         int read;
         try
         {
-            _stream.Position = bytes.Offset + from;
-            read = PdfPinata.Internal.StreamHelper.ReadUpTo(_stream, buffer, 0, count);
+            var file = _document._lexer.PdfStream;
+            file.Position = bytes.Offset + from;
+            read = PdfPinata.Internal.StreamHelper.ReadUpTo(file, buffer, 0, count);
         }
         catch (ObjectDisposedException closed)
         {

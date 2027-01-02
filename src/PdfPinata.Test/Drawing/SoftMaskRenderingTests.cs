@@ -660,6 +660,34 @@ public sealed class SoftMaskRenderingTests : IDisposable
         Expect(At(page, 75, 200), Beneath);
     }
 
+    // The transform that puts such a mask in place is too small for the seven decimals of a number, and
+    // in the second case too small to be inverted.
+    [Test, GoldenImage]
+    [Arguments(1e-4, 300)]
+    [Arguments(1e-4, 30000)]
+    public void AMaskRecordedFarReducedAndAppliedFarEnlargedIsWhereItWasRecorded(double recorded, double applied)
+    {
+        static XRect Under(double scale, XRect rect) =>
+            new(rect.X / scale, rect.Y / scale, rect.Width / scale, rect.Height / scale);
+
+        var pages = new[] { (Recorded: 1d, Applied: 1d), (Recorded: recorded, Applied: applied) };
+        var shown = Array.ConvertAll(pages, scales => Rasterize($"far_{scales.Recorded}_{scales.Applied}", gfx =>
+        {
+            var outside = gfx.Save();
+            gfx.ScaleTransform(scales.Recorded);
+            var mask = Record(gfx, Under(scales.Recorded, Backdrop), XSoftMaskKind.Alpha, () =>
+                gfx.DrawEllipse(XBrushes.Black, Under(scales.Recorded, Area)));
+            gfx.Restore(outside);
+
+            gfx.ScaleTransform(scales.Applied);
+            using (gfx.ApplySoftMask(mask))
+                gfx.DrawRectangle(Paint, Under(scales.Applied, Everywhere));
+        }));
+
+        Expect(Within(shown[0], Area), Above);
+        ShouldBeOnePicture(shown[0], shown[1]);
+    }
+
     private static XSoftMask Record(XGraphics gfx, XRect bounds, XSoftMaskKind kind, Action draw)
     {
         using (gfx.BeginSoftMask(bounds, kind, out var mask))
