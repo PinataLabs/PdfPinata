@@ -103,6 +103,11 @@ internal enum PdfStringFlags
     Unicode = 0x06,
     EncodingMask = 0x0F,
 
+    // A Unicode string whose bytes opened EF BB BF, which the lexer reads as UTF-8 and which is
+    // written back the way it came. The bytes may not be text at all - a palette, an identifier -
+    // and as UTF-16 they would be other bytes.
+    Utf8Mark = 0x10,
+
     // A Unicode string the file holds an odd number of bytes of. The lexer completes its last
     // character with a zero byte, which its bytes as the file holds them do not include.
     OddLength = 0x20,
@@ -110,6 +115,9 @@ internal enum PdfStringFlags
     // A Unicode string whose bytes opened FF FE, which the lexer reads as UTF-16LE and writes
     // back the way it came. Without it the byte order is lost: Unicode alone means FE FF.
     LittleEndianMark = 0x40,
+
+    // What says how the bytes of an unchanged string differ from UTF-16BE behind FE FF.
+    AsReadMask = Utf8Mark | OddLength | LittleEndianMark,
 
     HexLiteral = 0x80
     // ReSharper restore InconsistentNaming
@@ -234,13 +242,13 @@ public sealed class PdfString : PdfItem
     /// </summary>
     /// <remarks>
     /// A text string keeps its byte order mark inside the encrypted bytes, so whether it is UTF-16
-    /// only becomes apparent once it has been decrypted. The lexer saw the ciphertext and had
+    /// or UTF-8 only becomes apparent once it has been decrypted. The lexer saw the ciphertext and had
     /// nothing to go by, so whatever it took the first two bytes for is withdrawn and the
     /// plaintext decides. Only whether the string was written in hex is kept.
     /// </remarks>
     internal static (string Text, PdfStringFlags Flags) Decode(byte[] value, PdfStringFlags encrypted)
     {
-        var flags = encrypted & ~(PdfStringFlags.OddLength | PdfStringFlags.LittleEndianMark);
+        var flags = encrypted & ~PdfStringFlags.AsReadMask;
         if ((flags & PdfStringFlags.EncodingMask) == PdfStringFlags.Unicode)
             flags &= ~PdfStringFlags.EncodingMask;
 
@@ -257,14 +265,11 @@ public sealed class PdfString : PdfItem
                 (flags & ~PdfStringFlags.EncodingMask) | PdfStringFlags.Unicode | PdfStringFlags.LittleEndianMark);
         }
 
+        if (CharacterScanning.TryDecodeUtf8(value, out var text))
+            return (text, (flags & ~PdfStringFlags.EncodingMask) | PdfStringFlags.Unicode | PdfStringFlags.Utf8Mark);
+
         return (PdfEncoders.RawEncoding.GetString(value), flags);
     }
-
-    /// <summary>
-    /// Whether the bytes of this string open with FF FE and take their characters low byte first,
-    /// so that they are written as they were read rather than as UTF-16BE.
-    /// </summary>
-    internal bool IsLittleEndian => IsLittleEndianMark(Flags);
 
     /// <summary>
     /// Whether decrypted bytes are a little endian text string that writes back exactly. A hex
@@ -277,8 +282,12 @@ public sealed class PdfString : PdfItem
         && value.Length % 2 == 0
         && CharacterScanning.StartsWithUtf16LittleEndianMark(value);
 
-    internal static bool IsLittleEndianMark(PdfStringFlags flags) =>
-        (flags & PdfStringFlags.LittleEndianMark) != 0
+    /// <summary>
+    /// Whether a string was read as UTF-16LE or UTF-8 and has not changed, so that its bytes, mark
+    /// included, are written as they were read rather than as UTF-16BE.
+    /// </summary>
+    internal static bool CarriesItsMark(PdfStringFlags flags) =>
+        (flags & (PdfStringFlags.LittleEndianMark | PdfStringFlags.Utf8Mark)) != 0
         && (flags & PdfStringFlags.EncodingMask) == PdfStringFlags.Unicode;
 
     /// <summary>
@@ -297,8 +306,11 @@ public sealed class PdfString : PdfItem
         return new string(characters);
     }
 
-    /// <summary>The bytes of a string read as UTF-16LE, byte order mark first.</summary>
-    internal static byte[] LittleEndianBytes(string value)
+    /// <summary>The bytes of a string that <see cref="CarriesItsMark"/>, mark first.</summary>
+    internal static byte[] MarkedBytes(string value, PdfStringFlags flags) =>
+        (flags & PdfStringFlags.Utf8Mark) != 0 ? CharacterScanning.Utf8Bytes(value) : LittleEndianBytes(value);
+
+    private static byte[] LittleEndianBytes(string value)
     {
         var bytes = new byte[2 + 2 * value.Length];
         bytes[0] = 0xFF;
@@ -313,8 +325,8 @@ public sealed class PdfString : PdfItem
 
     private byte[] GetBytesFromEncoding()
     {
-        if (IsLittleEndian)
-            return LittleEndianBytes(_value);
+        if (CarriesItsMark(Flags))
+            return MarkedBytes(_value, Flags);
         var encoding = (PdfStringEncoding)(Flags & PdfStringFlags.EncodingMask);
         return encoding switch
         {

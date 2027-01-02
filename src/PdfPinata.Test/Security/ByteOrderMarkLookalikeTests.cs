@@ -117,6 +117,9 @@ public class ByteOrderMarkLookalikeTests
     [Arguments("<FEFF41>", "FEFF41")]
     [Arguments(@"(\376\377A)", "FEFF41")]
     [Arguments(@"(\377\376A)", "FFFE41")]
+    [Arguments("<EFBBBF>", "EFBBBF")]
+    [Arguments(@"(\357\273\277A\303\251)", "EFBBBF41C3A9")]
+    [Arguments("<EFBBBF41C3>", "EFBBBF41C3")]
     public void AnIdentifierReadAsTextIsWrittenAsTheBytesTheKeyIsDerivedFrom(string identifier, string bytesInTheFile)
     {
         var plain = new PdfDocument();
