@@ -27,7 +27,8 @@ the argument for it, made in one run.
 PDF/A-1b, PDF/A-2b, PDF/A-3b, PDF/A-2b set in a face with PostScript outlines, PDF/A-3b carrying
 an associated file, a PDF/A-2b filled form after `PdfAcroForm.Flatten()`, a tagged PDF/UA-1
 document, and a PDF/UA-1 page whose tagged text is drawn in transparency groups and through a
-soft mask (`pdfua-1-tagged-group`, #671).
+soft mask (`pdfua-1-tagged-group`, #671). The `A` levels of PDF/A joined later, and then PDF/UA-2
+(`pdfua-2`, #746): thirteen documents in all.
 A program rather than a test, because what it produces is an input to something else — a test asserts
 and returns nothing, and these have to exist as files for a validator to open.
 
@@ -213,9 +214,6 @@ artifact so a failure can be read without reproducing it.
 
 - **A policy file.** veraPDF takes `--policyfile` for a schematron narrowing what counts as a
   failure. That is the machinery an allow-list would be built on, and it is not wanted yet.
-- **PDF/A-1a, 2a, 3a and PDF/UA-2.** The `A` levels need a full tagged tree alongside the archival
-  claim, which is a combination nothing in the library produces yet — `PdfAConformance` offers only
-  the `B` levels. Adding the documents is cheap once it does.
 - **Validating what the demos produce.** `SampleApp` writes a PDF per demo and none of them claims a
   profile, so a validator would hold them all to the fallback flavour and report noise.
 

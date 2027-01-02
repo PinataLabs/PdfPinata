@@ -8,6 +8,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 |---|---|---|
 | 1, #736 | This note, the PDF Association's example files, the deprecation list | done |
 | 10, #745 | The 2.0 structure types and namespaces. See "Structure types and namespaces" | done |
+| 11, #746 | Structure destinations, and a PDF/UA-2 document that veraPDF passes | done, see [conformance-completeness.md](conformance-completeness.md) |
 | The others, listed in #735 | | see #735 |
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | #757 | The annotation appearances and standard font metrics 2.0 requires | done |
@@ -33,7 +34,7 @@ they cannot show.
 | Associated files | `/AF` on the catalog alone. `/EncryptedPayload`, `/FormData` and `/Schema` have no `PdfAFRelationship` value. | `PdfAttachments`, `PdfAFRelationship` |
 | Output intents | `PdfPage.OutputIntent` gives a page its own and reads it back, and rendering uses it. Assigned to several pages, one `PdfOutputIntent` is written once. The document's is written for a PDF/A claim alone. | `PdfOutputIntent`, `RenderColorCache`, `PdfConformanceWriter.AttachOutputIntent` |
 | Page import | A page's `/OutputIntents` and `/AF` come along, and what several pages of one source share is written once. `DeduplicateResources` also merges equal profiles of pages from different sources. | `PdfPages.ImportExternalPage`, `PdfResourceDeduplicator` |
-| Conformance | PDF/UA-2 can be claimed, and no document in the veraPDF corpus claims it. | [conformance-completeness.md](conformance-completeness.md) |
+| Conformance | PDF/UA-2 can be claimed, and `pdfua-2` in the veraPDF corpus passes. | [conformance-completeness.md](conformance-completeness.md) |
 
 ## Decisions
 
