@@ -678,8 +678,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     {
         const string format2 = Config.SignificantFigures4;
 
-        // Not adjusted for bold simulation, because that would change the center of the glyphs.
-        const double verticalOffset = 0;
+        // Rounded to what is written, so that the lean Td is corrected for is the one in the file.
+        skew = AsWritten(skew);
 
 #pragma warning disable S1244 // Exact on purpose: compared with the value last written, so any change at all is a change.
         if (skew == _gfxState.RealizedTextSkew)
@@ -687,19 +687,20 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         {
             // The text matrix already leans the right amount, so moving to the next position is
             // all that is needed - and Td is shorter than Tm.
-            AdjustTdOffset(ref pos, verticalOffset, _gfxState.RealizedTextSkew);
-            AppendFormatArgs("{0:" + format2 + "} {1:" + format2 + "} Td {2}\n", pos.X, pos.Y, text);
+            var offset = MoveTextTo(pos, skew);
+            AppendFormatArgs("{0:" + format2 + "} {1:" + format2 + "} Td {2}\n", offset.X, offset.Y, text);
             return;
         }
 
         // Only Tm can set the lean, and it sets the position absolutely while it is there.
+        pos = new XPoint(AsWritten(pos.X), AsWritten(pos.Y));
         var m = new XMatrix(1, 0, skew, 1, pos.X, pos.Y);
         AppendFormatArgs(
             "{0:" + format2 + "} {1:" + format2 + "} {2:" + format2 + "} {3:" + format2 + "} {4:" + format2 +
             "} {5:" + format2 + "} Tm\n{6}\n",
             m.M11, m.M12, m.M21, m.M22, m.OffsetX, m.OffsetY, text);
         _gfxState.RealizedTextSkew = skew;
-        AdjustTdOffset(ref pos, verticalOffset, 0);
+        _gfxState.RealizedTextPosition = pos;
     }
 
     /// <summary>
@@ -2818,31 +2819,41 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
     private static bool IsWordSpace(char ch) => ch is ' ' or '\t';
 
     /// <summary>
-    /// PDFsharp uses the Td operator to set the text position. Td just sets the offset of the text matrix
-    /// and produces lesser code as Tm.
+    /// The offset <c>Td</c> needs to move the text position to <paramref name="pos"/>, rounded to the
+    /// decimals it is written with.
     /// </summary>
     /// <param name="pos">The absolute text position.</param>
-    /// <param name="dy">The dy.</param>
     /// <param name="skew">
     /// How far the text matrix currently leans, as the tangent of the angle, or 0 for upright
     /// text. Td's offset is taken through that lean, so it has to be corrected for it.
     /// </param>
-    private void AdjustTdOffset(ref XPoint pos, double dy, double skew)
+    /// <remarks>
+    /// What is kept as the realized position is where the rounded offset leads a reader, not
+    /// <paramref name="pos"/>. Each offset is then measured from where the reader is, and the
+    /// roundings of a long text object do not add up.
+    /// </remarks>
+    private XVector MoveTextTo(XPoint pos, double skew)
     {
-        pos.Y += dy;
-        // Reference: TABLE 5.5  Text-positioning operators / Page 406
-        var posSave = pos;
-        // Map from absolute to relative position.
-        pos -= new XVector(_gfxState.RealizedTextPosition.X, _gfxState.RealizedTextPosition.Y);
-        if (skew != 0)
-        {
-            // A leaning text matrix carries the Td offset sideways by the height it moves through,
-            // so that much has to come off the offset for the text to land where it was asked for.
-            pos.X -= skew * pos.Y;
-        }
+        var from = _gfxState.RealizedTextPosition;
+        var y = AsWritten(pos.Y - from.Y);
+        // A leaning text matrix carries the Td offset sideways by the height it moves through,
+        // so that much has to come off the offset for the text to land where it was asked for.
+        var lean = skew * y;
+        var x = AsWritten(pos.X - from.X - lean);
 
-        _gfxState.RealizedTextPosition = posSave;
+        _gfxState.RealizedTextPosition = new XPoint(from.X + x + lean, from.Y + y);
+        return new XVector(x, y);
     }
+
+    /// <summary>
+    /// A number rounded to the four decimals of <see cref="Config.SignificantFigures4"/>.
+    /// </summary>
+    /// <remarks>
+    /// Scaled by hand rather than by <c>Math.Round(value, 4)</c>, which sends values halfway between
+    /// two decimals the other way on .NET 11 than on .NET 8 and 10. The file is the same on each.
+    /// </remarks>
+    private static double AsWritten(double value) =>
+        Math.Round(value * 10000, MidpointRounding.AwayFromZero) / 10000;
 
     /// <summary>
     /// Makes the specified image to the current graphics object.

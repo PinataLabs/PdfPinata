@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.Content.Objects;
+using PdfPinata.Pdf.Extraction;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -367,9 +369,36 @@ public class TextStateOperatorTests
         // A leaning text matrix carries a Td offset sideways by the height it moves through. The
         // two strings were asked for at the same x, so the offset that gets them there is not
         // zero but exactly minus that carry - and without the correction they would step sideways
-        // by eleven points a line.
-        offsets[0].X.Should().BeApproximately(-Math.Tan(20 * Math.PI / 180) * offsets[0].Y, StreamPrecision);
+        // by eleven points a line. The lean is the one in the file, which has four decimals.
+        var lean = Math.Round(Math.Tan(20 * Math.PI / 180), 4);
+        offsets[0].X.Should().BeApproximately(-lean * offsets[0].Y, StreamPrecision);
         offsets[0].X.Should().NotBe(0);
+    }
+
+    // The steps are ones four decimals cannot hold, and each string starts where the last one left
+    // the reader, so a rounding that is not taken into account is there in every string after it.
+    [Test]
+    [Arguments(0)]
+    [Arguments(20)]
+    public void TheRoundingOfTdDoesNotAddUp(double obliqueAngle)
+    {
+        const int strings = 200;
+        var format = XStringFormats.Default;
+        format.ObliqueAngle = obliqueAngle;
+
+        var page = DrawnText.PageShowing(gfx =>
+        {
+            for (var idx = 0; idx < strings; idx++)
+                gfx.DrawString("x", WinAnsiFont, XBrushes.Black, 100 + idx * 0.50004, 60 + idx * 3.00004, format);
+        });
+
+        var starts = PdfTextExtractor.ExtractRuns(page.Owner.Reopened().Pages[0]).Select(run => run.Origin).ToArray();
+        starts.Should().HaveCount(strings);
+        for (var idx = 0; idx < strings; idx++)
+        {
+            starts[idx].X.Should().BeApproximately(100 + idx * 0.50004, 0.0001, "string {0}", idx);
+            starts[idx].Y.Should().BeApproximately(page.Height.Point - 60 - idx * 3.00004, 0.0001, "string {0}", idx);
+        }
     }
 
     // ----- the state is state -------------------------------------------------------------------

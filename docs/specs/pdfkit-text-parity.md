@@ -266,8 +266,8 @@ list at lines 443-456.
   every italic glyph in the library for no defect. The two compose by adding, which is exact
   rather than a convenience: shearing by *a* and then by *b* is shearing by *a + b*.
 
-  `AdjustTdOffset` took a `bool adjustSkew` and corrected x by the same hardcoded sinus. It takes
-  the skew itself now, or the correction would be wrong for every angle but 20°.
+  `AdjustTdOffset`, now `MoveTextTo`, took a `bool adjustSkew` and corrected x by the same hardcoded
+  sinus. It takes the skew itself now, or the correction would be wrong for every angle but 20°.
   `ATdThroughALeaningMatrixIsCorrectedForTheLean` holds it down: two strings asked for at the same
   x are eleven points apart per line without it.
 - [x] **D4. Fill out `baseline`.** `Hanging`, `Ideographic` and `SvgMiddle` join

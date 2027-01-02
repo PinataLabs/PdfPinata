@@ -39,6 +39,7 @@ public class ParagraphRenderingTests
         Glyphs.On(withBlanks).Should().Equal(Glyphs.On(withSpaces),
             "a blank is a space and draws no glyph of its own");
         GapsBetweenRunsOn(withBlanks).Should().Equal(GapsBetweenRunsOn(withSpaces),
+            (blank, space) => Math.Abs(blank - space) < RoundingOfAGap,
             "a blank takes the same width as the space it stands for");
     }
 
@@ -51,12 +52,11 @@ public class ParagraphRenderingTests
         var withBlanks = TextBaselines.PositionsOf(Rendered.FirstPageOf(Numbered(SeparatedBy.ABlankElement)));
         var withSpaces = TextBaselines.PositionsOf(Rendered.FirstPageOf(Numbered(SeparatedBy.ASpaceInTheText)));
 
-        var offsets = withBlanks.Zip(withSpaces, (blank, space) => Math.Round(blank.X - space.X, 4))
-            .Distinct()
-            .ToList();
+        var offsets = withBlanks.Zip(withSpaces, (blank, space) => blank.X - space.X).ToList();
 
-        offsets.Should().ContainSingle("every run is moved across by the same untrimmed blank");
-        offsets.Single().Should().BePositive();
+        offsets.Should().OnlyContain(offset => Math.Abs(offset - offsets[0]) < RoundingOfAGap,
+            "every run is moved across by the same untrimmed blank");
+        offsets[0].Should().BePositive();
     }
 
     [Test]
@@ -408,6 +408,12 @@ public class ParagraphRenderingTests
     }
 
     /// <summary>
+    ///   How far apart two equal gaps can be on the page. Each run is placed to four decimals, so
+    ///   either end of either gap may be rounded by half of the last one.
+    /// </summary>
+    private const double RoundingOfAGap = 0.00021;
+
+    /// <summary>
     ///   The distance from each run on the page to the one after it, which is what the separators
     ///   between them are worth.
     /// </summary>
@@ -415,7 +421,7 @@ public class ParagraphRenderingTests
     {
         var runs = TextBaselines.PositionsOf(page).Select(position => position.X).ToList();
 
-        return [..runs.Zip(runs.Skip(1), (one, next) => Math.Round(next - one, 4))];
+        return [..runs.Zip(runs.Skip(1), (one, next) => next - one)];
     }
 
     /// <summary>The sizes the page sets its font to, which Tf carries as its second operand.</summary>
