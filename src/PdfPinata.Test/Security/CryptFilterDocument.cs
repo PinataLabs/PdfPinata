@@ -76,8 +76,14 @@ internal sealed class CryptFilterDocument
     public string MetadataEntries { get; init; } = "";
 
     /// <summary>
+    ///   The extra entries of the content stream's dictionary. Where there are any, the stream is
+    ///   encrypted with <c>/StdCF</c> whatever <see cref="StreamFilter"/> says, as one naming it is.
+    /// </summary>
+    public string ContentEntries { get; init; } = "";
+
+    /// <summary>
     ///   Objects written after the encryption dictionary, numbered from 8, for the entries of
-    ///   <see cref="MetadataEntries"/> to refer to. Nothing in them is encrypted.
+    ///   <see cref="MetadataEntries"/> and <see cref="ContentEntries"/> to refer to. Nothing in them is encrypted.
     /// </summary>
     public IReadOnlyList<string> ExtraObjects { get; init; } = [];
 
@@ -133,7 +139,7 @@ internal sealed class CryptFilterDocument
     {
         var metadata = MetadataUnderStdCF ? Encrypt(MetadataObject, Metadata)
             : EncryptMetadata && !PlainMetadata ? EncryptStream(MetadataObject, Metadata) : Metadata;
-        var content = EncryptStream(5, Content);
+        var content = ContentEntries == "" ? EncryptStream(5, Content) : Encrypt(5, Content);
         var plainTitle = TitleBytes ?? Encoding.ASCII.GetBytes(Title);
         var title = StringFilter is "/Identity" or null ? plainTitle : Encrypt(6, plainTitle);
 
@@ -146,7 +152,7 @@ internal sealed class CryptFilterDocument
             Ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R " +
                   $"{PageEntries?.Invoke(bytes => $"<{Hex(Encrypt(3, bytes))}>")} >>"),
             Stream($"/Type /Metadata /Subtype /XML{MetadataEntries}", metadata),
-            Stream("", content),
+            Stream(ContentEntries, content),
             Ascii($"<< /Title {(LiteralTitle ? Octal(title) : $"<{Hex(title)}>")} >>"),
             Ascii(Revision3
                 ? $"<< /Filter /Standard {Handler()} /P {Permissions} >>"
