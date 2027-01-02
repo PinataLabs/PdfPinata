@@ -1283,9 +1283,10 @@ public sealed class XGraphics : IDisposable
     /// </para>
     /// <para>
     /// The pen moves by each glyph's <see cref="ShapedGlyph.Advance"/>, whatever width the font
-    /// gives the glyph, so letter spacing and justification are changes to the advances. A viewer
-    /// reads spaces from the gaps between glyphs, so wide letter spacing can make it read a space
-    /// inside a word.
+    /// gives the glyph, so justification and kerning are changes to the advances. A viewer reads
+    /// spaces from the gaps between glyphs, so an advance widened for letter spacing can make it read
+    /// a space inside a word. Give letter spacing to the overload that takes it instead, and ordinary
+    /// text copied from the document has no such spaces.
     /// </para>
     /// <para>
     /// The clusters are expected to ascend for a run of direction
@@ -1316,19 +1317,61 @@ public sealed class XGraphics : IDisposable
     /// <exception cref="InvalidOperationException">
     /// The surface is neither a PDF page, a form nor a measure context.
     /// </exception>
-    public void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    public void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin) =>
+        DrawShapedRun(run, text, font, brush, origin, 0);
+
+    /// <summary>
+    /// Draws glyphs that have already been shaped, as
+    /// <see cref="DrawShapedRun(ShapedRun, string, XFont, XBrush, XPoint)"/> does, with letter
+    /// spacing between them.
+    /// </summary>
+    /// <param name="run">The glyphs, in the order they are drawn from left to right.</param>
+    /// <param name="text">The text the run was shaped from.</param>
+    /// <param name="font">The font the glyph identifiers belong to.</param>
+    /// <param name="brush">What the glyphs, and any underline or strikeout, are painted with.</param>
+    /// <param name="origin">Where the baseline starts.</param>
+    /// <param name="characterSpacing">
+    /// The space added after each letter, the last one included, in points. Negative values tighten
+    /// the text. It is written to a thousandth of a point, as
+    /// <see cref="XStringFormat.CharacterSpacing"/> is.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// The glyphs are drawn where the same spacing in the advances would put them, but the file says
+    /// that it is spacing (<c>Tc</c>), so a viewer does not read it as spaces between the letters. Do
+    /// not add it to the advances as well. A letter drawn with several glyphs is shown on its own, and
+    /// where the spacing is wide some viewers still read a space beside it.
+    /// </para>
+    /// <para>
+    /// The space comes after the last glyph of a letter, not after each glyph. A letter is a
+    /// cluster, with the clusters of any combining marks and joining controls that follow it in the
+    /// text, so a mark stays where the run puts it on its base. A ligature is one cluster and is not
+    /// spaced inside.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="characterSpacing"/> is not a finite number, or the run is one that
+    /// <see cref="DrawShapedRun(ShapedRun, string, XFont, XBrush, XPoint)"/> refuses.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The surface is neither a PDF page, a form nor a measure context.
+    /// </exception>
+    public void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin,
+        double characterSpacing)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(font);
         ArgumentNullException.ThrowIfNull(brush);
         EnsureDrawable(run, text, font);
+        if (!double.IsFinite(characterSpacing))
+            throw new ArgumentException("The character spacing is not a finite number.", nameof(characterSpacing));
 
         if (run.Glyphs.Count == 0 || _renderer == null)
             return;
 
         PdfRenderer("A shaped run can only be drawn on a PDF page or a form.")
-            .DrawShapedRun(run, text, font, brush, origin);
+            .DrawShapedRun(run, text, font, brush, origin, characterSpacing);
     }
 
     private static void EnsureDrawable(ShapedRun run, string text, XFont font)

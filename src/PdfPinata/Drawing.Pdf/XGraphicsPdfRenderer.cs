@@ -471,13 +471,63 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         DrawShapedText(s, shaped, font, pen, brush, rect, format, width);
     }
 
-    internal void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin)
+    internal void DrawShapedRun(ShapedRun run, string text, XFont font, XBrush brush, XPoint origin,
+        double characterSpacing)
     {
-        var width = run.WidthAt(font.Size) + run.Glyphs.Count * FontHelper.BoldSimulationSpacing(font);
+        // As Tc is written, so that what is taken back below is what the Tc gives.
+        characterSpacing = Math.Round(characterSpacing, 3, MidpointRounding.AwayFromZero);
+        var format = XStringFormats.Default;
+        if (characterSpacing != 0 && font.Size > 0)
+        {
+            format.CharacterSpacing = characterSpacing;
+            run = WithoutSpacingInsideLetters(run, text, characterSpacing * run.UnitsPerEm / font.Size);
+        }
+
+        var width = run.WidthAt(font.Size)
+                    + run.Glyphs.Count * (format.CharacterSpacing + FontHelper.BoldSimulationSpacing(font));
 
         DrawShapedText(text, ShapedText.Of(run, font, text.Length), font, null, brush,
-            new XRect(origin.X, origin.Y, 0, 0), XStringFormats.Default, width);
+            new XRect(origin.X, origin.Y, 0, 0), format, width);
     }
+
+    /// <summary>
+    /// A run that, shown with a <c>Tc</c> of <paramref name="spacing"/> design units, has that space
+    /// after each of its letters and none inside one.
+    /// </summary>
+    /// <remarks>
+    /// <c>Tc</c> is added after every glyph, a mark that does not advance included, and would move a
+    /// mark off its base. So each glyph with more of its letter to come has the spacing taken out of
+    /// its advance.
+    /// </remarks>
+    private static ShapedRun WithoutSpacingInsideLetters(ShapedRun run, string text, double spacing)
+    {
+        var glyphs = new ShapedGlyph[run.Glyphs.Count];
+        for (var idx = 0; idx < glyphs.Length; idx++)
+        {
+            var glyph = run.Glyphs[idx];
+            glyphs[idx] = idx + 1 < glyphs.Length && IsSameLetter(run, idx, text)
+                ? new ShapedGlyph(glyph.GlyphId, glyph.Cluster, glyph.Advance - spacing, glyph.OffsetX, glyph.OffsetY)
+                : glyph;
+        }
+
+        return new ShapedRun(glyphs, run.UnitsPerEm, run.Direction);
+    }
+
+    /// <summary>
+    /// Whether the glyph at <paramref name="index"/> and the one after it belong to one letter: to
+    /// one cluster, or to two of which the later in the text only adds to the one before it.
+    /// </summary>
+    private static bool IsSameLetter(ShapedRun run, int index, string text)
+    {
+        var cluster = run.Glyphs[index].Cluster;
+        var next = run.Glyphs[index + 1].Cluster;
+        return cluster == next || AddsToTheLetterBefore(text, Math.Max(cluster, next));
+    }
+
+    private static bool AddsToTheLetterBefore(string text, int index) =>
+        Text.UnicodeProperties.IsJoiningControl(text[index])
+        || CharUnicodeInfo.GetUnicodeCategory(text, index) is UnicodeCategory.NonSpacingMark
+            or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
 
     /// <summary>
     /// Everything about drawing a line of text that follows the shaping of it. The clusters of
