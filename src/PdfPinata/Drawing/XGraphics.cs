@@ -2112,7 +2112,10 @@ public sealed class XGraphics : IDisposable
                     "A transparency group or soft mask scope opened inside this one is still open. "
                     + "Dispose the inner one first.");
 
-            if (gfx._markedContent.Count + gfx._openArtifacts > _marksOpenOutside)
+            // Saving the document closes the renderer, which ends every sequence. Their scopes then do
+            // nothing when they are disposed, so they stay in the count.
+            if (gfx._renderer is not XGraphicsPdfRenderer { IsClosed: true }
+                && gfx._markedContent.Count + gfx._openArtifacts > _marksOpenOutside)
                 throw new InvalidOperationException(
                     "A marked-content scope or an artifact opened inside this transparency group or "
                     + "soft mask scope is still open. Dispose it first.");

@@ -22,6 +22,8 @@ public class OpenMarkedContentTests
 {
     private const string Artifact = "artifact";
     private const string Paragraph = "P";
+    private const string Group = "group";
+    private const string SoftMask = "soft mask";
 
     private static readonly XRect Area = new(0, 0, 200, 200);
 
@@ -288,5 +290,39 @@ public class OpenMarkedContentTests
         }
 
         SequencesNestedIn(Encoding.Latin1.GetString(PageContent.Of(page))).Should().BePositive();
+    }
+
+    [Test]
+    [Arguments(Artifact, Group)]
+    [Arguments(Paragraph, Group)]
+    [Arguments(Artifact, SoftMask)]
+    [Arguments(Paragraph, SoftMask)]
+    public void AScopeInAGroupOrSoftMaskDisposedAfterItsPageIsSavedLetsTheGroupEnd(string kind, string redirection)
+    {
+        var saving = () =>
+        {
+            var document = new PdfDocument();
+            var page = document.AddPage();
+            using var gfx = XGraphics.FromPdfPage(page);
+            using (Redirect(gfx, redirection))
+            using (Open(gfx, kind))
+            {
+                Say(gfx, "left open");
+                document.Save(Stream.Null, false);
+            }
+        };
+
+        saving.Should().NotThrow();
+    }
+
+    private static IDisposable Redirect(XGraphics gfx, string redirection)
+    {
+        if (redirection == Group)
+            return gfx.BeginTransparencyGroup(Area, 0.5);
+
+        XSoftMask mask;
+        using (gfx.BeginSoftMask(Area, XSoftMaskKind.Alpha, out mask))
+            gfx.DrawRectangle(XBrushes.Black, Area);
+        return gfx.ApplySoftMask(mask);
     }
 }
