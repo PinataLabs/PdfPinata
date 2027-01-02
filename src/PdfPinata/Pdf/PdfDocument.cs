@@ -577,23 +577,7 @@ public sealed class PdfDocument : PdfObject, IDisposable
         var ordered = new List<PdfReference>(changed);
         ordered.Sort(PdfReference.Comparer);
 
-        var at = 0;
-        while (at < ordered.Count)
-        {
-            var runLength = 1;
-            while (at + runLength < ordered.Count
-                   && ordered[at + runLength].ObjectNumber == ordered[at].ObjectNumber + runLength)
-                runLength++;
-
-            writer.WriteRaw($"{ordered[at].ObjectNumber} {runLength}\n");
-            for (var index = at; index < at + runLength; index++)
-            {
-                // Exactly 20 bytes per line, as the classic table demands.
-                writer.WriteRaw($"{ordered[index].Position:0000000000} {ordered[index].GenerationNumber:00000} n \n");
-            }
-
-            at += runLength;
-        }
+        PdfCrossReferenceTable.WriteRuns(writer, ordered);
     }
 
     /// <summary>
