@@ -681,6 +681,12 @@ public class Lexer
     internal bool TokenIsLittleEndian { get; private set; }
 
     /// <summary>
+    /// Whether the string last scanned opened EF BB BF and was read as UTF-8. The symbol is
+    /// <see cref="Symbol.UnicodeString"/> or <see cref="Symbol.UnicodeHexString"/>, as for UTF-16.
+    /// </summary>
+    internal bool TokenIsUtf8 { get; private set; }
+
+    /// <summary>
     /// Whether the UTF-16 string last scanned held an odd number of bytes, so that the zero
     /// completing its last character is not in the file.
     /// </summary>
@@ -688,12 +694,13 @@ public class Lexer
 
     /// <summary>
     /// Decodes the bytes <see cref="ScanLiteralStringBytes"/> has gathered in the token as UTF-16
-    /// when they open with a byte order mark, and says which kind of string they turned out to be.
+    /// or UTF-8 when they open with its mark, and says which kind of string they turned out to be.
     /// UTF-16BE Unicode strings start with U+FEFF. There can be empty strings with UTF-16BE prefix.
     /// </summary>
     private Symbol DecodeLiteralString()
     {
         TokenIsLittleEndian = false;
+        TokenIsUtf8 = false;
         TokenIsOddLength = false;
         if (CharacterScanning.StartsWithUtf16BigEndianMark(_token))
         {
@@ -707,7 +714,19 @@ public class Lexer
             TokenIsLittleEndian = true;
             return Symbol.UnicodeString;
         }
-        return Symbol.String;
+        return DecodeUtf8Token() ? Symbol.UnicodeString : Symbol.String;
+    }
+
+    /// <summary>
+    /// Replaces the bytes in the token with the text they spell when they are a UTF-8 text string,
+    /// and otherwise leaves them as they are.
+    /// </summary>
+    private bool DecodeUtf8Token()
+    {
+        TokenIsUtf8 = CharacterScanning.TryDecodeUtf8(_token, out var text);
+        if (TokenIsUtf8)
+            _token = new StringBuilder(text);
+        return TokenIsUtf8;
     }
 
     /// <summary>
@@ -805,15 +824,16 @@ public class Lexer
 
     /// <summary>
     /// Decodes the bytes <see cref="ScanHexadecimalString"/> has gathered in the token as UTF-16
-    /// when they open with a byte order mark, and says which kind of string they turned out to be.
+    /// or UTF-8 when they open with its mark, and says which kind of string they turned out to be.
     /// </summary>
     private Symbol DecodeHexString()
     {
+        TokenIsUtf8 = false;
         TokenIsOddLength = false;
         var chars = _token.ToString();
         var count = chars.Length;
         if (count <= 2 || !CharacterScanning.StartsWithUtf16BigEndianMark(chars.AsSpan()))
-            return Symbol.HexString;
+            return DecodeUtf8Token() ? Symbol.UnicodeHexString : Symbol.HexString;
 
         // The last character of the string may be short of its low byte, which is a zero
         // for the same reason the last byte is short of its low digit. Reading on for a

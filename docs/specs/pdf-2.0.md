@@ -22,7 +22,7 @@ they cannot show.
 | Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
-| Strings | UTF-16 is read, with either byte order mark, and UTF-16BE is written. A UTF-8 string (`EF BB BF`) is read as three stray characters and mojibake. | `Lexer.DecodeLiteralString`, `PdfString` |
+| Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
 | Metadata | Info is always written. An XMP packet is written only for a conformance claim or `AutoGenerate`. | `PdfDocument.PrepareForSave`, `PdfConformanceWriter.PrepareForSave` |
 | `/ProcSet` | On every resource dictionary the library creates. | `PdfResources` constructor |
 | Tagging | The 2.0 namespace and `/FENote` are written only under a PDF/UA-2 claim, and that claim leaves the header as it was, 1.4 by default. | `PdfStructureBuilder.ApplyPdf20Namespace` |
@@ -210,6 +210,24 @@ save. `qpdf --check` reads all of them. Seen with Ghostscript 10.08.0 and qpdf 1
 
 Tracked elsewhere: PDF/A-4 is #748, and document timestamps, PAdES B-LTA and `/VRI` are #749. PDF/X is
 not a 2.0 gap, because the library claims no part of it.
+
+## UTF-8 strings
+
+A string that opens `EF BB BF` is read as UTF-8, literal or hex, at any version, and after decryption in
+an encrypted file.
+
+- **What was read is written back.** The mark does not say that a string is text: a palette, a digest or
+  an `/ID` can open with it by chance, and the reader cannot tell. So a string read as UTF-8 remembers
+  it (`PdfStringFlags.Utf8Mark`), is written as the bytes it was read from, and becomes UTF-16BE when it
+  is given a new value. UTF-16LE was already treated so. Code that wants the bytes asks
+  `PdfItemValues.TryGetBytes`, never `Value`: the encryption entries, `/ID`, a signature's `/Contents`, a
+  seed value's certificates and Indexed palettes all do.
+- **Invalid UTF-8 after the mark is not decoded.** The string stays its bytes, one character each, mark
+  included. Replacement characters would lose the bytes, and refusing would lose the file.
+- **The content lexer does not decode it.** An operand that opens with these bytes is character codes for
+  `Tj`, and decoded it would be written back as UTF-16. The one text string of a content stream that the
+  library reads, `/ActualText` in an inline property list, is decoded by its reader,
+  `InlineMarkedContentProperties`.
 
 ## How a child is proved
 
