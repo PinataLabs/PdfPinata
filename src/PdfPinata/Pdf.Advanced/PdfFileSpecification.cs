@@ -178,6 +178,9 @@ public class PdfFileSpecification : PdfDictionary
             "/Data" => PdfAFRelationship.Data,
             "/Alternative" => PdfAFRelationship.Alternative,
             "/Supplement" => PdfAFRelationship.Supplement,
+            "/EncryptedPayload" => PdfAFRelationship.EncryptedPayload,
+            "/FormData" => PdfAFRelationship.FormData,
+            "/Schema" => PdfAFRelationship.Schema,
             _ => PdfAFRelationship.Unspecified
         };
     }
@@ -190,6 +193,9 @@ public class PdfFileSpecification : PdfDictionary
             PdfAFRelationship.Data => "/Data",
             PdfAFRelationship.Alternative => "/Alternative",
             PdfAFRelationship.Supplement => "/Supplement",
+            PdfAFRelationship.EncryptedPayload => "/EncryptedPayload",
+            PdfAFRelationship.FormData => "/FormData",
+            PdfAFRelationship.Schema => "/Schema",
             _ => "/Unspecified"
         };
     }
@@ -255,7 +261,8 @@ public class PdfFileSpecification : PdfDictionary
         /// <summary>
         /// (Required for an associated file; PDF 2.0, and by ISO 19005-3 for every attachment of a
         /// PDF/A-3 document) A name saying how the embedded file relates to the document it is
-        /// attached to: Source, Data, Alternative, Supplement or Unspecified.
+        /// attached to: Source, Data, Alternative, Supplement, EncryptedPayload, FormData, Schema or
+        /// Unspecified.
         /// </summary>
         [KeyInfo("1.7", KeyType.Name | KeyType.Optional)]
         public const string AFRelationship = "/AFRelationship";
