@@ -550,7 +550,7 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         }
 
         var pages = _rasterized.Of(document, $"scope_{scope}_{translucent}");
-        _rasterized.ShouldBeOnePicture(pages[0], pages[1]);
+        ShouldBeOnePicture(pages[0], pages[1]);
     }
 
     [Test, GoldenImage]
@@ -580,7 +580,7 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         }
 
         var pages = _rasterized.Of(document, "larger_page");
-        _rasterized.ShouldBeOnePicture(pages[1], pages[3]);
+        ShouldBeOnePicture(pages[1], pages[3]);
     }
 
     [Test, GoldenImage]
@@ -600,7 +600,7 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         }
 
         var pages = _rasterized.Of(document, "turned_page");
-        _rasterized.ShouldBeOnePicture(pages[0], pages[1]);
+        ShouldBeOnePicture(pages[0], pages[1]);
     }
 
     [Test, GoldenImage]
@@ -622,7 +622,7 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         }
 
         var pages = _rasterized.Of(document, "translucent_bleed");
-        _rasterized.ShouldBeOnePicture(pages[0], pages[1]);
+        ShouldBeOnePicture(pages[0], pages[1]);
     }
 
     private static readonly XRect Everywhere = new(-3000, -3000, 9000, 9000);
@@ -654,6 +654,9 @@ public sealed class GradientRepeatRenderingTests : IDisposable
         gfx.DrawClosedCurve(new XLinearGradientBrush(new XPoint(10, 10), new XPoint(40, 25), stops) { Repeat = true },
             [new(5, 5), new(700, 20), new(470, 400), new(20, 340)]);
     }
+
+    private void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual) =>
+        _rasterized.ShouldBeOnePicture(expected, actual);
 
     private static void ShouldBeSmall(PdfDocument document) => Size(document).Should().BeLessThan(5000);
 
