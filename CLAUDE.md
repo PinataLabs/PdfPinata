@@ -513,7 +513,10 @@ bidi and script tables, the generated line-break tables (`LineBreakClass.g.cs` a
 in `UnicodePropertyTests`, which covers all of them. Bumping one without the others tests one
 Unicode against another's expectations. The generator writes every table in one run; the line-break
 rules themselves are code, so read the new UAX #14 against `LineBreakAlgorithm` as well — 17.0.0
-added the class HH (the en dash is one), and Unicode 18 changes LB12a.
+added the class HH (the en dash is one), and Unicode 18 changes LB12a. **The SASLprep tables,
+`Pdf.Security/SaslPrepTables.g.cs`, stay at Unicode 3.2 and are not part of a bump**: RFC 3454 fixes
+that version, and a newer one would change which bytes a password stands for.
+`tools/SaslPrepTableGenerator` writes them, and `docs/specs/pdf-2.0.md`, "AES-256", has the rest.
 
 `BidiConformanceTests` runs `BidiTest.txt` and `BidiCharacterTest.txt` in full — 861,948 cases, about
 two seconds — as one `[Test]` per suite rather than a test per case, because half a million test
@@ -631,6 +634,36 @@ them from two, or the entry it writes for object 1 is ignored in favour of the o
 `TolerantParsingTests` and `CrossReferenceStreamDecodingTests` are what the probe is for; the
 `PdfReader.Open`-based tests beside them still cover the same logic through a whole file.
 
+## PDF 2.0
+
+**`document.Version >= 20` is the switch, and there is no other.** Nothing is 2.0 unless it was asked
+for, and a change made for 2.0 must leave the output below it byte-identical. Do not add an option beside
+the version, and do not key 2.0 output on the feature that raised it.
+
+**A feature only 2.0 has raises the version, through `PdfVersionRequirements`**: `EncryptedAes256` by
+name, a page's output intent, set or imported, a 2.0 structure type, a namespace of the caller's own and
+a PDF/UA-2 claim. `/AF` does not, because PDF/A-3 has it at 1.7, and nothing a file came with does.
+Raise it where the caller sets the feature. For a setting read only at save, raise it in
+`PdfConformanceWriter.SettlePdf20`, which also refuses a PDF/A or PDF/UA-1 claim at 2.0. Both saves call
+it, and then `PdfStructureBuilder.PlacePdf20Types`, **before anything is changed**, so a refused save
+leaves the document as it was. Do not raise it later in a save: those checks have run by then.
+
+**The version can be set last, after the pages are drawn, so nothing may ask it while drawing.** Three
+places ask at the moment of writing or saving, and a new one should copy the nearest:
+
+- As an entry is written: `/ProcSet` (`PdfResources.WriteDictionaryElement`) and a signature reference's
+  `/DigestMethod`.
+- In `PrepareForSave`: the 2.0 namespace and `/FENote`, structure destinations, `RequiredAppearances` and
+  `StandardFontMetrics`. Each **takes its own work back at the next save**, because that one may be below
+  2.0.
+- As the save starts: a password alone means AES-256, and an RC4 level is refused (`PdfSecuritySettings`).
+
+A full save also adds an XMP packet at 2.0. An incremental one does not, because a revision holds only
+what the caller changed.
+
+**What a file came with is kept**, deprecated or not, and typed or not. A file read as AES keeps its cipher
+on a full save unless the caller asks for another. `docs/specs/pdf-2.0.md` has the decisions, the deprecation list and what is left out.
+
 ## The interactive layer
 
 The part of a PDF a reader *does* something with. `docs/specs/interactive-layer-gaps.md` is the
@@ -642,7 +675,8 @@ has to know.
 rectangle and a colour rasterizes to nothing at all. Each class therefore draws itself — through
 `XForm` and `XGraphics`, never by writing operators — and redraws from `OnAppearanceInvalidated`
 whenever anything it is drawn from changes. **Asked for nothing, each one removes the appearance it
-had** rather than writing an empty stream, or a border set back to zero stays on the page. Tests for
+had** rather than writing an empty stream, or a border set back to zero stays on the page; a save at
+PDF 2.0, which requires an appearance, then writes one that paints nothing. Tests for
 these count pixels; asserting keys would pass on a document nobody can see.
 
 **So does every field of variable text.** `PdfTextField` and, since #151, `PdfComboBoxField` and

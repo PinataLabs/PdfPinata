@@ -56,6 +56,7 @@ public static class DemoRegistry
         new InvoiceDemo(),
         new StructureDemo(),
         new AccessibilityDemo(),
+        new Pdf20Demo(),
         new FootnotesDemo(),
         new DdlDemo(),
         new ChartsDemo(),

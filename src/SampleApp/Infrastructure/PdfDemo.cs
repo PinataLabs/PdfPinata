@@ -76,8 +76,8 @@ public abstract class PdfDemo
     ///   almost always the answer.
     /// </summary>
     /// <remarks>
-    ///   Only <c>Protect</c> overrides this. A demonstration of encryption whose own output is not
-    ///   encrypted demonstrates nothing, and the smoke test opens every declared output to check it
+    ///   Only <c>Protect</c> and <c>Pdf20</c> override this. A demonstration of encryption whose own
+    ///   output is not encrypted demonstrates nothing, and the smoke test opens every declared output to check it
     ///   is a PDF with the pages the demo claims - which on an encrypted file means supplying the
     ///   password. Declaring it here rather than teaching the test about one demo by name keeps the
     ///   test's data source the registry, the way the rest of it works.

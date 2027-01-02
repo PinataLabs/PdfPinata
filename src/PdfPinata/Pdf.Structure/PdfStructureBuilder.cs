@@ -509,8 +509,9 @@ public sealed class PdfStructureBuilder
     /// </summary>
     internal IEnumerable<PdfStructureElement> ElementsOfTheTree()
     {
-        // An element made its own ancestor would otherwise be walked forever.
-        var seen = new HashSet<PdfStructureElement>();
+        // An element made its own ancestor, or an array that holds itself, would otherwise be walked
+        // forever.
+        var seen = new HashSet<PdfItem>();
         var pending = new Stack<PdfItem>();
         pending.Push(Root.Elements[PdfStructureTreeRoot.Keys.K]);
 
@@ -518,7 +519,7 @@ public sealed class PdfStructureBuilder
         {
             switch (PdfReference.Dereference(pending.Pop()))
             {
-                case PdfArray array:
+                case PdfArray array when seen.Add(array):
                     for (var index = array.Elements.Count - 1; index >= 0; index--)
                         pending.Push(array.Elements[index]);
                     break;

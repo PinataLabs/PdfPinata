@@ -28,7 +28,7 @@ Every document rendered with `PdfDocumentRenderer` is tagged, because `TagConten
 | A table | `/Table`, `/TR`, and `/TD` for each cell |
 | A cell in a row with `HeadingFormat = true` | `/TH` with `/Scope /Column` |
 | A hyperlink | `/Link`, with a description on the link annotation |
-| A footnote | `/Reference` where it is cited and `/Note` for the note, joined by an `/ID` |
+| A footnote | `/Reference` where it is cited and `/Note` for the note, joined by an `/ID`. At PDF 2.0 the note is `/FENote`. |
 | An image or chart with `AlternativeText` | `/Figure` with `/Alt` |
 | Headers, footers, borders, shading, an image with no `AlternativeText` | an artifact, which a reader skips |
 
@@ -140,7 +140,7 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
 
 ## PDF 2.0 structure types and namespaces
 
-PDF 2.0 adds types that you can use on a page you tag yourself: `PdfTag.DocumentFragment`, `Aside`,
+[PDF 2.0](./pdf-2-0.md) adds types that you can use on a page you tag yourself: `PdfTag.DocumentFragment`, `Aside`,
 `Title`, `Sub`, `Em` and `Strong`, and `PdfTag.Heading(level)` for a level past 6. An element with one
 of them is saved in the PDF 2.0 namespace, and the document as PDF 2.0. A PDF/A-1, 2 or 3 claim and
 a PDF/UA-1 claim are then refused. PinataLayout does not use these types. A name that you map in
@@ -176,6 +176,10 @@ total.Namespace = invoice;
   claim PDF/A beside it. PDF/UA-2 also requires every link and bookmark inside the document to go to
   tagged content. PdfPinata finds the structure element at each destination when it saves. If no
   tagged content is at the destination or below it on the page, the save is refused.
+- **PDF/UA-1 cannot be claimed on a PDF 2.0 document.** PDF/UA-1 is defined on PDF 1.7, so the save is
+  refused when `Version` is 20, whether you set it or a feature raised it. Set `Version` to 17 and do
+  not use the feature, or drop the claim. `SaveIncremental` cannot lower the version of a file that is
+  already PDF 2.0.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 

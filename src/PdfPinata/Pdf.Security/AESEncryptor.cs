@@ -2,7 +2,6 @@
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using PdfPinata.Internal;
 
 namespace PdfPinata.Pdf.Security;
@@ -11,29 +10,32 @@ internal class AESEncryptor : RC4Encryptor
 {
     public override void InitEncryptionKey(string password)
     {
-        if (rValue == 5)
+        if (rValue is not (5 or 6))
         {
-            InitVersion5(password);
+            base.InitEncryptionKey(password);
             return;
         }
-        if (rValue == 6)
+
+        foreach (var bytes in Aes256Algorithms.PasswordsToTry(password))
         {
-            // http://esec-lab.sogeti.com/post/The-undocumented-password-validation-algorithm-of-Adobe-Reader-X
-            InitVersion6(password);
+            if (rValue == 5)
+                InitVersion5(bytes);
+            else
+                // http://esec-lab.sogeti.com/post/The-undocumented-password-validation-algorithm-of-Adobe-Reader-X
+                InitVersion6(bytes);
+            if (!PasswordValid)
+                continue;
+            PasswordBytes = bytes;
             return;
         }
-        base.InitEncryptionKey(password);
     }
 
     /// <summary>
     /// Pdf Reference 1.7 Extension Level 3, Chapter 3.5.2, Algorithm 3.2a
     /// </summary>
-    /// <param name="password"></param>
-    protected void InitVersion5(string password)
+    /// <param name="pwdBytes">The bytes of the password, 127 at most.</param>
+    private void InitVersion5(byte[] pwdBytes)
     {
-        var pwdBytes = Encoding.UTF8.GetBytes(password);
-        if (pwdBytes.Length > 127)
-            pwdBytes = [..pwdBytes.Take(127)];
         // split O and U into their components
         var oHash = new byte[32];
         var oValidation = new byte[8];
@@ -106,155 +108,30 @@ internal class AESEncryptor : RC4Encryptor
         }
     }
 
-    private void InitVersion6(string password)
+    private void InitVersion6(byte[] pwdBytes)
     {
-        // split O and U into their components
-        var oSalt = new byte[8];
-        var uSalt = new byte[8];
-        var uKeySalt = new byte[8];
-        var oKeySalt = new byte[8];
-        var oKey = new byte[48];
-        Array.Copy(ownerValue, 32, oSalt, 0, 8);
-        Array.Copy(userValue, 32, uSalt, 0, 8);
-        Array.Copy(userValue, 40, uKeySalt, 0, 8);
-        Array.Copy(ownerValue, 40, oKeySalt, 0, 8);
-        Array.Copy(userValue, oKey, 48);
+        // The owner password is hashed with the whole of /U as well.
+        byte[] userEntry = [..userValue.Take(48)];
 
-        computedUserValue = new byte[32];
-        computedOwnerValue = new byte[32];
-        ValidateVersion6(password, uSalt, null, computedUserValue);
-        ValidateVersion6(password, oSalt, oKey, computedOwnerValue);
-
-        byte[] keyToDecrypt = null;
-        byte[] salt = null;
-        byte[] hashKey = null;
-        if (CompareArrays(computedOwnerValue, ownerValue, 32))
+        byte[] wrapped;
+        byte[] wrappingKey;
+        if (CompareArrays(Aes256Algorithms.Hash(pwdBytes, ownerValue[32..40], userEntry), ownerValue, 32))
         {
-            keyToDecrypt = oeValue;
-            salt = oKeySalt;
-            hashKey = oKey;
+            wrapped = oeValue;
+            wrappingKey = Aes256Algorithms.Hash(pwdBytes, ownerValue[40..48], userEntry);
             PasswordValid = true;
             HaveOwnerPermission = true;
         }
-        else if (CompareArrays(computedUserValue, userValue, 32))
+        else if (CompareArrays(Aes256Algorithms.Hash(pwdBytes, userValue[32..40], []), userValue, 32))
         {
-            keyToDecrypt = ueValue;
-            salt = uKeySalt;
+            wrapped = ueValue;
+            wrappingKey = Aes256Algorithms.Hash(pwdBytes, userValue[40..48], []);
             PasswordValid = true;
         }
-
-        if (keyToDecrypt == null)
+        else
             return;
 
-        encryptionKey = new byte[32];
-        var hash = new byte[32];
-        var iv = new byte[16];
-        ValidateVersion6(password, salt, hashKey, hash);
-        using var aes256 = AesProvider.Create(AesProvider.Aes256);
-        aes256.KeySize = 256;
-        aes256.Mode = CipherMode.CBC;
-        aes256.Padding = PaddingMode.None;
-        using var decryptor = aes256.CreateDecryptor(hash, iv);
-        decryptor.TransformBlock(keyToDecrypt, 0, 32, encryptionKey, 0);
-    }
-
-    private static void ValidateVersion6(string password, byte[] salt, byte[] ownerKey, byte[] hash)
-    {
-        var data = new byte[(128 + 64 + 48) * 64];
-        var block = new byte[64];
-        var blockSize = 32;
-        var dataLen = 0;
-
-        // AES-128 is a step of the password hash here, but the document it opens is AES-256.
-        using (var aes128 = AesProvider.Create(AesProvider.Aes256))
-        {
-            aes128.BlockSize = 16 * 8;
-            aes128.Mode = CipherMode.CBC;
-            var pwdBytes = Encoding.UTF8.GetBytes(password);
-            var iv = new byte[16];
-            var aesKey = new byte[16];
-
-            InitialDataBlock(pwdBytes, salt, ownerKey, block);
-
-            for (var i = 0; i < 64 || i < data[dataLen * 64 - 1] + 32; i++)
-            {
-                dataLen = RepeatPasswordAndBlock(data, pwdBytes, block, blockSize, ownerKey);
-                EncryptRound(aes128, data, dataLen, block, iv, aesKey);
-                blockSize = NextDataBlock(data, dataLen, block);
-            }
-        }
-        Array.Copy(block, hash, 32);
-    }
-
-    /// <summary>
-    /// Step 1 of ISO 32000-2 Algorithm 2.B: calculates the initial data block.
-    /// </summary>
-    private static void InitialDataBlock(byte[] pwdBytes, byte[] salt, byte[] ownerKey, byte[] block)
-    {
-        using var sha256 = SHA256.Create();
-        sha256.TransformBlock(pwdBytes, 0, pwdBytes.Length, pwdBytes, 0);
-        sha256.TransformBlock(salt, 0, salt.Length, salt, 0);
-        if (ownerKey != null)
-            sha256.TransformBlock(ownerKey, 0, ownerKey.Length, ownerKey, 0);
-        sha256.TransformFinalBlock(salt, 0, 0);
-        // ReSharper disable once AssignNullToNotNullAttribute
-        Array.Copy(sha256.Hash, block, sha256.HashSize / 8);
-    }
-
-    /// <summary>
-    /// Step 2: repeats password and data block 64 times, and answers the length of one repetition.
-    /// </summary>
-    private static int RepeatPasswordAndBlock(byte[] data, byte[] pwdBytes, byte[] block, int blockSize,
-        byte[] ownerKey)
-    {
-        Array.Copy(pwdBytes, data, pwdBytes.Length);
-        Array.Copy(block, 0, data, pwdBytes.Length, blockSize);
-        if (ownerKey != null)
-            Array.Copy(ownerKey, 0, data, pwdBytes.Length + blockSize, 48);
-        var dataLen = pwdBytes.Length + blockSize + (ownerKey != null ? 48 : 0);
-        for (var j = 1; j < 64; j++)
-            Array.Copy(data, 0, data, j * dataLen, dataLen);
-        return dataLen;
-    }
-
-    /// <summary>
-    /// Step 3: encrypts data using data block as key and iv.
-    /// </summary>
-    private static void EncryptRound(Aes aes128, byte[] data, int dataLen, byte[] block, byte[] iv, byte[] aesKey)
-    {
-        // Not encryption for secrecy: ISO 32000-2 Algorithm 2.B uses AES here as a step of
-        // the password hash, and prescribes this IV. A random one would compute a hash no
-        // other reader agrees with, and no revision 6 password would ever match.
-        Array.Copy(block, 16, iv, 0, 16);
-        Array.Copy(block, 0, aesKey, 0, 16);
-        #pragma warning disable S3329 // The IV is prescribed by ISO 32000-2 Algorithm 2.B; see above.
-        using var aesEnc = aes128.CreateEncryptor(aesKey, iv);
-        aesEnc.TransformBlock(data, 0, dataLen * 64, data, 0);
-    }
-
-    /// <summary>
-    /// Steps 4 and 5: determines the SHA-2 hash size for this round and calculates the data block
-    /// for the next one, answering its size.
-    /// </summary>
-    private static int NextDataBlock(byte[] data, int dataLen, byte[] block)
-    {
-        var sum = 0;
-        for (var j = 0; j < 16; j++)
-            sum += data[j];
-
-        var blockSize = 32 + sum % 3 * 16;
-        // The sum is never negative, so the block size is always one of these three.
-        using HashAlgorithm hashAlg = blockSize switch
-        {
-            32 => SHA256.Create(),
-            48 => SHA384.Create(),
-            _ => SHA512.Create()
-        };
-        hashAlg.TransformBlock(data, 0, dataLen * 64, data, 0);
-        hashAlg.TransformFinalBlock(data, 0, 0);
-        // ReSharper disable once AssignNullToNotNullAttribute
-        Array.Copy(hashAlg.Hash, block, hashAlg.HashSize / 8);
-        return blockSize;
+        encryptionKey = Aes256Algorithms.UnwrapFileKey(wrappingKey, wrapped);
     }
 
     private static bool PasswordMatchR5(byte[] key, byte[] comparand)

@@ -46,10 +46,10 @@ public sealed class PdfFormXObject : PdfXObject, IContentStream
     }
 
     /// <summary>
-    /// What an icon was drawn from, where this form is the appearance a save drew for an annotation
-    /// that had none, and otherwise null. See <see cref="Annotations.IconAppearances"/>.
+    /// What this form was drawn from, where it is the appearance a save drew for an annotation that
+    /// had none, and otherwise null. See <see cref="Annotations.RequiredAppearances"/>.
     /// </summary>
-    internal object IconDrawnFrom { get; set; }
+    internal object RequiredAppearanceOf { get; set; }
 
     /// <summary>
     /// The key marking a form as one a page resize wrapped a page's content in. Private to

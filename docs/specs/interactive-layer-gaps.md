@@ -166,7 +166,8 @@ caught it.
 The matching rule is that a text field with no background, no border and no value **removes** its
 appearance rather than writing an empty one, so a field decorated through `/MK` alone is left for the
 reader to draw. `PdfAcroField.OnWidgetAdded` is what makes the order not matter: a field described
-before it is placed draws itself when the widget arrives.
+before it is placed draws itself when the widget arrives. PDF 2.0 requires an appearance even so, and a
+save at that version writes one with the `/MK` box in it: see `pdf-2.0.md`, "Required at 2.0".
 
 #### Three more, found in review
 

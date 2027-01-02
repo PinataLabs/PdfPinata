@@ -483,13 +483,20 @@ public static class PdfReader
         if (root is PdfReference reference)
             root = reference.Value;
 
-        var name = (root as PdfDictionary)?.Elements[PdfCatalog.Keys.Version] as PdfName;
-        var version = name == null ? 0 : VersionIn("%PDF-" + name.Value.TrimStart('/'));
+        var version = CatalogVersion(root as PdfDictionary);
         if (version > document._version)
             document._version = version;
 
         document._declaredVersion = document._version;
     }
+
+    /// <summary>
+    /// The version the catalog's <c>/Version</c> names, or 0 when it has none or names no version.
+    /// </summary>
+    internal static int CatalogVersion(PdfDictionary catalog) =>
+        catalog?.Elements[PdfCatalog.Keys.Version] is PdfName name
+            ? VersionIn("%PDF-" + name.Value.TrimStart('/'))
+            : 0;
 
     /// <summary>
     /// Reads the version from the first kilobyte of the stream, or 0 when it has none, and where

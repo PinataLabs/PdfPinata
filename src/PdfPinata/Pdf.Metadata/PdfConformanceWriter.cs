@@ -30,28 +30,56 @@ internal static class PdfConformanceWriter
 {
     /// <summary>
     /// Raises the document to PDF 2.0 when it claims PDF/UA-2, which ISO 14289-2 defines on that
-    /// version alone, and refuses a PDF/A claim on a document that is at PDF 2.0 or would be raised
-    /// to it. Called first of all when a document is prepared to be saved, because the structure
-    /// tree is written for the version the document has by then.
+    /// version alone, when a page was given an output intent of its own, and when it is to be
+    /// encrypted with AES-256. Refuses a PDF/A or PDF/UA-1 claim on a document that is at PDF 2.0 or
+    /// would be raised to it. Called first of all when a document is saved, because the structure tree
+    /// is written for the version the document has by then.
     /// </summary>
-    public static void SettlePdf20(PdfDocument document)
+    /// <param name="document">The document being saved.</param>
+    /// <param name="fileVersion">
+    /// The version the file will have if nothing here raises it, which for an appended revision can
+    /// be later than <see cref="PdfDocument.Version"/>.
+    /// </param>
+    /// <param name="encryptsAsAes256">
+    /// Whether this save encrypts with AES-256 because the caller asked for it by name.
+    /// </param>
+    public static void SettlePdf20(PdfDocument document, int fileVersion, bool encryptsAsAes256)
     {
+        // PDF/A forbids encryption at any version, and a save is refused for that later. So this does
+        // not raise the version of a document that claims it, nor say that the version is at fault.
+        var raises = encryptsAsAes256 && document.Options.Conformance == PdfAConformance.None;
         foreach (var page in document.Pages)
-        {
-            if (!page.OutputIntentWasAskedFor)
-                continue;
+            raises |= page.OutputIntentWasAskedFor;
+
+        // Before the version is raised or the structure tree is given its PDF 2.0 tags, so that a
+        // refused save leaves neither behind in a document the caller goes on to save as PDF 1.7.
+        CheckVersionAgainstPdfUa1(document, raises ? 20 : fileVersion);
+
+        if (raises)
             PdfVersionRequirements.Require(document, 20);
-            break;
-        }
 
         if (document.Options.UAConformance != PdfUAConformance.PdfUA2 && document._version < 20)
             return;
 
-        // Before the version is raised or the structure tree is given its PDF 2.0 tags, so that a
-        // refused save leaves neither behind in a document the caller goes on to save as PDF 1.7.
         CheckVersionAgainstProfile(document, document.Options.Conformance);
 
         PdfVersionRequirements.Require(document, 20);
+    }
+
+    /// <summary>
+    /// Refuses a PDF/UA-1 claim on a file of PDF 2.0. ISO 14289-1 is defined on PDF 1.7, and its
+    /// clause 6.1 wants a header of <c>%PDF-1.n</c>.
+    /// </summary>
+    private static void CheckVersionAgainstPdfUa1(PdfDocument document, int fileVersion)
+    {
+        if (document.Options.UAConformance != PdfUAConformance.PdfUA1 || fileVersion < 20)
+            return;
+
+        throw new InvalidOperationException(
+            PdfUAConformance.PdfUA1 + " is defined against PDF 1.7, and this document is written as PDF "
+            + VersionName(fileVersion) + ". Either drop the claim, or set PdfDocument.Version to 17, stop "
+            + "asking for the feature that needs PDF 2.0, and use Save: SaveIncremental cannot lower the "
+            + "version a file was read with.");
     }
 
     /// <summary>
@@ -314,6 +342,14 @@ internal static class PdfConformanceWriter
         var options = document.Options;
 
         CheckClaimable(document, options.Conformance);
+
+        // Not a claim-time check, because a document read as AES is at the level None until it is
+        // given one, and the caller may still set None to drop the encryption.
+        if (document.SecuritySettings.EncryptsOnSave)
+            throw new InvalidOperationException(
+                "A PDF/A document may not be encrypted, and this one was read from an encrypted file whose "
+                + "encryption a save keeps. Either drop the conformance claim or set "
+                + "SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel.None.");
 
         var attachments = EmbeddedFiles(document);
 
@@ -739,7 +775,8 @@ internal static class PdfConformanceWriter
         // Left uncompressed on purpose. The packet is meant to be findable by a tool that scans the
         // bytes without parsing the PDF around it, which is the whole reason it carries those
         // xpacket markers, and a compressed packet is invisible to one.
-        stream.CreateStream(metadata.Build());
+        var replaced = PdfReference.Dereference(document.Catalog.Elements[PdfCatalog.Keys.Metadata]) as PdfDictionary;
+        stream.CreateStream(metadata.Build()).TakeProtectionOf(replaced?.Stream);
 
         document._irefTable.Add(stream);
         document.Catalog.Elements[PdfCatalog.Keys.Metadata] = stream.Reference;

@@ -76,6 +76,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      SASLprep, which is internal, compiled here as source for SaslPrepTests. What it does to a
+      document is tested through the library itself, in Aes256NewPasswordTests.
+    -->
+    <Compile Include="..\PdfPinata\Pdf.Security\SaslPrep.cs" Link="Security\Linked\SaslPrep.cs" />
+    <Compile Include="..\PdfPinata\Pdf.Security\SaslPrepTables.g.cs" Link="Security\Linked\SaslPrepTables.g.cs" />
+    <Compile Include="..\PdfPinata\Pdf.Security\Unicode32Normalization.cs" Link="Security\Linked\Unicode32Normalization.cs" />
+    <Compile Include="..\PdfPinata\Text\CodePoints.cs" Link="Security\Linked\CodePoints.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="Assets\**\*.pdf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

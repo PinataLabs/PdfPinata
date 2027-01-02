@@ -39,7 +39,7 @@ A `PdfTextAnnotation` is a sticky note. The reader draws its icon and shows `Con
 `Paragraph`. `Open = true` shows the pop-up when the document opens. `Color` tints the note, and
 `Opacity` applies to the whole annotation.
 
-PDF 2.0 requires every annotation to have a drawing in the file. If `document.Version` is 20 when you
+[PDF 2.0](../standards/pdf-2-0.md) requires almost every annotation to have a drawing in the file. If `document.Version` is 20 when you
 save, PdfPinata draws its own icon for a note, a stamp or a file attachment, unless you gave the
 annotation a drawing with `SetAppearance`.
 
@@ -168,11 +168,13 @@ drawing with `SetAppearance`.
   annotation appears in the wrong place, check that you converted it with
   `gfx.Transformer.WorldToDefaultPage`.
 - **Some annotations are drawn by the reader.** Note icons, attachment icons and standard stamps have
-  no drawing in the file. A renderer that draws only appearance streams shows nothing for them.
+  no drawing in a file below PDF 2.0. A renderer that draws only appearance streams shows nothing for
+  them.
 - **A line sets its own rectangle.** `PdfLineAnnotation` works out `Rectangle` from its ends and line
   endings. If you assign `Rectangle`, the line overwrites it.
 - **An empty shape removes its drawing.** A square or circle with no border and no fill, or a shape
-  smaller than one point in either direction, has no appearance.
+  smaller than one point in either direction, has no appearance. At PDF 2.0 it has one that paints
+  nothing.
 - **Free text needs a font resolver.** A `PdfFreeTextAnnotation` draws text, so a font resolver must be
   registered before it is added to a page. See [Installation](../installation.md).
 - **Annotations read from a file are generic.** In a document you opened, `page.Annotations[index]`

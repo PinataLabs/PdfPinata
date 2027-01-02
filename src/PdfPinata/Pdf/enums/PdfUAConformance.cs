@@ -23,7 +23,8 @@ public enum PdfUAConformance
     None,
 
     /// <summary>
-    /// PDF/UA-1 (ISO 14289-1). What every tool validates against today.
+    /// PDF/UA-1 (ISO 14289-1). What every tool validates against today. It is defined on PDF 1.7, so
+    /// saving a document that is PDF 2.0 with this claim is refused.
     /// </summary>
     PdfUA1,
 

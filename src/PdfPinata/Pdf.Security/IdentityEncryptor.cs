@@ -12,6 +12,8 @@ internal sealed class IdentityEncryptor(IEncryptor keys) : IEncryptor
 {
     public bool HaveOwnerPermission => keys.HaveOwnerPermission;
 
+    public byte[] PasswordBytes => keys.PasswordBytes;
+
     public byte[] EncryptionKey
     {
         get => keys.EncryptionKey;

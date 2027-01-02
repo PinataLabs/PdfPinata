@@ -110,8 +110,8 @@ work out columns or reading order. See [Text extraction](../existing-pdfs/text-e
 ### Can it sign and encrypt PDFs?
 
 Yes. The `PdfPinata.Signing` package signs documents with a certificate and can add a trusted
-timestamp. The core package encrypts documents with a password, using RC4. It opens documents
-encrypted with RC4 or AES, but it does not write AES. See
+timestamp. The core package encrypts documents with a password, using AES-256 or RC4. It opens
+documents encrypted with either, or with AES-128. See
 [Digital signatures](../standards/digital-signatures.md) and [Encryption](../standards/encryption.md).
 
 ### Can it merge and split PDFs?
@@ -132,13 +132,13 @@ better, so ship one if typography matters. See [Fonts](../fonts-and-text/fonts.m
 
 ### Can it use OpenType fonts with PostScript (CFF) outlines?
 
-Yes. TrueType fonts are subset, so the PDF holds only the glyphs it uses. Fonts with PostScript
-outlines are embedded whole, which can add several megabytes for a large CJK font.
+Yes. They are subset, as TrueType fonts are, so the PDF holds only the glyphs it uses.
 
 ### Which PDF versions does it write?
 
 PDF 1.4 by default. You can set `PdfDocument.Version` to a value from 12 to 17 (PDF 1.2 to 1.7) or
-20 (PDF 2.0). Some features raise the version on their own. A PDF/UA-2 claim raises it to PDF 2.0.
+20 (PDF 2.0). Some features raise the version on their own. AES-256, an output intent on a page and a
+PDF/UA-2 claim raise it to PDF 2.0. See [PDF 2.0](../standards/pdf-2-0.md).
 
 ### What unit are coordinates in? How do I set the DPI?
 

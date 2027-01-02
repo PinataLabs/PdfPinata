@@ -111,6 +111,23 @@ internal class EncryptorFactory
         return string.IsNullOrEmpty(method) ? null : method;
     }
 
+    /// <summary>Whether <c>/CF</c> defines the crypt filter <paramref name="filterName"/>.</summary>
+    internal static bool Defines(PdfDictionary dict, string filterName) => MethodOf(dict, filterName) != null;
+
+    /// <summary>Whether <c>/CF</c> defines a crypt filter that encrypts with AES.</summary>
+    internal static bool DefinesAes(PdfDictionary dict)
+    {
+        var filters = dict.Elements.GetDictionary(PdfSecurityHandler.Keys.CF);
+        if (filters == null)
+            return false;
+        foreach (var filter in filters.Elements.KeyNames)
+        {
+            if (IsAes(MethodOf(dict, filter.Value)))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>AESV2 (PDF 1.6) or AESV3 (PDF 1.7, ExtensionLevel 3).</summary>
     private static bool IsAes(string method) => method != null && method.StartsWith("/AESV");
 }

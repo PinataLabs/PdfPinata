@@ -68,7 +68,10 @@ that says what those numbers mean. This is the output intent.
   Set `ColorMode` to `Rgb`, or supply a profile yourself.
 
 A profile you set always wins. `Options.OutputIntentIdentifier` sets the name the profile is known
-by. If your pages paint colours that the profile cannot describe, for example CMYK content under an
+by. This output intent serves the whole document. An output intent on one page needs
+[PDF 2.0](./pdf-2-0.md#give-a-page-an-output-intent), which a PDF/A-1, 2 or 3 claim rules out.
+
+If your pages paint colours that the profile cannot describe, for example CMYK content under an
 RGB profile, the save is refused and the message says which kinds of colour it found.
 
 ## The XMP metadata
@@ -145,7 +148,7 @@ the rule can be checked early). The message names the rule and tells you what to
 | No JPEG 2000 image | PDF/A-1 |
 | The PDF version is no higher than 1.4, and `CrossReferenceFormat` is `Classic` | PDF/A-1 |
 | No embedded files | PDF/A-1, PDF/A-2 |
-| Every attachment is associated with the document, has a relationship and a media type | PDF/A-3 |
+| Every attachment is associated with the document or a part of it, and has a relationship and a media type | PDF/A-3 |
 | The document is tagged | `A` levels, plus the PDF/UA-1 checks |
 
 PDF/A-2 allows an attachment that is itself a PDF/A file. PdfPinata cannot prove that an attached
@@ -170,8 +173,7 @@ if any of them stops conforming.
 ## Things to know
 
 - **Fonts are always embedded.** PdfPinata has no setting to turn font embedding off, so the rule
-  that catches most PDF producers cannot be broken here. TrueType fonts are subset. Fonts with
-  PostScript (CFF) outlines are embedded whole.
+  that catches most PDF producers cannot be broken here. The embedded fonts are subsets.
 - **Setting a password raises the security level, and PDF/A forbids encryption.** A document that
   has both a PDF/A claim and a password will not save. See [Encryption](./encryption.md).
 - **The message names the page.** A refusal for transparency, JPEG 2000 or an interpolated image
@@ -179,7 +181,7 @@ if any of them stops conforming.
 - **Converting an existing PDF to PDF/A is not supported.** The claim is for documents you build.
   PdfPinata does not re-embed missing fonts, convert colours or flatten transparency in someone
   else's file.
-- **PDF/A-4 is not supported.**
+- **PDF/A-4 is not supported.** It is the part of PDF/A for [PDF 2.0](./pdf-2-0.md).
 - **A PDF/A document can also claim PDF/UA-1.** The two claims are independent: set both
   `Options.Conformance` and `Options.UAConformance`, or use an `A` level.
 - **The packet is not compressed.** Tools find it by scanning the file for its markers, so it is

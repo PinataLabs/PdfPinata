@@ -9,7 +9,7 @@ This is the spec for them.
 | 1 | `ITimestampProvider` in `PdfPinata.Signing`; `Rfc3161TimestampProvider` over HTTP; `LocalTimestampAuthority` for tests | done |
 | 2 | PAdES B-T — the token folded into the CMS as an unsigned `signature-time-stamp` attribute; verification checks it is intact and reports it | done |
 | 3 | `IRevocationDataProvider`; `OcspRevocationDataProvider` (OCSP only, CRL fetch left empty) | done |
-| 4 | PAdES B-LT — `PdfValidationData.Add` writes `/DSS` and `/VRI` through an incremental save, leaving every signature intact | done |
+| 4 | PAdES B-LT — `PdfValidationData.Add` writes `/DSS`, with `/Certs`, `/OCSPs` and `/CRLs`, through an incremental save, leaving every signature intact. It writes no `/VRI` (#749) | done |
 | 5 | A certifying signature's `/DocMDP` level enforced through `EnsureCanModify`, by `PdfChangeKind` | done |
 | 6 | A full `Save` of a certified document is refused; the incremental save is the permitted route | done |
 | 7 | B-LTA, chain building, trust, revocation *checking*, a timestamped corpus document | not done, **deliberately** |

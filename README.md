@@ -161,9 +161,7 @@ Fonts used by a document are always embedded in the PDF.
 
 ### Font subsetting
 
-TrueType fonts are subsetted so the PDF contains only the glyphs actually used by the document.
-
-OpenType fonts containing PostScript/CFF outlines are currently embedded in full. Large CJK CFF fonts can therefore add several megabytes to a PDF.
+Fonts are subsetted so the PDF contains only the glyphs actually used by the document, whether their outlines are TrueType or PostScript/CFF. Set `PdfDocumentOptions.RespectFontEmbeddingRestrictions` to embed in full a font whose license flags forbid subsetting.
 
 ### Synthetic bold and italic
 

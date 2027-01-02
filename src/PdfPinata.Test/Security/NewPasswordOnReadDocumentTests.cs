@@ -25,8 +25,8 @@ namespace PdfPinata.Test.Security;
 ///   number to another object, and the save wrote no encryption dictionary at all and a trailer
 ///   whose /Encrypt was the catalog. Reopening then refused a /Filter that was not /Standard.
 ///   <para>
-///     Saving without a new password never showed it, because that save writes the document
-///     unencrypted and drops /Encrypt; and a classic trailer's references are the table's own, which
+///     Saving without a new password never showed it, because that save then wrote the document
+///     unencrypted and dropped /Encrypt; and a classic trailer's references are the table's own, which
 ///     is why the RC4 file from iLovePDF never failed either.
 ///   </para>
 /// </remarks>
@@ -74,15 +74,17 @@ public class NewPasswordOnReadDocumentTests
     [Arguments("protected-qpdf-r5.pdf")]
     [Arguments("protected-sodapdf.pdf")]
     [Arguments("protected-adobe.pdf")]
-    public void TheSavedDictionaryDescribesOnlyTheEncryptionItWasWrittenWith(string fileName)
+    public void NamingARc4LevelWritesADictionaryThatDescribesOnlyRc4(string fileName)
     {
-        var saved = SavedWithNewPassword(Read(fileName));
+        var document = Read(fileName);
+        document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+        var saved = SavedWithNewPassword(document);
 
         var dictionary = Pdf.IO.PdfReader.Open(saved, NewPassword, PdfDocumentOpenMode.Import).SecurityHandler;
 
-        // The writer encrypts with RC4 alone. The crypt filters are read only at /V 4 and 5, and
-        // /OE, /UE and /Perms only at revisions 5 and 6, so what the AES dictionary said of them
-        // describes an encryption the saved file does not have.
+        // The crypt filters are read only at /V 4 and 5, and /OE, /UE and /Perms only at revisions 5
+        // and 6, so what the AES dictionary said of them describes an encryption the saved file does
+        // not have.
         dictionary.Elements.GetInteger("/V").Should().Be(2);
         dictionary.Elements.Keys.Should().NotContain(
             ["/CF", "/StmF", "/StrF", "/EFF", "/OE", "/UE", "/Perms", "/EncryptMetadata"]);

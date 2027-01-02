@@ -56,7 +56,7 @@ public class DemoSmokeTests
         File.Exists(result.OutputPath).Should().BeTrue();
         new FileInfo(result.OutputPath).Length.Should().BeGreaterThan(0);
 
-        // The password is almost always null. The one demo that encrypts its own output declares it
+        // The password is almost always null. A demo that encrypts its own output declares it
         // rather than being named here, so that this stays a theory over the registry with no demo
         // it knows about by name.
         using var opened = demo.OpenPassword is null
