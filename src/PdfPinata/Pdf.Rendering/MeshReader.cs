@@ -104,6 +104,9 @@ internal static class MeshReader
                 "The shading has more triangles than are drawn. Those past the limit are left out.");
         }
 
+        if (mesh.IsRampCutShort)
+            sink.Report(PageRenderProblem.LimitReached, subject, GradientRamp.CutShortMessage);
+
         var points = mesh.Points.ToArray();
         var bytes = mesh.Colors.ToArray();
         var bounds = mesh.Bounds;
@@ -456,7 +459,8 @@ internal static class MeshReader
                 return;
 
             (_low, _high) = colors.DomainOf(0);
-            _ramp = colors.Ramp(_low, _high);
+            _ramp = colors.Ramp(_low, _high, out var cutShort);
+            IsRampCutShort = cutShort;
         }
 
         private double _left = double.PositiveInfinity, _top = double.PositiveInfinity;
@@ -480,6 +484,9 @@ internal static class MeshReader
 
         /// <summary>Whether triangles were left out at <see cref="MaximumTriangles"/>.</summary>
         internal bool Overflowed { get; private set; }
+
+        /// <summary>Whether the function has more in it than the ramp the triangles are cut along.</summary>
+        internal bool IsRampCutShort { get; }
 
         /// <summary>Whether the render had decoded all it may before the mesh's stream was.</summary>
         internal bool Refused { get; set; }
@@ -526,10 +533,14 @@ internal static class MeshReader
             var lowest = Math.Min(offsets[0], Math.Min(offsets[1], offsets[2]));
             var highest = Math.Max(offsets[0], Math.Max(offsets[1], offsets[2]));
 
-            for (var stop = 1; stop < _ramp.Length && !Stopped; stop++)
+            for (var stop = Math.Max(FirstStopFrom(lowest), 1); stop < _ramp.Length && !Stopped; stop++)
             {
                 PageGradientStop from = _ramp[stop - 1], to = _ramp[stop];
-                if (!(to.Offset > from.Offset) || to.Offset < lowest || from.Offset > highest)
+
+                // Written so that an input that is not a number is cut along nothing.
+                if (!(from.Offset <= highest))
+                    break;
+                if (!(to.Offset > from.Offset))
                     continue;
 
                 var count = Cut(points, offsets, 3, from.Offset, true, above, aboveOffsets);
@@ -541,6 +552,22 @@ internal static class MeshReader
                         Colored(between[corner], betweenOffsets[corner], from, to));
                 }
             }
+        }
+
+        // The index of the first stop at or past an offset.
+        private int FirstStopFrom(double offset)
+        {
+            int start = 0, end = _ramp.Length;
+            while (start < end)
+            {
+                var middle = (start + end) / 2;
+                if (_ramp[middle].Offset < offset)
+                    start = middle + 1;
+                else
+                    end = middle;
+            }
+
+            return start;
         }
 
         // A triangle whose corners carry components is cut along each side whose colour halfway

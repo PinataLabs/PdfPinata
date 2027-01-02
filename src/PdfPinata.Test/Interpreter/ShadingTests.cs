@@ -228,7 +228,7 @@ public class ShadingTests
     [Test]
     public void ADeviceThatDrawsNoShadersIsHandedTheMeanColourOfAShadingAndTheRenderSaysSo()
     {
-        var drawn = WithShading("/Half gs /Sh0 sh /Pattern cs /P0 scn /Pattern CS /P0 SCN 0 0 5 5 re B", drawsShaders: false);
+        var drawn = WithShading("/Half gs /Sh0 sh /Pattern cs /P0 scn /Pattern CS /P0 SCN 0 0 5 5 re f 0 0 5 5 re S", drawsShaders: false);
 
         drawn.Device.Body.Should().Equal(
             "fill nonzero " + PageBox + " rgb(0.5,0,0.5) a0.5",

@@ -148,20 +148,60 @@ internal sealed class SampledFunction : PdfFunction
             output[index] = Interpolate(output[index], 0, top, _decode[2 * index], _decode[2 * index + 1]);
     }
 
-    protected override void AddBreakpoints(List<double> into)
-    {
-        // The function turns a corner at each sample. A table with more samples than are handed
-        // on is sampled like any curve.
-        if (_size.Length != 1 || _size[0] > MaximumBreakpoints)
-            return;
+    // How many samples are handed on of a table with more than MaximumBreakpoints. Such a table is
+    // most often a smooth curve, and whoever samples the function looks between these.
+    private const int SamplesOfALongTable = 1024;
 
+    // How many samples of a long table are looked at to tell a smooth one from one that is not.
+    private const int SamplesLookedAt = 1 << 16;
+
+    protected override bool TryAddBreakpoints(List<double> into, ShadingWork work)
+    {
+        if (_size.Length != 1)
+            return true;
+
+        // The function turns a corner at each sample.
+        var last = _size[0] - 1;
+        var isLong = last > MaximumBreakpoints;
+        if (isLong && HasTooManyCorners(work))
+            return false;
+
+        var count = isLong ? SamplesOfALongTable : last;
         var (from, to) = DomainOf(0);
-        for (var sample = 1; sample < _size[0] - 1 && into.Count < MaximumBreakpoints; sample++)
+        for (var index = 1; index < count; index++)
         {
-            var x = Interpolate(sample, _encode[0], _encode[1], from, to);
+            var x = Interpolate((int)((long)index * last / count), _encode[0], _encode[1], from, to);
             if (x > from && x < to)
                 into.Add(x);
         }
+
+        return true;
+    }
+
+    // Whether more samples than are handed on lie further than one part in 255 from the line
+    // between their neighbours, going by some of them where the table is very long.
+    private bool HasTooManyCorners(ShadingWork work)
+    {
+        var outputs = OutputCount;
+        var most = (Math.Pow(2, _bitsPerSample) - 1) / 255;
+        var stride = _size[0] / SamplesLookedAt + 1;
+        var next = (long)outputs * _bitsPerSample;
+        long corners = 0;
+        for (long sample = 1; sample < _size[0] - 1; sample += stride)
+        {
+            for (var output = 0; output < outputs; output++)
+            {
+                var at = sample * next + output * _bitsPerSample;
+                if (Math.Abs(Sample(at) - (Sample(at - next) + Sample(at + next)) / 2) > most)
+                {
+                    corners++;
+                    break;
+                }
+            }
+        }
+
+        work.Spend((long)_size[0] / stride * outputs);
+        return corners * stride > MaximumBreakpoints;
     }
 
     // The sample that starts at a bit, the high bit first.

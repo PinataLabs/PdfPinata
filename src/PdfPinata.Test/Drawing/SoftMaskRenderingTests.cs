@@ -703,14 +703,15 @@ public sealed class SoftMaskRenderingTests : IDisposable
     ///   Holds two pages to be one picture, but for the pixels along an edge, which a rasterizer
     ///   shades one way when it fills a shape and another when it fills through a mask of it.
     /// </summary>
-    private static void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual)
+    private void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual)
     {
         using var difference = expected.Clone();
         difference.Composite(actual, CompositeOperator.Difference);
 
         var apart = Count(difference, c => c.R > 40 || c.G > 40 || c.B > 40);
         var share = apart / (double)(difference.Width * difference.Height);
-        share.Should().BeLessThan(0.0005, "the two pages show the same thing in the same place");
+        _rasterized.Compare(expected, actual, () =>
+            share.Should().BeLessThan(0.0005, "the two pages show the same thing in the same place"));
     }
 
     private static bool IsAbove(IMagickColor<byte> colour) =>

@@ -21,6 +21,12 @@ internal sealed class FunctionReader(DiagnosticSink sink, ShadingWork work)
     /// <summary>How many function dictionaries one render reads.</summary>
     internal const int MaximumReads = 4096;
 
+    /// <summary>
+    /// How many pieces the stitching functions of one render have in all. Several may name one
+    /// array of them, so the length of the file bounds neither this nor what is kept of them.
+    /// </summary>
+    internal const int MaximumPieces = 1 << 20;
+
     // Each function read, with how deep it nests below itself: a function read where it nests
     // within the limit may be named again where it would not. Null for one that could not be,
     // with the problem and the reason it was reported with.
@@ -30,6 +36,7 @@ internal sealed class FunctionReader(DiagnosticSink sink, ShadingWork work)
     // The functions being read, from the outermost in: one named again among them is made of itself.
     private readonly HashSet<object> _active = new(ReferenceIdentity.Instance);
     private int _reads;
+    private int _piecesLeft = MaximumPieces;
 
     /// <summary>
     /// What a <c>/Function</c> entry describes: one function, or an array of functions of one
@@ -156,12 +163,20 @@ internal sealed class FunctionReader(DiagnosticSink sink, ShadingWork work)
         height = 0;
         var elements = dictionary.Elements;
         if (domain.Length != 2 || PdfReference.Dereference(elements["/Functions"]) is not PdfArray pieces
-                               || pieces.Elements.Count == 0 || pieces.Elements.Count > PdfFunction.MaximumBreakpoints)
+                               || pieces.Elements.Count == 0)
         {
             return PdfFunction.Invalid(sink, subject, "A stitching function has one input and an array of /Functions.");
         }
 
         var count = pieces.Elements.Count;
+        if (count > _piecesLeft)
+        {
+            sink.Report(PageRenderProblem.LimitReached, subject,
+                "The page's stitching functions have more pieces than are read. What they colour is not drawn.");
+            return null;
+        }
+
+        _piecesLeft -= count;
         var bounds = PdfFunction.Numbers(elements["/Bounds"]);
         var encode = PdfFunction.Numbers(elements["/Encode"]);
         if (bounds == null || bounds.Length != count - 1 || encode == null || encode.Length != 2 * count)
