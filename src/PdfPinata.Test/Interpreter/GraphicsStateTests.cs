@@ -239,7 +239,7 @@ public class GraphicsStateTests
     [Test]
     public void AGraphicsStateDictionarySetsTheLineStateAndBothAlphas()
     {
-        var drawn = Drawn.Page("/GS1 gs 1 0 0 rg 0 0 1 RG 0 0 5 5 re B", (document, resources) =>
+        var drawn = Drawn.Page("/GS1 gs 1 0 0 rg 0 0 1 RG 0 0 5 5 re f 0 0 5 5 re S", (document, resources) =>
         {
             var state = new PdfDictionary(document);
             state.Elements.SetReal("/LW", 4);

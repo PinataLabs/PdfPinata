@@ -21,12 +21,16 @@ internal abstract class PdfFunction
     /// <summary>The most inputs or outputs a function may have.</summary>
     internal const int MaximumArity = 32;
 
-    /// <summary>The most places one function may jump at that are handed to whoever samples it.</summary>
-    internal const int MaximumBreakpoints = 256;
+    /// <summary>
+    /// The most places one function may jump at that are handed to whoever samples it: sixteen for
+    /// each of a thousand repeats.
+    /// </summary>
+    internal const int MaximumBreakpoints = 1 << 14;
 
     private readonly double[] _domain;
     private readonly double[] _range;
     private double[] _breakpoints;
+    private bool _hasTooManyBreakpoints;
 
     /// <param name="domain">A low and a high for each input.</param>
     /// <param name="range">A low and a high for each output, or null where the outputs are not clipped.</param>
@@ -73,37 +77,50 @@ internal abstract class PdfFunction
     protected abstract void Compute(ReadOnlySpan<double> input, Span<double> output);
 
     /// <summary>
-    /// The inputs at which a function of one input may jump or turn a corner: the bounds of a
+    /// Finds the inputs at which a function of one input may jump or turn a corner: the bounds of a
     /// stitching, the knots of a table. Whoever samples the function puts a sample either side
     /// of each, so that a hard edge stays hard.
     /// </summary>
     /// <remarks>
-    /// In ascending order, at most <see cref="MaximumBreakpoints"/> of them, and found once: a
-    /// stitching whose pieces all name one function, nested a few deep, is searched in as many
-    /// steps as it has functions and not in as many as it has paths through them.
+    /// In ascending order and found once: a stitching whose pieces all name one function, nested
+    /// a few deep, is searched in as many steps as it has functions and not in as many as it has
+    /// paths through them.
     /// </remarks>
-    internal double[] Breakpoints
+    /// <param name="work">What finding them is charged to.</param>
+    /// <param name="breakpoints">The inputs, or none where this answers false.</param>
+    /// <returns>
+    /// False where there are more than <see cref="MaximumBreakpoints"/>, in the function or in one
+    /// it is made of, or where the render's work is spent.
+    /// </returns>
+    internal bool TryGetBreakpoints(ShadingWork work, out double[] breakpoints)
     {
-        get
+        if (_breakpoints == null && !_hasTooManyBreakpoints && !work.IsSpent)
         {
-            if (_breakpoints == null)
+            var found = new List<double>();
+            var complete = TryAddBreakpoints(found, work);
+            work.Spend((long)found.Count * ShadingWork.BreakpointCost);
+
+            // The functions of an array often jump at the same places.
+            found.Sort();
+            var distinct = 0;
+            for (var index = 0; index < found.Count; index++)
             {
-                var found = new List<double>();
-                AddBreakpoints(found);
-                found.Sort();
-                if (found.Count > MaximumBreakpoints)
-                    found.RemoveRange(MaximumBreakpoints, found.Count - MaximumBreakpoints);
-                _breakpoints = found.ToArray();
+                if (distinct == 0 || found[index] > found[distinct - 1])
+                    found[distinct++] = found[index];
             }
 
-            return _breakpoints;
+            _hasTooManyBreakpoints = !complete || distinct > MaximumBreakpoints;
+            if (!_hasTooManyBreakpoints)
+                _breakpoints = found.GetRange(0, distinct).ToArray();
         }
+
+        breakpoints = _breakpoints ?? [];
+        return _breakpoints != null;
     }
 
-    /// <summary>Adds the function's own <see cref="Breakpoints"/>, in any order.</summary>
-    protected virtual void AddBreakpoints(List<double> into)
-    {
-    }
+    /// <summary>Adds the function's own breakpoints, in any order.</summary>
+    /// <returns>False where there are more than are handed on, and the rest were not looked for.</returns>
+    protected virtual bool TryAddBreakpoints(List<double> into, ShadingWork work) => true;
 
     // Written so that NaN, which compares false with everything, falls to the low end.
     protected static double Clip(double value, double low, double high) => value > low ? Math.Min(value, high) : low;
@@ -233,10 +250,11 @@ internal sealed class StitchingFunction : PdfFunction
         _edges = edges;
         _encode = encode;
 
-        // One piece is evaluated, after a search of the bounds.
+        // One piece is evaluated, after a search that halves the bounds at each step.
         foreach (var function in functions)
             Cost = Math.Max(Cost, function.Cost);
-        Cost += functions.Length;
+        for (var left = functions.Length; left > 0; left >>= 1)
+            Cost++;
     }
 
     internal override int OutputCount => _functions[0].OutputCount;
@@ -246,14 +264,14 @@ internal sealed class StitchingFunction : PdfFunction
     protected override void Compute(ReadOnlySpan<double> input, Span<double> output)
     {
         // A bound belongs to the piece that begins at it, and the domain's high to the last.
-        var piece = _functions.Length - 1;
-        for (var index = 1; index < _functions.Length; index++)
+        int piece = 0, end = _functions.Length;
+        while (end - piece > 1)
         {
-            if (input[0] < _edges[index])
-            {
-                piece = index - 1;
-                break;
-            }
+            var middle = (piece + end) / 2;
+            if (input[0] < _edges[middle])
+                end = middle;
+            else
+                piece = middle;
         }
 
         Span<double> encoded = stackalloc double[1];
@@ -261,26 +279,36 @@ internal sealed class StitchingFunction : PdfFunction
         _functions[piece].Evaluate(encoded, output);
     }
 
-    protected override void AddBreakpoints(List<double> into)
+    protected override bool TryAddBreakpoints(List<double> into, ShadingWork work)
     {
-        for (var piece = 0; piece < _functions.Length && into.Count < MaximumBreakpoints; piece++)
+        for (var piece = 0; piece < _functions.Length; piece++)
         {
             if (piece > 0)
                 into.Add(_edges[piece]);
 
             // The piece's own, taken from its input back to this function's. Only those strictly
             // between the ends of the piece's /Encode land inside the piece.
-            var inner = _functions[piece].Breakpoints;
+            if (!_functions[piece].TryGetBreakpoints(work, out var inner))
+                return false;
+
             double from = _encode[2 * piece], to = _encode[2 * piece + 1];
             var high = Math.Max(from, to);
-            for (var index = FirstAbove(inner, Math.Min(from, to)); index < inner.Length && inner[index] < high
-                                                                     && into.Count < MaximumBreakpoints; index++)
+            var first = FirstAbove(inner, Math.Min(from, to));
+            var index = first;
+            for (; index < inner.Length && inner[index] < high; index++)
             {
                 var x = Interpolate(inner[index], from, to, _edges[piece], _edges[piece + 1]);
                 if (x > _edges[piece] && x < _edges[piece + 1])
                     into.Add(x);
             }
+
+            // Charged though none were added: all of them round to the ends of a piece with no length.
+            work.Spend((long)(index - first) * ShadingWork.BreakpointCost + 1);
+            if (into.Count > MaximumBreakpoints || work.IsSpent)
+                return false;
         }
+
+        return true;
     }
 
     // The index of the first of the ascending values that is above the low.
@@ -322,13 +350,17 @@ internal sealed class FunctionGroup : PdfFunction
             _functions[index].Evaluate(input, output.Slice(index, 1));
     }
 
-    protected override void AddBreakpoints(List<double> into)
+    protected override bool TryAddBreakpoints(List<double> into, ShadingWork work)
     {
         foreach (var function in _functions)
         {
-            if (into.Count < MaximumBreakpoints)
-                into.AddRange(function.Breakpoints);
+            if (!function.TryGetBreakpoints(work, out var breakpoints))
+                return false;
+
+            into.AddRange(breakpoints);
         }
+
+        return true;
     }
 
     // Each member clips its own input, so the group's domain only says how many inputs there are.

@@ -67,10 +67,10 @@ internal sealed class PaintRouter
     internal bool InKnockout { get; set; }
 
     /// <summary>
-    /// What is told where each object painted lies, or null. The glyphs of a text object that
-    /// may knock one another out are followed through it.
+    /// What is told where each object painted lies, or null. Objects that are kept to knock one
+    /// another out are followed through it.
     /// </summary>
-    internal TextGroup Followed { get; set; }
+    internal KeptObjects Followed { get; set; }
 
     /// <summary>
     /// Whether the page names a blending colour space it is not composed in, which is reported

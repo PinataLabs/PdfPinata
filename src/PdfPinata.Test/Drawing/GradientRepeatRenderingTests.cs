@@ -692,12 +692,8 @@ public sealed class GradientRepeatRenderingTests : IDisposable
             [new(5, 5), new(700, 20), new(470, 400), new(20, 340)]);
     }
 
-    private static void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual)
-    {
-        Count(expected, c => c is { R: < 245 } or { G: < 245 } or { B: < 245 }).Should().BeGreaterThan(5000,
-            "two blank pages would agree");
-        (expected.Compare(actual, ErrorMetric.MeanAbsolute) * 255).Should().BeLessThan(0.1);
-    }
+    private void ShouldBeOnePicture(IMagickImage<byte> expected, IMagickImage<byte> actual) =>
+        _rasterized.ShouldBeOnePicture(expected, actual);
 
     private static void ShouldBeSmall(PdfDocument document) => Size(document).Should().BeLessThan(5000);
 
