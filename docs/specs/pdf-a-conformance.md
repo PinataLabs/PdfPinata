@@ -49,7 +49,8 @@ files are byte-for-byte the size they were when the profile was passed in by han
 present, an output intent profile present, embedded files only under PDF/A-3, every attachment of a
 PDF/A-3 document both associated and carrying a relationship, and the version floor
 and version ceiling for the claimed part — PDF/A-1 is refused outright for a document already past
-PDF 1.4, and for one asking for a cross-reference stream, which is a PDF 1.5 construction. The resource rules —
+PDF 1.4, and for one asking for a cross-reference stream, which is a PDF 1.5 construction, and every
+part is refused for a document at PDF 2.0 or one that claims PDF/UA-2 too. The resource rules —
 no transparency and no JPXDecode under PDF/A-1, no `/Interpolate true` on images, no colour space the
 output intent does not describe — were not checked when this was written, because each needs a walk
 of every page's resources. They are now: `PdfPageResourceUsage` is that walk, lifted out of the
@@ -223,12 +224,20 @@ to a reader; a file in only the second is invisible to a validator. `Add` writes
 looks in both — so an attachment another producer wrote is found whichever one that producer used,
 which for anything predating `/AF` is the name tree alone.
 
-**`PdfAFRelationship` stops at what ISO 19005-3 defines** — `Source`, `Data`, `Alternative`,
-`Supplement`, `Unspecified`. ISO 32000-2 adds `EncryptedPayload`, `FormData` and `Schema`, and
-offering those would be offering a way to fail the one profile the type exists for. Reading is looser
-than writing: an unrecognised name reads as `Unspecified` rather than throwing, because a document is
-entitled to carry one from a later standard and refusing to read the rest of the attachment over it
+**`PdfAFRelationship` holds the five values ISO 19005-3 defines and, after them, the three ISO
+32000-2 adds** — `EncryptedPayload`, `FormData` and `Schema`. Nothing refuses the three under a
+PDF/A-3 claim: veraPDF 1.30.2 passes a document using any of them. An unrecognised name reads as
+`Unspecified` rather than throwing, because refusing to read the rest of the attachment over it
 would help nobody.
+
+**A file may belong to a part of the document instead.** `/AF` also goes on a page, a form or image
+XObject, an annotation and a structure element. `Attachments.Embed` makes a file that is attached to
+nothing, `Associate(file, part)` lists it on the part and `AssociatedWith(part)` reads it back. One
+method over `PdfDictionary` serves every part, the catalog included, because what is read back from a
+file is a plain dictionary for an XObject or a structure element. The `XImage` overload is there
+because a caller has no other way to reach the XObject of an image or form it drew. Such a file is
+not put in the name tree and is not counted by `Attachments`. The PDF/A rules find it all the same:
+they walk the `/AF` of everything the catalog reaches.
 
 **`Unspecified` is written, not omitted.** PDF/A-3 wants the entry present, and "nothing more precise
 to say" is a legal value where silence is a broken file.

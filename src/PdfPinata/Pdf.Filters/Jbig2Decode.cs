@@ -69,11 +69,11 @@ public sealed class Jbig2Decode : Filter
         if (PdfReference.Dereference(parms?.Elements["/JBIG2Globals"]) is not PdfDictionary { Stream: { } stream } globalsStream)
             return null;
 
-        var filter = PdfReference.Dereference(globalsStream.Elements["/Filter"]);
-        if (filter == null)
+        var filter = globalsStream.Elements["/Filter"];
+        if (PdfItemValues.IsNull(filter))
             return stream.Value ?? [];
 
-        if (IsJbig2(filter) || filter is PdfArray filters && filters.Elements.Any(each => IsJbig2(PdfReference.Dereference(each))))
+        if (Filtering.NamesOf(filter).Contains("/JBIG2Decode"))
             throw new InvalidDataException("The /JBIG2Globals of JBIG2Decode data are themselves coded with JBIG2Decode, which global segments cannot be.");
 
         var limit = new DecodeLimit(MaximumGlobalsLength) { TolerateDamage = true };
@@ -90,7 +90,5 @@ public sealed class Jbig2Decode : Filter
         if (globals == null || limit.Truncated)
             throw new InvalidDataException("The /JBIG2Globals of JBIG2Decode data cannot be decoded, or are more than 64 MiB.");
         return globals;
-
-        static bool IsJbig2(PdfItem item) => item is PdfName { Value: "/JBIG2Decode" };
     }
 }

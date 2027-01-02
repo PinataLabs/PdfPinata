@@ -98,7 +98,7 @@ public sealed class PdfStringObject : PdfObject
     public PdfStringEncoding Encoding
     {
         get => (PdfStringEncoding)(_flags & PdfStringFlags.EncodingMask);
-        set => _flags = (_flags & ~(PdfStringFlags.EncodingMask | PdfStringFlags.LittleEndianMark | PdfStringFlags.OddLength))
+        set => _flags = (_flags & ~(PdfStringFlags.EncodingMask | PdfStringFlags.AsReadMask))
                         | ((PdfStringFlags)value & PdfStringFlags.EncodingMask);
     }
 
@@ -122,9 +122,9 @@ public sealed class PdfStringObject : PdfObject
         get => _value ?? "";
         set
         {
-            // Only a string written back unchanged keeps the byte order it was read in.
+            // Only a string written back unchanged keeps the mark and the length it was read with.
             _value = value ?? "";
-            _flags &= ~(PdfStringFlags.LittleEndianMark | PdfStringFlags.OddLength);
+            _flags &= ~PdfStringFlags.AsReadMask;
         }
     }
     private string _value;
@@ -145,8 +145,8 @@ public sealed class PdfStringObject : PdfObject
         {
             if (_value == null)
                 return [];
-            if (PdfString.IsLittleEndianMark(_flags))
-                return PdfString.LittleEndianBytes(_value);
+            if (PdfString.CarriesItsMark(_flags))
+                return PdfString.MarkedBytes(_value, _flags);
             return Encoding == PdfStringEncoding.Unicode
                 ? PdfEncoders.RawUnicodeEncoding.GetBytes(_value)
                 : PdfEncoders.RawEncoding.GetBytes(_value);

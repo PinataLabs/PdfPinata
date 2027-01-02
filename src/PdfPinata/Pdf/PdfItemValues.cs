@@ -84,7 +84,7 @@ internal static class PdfItemValues
     /// UTF-16BE text, decodes it and drops the mark, which is right for text and wrong for bytes
     /// that open so by chance - a palette, a key in an encryption dictionary, a document
     /// identifier - so the mark is put back, and the zero the lexer completed an odd number of
-    /// bytes with is taken off. A string read as FF FE keeps the mark in its bytes.
+    /// bytes with is taken off. A string read as FF FE or EF BB BF keeps the mark in its bytes.
     /// </summary>
     internal static bool TryGetBytes(PdfItem item, out byte[] value)
     {
@@ -105,7 +105,7 @@ internal static class PdfItemValues
 
         static byte[] AsInFile(byte[] bytes, PdfStringFlags flags)
         {
-            if ((flags & PdfStringFlags.EncodingMask) == PdfStringFlags.Unicode && !PdfString.IsLittleEndianMark(flags))
+            if ((flags & PdfStringFlags.EncodingMask) == PdfStringFlags.Unicode && !PdfString.CarriesItsMark(flags))
                 bytes = [0xFE, 0xFF, .. bytes];
             return (flags & PdfStringFlags.OddLength) != 0 ? bytes[..^1] : bytes;
         }
