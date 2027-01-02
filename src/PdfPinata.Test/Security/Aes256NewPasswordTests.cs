@@ -7,8 +7,10 @@ using ImageMagick;
 using ImageMagick.Formats;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
+using PdfPinata.Pdf.Advanced;
 using PdfPinata.Pdf.IO;
 using PdfPinata.Pdf.Security;
+using PdfPinata.Pdf.Structure;
 using PdfPinata.Test.Helpers;
 using TUnit.Core;
 
@@ -148,6 +150,63 @@ public class Aes256NewPasswordTests
 
         document.Version = 17;
         EncryptionEntries.Read(Saved(document)).Version.Should().BeLessThan(4, "it means what it did below 2.0");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void ALevelThatMeansRc4IsRefusedWhereTheSaveRaisesTheVersion(bool forATag)
+    {
+        var document = NewDocument();
+        document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+        document.SecuritySettings.UserPassword = User;
+        var undo = NeedPdf20AtSave(document, forATag);
+        var output = new MemoryStream();
+
+        var save = () => document.Save(output, false);
+
+        save.Should().Throw<InvalidOperationException>().WithMessage("*Encrypted128Bit*PDF 2.0*");
+        output.Length.Should().Be(0);
+        document.Version.Should().Be(17, "a refused save leaves the document as it was");
+
+        undo();
+        EncryptionEntries.Read(Saved(document)).Version.Should().Be(2, "nothing needs PDF 2.0 any more");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void PasswordsThatPrepareToOneAreRefusedWhereTheSaveRaisesTheVersion(bool forATag)
+    {
+        var document = NewDocument();
+        document.SecuritySettings.UserPassword = "I\u00ADX";
+        document.SecuritySettings.OwnerPassword = "\u2168";
+        document.SecuritySettings.PermitPrint = false;
+        NeedPdf20AtSave(document, forATag);
+
+        var save = () => Saved(document);
+
+        save.Should().Throw<PdfPinataException>().WithMessage("*owner password is the same as the user password*");
+        document.Version.Should().Be(17);
+
+        document.SecuritySettings.OwnerPassword = Owner;
+        ShouldBeAes256(Saved(document), "IX", Owner, -4 & ~0x4);
+    }
+
+    /// <summary>Gives a document at PDF 1.7 something its save raises it to PDF 2.0 for.</summary>
+    /// <returns>What takes it out again.</returns>
+    private static Action NeedPdf20AtSave(PdfDocument document, bool forATag)
+    {
+        document.Version = 17;
+        if (forATag)
+        {
+            _ = document.Structure.CreateElement(PdfTag.Title);
+            return () => document.Structure.Root.RoleMap["Title"] = "/P";
+        }
+
+        document.Pages[0].OutputIntent = new PdfOutputIntent(document, PdfOutputIntents.SrgbProfile, "sRGB");
+        document.Version = 17;
+        return () => document.Pages[0].OutputIntent = null;
     }
 
     [Test]

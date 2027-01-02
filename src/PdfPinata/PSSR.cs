@@ -246,7 +246,7 @@ internal static class PSSR
     public static string SecurityLevelDeprecated(PdfDocumentSecurityLevel level) =>
         $"PdfDocumentSecurityLevel.{level} encrypts with RC4, which PDF 2.0 deprecates, and this document is "
         + "written as PDF 2.0. Set SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel."
-        + $"{nameof(PdfDocumentSecurityLevel.EncryptedAes256)}, or set Version to 17 or lower.";
+        + $"{nameof(PdfDocumentSecurityLevel.EncryptedAes256)}, or stop asking for what needs PDF 2.0 and set Version to 17 or lower.";
 
     /// <summary>
     /// Refuses a password SASLprep refuses. It says nothing of the password but which of the two it is.
