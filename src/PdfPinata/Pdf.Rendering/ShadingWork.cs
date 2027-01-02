@@ -35,7 +35,7 @@ internal sealed class ShadingWork
     /// </summary>
     internal const int StopCost = 256;
 
-    /// <summary>What a place a function may jump at costs to find and keep.</summary>
+    /// <summary>What a place a function may jump at costs to look at, and again to keep.</summary>
     internal const int BreakpointCost = 16;
 
     /// <summary>

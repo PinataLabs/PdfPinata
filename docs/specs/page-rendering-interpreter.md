@@ -357,7 +357,8 @@ one evaluation can be: a step of a calculator program, a sample of a table or an
 one, and a stitching counts one for each halving of its pieces, which is how it finds the one to run. `RenderContext.ShadingWork` is charged that cost for every colour found through a function,
 64 for every triangle of a mesh and 256 for every stop of a gradient, across every shading of the
 render. The charge for a stop is for what it keeps: at the most, some 524,000 stops, and a device's
-tables of them. A tint transform's
+tables of them. A breakpoint costs 16 each time a stitching looks at it in a piece, and 16 more where
+it is kept: none lands inside a piece of no length, but all of them are looked at. A tint transform's
 evaluations are charged to `RenderContext.TintWork` instead, a budget as large, so that neither
 spot colours nor shadings can spend what the other is drawn with. It also holds the bytes
 the render decodes from the streams of functions and meshes, 128 MiB. Each stream is decoded only

@@ -303,7 +303,7 @@ internal sealed class StitchingFunction : PdfFunction
             }
 
             // Charged though none were added: all of them round to the ends of a piece with no length.
-            work.Spend(index - first + 1);
+            work.Spend((long)(index - first) * ShadingWork.BreakpointCost + 1);
             if (into.Count > MaximumBreakpoints || work.IsSpent)
                 return false;
         }

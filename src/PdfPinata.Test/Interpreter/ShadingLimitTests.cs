@@ -562,17 +562,37 @@ public class ShadingLimitTests
     {
         var drawn = await Shaded(document =>
         {
+            // 64 stitchings of 16,384 pieces are as many as are read, and the one that holds them is
+            // more. They name one set of arrays, so the file is small.
+            const int each = 1 << 14;
             var function = Gray(document, 0);
-            var stitching = Drawn.Object(document, ("/FunctionType", "3"), ("/Domain", "[0 1]"), ("/Bounds", "[]"), ("/Encode", "[]"));
-            var pieces = new PdfArray(document);
-            for (var piece = 0; piece <= 1 << 20; piece++)
-                pieces.Elements.Add(function.Reference);
-            stitching.Elements["/Functions"] = pieces;
-            return stitching;
+            (string Key, PdfArray Array)[] shared =
+            [
+                ("/Functions", ArrayOf(document, each, _ => function.Reference)),
+                ("/Bounds", ArrayOf(document, each - 1, bound => new PdfReal((bound + 1.0) / each))),
+                ("/Encode", ArrayOf(document, 2 * each, end => new PdfReal(end % 2)))
+            ];
+
+            return Stitching(document, Enumerable.Range(0, (1 << 20) / each).Select(_ =>
+            {
+                var stitching = Drawn.Object(document, ("/FunctionType", "3"), ("/Domain", "[0 1]"));
+                foreach (var (key, array) in shared)
+                    stitching.Elements[key] = array.Reference;
+                return stitching;
+            }).ToArray());
         }, "/DeviceGray");
 
         drawn.Device.Body.Should().Equal(Square);
         drawn.Problems.Should().Equal("LimitReached /Sh0");
+    }
+
+    private static PdfArray ArrayOf(PdfDocument document, int count, Func<int, PdfItem> item)
+    {
+        var array = new PdfArray(document);
+        for (var index = 0; index < count; index++)
+            array.Elements.Add(item(index));
+        document.Internals.AddObject(array);
+        return array;
     }
 
     [Test, Timeout(30_000)]
