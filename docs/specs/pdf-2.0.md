@@ -10,6 +10,7 @@ for 2.0 gets a valid 2.0 file. A typed API for every new feature is not a goal.
 | 5, #740 | `/ProcSet` and `/DigestMethod` left out, and the XMP packet written by default | done |
 | #757 | The annotation appearances and standard font metrics 2.0 requires | done |
 | 2, #737 to 12, #747 | The rest, listed in #735 | not started |
+| #756 | A file whose offsets count from a header that is not at byte 0 | done |
 
 ISO 32000-2 itself was not read for this note. "What 2.0 deprecates" names the sources used and what
 they cannot show.
@@ -20,7 +21,7 @@ they cannot show.
 |---|---|---|
 | Header | `%PDF-2.0` is read and written, and `Version = 20` is accepted. A document read from a file has the later of its header's version and its catalog's `/Version`; under `Lazy`, the header's alone. Nothing raises a document to 2.0. | `PdfReader.ReadHeaderVersion`, `TakeCatalogVersion`; `PdfDocument.Version`; `PdfWriter.WriteFileHeader`; `PdfVersionRequirements` |
 | Incremental save | A raised version goes in the catalog's `/Version`. | `PdfDocument.DeclareRaisedVersion` |
-| Bytes before the header | The header is found in the first 1,024 bytes, but every offset is counted from byte 0 of the file. Under `Strict`, the default, such a file does not open when its offsets count from the header. Under `Moderate` it opens by a rebuild. | `Parser.ReadTrailer` |
+| Bytes before the header | The header is found in the first 1,024 bytes. The file opens in every mode, under `Strict` too, whether its offsets count from the header or from byte 0. An incremental save counts from the same byte as the file. "Bytes before the header" below has the rules. | `Parser.ReadTrailer`, `Lexer.CountFrom`, `PdfWriter.Origin` |
 | Encryption, reading | RC4, AES-128 and AES-256 (`/R` 5 and 6). `/Perms` is not checked. Passwords get no SASLprep. | `EncryptorFactory`, `AESEncryptor` |
 | Encryption, writing | A full save writes RC4 alone, 40 or 128 bits, so a file read as AES comes out as RC4. An incremental save keeps the keys and the cipher the file came with. | `PdfStandardSecurityHandler.PrepareEncryption` |
 | Strings | UTF-16, with either byte order mark, and UTF-8 (`EF BB BF`) are read. UTF-16BE is written, except that a string read as UTF-8 and not changed keeps its bytes. See [UTF-8 strings](#utf-8-strings). | `CharacterScanning.TryDecodeUtf8`, `Lexer.DecodeLiteralString`, `PdfString` |
@@ -195,13 +196,40 @@ them for text. `Pdf20ExampleFilesTests` opens each one.
 | `PDF 2.0 via incremental save.pdf` | catalog `/Version /2.0` | 1 | The header says 1.7. An incremental save raised it. |
 | `PDF 2.0 with offset start.pdf` | header, at byte 656 | 1 | Commentary before the header |
 
-**One file does not open.** `PDF 2.0 with offset start.pdf` counts its offsets from the header: its
-`startxref` says 4248, and the table is at byte 4904, which is 656 more. The library looks at byte 4248
-and throws `PdfReaderException`. Its test is skipped with that reason. Under `PdfReadAccuracy.Moderate`
-the file opens, because the table is rebuilt by a scan, and a test pins that.
+All seven open under `Strict`. `PDF 2.0 with offset start.pdf` counts its offsets from the header: its
+`startxref` says 4248, and the table is at byte 4904, which is 656 more.
 
 The repository's README describes an eighth file, updated to 2.0 by an incremental save *and* with data
 before its header. The repository does not have it. The incremental file it does have starts at byte 0.
+
+## Bytes before the header
+
+Files are written both ways: with offsets that count from the `%PDF-` header, and with offsets that
+count from byte 0 of the file. `Parser.ReadTrailer` decides by what the file holds. Only when the first
+`%PDF-` is past byte 0, it looks where `startxref` points, counted from byte 0. If a cross-reference
+table or stream is there, nothing changes. If there is none, and one is there counted from the header,
+it calls `Lexer.CountFrom`. Any other object at either place does not count as a section.
+
+From then on the lexer reads through a view of the file that begins at the header
+(`StreamFromOrigin`), so an offset in the file is a position in that view. `/Prev`, `/XRefStm`, table
+entries, cross-reference stream entries, lazy reading and the rebuild scan need no change of their own.
+
+- **An incremental save counts from the same byte.** `PdfWriter.Origin` takes the origin off every
+  position it gives, so the new `startxref`, `/Prev` and entries agree with the old ones.
+- **A signature's `/ByteRange` counts from byte 0 of the file in both kinds.** It names the bytes that
+  were hashed, so the bytes before the header are signed with the rest. A file that gets such bytes
+  after it was signed opens, and its signature does not verify.
+- **One file, one origin.** A file updated by a program that counted from the other byte has two. Its
+  newest section decides, and the older one does not read.
+- **Only the first `%PDF-` is looked at.** Where the bytes in front have a `%PDF-` of their own,
+  the file is rebuilt under `Moderate`, as before.
+
+**Ghostscript counts from byte 0 alone.** It repairs a file that counts from the header, by a scan that
+does not find a catalog in an object stream. So it reads such a file when its catalog is an object of
+its own, before and after an incremental save, and refuses one with a packed catalog, also before any
+save. `qpdf --check` reads all of them. Seen with Ghostscript 10.08.0 and qpdf 12.4.2.
+
+`OffsetsFromTheHeaderTests` has the tests.
 
 ## Left out
 
