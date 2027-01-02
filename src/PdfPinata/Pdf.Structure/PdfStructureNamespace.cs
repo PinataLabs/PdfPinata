@@ -31,6 +31,24 @@ public sealed class PdfStructureNamespace : PdfDictionary
     public IDictionary<string, PdfTag> RoleMap { get; } = new Dictionary<string, PdfTag>();
 
     /// <summary>
+    /// The name of the standard type that a type of this namespace is, both with their solidus, or
+    /// empty when it is none and <see cref="RoleMap"/> does not explain it.
+    /// </summary>
+    internal string StandardTypeOf(string type)
+    {
+        if (Name is PdfStructureBuilder.Pdf17NamespaceName or PdfStructureBuilder.Pdf20NamespaceName)
+            return type;
+
+        foreach (var pair in RoleMap)
+        {
+            if (PdfName.WithSolidus(pair.Key) == type)
+                return pair.Value.Name;
+        }
+
+        return "";
+    }
+
+    /// <summary>
     /// Writes out the role map, if there is one. Left to save time because entries may be added at
     /// any point before then.
     /// </summary>

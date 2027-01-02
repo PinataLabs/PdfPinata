@@ -27,9 +27,38 @@ public sealed class PdfStructureElement : PdfDictionary
     /// </summary>
     internal void Retag(PdfTag tag)
     {
+        _tagBeforePlacing = null;
         Elements.SetName(Keys.S, tag.Name);
         Tag = tag;
         Namespace = null;
+    }
+
+    /// <summary>
+    /// The type the caller gave this element, while saving has put it in the PDF 2.0 namespace, and
+    /// null otherwise. Kept because neither half can be read back out of the element: a caller may
+    /// name the PDF 2.0 namespace, and <c>/FENote</c>, themselves.
+    /// </summary>
+    private PdfTag? _tagBeforePlacing;
+
+    /// <summary>
+    /// Puts this element in the PDF 2.0 namespace as the given type, on the library's account rather
+    /// than the caller's, until <see cref="TakeBackPlacing"/>.
+    /// </summary>
+    internal void PlaceInPdf20Namespace(PdfTag tag)
+    {
+        var asked = Tag;
+        Retag(tag);
+        Namespace = Owner.Structure.Pdf20Namespace;
+        _tagBeforePlacing = asked;
+    }
+
+    /// <summary>
+    /// Undoes <see cref="PlaceInPdf20Namespace"/>. An element it did not place is left alone.
+    /// </summary>
+    internal void TakeBackPlacing()
+    {
+        if (_tagBeforePlacing is { } asked)
+            Retag(asked);
     }
 
     /// <summary>
@@ -57,6 +86,7 @@ public sealed class PdfStructureElement : PdfDictionary
             if (value != null && value.Owner != Owner)
                 throw new ArgumentException("The namespace belongs to another document.", nameof(value));
 
+            TakeBackPlacing();
             if (value == null)
                 Elements.Remove(Keys.NS);
             else

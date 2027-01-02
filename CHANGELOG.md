@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A PDF/UA-2 claim is refused for a destination that names no structure element.** `Save` throws an `InvalidOperationException` for a link, outline entry or named destination with no tagged content at its place on the page or below it, and for a link to a name the document does not have. (#746)
 - **An element with a structure type that only PDF 2.0 defines is saved in the PDF 2.0 namespace, and the document as PDF 2.0.** This applies to `PdfTag.FootnoteOrEndnote` and `PdfTag.Artifact` too, which an element could carry with no namespace and under any version. A name that `Structure.Root.RoleMap` maps is a type of your own and is written as before. A PDF/UA-1 claim on a document with an unmapped 2.0 type is refused. (#745)
+- **An element with a structure type that only PDF 2.0 defines is saved in the PDF 2.0 namespace, and the document as PDF 2.0.** This applies to `PdfTag.FootnoteOrEndnote` and `PdfTag.Artifact` too, which an element could carry with no namespace and under any version. A name that `Structure.Root.RoleMap` maps is a type of your own and is written as before. A PDF/UA-1 or PDF/A claim on a document with an unmapped 2.0 type, or with a namespace from `AddNamespace`, is refused. (#745)
 - **Flate data is compressed by .NET itself, and SharpZipLib is no longer a dependency.** SharpZipLib has had no release since January 2023. On .NET 8 and later `/FlateDecode` now uses `System.IO.Compression`, which adds no package and is faster in both directions. The `netstandard2.1` build, which Unity uses, has no `ZLibStream` and takes SharpCompress 0.51 instead. Writing a document also allocates less managed memory: 11.7 MB for eleven pages of text, where it was 15.6 MB. The compressed bytes are not the ones earlier versions wrote, and they differ between .NET versions, so do not compare saved files byte by byte across an upgrade. On .NET 10 and 11 `PdfFlateEncodeMode.BestSpeed` is several times faster than before and writes larger files. Damaged Flate data that is not tolerated now throws `InvalidDataException`, where it threw SharpZipLib's `SharpZipBaseException`.
 
 #### Fixed
@@ -90,6 +91,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **An outline entry that has a structure destination keeps it.** An outline entry whose `/Dest` names a structure element had that element turned into a page when it was read, and one with an `/SD` in its action lost the `/SD` on save. (#746)
 - **Importing a page with a structure destination no longer brings its document's structure tree along.** (#746)
 - **Setting `Left`, `Top`, `Right`, `Bottom` or `Zoom` on an outline entry whose action leads on to another takes effect.** Such an entry is written back as it was found until it is changed, and these five did not count as a change. (#746)
+- **A tagged document saved at PDF 2.0 and then at `Version = 17` is tagged as PDF 1.7.** The second file kept the PDF 2.0 namespace and `/FENote` under a 1.7 header. (#745)
 
 ## [0.7.0] - 2026-12-27
 

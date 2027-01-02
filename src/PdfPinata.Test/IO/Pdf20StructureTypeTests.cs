@@ -36,19 +36,20 @@ public class Pdf20StructureTypeTests
     }
 
     [Test]
-    public void AnElementASecondSaveDoesNotRevisitStillNamesAListedNamespace()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ADocumentElementThatIsNotTheOnlyOneNamesNoNamespace(bool savedBefore)
     {
         var document = Tagged(out _);
         document.Version = 20;
-
-        Saved.Bytes(document);
-        // No longer the root's only child, so the second save leaves its /NS as the first wrote it.
+        if (savedBefore)
+            Saved.Bytes(document);
         document.Structure.CreateElement(PdfTag.Part);
+
         var saved = Saved.Open(Saved.Bytes(document));
 
-        var listed = Namespaces(saved).Elements.Cast<PdfReference>().ToList();
-        listed.Should().ContainSingle();
-        Kid(saved).Elements["/NS"].Should().BeSameAs(listed[0]);
+        Namespaces(saved).Elements.Count.Should().Be(1);
+        Kid(saved).Elements.ContainsKey("/NS").Should().BeFalse("an earlier save decides nothing for this one");
     }
 
     private static readonly string[] NewTypes =
@@ -308,6 +309,170 @@ public class Pdf20StructureTypeTests
         var saving = () => Saved.Bytes(document);
 
         saving.Should().NotThrow();
+    }
+
+    [Test]
+    public void APdfUa1ClaimMadeAfterASaveIsRefusedForATypeOnlyPdf20Defines()
+    {
+        var document = Headed(1);
+        document.Structure.CreateElement(PdfTag.Title, (PdfStructureElement)Kid(document));
+        Saved.Bytes(document);
+        document.Options.UAConformance = PdfUAConformance.PdfUA1;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>().WithMessage("*PdfUA1*/Title*PDF 2.0*RoleMap*");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ACallersNamespaceMakesTheDocumentPdf20WhateverVersionWasSetAfterwards(bool savedBefore)
+    {
+        var document = Tagged(out var root);
+        root.Namespace = document.Structure.AddNamespace("https://example.com/ns/book");
+        if (savedBefore)
+            Saved.Bytes(document);
+        document.Version = 17;
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        NameOf((PdfReference)Kid(saved).Elements["/NS"]).Should().Be("https://example.com/ns/book");
+    }
+
+    [Test]
+    public void AnArchivalClaimIsRefusedForADocumentWithACallersNamespace()
+    {
+        var document = Tagged(out _);
+        document.Structure.AddNamespace("https://example.com/ns/book");
+        document.Version = 17;
+        document.Info.Title = "Archive";
+        document.Language = "en-GB";
+        document.Options.Conformance = PdfAConformance.PdfA2A;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().Throw<InvalidOperationException>()
+            .WithMessage("*PdfA2A*https://example.com/ns/book*PDF 2.0*");
+        document.Version.Should().Be(17, "a refused save leaves the version where it was");
+    }
+
+    [Test]
+    public void ASaveAtPdf17TakesBackWhatASaveAtPdf20Retagged()
+    {
+        var document = Tagged(out var root);
+        document.Structure.CreateElement(PdfTag.Note, root).Id = "note1";
+        document.Info.Title = "Archive";
+        document.Language = "en-GB";
+        document.Version = 20;
+        Saved.Bytes(document);
+
+        document.Version = 17;
+        document.Options.Conformance = PdfAConformance.PdfA2A;
+        var older = Saved.Open(Saved.Bytes(document));
+        document.Options.Conformance = PdfAConformance.None;
+        document.Version = 20;
+        var newer = Saved.Open(Saved.Bytes(document));
+
+        older.Version.Should().Be(17);
+        Namespaces(older).Should().BeNull();
+        Kid(older).Elements.ContainsKey("/NS").Should().BeFalse();
+        Kid(older, 0).Elements.ContainsKey("/NS").Should().BeFalse();
+        Kid(older, 0).Elements.GetName("/S").Should().Be("/Note");
+
+        var listed = Namespaces(newer).Elements.Cast<PdfReference>().Should().ContainSingle().Subject;
+        NameOf(listed).Should().Be(Pdf2);
+        Kid(newer).Elements["/NS"].Should().BeSameAs(listed);
+        Kid(newer, 0).Elements["/NS"].Should().BeSameAs(listed);
+        Kid(newer, 0).Elements.GetName("/S").Should().Be("/FENote");
+    }
+
+    [Test]
+    public void AFootnoteTypeTheCallerNamedIsNotTakenBack()
+    {
+        var document = Tagged(out var root);
+        document.Structure.CreateElement(PdfTag.FootnoteOrEndnote, root);
+        Saved.Bytes(document);
+        document.Version = 17;
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(20);
+        Kid(saved, 0).Elements.GetName("/S").Should().Be("/FENote");
+        Kid(saved, 0).Elements.ContainsKey("/NS").Should().BeTrue();
+    }
+
+    [Test]
+    public void ANamespaceSetAfterASaveHoldsTheTypeTheCallerNamed()
+    {
+        var document = Tagged(out var root);
+        var note = document.Structure.CreateElement(PdfTag.Note, root);
+        document.Version = 20;
+        Saved.Bytes(document);
+
+        note.Namespace = document.Structure.AddNamespace("https://example.com/ns/book");
+
+        note.Tag.Should().Be(PdfTag.Note);
+        Kid(Saved.Open(Saved.Bytes(document)), 0).Elements.GetName("/S").Should().Be("/Note");
+    }
+
+    [Test]
+    public void ANameMappedAfterASaveIsTheCallersOwnTypeAtTheNext()
+    {
+        var document = Tagged(out var root);
+        document.Structure.CreateElement(PdfTag.Title, root);
+        Saved.Bytes(document);
+        document.Structure.Root.RoleMap["Title"] = "/P";
+        document.Version = 17;
+
+        var saved = Saved.Open(Saved.Bytes(document));
+
+        saved.Version.Should().Be(17);
+        Kid(saved, 0).Elements.ContainsKey("/NS").Should().BeFalse();
+    }
+
+    [Test]
+    public void TheValidatorReadsATypeOfACallersNamespaceByThatNamespacesRoleMap()
+    {
+        var document = Headed(1);
+        var own = document.Structure.AddNamespace("https://example.com/ns/book");
+        own.RoleMap["H7"] = PdfTag.P;
+        own.RoleMap["/Figure"] = PdfTag.P;
+        foreach (var name in new[] { "H7", "Figure", "Note" })
+            document.Structure.CreateElement(new PdfTag(name), (PdfStructureElement)Kid(document)).Namespace = own;
+        document.Options.UAConformance = PdfUAConformance.PdfUA2;
+
+        var saving = () => Saved.Bytes(document);
+
+        saving.Should().NotThrow();
+    }
+
+    [Test]
+    public void TheValidatorHoldsATypeOfACallersNamespaceToTheTypeItIsMappedOnto()
+    {
+        var document = Headed(1);
+        var own = document.Structure.AddNamespace("https://example.com/ns/book");
+        own.RoleMap["Chapter"] = PdfTag.H3;
+        document.Structure.CreateElement(new PdfTag("Chapter"), (PdfStructureElement)Kid(document)).Namespace = own;
+
+        var validating = () => PdfUaValidator.Validate(document);
+
+        validating.Should().Throw<InvalidOperationException>().WithMessage("*level 3*skips level 2.*");
+    }
+
+    [Test]
+    [Arguments("http://iso.org/pdf/ssn")]
+    [Arguments(Pdf2)]
+    public void TheValidatorReadsATypeOfAStandardNamespaceByItsName(string name)
+    {
+        var document = Headed(1);
+        document.Structure.CreateElement(PdfTag.H3, (PdfStructureElement)Kid(document)).Namespace =
+            document.Structure.AddNamespace(name);
+
+        var validating = () => PdfUaValidator.Validate(document);
+
+        validating.Should().Throw<InvalidOperationException>().WithMessage("*level 3*skips level 2.*");
     }
 
     private static PdfDocument Headed(params int[] levels)

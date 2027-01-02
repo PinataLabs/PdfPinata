@@ -24,7 +24,11 @@ public sealed class PdfStructureBuilder
     private readonly PdfDocument _document;
     private readonly Dictionary<PdfDictionary, StreamMarks> _streams = new();
     private readonly List<KeyValuePair<int, PdfStructureElement>> _annotations = [];
+
+    /// <summary>The namespaces the caller added, each of which is a request for PDF 2.0.</summary>
     private readonly List<PdfStructureNamespace> _namespaces = [];
+
+    private PdfStructureNamespace _pdf20Namespace;
 
     /// <summary>
     /// The next key to hand out in the parent tree.
@@ -89,59 +93,73 @@ public sealed class PdfStructureBuilder
         ArgumentException.ThrowIfNullOrEmpty(name);
 
         PdfVersionRequirements.Require(_document, 20);
-        return NamespaceNamed(name);
-    }
 
-    private PdfStructureNamespace NamespaceNamed(string name)
-    {
         foreach (var existing in _namespaces)
         {
             if (existing.Name == name)
                 return existing;
         }
 
-        var added = new PdfStructureNamespace(_document, name);
+        var added = name == Pdf20NamespaceName ? Pdf20Namespace : new PdfStructureNamespace(_document, name);
         _namespaces.Add(added);
         return added;
     }
 
-    // A namespace name, not an address: nothing is ever fetched from it, and ISO 32000-2 spells it
-    // with "http", so that is the only string a reader will recognise.
-#pragma warning disable S5332 // A namespace identifier, never requested; the standard fixes its scheme.
-    private const string Pdf20NamespaceName = "http://iso.org/pdf2/ssn";
+    // Namespace names, not addresses: nothing is ever fetched from them, and ISO 32000-2 spells them
+    // with "http", so those are the only strings a reader will recognise.
+#pragma warning disable S5332 // Namespace identifiers, never requested; the standard fixes their scheme.
+    internal const string Pdf17NamespaceName = "http://iso.org/pdf/ssn";
+    internal const string Pdf20NamespaceName = "http://iso.org/pdf2/ssn";
 #pragma warning restore S5332
 
     /// <summary>The PDF 2.0 standard structure namespace, one dictionary for the whole document.</summary>
-    internal PdfStructureNamespace Pdf20Namespace => NamespaceNamed(Pdf20NamespaceName);
+    internal PdfStructureNamespace Pdf20Namespace =>
+        _pdf20Namespace ??= new PdfStructureNamespace(_document, Pdf20NamespaceName);
 
     /// <summary>
-    /// Puts each element whose type only PDF 2.0 defines in the PDF 2.0 namespace and raises the
-    /// document to PDF 2.0. Called before anything else is prepared for saving, because the version
-    /// decides what is written, and no sooner, because <see cref="PdfStructureTreeRoot.RoleMap"/>
-    /// may name a type as the caller's own at any time until then.
+    /// Takes back what the last save wrote for PDF 2.0, then puts each element whose type only PDF 2.0
+    /// defines in the PDF 2.0 namespace. Raises the document to PDF 2.0 for such a type and for a
+    /// namespace the caller added, whatever the version was set to since. Called before anything else
+    /// is prepared for saving, because the version decides what is written, and no sooner, because
+    /// <see cref="PdfStructureTreeRoot.RoleMap"/> may name a type as the caller's own at any time
+    /// until then.
     /// </summary>
     internal void PlacePdf20Types()
     {
+        foreach (var ns in _namespaces)
+            RequirePdf20("the structure namespace " + ns.Name + ", which only PDF 2.0 can hold. "
+                         + "Drop the claim, or build the document without the namespace.");
+
         foreach (var element in ElementsOfTheTree())
         {
+            element.TakeBackPlacing();
+
             if (!element.Tag.IsPdf20Only || element.Elements.ContainsKey(PdfStructureElement.Keys.NS)
                                          || Root.Maps(element.Tag.Name))
                 continue;
 
-            // Before the version is raised or the element placed, so that a refused save leaves neither
-            // behind in a document the caller goes on to change and save.
-            if (_document.Options.UAConformance == PdfUAConformance.PdfUA1
-                || _document.Options.Conformance != PdfAConformance.None)
-                throw new InvalidOperationException(
-                    "The document claims " + Metadata.PdfConformanceWriter.ClaimName(_document.Options)
-                    + ", which is defined on PDF 1.7 or earlier, and the structure element type "
-                    + element.Tag.Name + " is one only PDF 2.0 defines. Use a type of PDF "
-                    + "1.7, drop the claim, or, if the name is a type of your own, map it in "
-                    + "Structure.Root.RoleMap.");
-
-            PdfVersionRequirements.Require(_document, 20);
-            element.Namespace = Pdf20Namespace;
+            RequirePdf20("the structure element type " + element.Tag.Name + ", which only PDF 2.0 "
+                         + "defines. Use a type of PDF 1.7, drop the claim, or, if the name is a type of "
+                         + "your own, map it in Structure.Root.RoleMap.");
+            element.PlaceInPdf20Namespace(element.Tag);
         }
+    }
+
+    /// <summary>
+    /// Raises the document to PDF 2.0 for something the caller named, or refuses when a claim rules
+    /// that version out.
+    /// </summary>
+    private void RequirePdf20(string what)
+    {
+        // Before the version is raised or an element placed, so that a refused save leaves neither
+        // behind in a document the caller goes on to change and save.
+        if (_document.Options.UAConformance == PdfUAConformance.PdfUA1
+            || _document.Options.Conformance != PdfAConformance.None)
+            throw new InvalidOperationException(
+                "The document claims " + Metadata.PdfConformanceWriter.ClaimName(_document.Options)
+                + ", which is defined on PDF 1.7 or earlier, and uses " + what);
+
+        PdfVersionRequirements.Require(_document, 20);
     }
 
     /// <summary>
@@ -355,9 +373,17 @@ public sealed class PdfStructureBuilder
         Root.PrepareForSave();
 
         if (_document.Version >= 20)
+        {
             ApplyPdf20Namespace();
-
-        ListNamespaces();
+            ListNamespaces();
+        }
+        else if (_pdf20Namespace != null)
+        {
+            // An earlier save was at PDF 2.0. Nothing names the dictionary now, so compacting drops
+            // it from the document and a later save at PDF 2.0 needs a new one.
+            Root.Elements.Remove(PdfStructureTreeRoot.Keys.Namespaces);
+            _pdf20Namespace = null;
+        }
 
         var catalog = _document.Catalog;
         catalog.Elements[PdfCatalog.Keys.StructTreeRoot] = Root.Reference;
@@ -399,22 +425,17 @@ public sealed class PdfStructureBuilder
     /// </remarks>
     private void ApplyPdf20Namespace()
     {
-        var pdf20 = Pdf20Namespace;
-
         if (Root.Elements[PdfStructureTreeRoot.Keys.K] is PdfArray kids && kids.Elements.Count == 1
             && PdfReference.Dereference(kids.Elements[0]) is PdfStructureElement { Tag.Name: "/Document", Namespace: null } document)
         {
-            document.Namespace = pdf20;
+            document.PlaceInPdf20Namespace(document.Tag);
         }
 
         foreach (var element in ElementsOfTheTree())
         {
             // A /Note in a namespace of the caller's own is their type, not PDF 1.7's.
-            if (element.Tag != PdfTag.Note || element.Namespace != null)
-                continue;
-
-            element.Retag(PdfTag.FootnoteOrEndnote);
-            element.Namespace = pdf20;
+            if (element.Tag == PdfTag.Note && element.Namespace == null)
+                element.PlaceInPdf20Namespace(PdfTag.FootnoteOrEndnote);
         }
     }
 
@@ -425,16 +446,16 @@ public sealed class PdfStructureBuilder
     /// </summary>
     private void ListNamespaces()
     {
-        if (_namespaces.Count == 0)
-            return;
-
-        // Before the list is read: a role map into a PDF 2.0 type adds the PDF 2.0 namespace.
-        for (var index = 0; index < _namespaces.Count; index++)
-            _namespaces[index].PrepareForSave();
-
         var namespaces = new PdfArray(_document);
         foreach (var ns in _namespaces)
+        {
+            ns.PrepareForSave();
             namespaces.Elements.Add(ns.Reference);
+        }
+
+        if (!_namespaces.Contains(Pdf20Namespace))
+            namespaces.Elements.Add(Pdf20Namespace.Reference);
+
         Root.Elements[PdfStructureTreeRoot.Keys.Namespaces] = namespaces;
     }
 

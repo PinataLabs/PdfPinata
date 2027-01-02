@@ -76,10 +76,16 @@ the default namespace: `DocumentFragment`, `Aside`, `Title`, `FENote`, `Sub`, `E
   `PdfDocument.PrepareForSave`. `/NS` is not inherited, so each such element has its own.
 - **A name the root's role map explains is the caller's type**, whether mapped before or after the
   element: no `/NS`, no version raise. Anyone could write `/Title` as their own before 2.0 did.
-- **A PDF/UA-1 claim with an unmapped 2.0 type is refused** by `PlacePdf20Types`, before the version
-  is raised. A PDF/A claim is refused by `CheckVersionAgainstProfile`, by the raised version.
+- **Every save works the tree out again.** It first takes back what the last save added on its own: the
+  `/NS` of each element it placed, and `/FENote` where the caller wrote `/Note`. So `Version = 17` after
+  a save at 2.0 writes a 1.7 tree.
+- **What the caller named is kept, and raises the version at every save**: a 2.0 type, or a namespace from
+  `AddNamespace`. Setting `Version` back to 17 does not remove either.
+- **A PDF/UA-1 or PDF/A claim beside either is refused** by `PlacePdf20Types`, before the version is
+  raised. veraPDF fails a PDF/UA-1 file whose type only a namespace's role map explains (clause 7.1).
 - **A caller's namespace wins.** A `Title` or a `Note` in it is the caller's type of that name: it keeps
-  that namespace, and a `Note` is not retagged as `FENote`.
+  that namespace, and a `Note` is not retagged as `FENote`. `PdfUaValidator` reads it as the type the
+  namespace's role map gives.
 - **A role map value** that only 2.0 defines is written with the 2.0 namespace beside it. Any other is
   a bare name, which is a type of the default namespace.
 - **PinataLayout writes none of the new types** and stops at `H6`.

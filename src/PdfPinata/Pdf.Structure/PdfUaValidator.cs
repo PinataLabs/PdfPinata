@@ -114,7 +114,7 @@ public static class PdfUaValidator
     {
         foreach (var element in Elements(document))
         {
-            if (element.Elements.GetName(PdfStructureElement.Keys.S) != PdfTag.Figure.Name)
+            if (TypeOf(element) != PdfTag.Figure.Name)
                 continue;
 
             var alternate = element.Elements.GetString(PdfStructureElement.Keys.Alt);
@@ -149,7 +149,7 @@ public static class PdfUaValidator
     {
         foreach (var element in Elements(document))
         {
-            var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+            var type = TypeOf(element);
             if (type != PdfTag.Note.Name && type != PdfTag.FootnoteOrEndnote.Name)
                 continue;
 
@@ -251,7 +251,7 @@ public static class PdfUaValidator
 
         foreach (var element in ElementsInReadingOrder(document))
         {
-            var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+            var type = TypeOf(element);
             var level = type.Length > 0 ? new PdfTag(type).HeadingLevel : 0;
 
             // Past the sixth level a name the role map explains is the caller's own type.
@@ -354,6 +354,16 @@ public static class PdfUaValidator
                 pending.Push(single);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The element's structure type, and for a type of a caller's own namespace the standard one its
+    /// role map makes of it. A name there means what the namespace says and not what PDF does.
+    /// </summary>
+    private static string TypeOf(PdfDictionary element)
+    {
+        var type = element.Elements.GetName(PdfStructureElement.Keys.S);
+        return element is PdfStructureElement { Namespace: { } ns } ? ns.StandardTypeOf(type) : type;
     }
 
     private static bool IsElement(PdfDictionary dictionary) =>
