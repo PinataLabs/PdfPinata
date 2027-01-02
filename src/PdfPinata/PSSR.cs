@@ -34,6 +34,7 @@ using PdfPinata.Drawing;
 using PdfPinata.Internal;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Security;
 using PdfPinata.Pdf.Signatures;
 
 
@@ -230,6 +231,31 @@ internal static class PSSR
         + "unencrypted. Set SecuritySettings.UserPassword or OwnerPassword to save it encrypted, or set "
         + "SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel.None to remove its "
         + "protection deliberately.";
+
+    /// <summary>
+    /// Refuses to write a document at revision 6 without the user password it was read without.
+    /// </summary>
+    public static string UserPasswordNotKnown(int revision) =>
+        $"This document was read with its owner password from a file encrypted with revision {revision} of the "
+        + "standard security handler, and is to be written at revision 6, which is AES-256. That needs its user "
+        + "password as well, and the file does not give that away. Set SecuritySettings.UserPassword too.";
+
+    /// <summary>
+    /// Refuses an encryption PDF 2.0 deprecates that the caller asked for by name.
+    /// </summary>
+    public static string SecurityLevelDeprecated(PdfDocumentSecurityLevel level) =>
+        $"PdfDocumentSecurityLevel.{level} encrypts with RC4, which PDF 2.0 deprecates, and this document is "
+        + "written as PDF 2.0. Set SecuritySettings.DocumentSecurityLevel to PdfDocumentSecurityLevel."
+        + $"{nameof(PdfDocumentSecurityLevel.EncryptedAes256)}, or set Version to 17 or lower.";
+
+    /// <summary>
+    /// Refuses a password SASLprep refuses. It says nothing of the password but which of the two it is.
+    /// </summary>
+    public static string PasswordNotAllowed(string property) =>
+        $"SecuritySettings.{property} cannot be used with AES-256. Such a password is prepared with SASLprep "
+        + "(RFC 4013), which refuses control characters, private-use characters, characters newer than Unicode "
+        + "3.2, such as most emoji, and a mix of right-to-left and left-to-right letters, and which has to leave "
+        + "something of it.";
 
     public static string OwnerPasswordIsUserPassword =>
         "The owner password is the same as the user password, so anyone who can open the document "

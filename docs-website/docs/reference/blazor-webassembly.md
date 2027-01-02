@@ -11,7 +11,7 @@ different in the browser:
   `InMemoryFontResolver` and give it the fonts yourself.
 - **There is no real file system.** `Save(path)` writes to a file system in memory that the user
   cannot see. Save to a stream and start a download from JavaScript.
-- **There is no AES.** A document encrypted with AES does not open.
+- **There is no AES.** A document encrypted with AES does not open, and none can be written.
 - **There is no signing.** `PdfPinata.Signing` does not run. Sign on a server.
 
 **Blazor Server needs none of this.** It runs on the server like any other .NET application, and
@@ -260,7 +260,7 @@ security handler) or AES-256 (revisions 5 and 6) does not open. `PdfReader.Open`
 `InnerException`. For an AES-256 document, the message is:
 
 ```text
-AES-256 encryption is not supported on this platform, the browser (.NET on WebAssembly): its .NET runtime provides no AES. This document is encrypted with AES-256, so it cannot be opened here. Open it on a server or desktop instead, or use a copy that is not encrypted or is encrypted with RC4, which works on every platform.
+AES-256 encryption is not supported on this platform, the browser (.NET on WebAssembly): its .NET runtime provides no AES. A document encrypted with AES-256 can be neither opened nor written here. Do that on a server or desktop instead, or use a document that is not encrypted or is encrypted with RC4, which works on every platform.
 ```
 
 For an AES-128 document, it says `AES-128`. The message is written for the user, so you can show it
@@ -281,9 +281,12 @@ catch (NotSupportedException ex)
 The error can come before PdfPinata checks the password, so a document with AES fails with this
 message even when the password is wrong.
 
-RC4 works in the browser. Documents encrypted with 40-bit or 128-bit RC4 open, and PdfPinata writes
-only RC4, so [protecting a document](../standards/encryption.md#protect-a-document) and saving it
-work as on any other platform.
+Saving a document with AES-256 throws the same exception. A document whose `Version` is 20 gets AES-256
+when you set a password, so you cannot protect a PDF 2.0 document in the browser.
+
+RC4 works in the browser. Documents encrypted with 40-bit or 128-bit RC4 open, and
+[protecting a document](../standards/encryption.md#protect-a-document) below PDF 2.0 works as on any
+other platform, because RC4 is what it gets by default.
 
 ## Digital signatures
 

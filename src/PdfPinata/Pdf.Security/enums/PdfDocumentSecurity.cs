@@ -40,13 +40,20 @@ public enum PdfDocumentSecurityLevel
     None,
 
     /// <summary>
-    /// Document is protected with 40-bit security. This option is for compatibility with 
+    /// Document is protected with 40-bit security, which is RC4. This option is for compatibility with 
     /// Acrobat 3 and 4 only. Use Encrypted128Bit whenever possible.
     /// </summary>
     Encrypted40Bit,
 
     /// <summary>
-    /// Document is protected with 128-bit security.
+    /// Document is protected with 128-bit security, which is RC4.
     /// </summary>
-    Encrypted128Bit
+    Encrypted128Bit,
+
+    /// <summary>
+    /// Document is protected with AES-256, the one cipher that PDF 2.0 does not deprecate. Saving the
+    /// document raises its version to PDF 2.0. .NET in the browser has no AES, so it cannot write such a
+    /// document.
+    /// </summary>
+    EncryptedAes256
 }

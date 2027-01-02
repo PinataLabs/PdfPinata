@@ -513,7 +513,10 @@ bidi and script tables, the generated line-break tables (`LineBreakClass.g.cs` a
 in `UnicodePropertyTests`, which covers all of them. Bumping one without the others tests one
 Unicode against another's expectations. The generator writes every table in one run; the line-break
 rules themselves are code, so read the new UAX #14 against `LineBreakAlgorithm` as well — 17.0.0
-added the class HH (the en dash is one), and Unicode 18 changes LB12a.
+added the class HH (the en dash is one), and Unicode 18 changes LB12a. **The SASLprep tables,
+`Pdf.Security/SaslPrepTables.g.cs`, stay at Unicode 3.2 and are not part of a bump**: RFC 3454 fixes
+that version, and a newer one would change which bytes a password stands for.
+`tools/SaslPrepTableGenerator` writes them, and `docs/specs/pdf-2.0.md`, "AES-256", has the rest.
 
 `BidiConformanceTests` runs `BidiTest.txt` and `BidiCharacterTest.txt` in full — 861,948 cases, about
 two seconds — as one `[Test]` per suite rather than a test per case, because half a million test

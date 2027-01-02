@@ -16,19 +16,16 @@ namespace PdfPinata.Test.Security;
 /// <remarks>
 ///   A document read from a file has a security level of None whatever the file had, and a save at
 ///   None drops /Encrypt and writes every object in clear - so changing a protected file and saving
-///   it removed the protection, and nothing said so. Keeping the encryption instead is not always
-///   possible: the writer has RC4 alone, and for AES-256 the user password cannot be recovered from
-///   the owner password. So the save is refused until the caller chooses: a password to keep it
-///   encrypted, or <see cref="PdfDocumentSecurityLevel.None"/> to remove the protection.
+///   it removed the protection, and nothing said so. So the save of an RC4 document is refused until
+///   the caller chooses: a password to keep it encrypted, or <see cref="PdfDocumentSecurityLevel.None"/>
+///   to remove the protection. An AES document is saved with the encryption it has: see
+///   <see cref="FullSaveOfAesDocumentTests"/>.
 /// </remarks>
 public class ReadEncryptedSaveTests
 {
     private const string Password = "test123";
 
     [Test]
-    [Arguments("protected-qpdf-r5.pdf")]  // AES-256, /V 5 /R 5
-    [Arguments("protected-sodapdf.pdf")]  // AES-256, /V 5 /R 6
-    [Arguments("protected-adobe.pdf")]    // AES-128, /V 4 /R 4
     [Arguments("protected-ilovepdf.pdf")] // RC4-128, /V 2 /R 3
     public void SavingWithoutChoosingTheSecurityIsRefused(string fileName)
     {

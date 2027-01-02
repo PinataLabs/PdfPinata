@@ -90,7 +90,8 @@ public class MissingOwnerPasswordTests
     public void AReadDocumentGivenOnlyASecurityLevelIsSavedUnderTheOwnerPasswordItWasReadWith()
     {
         // No password at all used to be refused here, because the one the caller opened it with had
-        // not been kept. Now it is the owner password of what is saved, and the user password is empty.
+        // not been kept. Now it is the owner password of what is saved, and the user password is empty,
+        // because naming a level asks for RC4 in place of the AES the document has.
         Stream saved;
         using (var document = Pdf.IO.PdfReader.Open(PathHelper.GetInstance().GetAssetPath("protected-adobe.pdf"),
                    OwnerItWasReadWith, PdfDocumentOpenMode.Modify))

@@ -27,6 +27,8 @@
 // DEALINGS IN THE SOFTWARE.
 #endregion
 
+using System;
+
 namespace PdfPinata.Pdf.Security;
 
 /// <summary>
@@ -54,17 +56,34 @@ public sealed class PdfSecuritySettings
     /// you must also set a user and/or an owner password. Otherwise saving the document will fail.
     /// </summary>
     /// <remarks>
-    /// A document read from an encrypted file is at None whatever the file had, and saving it is
-    /// refused until you choose: set a password to save it encrypted, or set this to None to save
-    /// it without protection.
+    /// <para>
+    /// A document read from an encrypted file is at None whatever the file had. One that was encrypted
+    /// with AES is saved with AES again, at the strength and under the passwords the file has, unless
+    /// you set this. Setting a password does not change the cipher, except that below. Set this to None to
+    /// save it without protection, or to another value to have it encrypted as that value says.
+    /// </para>
+    /// <para>
+    /// The version of the document decides too, as it is when the document is saved. At PDF 2.0, which
+    /// deprecates every cipher but AES-256, a document given a password and no level is at
+    /// <see cref="PdfDocumentSecurityLevel.EncryptedAes256"/>, and saving one that you set to an RC4 level
+    /// throws an <see cref="InvalidOperationException"/>. Setting this to
+    /// <see cref="PdfDocumentSecurityLevel.EncryptedAes256"/> makes the save raise the version to PDF 2.0.
+    /// </para>
+    /// <para>
+    /// Saving one that was encrypted with RC4 is refused until you choose: set a password to save it
+    /// encrypted, or set this to None to save it without protection.
+    /// </para>
     /// </remarks>
     public PdfDocumentSecurityLevel DocumentSecurityLevel
     {
-        get => _documentSecurityLevel;
+        get => _documentSecurityLevel != PdfDocumentSecurityLevel.None && !LevelSetByName && _document._version >= 20
+            ? PdfDocumentSecurityLevel.EncryptedAes256
+            : _documentSecurityLevel;
         set
         {
             _documentSecurityLevel = value;
             _securityChosen = true;
+            LevelSetByName = true;
         }
     }
     private PdfDocumentSecurityLevel _documentSecurityLevel;
@@ -75,11 +94,59 @@ public sealed class PdfSecuritySettings
     private bool _securityChosen;
 
     /// <summary>
-    /// Sets the user password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// Whether the caller set the level, rather than a password setting it. Only a caller who names an RC4
+    /// level asks for that in place of the AES a document was read with, or at PDF 2.0.
+    /// </summary>
+    internal bool LevelSetByName { get; private set; }
+
+    /// <summary>
+    /// Turns encryption on for a document given a password, if the level does not say so already.
+    /// </summary>
+    internal void EncryptForPassword()
+    {
+        if (_documentSecurityLevel != PdfDocumentSecurityLevel.None)
+            return;
+        _documentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+        _securityChosen = true;
+        LevelSetByName = false;
+    }
+
+    /// <summary>
+    /// Refuses a save at PDF 2.0 with an RC4 level. Asked when the document is saved, because its version
+    /// can be set after its level.
+    /// </summary>
+    internal void EnsureLevelIsAllowed()
+    {
+        if (LevelIsDeprecated)
+            throw new InvalidOperationException(PSSR.SecurityLevelDeprecated(DocumentSecurityLevel));
+    }
+
+    private bool LevelIsDeprecated => _document._version >= 20
+        && DocumentSecurityLevel is PdfDocumentSecurityLevel.Encrypted40Bit or PdfDocumentSecurityLevel.Encrypted128Bit;
+
+    /// <summary>
+    /// Whether a full save writes the document encrypted. It does at <see cref="PdfDocumentSecurityLevel.None"/>
+    /// too, for a document read as AES and left as it is.
     /// </summary>
     /// <remarks>
+    /// The handler is taken from the trailer's field: asking <see cref="SecurityHandler"/> of a document
+    /// that is not encrypted would give it an empty one.
+    /// </remarks>
+    internal bool EncryptsOnSave =>
+        DocumentSecurityLevel != PdfDocumentSecurityLevel.None
+        || _document._trailer._securityHandler is { KeepsAes: true };
+
+    /// <summary>
+    /// Sets the user password of the document. Setting a password automatically sets the
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
+    /// </summary>
+    /// <remarks>
+    /// For AES-256 a password is prepared with SASLprep (RFC 4013), so that it opens the document however it
+    /// is typed, and cut to 127 bytes of UTF-8. One that SASLprep refuses, such as one with a control
+    /// character or an emoji in it, is refused when the document is saved.
+    /// A document read as AES stays AES, at the strength it had: see <see cref="DocumentSecurityLevel"/>.
     /// Setting a user password and no <see cref="OwnerPassword"/> never makes the user password the
     /// owner password as well. A document read with its owner password keeps that owner password. A
     /// document with no owner password known, which includes one read with only its user password, is
@@ -94,15 +161,17 @@ public sealed class PdfSecuritySettings
 
     /// <summary>
     /// Sets the owner password of the document. Setting a password automatically sets the
-    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
-    /// value is PdfDocumentSecurityLevel.None.
+    /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit, or to
+    /// PdfDocumentSecurityLevel.EncryptedAes256 at PDF 2.0, if its current value is
+    /// PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>
     /// Opening the document with the owner password lifts every permission the <c>Permit*</c>
     /// properties withhold. Saving is therefore refused when this is the same as
     /// <see cref="UserPassword"/> and any permission is withheld, because every reader would then be
     /// the owner. Left unset, it is the owner password the document was read with, or a random one
-    /// generated when the document is saved; see <see cref="UserPassword"/>.
+    /// generated when the document is saved; see <see cref="UserPassword"/>. A document read as AES
+    /// keeps its user password when only this is set.
     /// </remarks>
     public string OwnerPassword
     {
@@ -114,8 +183,11 @@ public sealed class PdfSecuritySettings
     /// </summary>
     internal PdfSaveCheck CanSave()
     {
-        if (_document._readEncrypted && !_securityChosen)
+        if (_document._readEncrypted && !_securityChosen && !EncryptsOnSave)
             return PdfSaveCheck.Refused(PSSR.SecurityOfReadEncryptedDocumentNotChosen);
+
+        if (LevelIsDeprecated)
+            return PdfSaveCheck.Refused(PSSR.SecurityLevelDeprecated(DocumentSecurityLevel));
 
         if (DocumentSecurityLevel != PdfDocumentSecurityLevel.None
             && string.IsNullOrEmpty(SecurityHandler._userPassword)
@@ -123,6 +195,9 @@ public sealed class PdfSecuritySettings
         {
             return PdfSaveCheck.Refused(PSSR.UserOrOwnerPasswordRequired);
         }
+
+        if (EncryptsOnSave && SecurityHandler.WhyPasswordsCannotBeWritten() is { } reason)
+            return PdfSaveCheck.Refused(reason);
 
         if (DocumentSecurityLevel != PdfDocumentSecurityLevel.None
             && SecurityHandler.OwnerPasswordIsUserPassword
@@ -136,7 +211,7 @@ public sealed class PdfSecuritySettings
 
     // The Permit* properties are the user access permission bits of the /P entry, ISO 32000-1
     // Table 22. Bits 9 to 12 are honoured only by revision 3 or later of the standard security
-    // handler, which is what Encrypted128Bit writes; Encrypted40Bit writes revision 2, and there
+    // handler, which is what every other level writes; Encrypted40Bit writes revision 2, and there
     // those four bits are always set, whatever their properties say.
     //
     // They bind only a reader who opened the document with the user password; the owner password
