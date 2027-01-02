@@ -339,6 +339,23 @@ public sealed class RequiredAtPdf20Tests : IDisposable
     }
 
     [Test]
+    public void ADescriptorOfTheCallersOwnLeavesTheWidths()
+    {
+        var document = new PdfDocument { Version = 20 };
+        document.AddPage();
+        var font = StandardFont(document, "Helvetica");
+        Saved.Bytes(document);
+
+        var own = new PdfDictionary(document);
+        document.Internals.AddObject(own);
+        font.Elements.SetReference("/FontDescriptor", own);
+        Saved.Bytes(document);
+
+        font.Elements.GetDictionary("/FontDescriptor").Should().BeSameAs(own);
+        font.Elements.Keys.Should().Contain(["/FirstChar", "/LastChar", "/Widths"]);
+    }
+
+    [Test]
     public void AFontThatIsNotAStandardOneIsLeftAlone()
     {
         var document = new PdfDocument { Version = 20 };

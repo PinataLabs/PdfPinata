@@ -12,7 +12,8 @@ namespace PdfPinata.Pdf.AcroForms;
 /// </summary>
 /// <remarks>
 /// Written afresh by each save, because the version and the font's <c>/Encoding</c> can both change,
-/// and taken away by one below 2.0. Where the caller supplied any of the four, none is added.
+/// and taken away by one below 2.0. The widths and the descriptor are apart: what the caller supplied
+/// of either is left as it is, and the other is added.
 /// </remarks>
 internal sealed class StandardFontMetrics(PdfDictionary font)
 {
@@ -29,18 +30,17 @@ internal sealed class StandardFontMetrics(PdfDictionary font)
             elements.Remove(FirstChar);
             elements.Remove(LastChar);
             elements.Remove(Widths);
-            if (ReferenceEquals(elements.GetDictionary(FontDescriptor), _descriptor))
-                elements.Remove(FontDescriptor);
         }
+        if (_descriptor != null && ReferenceEquals(elements.GetDictionary(FontDescriptor), _descriptor))
+            elements.Remove(FontDescriptor);
 
-        if (font.Owner.Version < 20
-            || elements.ContainsKey(FirstChar) || elements.ContainsKey(LastChar)
-            || elements.ContainsKey(Widths) || elements.ContainsKey(FontDescriptor)
-            || !Core14Metrics.TryResolve(elements.GetName("/BaseFont").TrimStart('/'), out var face))
+        if (font.Owner.Version < 20 || !Core14Metrics.TryResolve(elements.GetName("/BaseFont").TrimStart('/'), out var face))
             return;
 
-        WriteWidths(face);
-        WriteDescriptor(face);
+        if (!elements.ContainsKey(FirstChar) && !elements.ContainsKey(LastChar) && !elements.ContainsKey(Widths))
+            WriteWidths(face);
+        if (!elements.ContainsKey(FontDescriptor))
+            WriteDescriptor(face);
     }
 
     private void WriteWidths(Core14Font face)

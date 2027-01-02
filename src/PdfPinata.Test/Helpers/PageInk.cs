@@ -77,6 +77,31 @@ internal static class PageInk
         return count;
     }
 
+    /// <summary>
+    ///   How many pixels of two pages of one size differ at all inside <paramref name="area"/>, given
+    ///   in world space on an A4 page.
+    /// </summary>
+    internal static int PixelsThatDiffer(IMagickImage<byte> expected, IMagickImage<byte> actual, XRect area)
+    {
+        var scale = ScaleOf(expected);
+        var x = (int)(area.Left * scale);
+        var y = (int)(area.Top * scale);
+        var width = (uint)((int)(area.Right * scale) - x);
+        var height = (uint)((int)(area.Bottom * scale) - y);
+
+        using var left = expected.GetPixels();
+        using var right = actual.GetPixels();
+        var before = left.ToByteArray(x, y, width, height, "RGB");
+        var after = right.ToByteArray(x, y, width, height, "RGB");
+        var count = 0;
+        for (var i = 0; i < before.Length; i += 3)
+        {
+            if (!before.AsSpan(i, 3).SequenceEqual(after.AsSpan(i, 3)))
+                count++;
+        }
+        return count;
+    }
+
     /// <summary>The pixel at (<paramref name="x"/>, <paramref name="y"/>), in world space on an A4 page.</summary>
     internal static IMagickColor<byte> At(IMagickImage<byte> image, double x, double y)
     {
