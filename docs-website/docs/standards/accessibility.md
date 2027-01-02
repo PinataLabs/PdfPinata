@@ -23,7 +23,7 @@ Every document rendered with `PdfDocumentRenderer` is tagged, because `TagConten
 | A section | `/Sect` |
 | A paragraph | `/P` |
 | A paragraph whose `Format.OutlineLevel` is `Level1` to `Level6` | `/H1` to `/H6` |
-| A paragraph whose `Format.OutlineLevel` is `Level7` to `Level9` | `/H6` (PDF has only six heading levels) |
+| A paragraph whose `Format.OutlineLevel` is `Level7` to `Level9` | `/H6` (the renderer writes no deeper level) |
 | A run of list paragraphs | one `/L`, with an `/LI` per item and the bullet or number as its `/Lbl` |
 | A table | `/Table`, `/TR`, and `/TD` for each cell |
 | A cell in a row with `HeadingFormat = true` | `/TH` with `/Scope /Column` |
@@ -138,6 +138,27 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
 `BeginMarkedContent(element)`. A page with nothing drawn on it must still be in the tree: call
 `document.Structure.RegisterPage(page)`.
 
+## PDF 2.0 structure types and namespaces
+
+PDF 2.0 adds types that you can use on a page you tag yourself: `PdfTag.DocumentFragment`, `Aside`,
+`Title`, `Sub`, `Em` and `Strong`, and `PdfTag.Heading(level)` for a level past 6. An element with one
+of them is saved in the PDF 2.0 namespace, and the document as PDF 2.0. A PDF/A-1, 2 or 3 claim and
+a PDF/UA-1 claim are then refused. PinataLayout does not use these types. A name that you map in
+`Structure.Root.RoleMap` is your own type, and changes none of this.
+
+For types of your own, add a namespace and map each type to a standard one. Set the namespace on each
+element that needs it, because a child does not inherit it. Namespaces are PDF 2.0, so adding one
+raises the document to PDF 2.0, and the same claims are refused. In this example, `document` is a `PdfDocument` and `root` is its
+`/Document` element:
+
+```csharp
+PdfStructureNamespace invoice = document.Structure.AddNamespace("https://example.com/ns/invoice");
+invoice.RoleMap["Total"] = PdfTag.P;
+
+PdfStructureElement total = document.Structure.CreateElement(new PdfTag("Total"), root);
+total.Namespace = invoice;
+```
+
 ## Things to know
 
 - **A successful save is not a validator's verdict.** The writer does not check that all content is
@@ -151,11 +172,10 @@ the drawing order, as in a table drawn cell by cell, create the elements first w
 - **Hyphenated words stay whole.** When PinataLayout breaks a word at a hyphen, even across a page,
   it tags the parts as one word, so a screen reader or text extractor gets "demonstrate" and not
   "demon- strate".
-- **PDF/UA-2 is not supported yet.** `PdfUAConformance.PdfUA2` exists, but PdfPinata cannot yet
-  write a document that meets it in full. PDF/UA-2 requires every link and bookmark inside a
-  document to point to a structure element. PdfPinata points them at pages, because the PDF 2.0
-  standard does not yet define how a structure destination works. Claim PDF/UA-1 until that is
-  settled. A PDF/UA-2 claim raises the document to PDF 2.0, and cannot be made beside a PDF/A claim.
+- **PDF/UA-2 raises the document to PDF 2.0.** Claim it with `PdfUAConformance.PdfUA2`. You cannot
+  claim PDF/A beside it. PDF/UA-2 also requires every link and bookmark inside the document to go to
+  tagged content. PdfPinata finds the structure element at each destination when it saves. If no
+  tagged content is at the destination or below it on the page, the save is refused.
 - **An untagged document cannot make an accessibility claim.** With `TagContent = false`, a PDF/UA-1
   or PDF/A `A`-level claim is refused.
 
