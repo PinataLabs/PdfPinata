@@ -139,7 +139,9 @@ Many PDF files break the rules a little. The reader accepts these faults in ever
 - a reference to an object that is not in the file, which reads as `null`;
 - a dictionary value that has no key in front of it;
 - a cross-reference entry whose object number is off by one;
-- a `startxref` that is not near the end of the file.
+- a `startxref` that is not near the end of the file;
+- up to 1,000 or so bytes in front of the `%PDF` header, whether the file counts its offsets from
+  the header or from its first byte.
 
 Files that use PDF 1.5 cross-reference streams and object streams open like any other.
 
