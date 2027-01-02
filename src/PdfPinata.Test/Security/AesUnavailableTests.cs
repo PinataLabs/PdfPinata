@@ -89,7 +89,7 @@ public class AesUnavailableTests
         var pageCount = document.PageCount;
         document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.None;
 
-        // This library writes RC4 alone, so nothing after the reader asks for AES.
+        // Nothing after the reader asks for AES, because the save drops the encryption.
         using var saved = new MemoryStream();
         using (AesRefusal.Begin())
             document.Save(saved, false);

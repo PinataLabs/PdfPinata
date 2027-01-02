@@ -54,9 +54,16 @@ public sealed class PdfSecuritySettings
     /// you must also set a user and/or an owner password. Otherwise saving the document will fail.
     /// </summary>
     /// <remarks>
-    /// A document read from an encrypted file is at None whatever the file had, and saving it is
-    /// refused until you choose: set a password to save it encrypted, or set this to None to save
-    /// it without protection.
+    /// <para>
+    /// A document read from an encrypted file is at None whatever the file had. One that was encrypted
+    /// with AES is saved with AES again, at the strength and under the passwords the file has, unless
+    /// you set this. Setting a password does not change the cipher. Set this to None to save it without
+    /// protection, or to another value to have it encrypted with RC4.
+    /// </para>
+    /// <para>
+    /// Saving one that was encrypted with RC4 is refused until you choose: set a password to save it
+    /// encrypted, or set this to None to save it without protection.
+    /// </para>
     /// </remarks>
     public PdfDocumentSecurityLevel DocumentSecurityLevel
     {
@@ -65,6 +72,7 @@ public sealed class PdfSecuritySettings
         {
             _documentSecurityLevel = value;
             _securityChosen = true;
+            LevelSetByName = true;
         }
     }
     private PdfDocumentSecurityLevel _documentSecurityLevel;
@@ -75,11 +83,42 @@ public sealed class PdfSecuritySettings
     private bool _securityChosen;
 
     /// <summary>
+    /// Whether the caller set the level, rather than a password setting it. Both encrypted levels mean
+    /// RC4, and only a caller who names one asks for that in place of the AES a document was read with.
+    /// </summary>
+    internal bool LevelSetByName { get; private set; }
+
+    /// <summary>
+    /// Turns encryption on for a document given a password, if the level does not say so already.
+    /// </summary>
+    internal void EncryptForPassword()
+    {
+        if (_documentSecurityLevel != PdfDocumentSecurityLevel.None)
+            return;
+        _documentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+        _securityChosen = true;
+        LevelSetByName = false;
+    }
+
+    /// <summary>
+    /// Whether a full save writes the document encrypted. It does at <see cref="PdfDocumentSecurityLevel.None"/>
+    /// too, for a document read as AES and left as it is.
+    /// </summary>
+    /// <remarks>
+    /// The handler is taken from the trailer's field: asking <see cref="SecurityHandler"/> of a document
+    /// that is not encrypted would give it an empty one.
+    /// </remarks>
+    internal bool EncryptsOnSave =>
+        DocumentSecurityLevel != PdfDocumentSecurityLevel.None
+        || _document._trailer._securityHandler is { KeepsAes: true };
+
+    /// <summary>
     /// Sets the user password of the document. Setting a password automatically sets the
     /// PdfDocumentSecurityLevel to PdfDocumentSecurityLevel.Encrypted128Bit if its current
     /// value is PdfDocumentSecurityLevel.None.
     /// </summary>
     /// <remarks>
+    /// A document read as AES stays AES, at the strength it had: see <see cref="DocumentSecurityLevel"/>.
     /// Setting a user password and no <see cref="OwnerPassword"/> never makes the user password the
     /// owner password as well. A document read with its owner password keeps that owner password. A
     /// document with no owner password known, which includes one read with only its user password, is
@@ -102,7 +141,8 @@ public sealed class PdfSecuritySettings
     /// properties withhold. Saving is therefore refused when this is the same as
     /// <see cref="UserPassword"/> and any permission is withheld, because every reader would then be
     /// the owner. Left unset, it is the owner password the document was read with, or a random one
-    /// generated when the document is saved; see <see cref="UserPassword"/>.
+    /// generated when the document is saved; see <see cref="UserPassword"/>. A document read as AES
+    /// keeps its user password when only this is set.
     /// </remarks>
     public string OwnerPassword
     {
@@ -114,7 +154,7 @@ public sealed class PdfSecuritySettings
     /// </summary>
     internal PdfSaveCheck CanSave()
     {
-        if (_document._readEncrypted && !_securityChosen)
+        if (_document._readEncrypted && !_securityChosen && !EncryptsOnSave)
             return PdfSaveCheck.Refused(PSSR.SecurityOfReadEncryptedDocumentNotChosen);
 
         if (DocumentSecurityLevel != PdfDocumentSecurityLevel.None
@@ -123,6 +163,9 @@ public sealed class PdfSecuritySettings
         {
             return PdfSaveCheck.Refused(PSSR.UserOrOwnerPasswordRequired);
         }
+
+        if (EncryptsOnSave && SecurityHandler.NeedsUserPassword)
+            return PdfSaveCheck.Refused(PSSR.UserPasswordOfRevision5NotKnown);
 
         if (DocumentSecurityLevel != PdfDocumentSecurityLevel.None
             && SecurityHandler.OwnerPasswordIsUserPassword

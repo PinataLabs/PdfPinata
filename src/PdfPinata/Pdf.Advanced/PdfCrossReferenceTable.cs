@@ -98,6 +98,20 @@ internal sealed class PdfCrossReferenceTable // Must not be derive from PdfObjec
     }
 
     /// <summary>
+    /// Takes out every object numbered after <paramref name="objectNumber"/>, and gives those
+    /// numbers to the objects added next.
+    /// </summary>
+    internal void RemoveNumberedAfter(int objectNumber)
+    {
+        foreach (var iref in AllReferences)
+        {
+            if (iref.ObjectNumber > objectNumber)
+                Remove(iref);
+        }
+        MaxObjectNumber = objectNumber;
+    }
+
+    /// <summary>
     /// Puts an object of this document back into the table after it was taken out - a page
     /// removed and inserted again, an outline removed and added again.
     /// </summary>

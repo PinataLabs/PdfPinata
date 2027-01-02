@@ -69,12 +69,18 @@ and `/Encrypt` carried over. Three choices in it:
 
 - **The new stream is not added to the object table**, just as the classic path adds nothing, so a
   second `SaveIncremental` from the same document still appends to the same original.
+  A full save does add its object streams and its cross-reference stream, to number them, and takes
+  them out again when the file is written. It also replaces a trailer that is a cross-reference stream
+  with a classic one, so which kind indexes the original is kept when the document is opened
+  (`_originalCrossReferenceStream`) and not asked of the trailer. And it takes out the `/Prev` a
+  revision left on the trailer, which names an offset in the original (#774).
 - **The changed objects stand on their own** (type 1 entries) rather than going into an object stream.
   A revision is usually a handful of objects, where packing saves little.
 - **A classic section after a stream is not written**, though ISO 32000-1 does not forbid it: this is
   the convention this note set out from — a file is updated in the form it was written in.
 
-`IncrementalUpdateOfCrossReferenceStreamTests` covers it.
+`IncrementalUpdateOfCrossReferenceStreamTests` covers it, and `FullSaveAfterIncrementalTests` the two
+kinds of save made from one document.
 
 ## An encrypted document is appended to with the keys it already has (#412)
 
@@ -84,9 +90,10 @@ prepared for writing by `PrepareEncryption`, which a full save calls and which m
 appended revision cannot have new keys. The revisions before it stay encrypted under the old ones,
 and a file has one encryption dictionary and one first identifier (ISO 32000-1 7.5.6).
 
-So `SaveIncremental` calls `PdfStandardSecurityHandler.PrepareToAppend`, and the writer then
-encrypts with the encryptors the reader decrypted with: the same file key, the same crypt filters
-for strings (`/StrF`) and streams (`/StmF`), `/Identity` left plain, a metadata stream left plain
+So opening for `Append` takes a copy of the handler (`PdfStandardSecurityHandler.CopyForAppending`),
+and `SaveIncremental` encrypts with that, whatever a full save has made of the document's own handler
+since. The copy has what the reader decrypted with: the same file key, the same crypt filters for
+strings (`/StrF`) and streams (`/StmF`), `/Identity` left plain, a metadata stream left plain
 under `/EncryptMetadata false`. RC4 at revisions 2 to 4, AES-128 (`/AESV2`) and AES-256 (`/AESV3`,
 revisions 5 and 6) are all written. The encryption dictionary is not rewritten, and `/Encrypt` and
 `/ID[0]` carry over in the new trailer.
@@ -100,8 +107,9 @@ Two details:
 - **The object key is made per string and per stream**, not once per object, because the encryptors
   are the reader's too, and anything read while an object is written would leave its key behind.
 
-A new password set on the document before an incremental save is not applied: changing the keys
-means rewriting every revision, which is a full save. `IncrementalSaveOfEncryptedDocumentTests`
+A new password, permission or security level set on the document before an incremental save is not
+applied, whether or not a full save came between: changing the keys means rewriting every revision,
+which is a full save. `IncrementalSaveOfEncryptedDocumentTests`
 checks the ciphertext with the independent `StandardSecurity` and `Aes256Security`, not only by
 reopening, because the reader hands back as it stands an AES string it cannot decrypt.
 

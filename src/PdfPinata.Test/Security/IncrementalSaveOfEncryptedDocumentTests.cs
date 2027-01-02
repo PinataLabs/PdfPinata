@@ -10,6 +10,7 @@ using AwesomeAssertions;
 using PdfPinata.Drawing;
 using PdfPinata.Pdf;
 using PdfPinata.Pdf.IO;
+using PdfPinata.Pdf.Security;
 using TUnit.Core;
 
 // This namespace has a PdfReader of its own, so the library's needs naming.
@@ -112,6 +113,188 @@ public class IncrementalSaveOfEncryptedDocumentTests
         appended.Should().NotContain("7 0 obj", "the encryption dictionary is the original's, and is not written again");
         Regex.Match(appended, @"/ID\s*\[\s*<([0-9A-Fa-f]+)>").Groups[1].Value
             .Should().BeEquivalentTo(originalId, "the file key is derived from the first identifier");
+    }
+
+    [Test]
+    [Arguments("/V2", 4)]
+    [Arguments("/AESV2", 4)]
+    [Arguments("/AESV3", 6)]
+    public void AChangedStreamThatEncryptsItselfIsNotAppendedInPlain(string method, int revision)
+    {
+        // The document leaves its streams in plain, and its metadata names the crypt filter that encrypts it.
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, Revision = revision, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+        var changed = Encoding.ASCII.GetBytes("<?xpacket changed?>");
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+            document.Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.Value = changed);
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket changed?>");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(changed);
+    }
+
+    [Test]
+    [Arguments("/V2", 4)]
+    [Arguments("/AESV2", 4)]
+    [Arguments("/AESV3", 6)]
+    public void ACopyOfAStreamThatEncryptsItselfIsNotAppendedInPlain(string method, int revision)
+    {
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, Revision = revision, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+        {
+            var metadata = document.Internals.Catalog.Elements.GetDictionary("/Metadata");
+            metadata.Stream = metadata.Stream.Clone();
+            metadata.Elements.SetString("/Changed", "yes");
+        });
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(fixture.Metadata);
+    }
+
+    /// <summary>What a caller can ask of the encryption, none of which an appended revision can give it.</summary>
+    public enum SecurityChange
+    {
+        Nothing,
+        Permission,
+        UserPassword,
+        OwnerPassword,
+        Rc4,
+        NoEncryption
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public void ARevisionIsUnderTheKeysAndTheDictionaryOfTheFileWhateverWasSet(
+        [Matrix("/V2 3", "/V2 4", "/AESV2 4", "/AESV3 5", "/AESV3 6")] string cipher,
+        [Matrix] SecurityChange change,
+        [Matrix(false, true)] bool savedInFullFirst)
+    {
+        var (method, revision) = (cipher.Split(' ')[0], int.Parse(cipher.Split(' ')[1]));
+        var fixture = new CryptFilterDocument { Method = method, Revision = revision, UserPassword = "reader" };
+        var original = fixture.Build();
+        var document = Reader.Open(new MemoryStream(original), CryptFilterDocument.OwnerPassword, PdfDocumentOpenMode.Append);
+
+        Apply(change, document.SecuritySettings);
+        // Saving a document read as RC4 is refused until a password or a level is set.
+        if (savedInFullFirst && document.CanSave().CanSave)
+            document.Save(new MemoryStream(), false);
+        document.Info.Title = NewTitle;
+        using var output = new MemoryStream();
+        document.SaveIncremental(output);
+        var updated = output.ToArray();
+
+        foreach (var password in new[] { "reader", CryptFilterDocument.OwnerPassword })
+        {
+            var reread = Reader.Open(new MemoryStream(updated), password, PdfDocumentOpenMode.Import);
+            reread.Info.Title.Should().Be(NewTitle);
+            reread.Pages[0].Contents.Elements.GetDictionary(0).Stream.UnfilteredValue.Should().Equal(fixture.Content);
+            reread.SecuritySettings.PermitPrint.Should().BeTrue();
+        }
+        var raw = StandardSecurity.StringValue(AppendedObject(updated, original.Length, InfoObject), "/Title");
+        Text(Decrypt(fixture, InfoObject, raw)).Should().Be(NewTitle);
+        Encoding.Latin1.GetString(updated, original.Length, updated.Length - original.Length)
+            .Should().Contain("/Encrypt 7 0 R").And.NotContain("7 0 obj");
+    }
+
+    [Test]
+    [Arguments("/V2", 4)]
+    [Arguments("/AESV2", 4)]
+    [Arguments("/AESV3", 6)]
+    public void ARevisionLeavesWhatWasSetToTheNextFullSave(string method, int revision)
+    {
+        var fixture = new CryptFilterDocument { Method = method, Revision = revision, UserPassword = "reader" };
+        var document = Reader.Open(new MemoryStream(fixture.Build()), CryptFilterDocument.OwnerPassword, PdfDocumentOpenMode.Append);
+        document.SecuritySettings.UserPassword = "new reader";
+        document.SecuritySettings.PermitPrint = false;
+
+        document.SaveIncremental(new MemoryStream());
+
+        document.SecuritySettings.PermitPrint.Should().BeFalse();
+        document.CanSave().CanSave.Should().BeTrue();
+    }
+
+    [Test]
+    [Arguments("/AESV2")]
+    [Arguments("/AESV3")]
+    public void AStreamKeepsItsOwnCryptFilterInARevisionAfterASaveAsRc4(string method)
+    {
+        // Saving as RC4 takes the crypt filters out of the handler the document has.
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+        var changed = Encoding.ASCII.GetBytes("<?xpacket changed?>");
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+        {
+            Apply(SecurityChange.Rc4, document.SecuritySettings);
+            document.Save(new MemoryStream(), false);
+            document.Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.Value = changed;
+        });
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket changed?>");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(changed);
+    }
+
+    [Test]
+    [Arguments("/AESV2", false)]
+    [Arguments("/AESV2", true)]
+    [Arguments("/AESV3", false)]
+    [Arguments("/AESV3", true)]
+    public void AFileIndexedByAStreamTakesARevisionAfterAFullSave(string method, bool permissionChanged)
+    {
+        var fixture = new CryptFilterDocument { Method = method, UserPassword = "reader" };
+        var whole = Reader.Open(new MemoryStream(fixture.Build()), CryptFilterDocument.OwnerPassword, PdfDocumentOpenMode.Modify);
+        whole.Options.CrossReferenceFormat = PdfCrossReferenceFormat.Stream;
+        var original = new MemoryStream();
+        whole.Save(original, false);
+
+        var updated = AppendChange(original.ToArray(), CryptFilterDocument.OwnerPassword, document =>
+        {
+            if (permissionChanged)
+                document.SecuritySettings.PermitPrint = false;
+            document.Save(new MemoryStream(), false);
+            document.Info.Title = NewTitle;
+        });
+
+        var reread = Reader.Open(new MemoryStream(updated), "reader", PdfDocumentOpenMode.Import);
+        reread.Info.Title.Should().Be(NewTitle);
+        reread.Pages[0].Contents.Elements.GetDictionary(0).Stream.UnfilteredValue.Should().Equal(fixture.Content);
+    }
+
+    private static void Apply(SecurityChange change, PdfSecuritySettings settings)
+    {
+        switch (change)
+        {
+            case SecurityChange.Permission:
+                settings.PermitPrint = false;
+                break;
+            case SecurityChange.UserPassword:
+                settings.UserPassword = "new reader";
+                break;
+            case SecurityChange.OwnerPassword:
+                settings.OwnerPassword = "new owner";
+                break;
+            case SecurityChange.Rc4:
+                settings.DocumentSecurityLevel = PdfDocumentSecurityLevel.Encrypted128Bit;
+                settings.UserPassword = "new reader";
+                break;
+            case SecurityChange.NoEncryption:
+                settings.DocumentSecurityLevel = PdfDocumentSecurityLevel.None;
+                break;
+        }
     }
 
     private static byte[] AppendChange(byte[] original, string password, Action<PdfDocument> change)
