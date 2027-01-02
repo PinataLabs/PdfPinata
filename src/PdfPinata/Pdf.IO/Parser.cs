@@ -1314,11 +1314,15 @@ internal sealed class Parser
         if (position < 0 || position >= _lexer.PdfLength)
             return false;
 
-        var start = _lexer.ReadRawString(_lexer.SkipWhiteSpace(position), 4);
-        return start == "xref"
-               || (start[0] is >= '0' and <= '9'
-                   && DictionaryAt(position, false, new PdfDictionary(_document))?.Elements["/Type"]
-                       is PdfName { Value: "/XRef" });
+        var at = _lexer.SkipWhiteSpace(position);
+        var start = _lexer.ReadRawString(at, 4);
+        // The end of an earlier revision's startxref spells the keyword too.
+        if (start == "xref")
+            return at < 5 || _lexer.ReadRawString(at - 5, 5) != "start";
+
+        return start[0] is >= '0' and <= '9'
+               && DictionaryAt(position, false, new PdfDictionary(_document))?.Elements["/Type"]
+                   is PdfName { Value: "/XRef" };
     }
 
     /// <summary>
