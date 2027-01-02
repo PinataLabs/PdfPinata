@@ -910,6 +910,23 @@ internal sealed class PdfGraphicsState : ICloneable
         _realizedFontSize = font.Size;
     }
 
+    /// <summary>
+    /// The operators that put each text state parameter this state has changed back to its default,
+    /// for content that takes them all to be at it. Empty where none was changed.
+    /// </summary>
+    /// <remarks>
+    /// The horizontal scaling is not among them, because <c>Tz</c> is written for every form.
+    /// </remarks>
+    internal string DefaultTextStateOperators()
+    {
+        #pragma warning disable S1244 // Exact on purpose: compared with the value last written, so any change at all is a change.
+        return (RealizedRenderingMode != 0 ? "0 Tr " : "")
+            + (RealizedCharSpace != 0 ? "0 Tc " : "")
+            + (_realizedWordSpace != 0 ? "0 Tw " : "")
+            + (_realizedTextRise != 0 ? "0 Ts " : "");
+        #pragma warning restore S1244
+    }
+
     public XPoint RealizedTextPosition;
 
     /// <summary>
