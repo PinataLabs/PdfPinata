@@ -937,8 +937,11 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         // unit wide, so one that names no colour or line style relies on that default and would
         // otherwise be drawn in whatever the caller last painted with. The defaults are set inside
         // the q, so the Q puts the caller's state back. A template drawn here (XForm) sets what it
-        // strokes and fills with itself, and is left as it was.
-        var defaultPaint = form is XPdfForm ? "0 g 0 G " + _gfxState.DefaultStrokeStateOperators() : "";
+        // strokes and fills with itself, all but overprint, which its content takes to be off: it
+        // writes nothing of it until a pen or brush asks for it.
+        var defaultPaint = form is XPdfForm
+            ? "0 g 0 G " + _gfxState.DefaultStrokeStateOperators()
+            : _gfxState.DefaultOverprintOperators();
 
         // The text state is inherited as well, and the content of either sort of form takes it to
         // be at its defaults and writes only what differs.
@@ -3451,7 +3454,8 @@ internal class XGraphicsPdfRenderer : IXGraphicsRenderer
         _gfxState.RealizeBlendMode(blendMode);
         _gfxState.RealizeNoSoftMask();
 
-        Append("q\n");
+        // Before the mask, whose group Ghostscript draws in the state in force where it is set.
+        Append("q\n" + _gfxState.DefaultOverprintOperators());
         if (mask != null)
             AppendSoftMask(mask);
 

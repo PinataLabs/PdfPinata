@@ -70,9 +70,10 @@ internal sealed class PdfGraphicsState : ICloneable
     /// <remarks>
     /// A form XObject inherits the graphics state in force where it is painted, and a transparency
     /// group then starts with the blend mode Normal, both alpha constants 1 and no soft mask
-    /// (ISO 32000-1 11.6.6). So everything realized here is still true inside the group but those
-    /// three, and a state made new would be wrong about the rest: it would take the text rendering
-    /// mode, the spacings and the line width to be at their defaults when the group has the page's.
+    /// (ISO 32000-1 11.6.6). Overprint is switched off where the group is painted. So everything
+    /// realized here is still true inside the group but those four, and a state made new would be
+    /// wrong about the rest: it would take the text rendering mode, the spacings and the line width
+    /// to be at their defaults when the group has the page's.
     /// The font is forgotten as well, because the name it was selected by belongs to the resource
     /// dictionary of the stream it was written to.
     /// </remarks>
@@ -84,6 +85,9 @@ internal sealed class PdfGraphicsState : ICloneable
         state._realizedStrokeColor = Opaque(_realizedStrokeColor);
         state._realizedFillColor = Opaque(_realizedFillColor);
         state._realizedFillAlpha = 1;
+        state._realizedStrokeOverPrint = false;
+        state._realizedNonStrokeOverPrint = false;
+        state._overprintInForce = false;
         state._realizedFontName = string.Empty;
         return state;
 
@@ -156,14 +160,18 @@ internal sealed class PdfGraphicsState : ICloneable
     /// </remarks>
     private XColor? _realizedStrokeColor;
     private bool _inheritsStrokeColor;
+
+    /// <summary>
+    /// Whether overprint is on for strokes, as the content stream has been told.
+    /// </summary>
     private bool _realizedStrokeOverPrint;
 
     /// <summary>
     /// Whether overprint has been switched on, for strokes or for fills, and not restored since.
     /// </summary>
     /// <remarks>
-    /// Apart from what the last pen and brush asked for, because the ExtGState of one that does not
-    /// overprint carries its alpha alone and leaves overprint as it was.
+    /// It stays true when a pen or a brush switches overprint off again, because the overprint mode
+    /// is still not the one a page starts with.
     /// </remarks>
     private bool _overprintInForce;
 
@@ -180,7 +188,6 @@ internal sealed class PdfGraphicsState : ICloneable
         RealizeStrokeAlpha(color, overPrint);
 
         _realizedStrokeColor = color;
-        _realizedStrokeOverPrint = overPrint;
         _realizedStrokePattern = patternBrush != null;
     }
 
@@ -369,10 +376,16 @@ internal sealed class PdfGraphicsState : ICloneable
         if (unchanged)
             return;
 
-        var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateStroke(color.A, overPrint);
+        var changesOverprint = overPrint || _realizedStrokeOverPrint;
+        var extGState = _renderer.Owner.ExtGStateTable.GetStroke(color.A, changesOverprint ? overPrint : null);
         var gs = _renderer.Resources.AddExtGState(extGState);
         _renderer.AppendFormatString("{0} gs\n", gs);
-        _overprintInForce |= overPrint;
+        if (changesOverprint)
+        {
+            _realizedStrokeOverPrint = overPrint;
+            _realizedNonStrokeOverPrint = false;
+            _overprintInForce = true;
+        }
 
         // Must create transparency group.
         if (_renderer.Page != null && color.A < 1)
@@ -504,10 +517,7 @@ internal sealed class PdfGraphicsState : ICloneable
         var table = _renderer.Owner.ExtGStateTable;
         if (_realizedStrokeColor is { } realized ? realized.A < 1 : inherits)
             operators += _renderer.Resources.AddExtGState(table.GetExtGStateStroke(1, false)) + " gs ";
-        if (_overprintInForce || inherits)
-            operators += _renderer.Resources.AddExtGState(table.GetExtGStateNoOverprint()) + " gs ";
-
-        return operators;
+        return operators + (inherits ? NoOverprintOperators() : DefaultOverprintOperators());
 
         // Less than zero is a parameter not written yet.
         #pragma warning disable S1244 // Exact on purpose: compared with the value last written, so any change at all is a change.
@@ -515,6 +525,19 @@ internal sealed class PdfGraphicsState : ICloneable
             realizedValue < 0 ? inherits : realizedValue != initial;
         #pragma warning restore S1244
     }
+
+    /// <summary>
+    /// The operators that put overprint back to what a page starts with. Empty where it was not
+    /// changed.
+    /// </summary>
+    /// <remarks>
+    /// Written wherever a form or a group is painted, so that the content of either can take
+    /// overprint to be off until it switches it on.
+    /// </remarks>
+    internal string DefaultOverprintOperators() => _overprintInForce ? NoOverprintOperators() : "";
+
+    private string NoOverprintOperators() =>
+        _renderer.Resources.AddExtGState(_renderer.Owner.ExtGStateTable.GetExtGStateNoOverprint()) + " gs ";
 
     #endregion
 
@@ -529,6 +552,10 @@ internal sealed class PdfGraphicsState : ICloneable
     /// it and was painted opaque. Null writes both the colour and the alpha.
     /// </remarks>
     private XColor? _realizedFillColor;
+
+    /// <summary>
+    /// Whether overprint is on for fills, as the content stream has been told.
+    /// </summary>
     private bool _realizedNonStrokeOverPrint;
 
     /// <summary>
@@ -632,9 +659,10 @@ internal sealed class PdfGraphicsState : ICloneable
         var name = _renderer.Resources.AddPattern(pattern);
 
         // The constant alpha multiplies the mask, so one left by a solid brush would fade the
-        // gradient again. A pen's is written by RealizeStrokeAlpha.
-        if (!isForPen && _realizedFillAlpha < 1)
-            WriteFillAlpha(1, _realizedNonStrokeOverPrint);
+        // gradient again, and overprint left by one would reach it as well. A pen's are written by
+        // RealizeStrokeAlpha.
+        if (!isForPen && (_realizedFillAlpha < 1 || _realizedNonStrokeOverPrint))
+            WriteFillAlpha(1, false);
 
         // A shading carries colour and no alpha, so a gradient between translucent
         // colours is painted under a mask built from the same geometry. A gradient whose
@@ -708,7 +736,6 @@ internal sealed class PdfGraphicsState : ICloneable
         color = RealizeFillComponents(color, colorMode);
         RealizeFillAlpha(color, overPrint);
         _realizedFillColor = color;
-        _realizedNonStrokeOverPrint = overPrint;
     }
 
     /// <summary>
@@ -771,10 +798,12 @@ internal sealed class PdfGraphicsState : ICloneable
 
     private void WriteFillAlpha(double alpha, bool overPrint)
     {
-        var extGState = _renderer.Owner.ExtGStateTable.GetExtGStateNonStroke(alpha, overPrint);
+        var changesOverprint = overPrint || _realizedNonStrokeOverPrint;
+        var extGState = _renderer.Owner.ExtGStateTable.GetNonStroke(alpha, changesOverprint ? overPrint : null);
         var gs = _renderer.Resources.AddExtGState(extGState);
         _renderer.AppendFormatString("{0} gs\n", gs);
         _realizedFillAlpha = alpha;
+        _realizedNonStrokeOverPrint = overPrint;
         _overprintInForce |= overPrint;
     }
 
@@ -813,7 +842,7 @@ internal sealed class PdfGraphicsState : ICloneable
         // With nothing realized the colour is still written, as it was when this read Empty.
         var color = _realizedFillColor ?? XColor.Empty;
         color.A = transparency;
-        RealizeFillColor(color, _realizedNonStrokeOverPrint, colorMode);
+        RealizeFillColor(color, false, colorMode);
     }
 
     #endregion
