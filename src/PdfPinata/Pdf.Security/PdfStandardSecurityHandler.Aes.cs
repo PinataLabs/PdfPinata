@@ -229,8 +229,9 @@ public sealed partial class PdfStandardSecurityHandler
     {
         foreach (var key in KeysNotWrittenByRc4)
             Elements.Remove(key);
-        // They belong to the crypt filters just removed.
-        _ownCryptFilters.Clear();
+        // What a stream named is one of the filters just removed, which a revision appended to the file
+        // is still written with: see CopyForAppending.
+        CryptFilterSet = new object();
 
         var filter = new PdfDictionary(_document);
         filter.Elements.SetName(PdfSecurityHandler.Keys.CFM, "/AESV3");
@@ -352,10 +353,10 @@ public sealed partial class PdfStandardSecurityHandler
     }
 
     /// <summary>
-    /// Stands for the crypt filters of the file that was read: a stream's <see cref="StreamCryptFilter"/>
+    /// Stands for the crypt filters this handler describes: a stream's <see cref="StreamCryptFilter"/>
     /// names one of these filters only if it holds this same object.
     /// </summary>
-    internal object CryptFilterSet { get; } = new();
+    internal object CryptFilterSet { get; private set; } = new();
 
     /// <summary>
     /// The crypt filter the stream of <paramref name="dict"/> has to name for itself in the file being

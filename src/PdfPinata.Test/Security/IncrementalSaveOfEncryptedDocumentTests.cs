@@ -251,6 +251,32 @@ public class IncrementalSaveOfEncryptedDocumentTests
     }
 
     [Test]
+    [Arguments("/V2")]
+    [Arguments("/AESV2")]
+    public void AStreamKeepsItsOwnCryptFilterInARevisionAfterASaveAsAes256(string method)
+    {
+        // Saving as AES-256 puts other crypt filters in the handler the document has.
+        var fixture = new CryptFilterDocument
+        {
+            Method = method, StreamFilter = "/Identity", MetadataUnderStdCF = true,
+            MetadataEntries = " /Filter /Crypt /DecodeParms << /Name /StdCF >>"
+        };
+        var changed = Encoding.ASCII.GetBytes("<?xpacket changed?>");
+
+        var updated = AppendChange(fixture.Build(), "", document =>
+        {
+            document.SecuritySettings.DocumentSecurityLevel = PdfDocumentSecurityLevel.EncryptedAes256;
+            document.SecuritySettings.UserPassword = "new reader";
+            document.Save(new MemoryStream(), false);
+            document.Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.Value = changed;
+        });
+
+        Encoding.Latin1.GetString(updated).Should().NotContain("<?xpacket changed?>");
+        Reader.Open(new MemoryStream(updated), "", PdfDocumentOpenMode.Import)
+            .Internals.Catalog.Elements.GetDictionary("/Metadata").Stream.UnfilteredValue.Should().Equal(changed);
+    }
+
+    [Test]
     [Arguments("/AESV2", false)]
     [Arguments("/AESV2", true)]
     [Arguments("/AESV3", false)]
